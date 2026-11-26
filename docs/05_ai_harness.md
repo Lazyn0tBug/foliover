@@ -15,7 +15,7 @@
 ### 1.1 核心工程原则
 
 1. **确定性外壳包裹概率性内核**：
-   * 大模型严禁直接变更业务本体对象的正式状态（如发布评审标准、出分、作废评审或能力资产正式入库）；所有智能体执行均收敛于 `packages/agent-harness` 之内，受上下文装配、确定性校验自愈、权限门控与全链路追踪约束。
+   * 大模型严禁直接变更业务本体对象的正式状态（如发布评审标准、出分、撤回评审结果或能力资产正式入库）；所有智能体执行均收敛于 `packages/agent-harness` 之内，受上下文装配、确定性校验自愈、权限门控与全链路追踪约束。
 2. **业务本体语义对齐（Ontology-Grounded Reasoning）**：
    * 智能体不直接感知底层数据库表结构，而是以 `DOC-02-ARCH` 定义的统一业务对象（`Project`、`ReviewTask`、`ReviewRound`、`ReviewSubmission`、`Artifact`、`SkillPackage`、`Capability`）与语义关系作为输入契约、工具参数与输出目标。
 3. **协议归一化与热路由**：
@@ -67,7 +67,7 @@
 | **`ScoringRubric`** | V1 ~ V3 | 定义评审维度、评分项分值、统计分类 `categoryTag`、低分必填理由比例、合格线 `passScore` 与复评最高分 `retryScoreCap`。 | 定义每个分项的详细打分档位与反例库（通过 `<!-- item:xxx -->` 注释锚点与结构层双向绑定）。 |
 | **`AuditPolicy`** | V3 | 定义核查分类枚举（`VERIFIED` / `UNVERIFIED_CLAIM` / `OMITTED_WORK`）或查重三级结论枚举。 | 定义月报防注水比对细则、能力查重重叠判定阈值与并存条件。 |
 
-### 2.2 `ScoringRubric` 双层规范示例（系统设计评审）
+### 2.2 `ScoringRubric` 双层规范示例（设计节点评审）
 
 1. **结构契约层（`schemaJson`）**：
    ```json
@@ -194,7 +194,7 @@ export interface AgentTaskSpec<TInput, TOutput> {
    * **有限自愈与熔断降级**：校验失败时，Harness 将结构化 `errors[]` 注入下一轮对话触发自愈修正（上限 $N \le 2$ 次）。若超过重试上限或触发 `maxSteps`（默认 $6$ 步）熔断，状态置为 `DEGRADED`，返回带告警标记的中间草稿交由人工处理，绝不静默丢弃或写入非法数据。
 3. **支柱 3：工具权限分级与 HITL 门控（Tool Permission Gate）**
    * Harness 引擎层仅允许注册 `READ_ONLY` 与 `DRAFT_WRITE` 两类工具，**物理上不存在修改正式业务状态的 `STATE_MUTATE` 工具权限**。
-   * 任何涉及“发布评审标准”、“出分”、“作废评审”、“能力资产正式入库”的操作，均必须由人类角色在前端界面触发确定性领域动作完成。
+   * 任何涉及“发布评审标准”、“出分”、“撤回评审结果”、“能力资产正式入库”的操作，均必须由人类角色在前端界面触发确定性领域动作完成。
 4. **支柱 4：全链路可观测与确定性回放（Observability & Replay）**
    * 通过 `TraceRepositoryPort` 完整记录 `inputSnapshot`、每步 Tool Call 入参/返回、Verifier 报错与重试轨迹 `steps`、Token 消耗与耗时。
    * **确定性回放**：管理员或 AI 工程师可在后台选取任意历史 `traceId`，指定新的模型端点或新版 `SkillPackage` 重新执行，并排对比新旧输出差异。
@@ -334,7 +334,7 @@ links:
 严格遵循“① 全要素台账抽取 $\rightarrow$ ② 血缘识别与关系图谱 $\rightarrow$ ③ 权限感知混合检索与两阶段判重”的治理顺序：
 
 1. **第一层：全要素台账抽取（`CAP_EXTRACT`）**
-   * 在系统设计与终验通过后触发，从交付文档中提取标准化 `Capability` 资产草稿（`DRAFT` 状态），完整填充**生产方部门、归属责任方、交付形态、技术路线与依赖要求**五大治理要素，经项目与归属负责人确认补全后转正为 `ACTIVE`。
+   * 在设计与终验节点评审合格后触发，从交付文档中提取标准化 `Capability` 资产草稿（`DRAFT` 状态），完整填充**生产方部门、归属责任方、交付形态、技术路线与依赖要求**五大治理要素，经项目与归属负责人确认补全后转正为 `ACTIVE`。
 2. **第二层：血缘识别与影响面分析**
    * `CAP_EXTRACT` 对照存量能力台账，挖掘文档中隐含的上游依赖（`DEPENDS_ON`）与旧系统重构演进关系（`EVOLVES_FROM`），生成待人工确认的语义关系边（`isVerified = false`）；人工确认后（`isVerified = true`），支撑上下游多跳血缘溯源与下线影响面分析。
 3. **第三层：权限感知混合检索与两阶段判重（`CAP_DEDUP`）**

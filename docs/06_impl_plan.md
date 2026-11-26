@@ -38,7 +38,7 @@
 | **W0.1 工程骨架与本地数据库** | 根目录 / `docker/` | • 初始化 Bun Monorepo（`apps/web`, `apps/api`, `apps/worker` 与 `packages/domain`, `packages/rubric-core`, `packages/agent-harness`, `packages/infrastructure`）。<br>• 配置 TypeScript 严格路径别名（禁止 `Domain` 层反向引用 `Infrastructure` 或 `Interface` 层）与本地 PostgreSQL 17 开发容器。 |
 | **W0.2 双轨日志与基础安全原语** | `apps/api` / `packages/infrastructure` | • **运行日志底座**：Hono 全局中间件注入/透传 `X-Trace-Id`，集成 `pino` 单行结构化 JSON 日志（按日轮转切割），统一全局异常捕获与响应信封包装。<br>• **不可篡改审计写入器**：封装事务内辅助函数 `recordAuditLog(tx, entry)` 与只追加权限约束。<br>• **安全原语**：封装 Bun 原生 `Argon2id` 密码哈希器与 `AES-256-GCM` 主密钥（`APP_MASTER_KEY`）加解密工具。 |
 | **W0.3 共享业务内核与评审标准契约** | `packages/domain` / `packages/rubric-core` | • 实现 `RubricSchema` 校验器（维度满分之和 = 100、评分项之和 = 维度满分、`itemId` 唯一、满分为步长整数倍、`scorePolicy` 合法）、`resolveRoundScoreCap`、`buildSubmissionValidator`、`calculateSubmissionTotal`、`calculateRoundResult`（平均分四舍五入 2 位 → 复评封顶 → 合格判定）、`calculateItemAverages` 与 `parseSopAnchors`。<br>• 编写覆盖边界条件的 Bun 单元测试（覆盖率 $100\%$）。 |
-| **W0.4 数据库迁移、种子脚本与 Mock 网关** | `packages/db` / `packages/agent-harness` | • 编写 Drizzle ORM Schema（V1 建 23 张表，V3 的 2 张表仅保留类型定义）及首期 SQL 迁移脚本。<br>• 实现幂等引导脚本 `bun run db:seed`（初始化默认 `SYS_ADMIN` 账号、标准字典 `DEPT`/`INDUSTRY`/`STAGE`/`CATEGORY_TAG`、默认 `sys_config` 上传阈值及 `ai_agent_route` 占位）。<br>• 实现标准 OpenAI 兼容协议的本地 Mock 适配器，保障纯离线环境下 AI 联调零阻塞。 |
+| **W0.4 数据库迁移、种子脚本与 Mock 网关** | `packages/db` / `packages/agent-harness` | • 编写 Drizzle ORM Schema（V1 建 24 张表，V3 的 2 张表仅保留类型定义）及首期 SQL 迁移脚本。<br>• 实现幂等引导脚本 `bun run db:seed`（初始化默认 `SYS_ADMIN` 账号、标准字典 `DEPT`/`INDUSTRY`/`CATEGORY_TAG`、默认项目流程（6 个节点，均需评审）、默认 `sys_config` 上传阈值及 `ai_agent_route` 占位）。<br>• 实现标准 OpenAI 兼容协议的本地 Mock 适配器，保障纯离线环境下 AI 联调零阻塞。 |
 
 **M0 里程碑验收门禁**：执行 `bun install && bun test && bun run db:migrate && bun run db:seed` 全绿通过；任意 HTTP 请求可在日志中追踪完整 `traceId`。
 
@@ -63,18 +63,18 @@
 
 ### 里程碑 M2（第 4~5 周）：项目与评审主干闭环、专家分配与纠错
 
-**阶段目标**：打通“项目建组 $\rightarrow$ 上传材料 $\rightarrow$ 分配专家（行业回避）$\rightarrow$ 发起评审 $\rightarrow$ 专家打分 $\rightarrow$ 出分判定合格 $\rightarrow$ 导出”全主干，补齐退回、更换、作废与站内待办中心。
+**阶段目标**：打通“项目建组 $\rightarrow$ 节点完成提交评审 $\rightarrow$ 上传材料 $\rightarrow$ 分配专家（行业回避）$\rightarrow$ 发起评审 $\rightarrow$ 专家打分 $\rightarrow$ 出分判定合格 $\rightarrow$ 进入下一节点 $\rightarrow$ 导出”全主干，补齐退回、更换、作废与站内待办中心。
 
 | 工作包 | 所属模块 | 核心交付物与验收标准 |
 | :--- | :--- | :--- |
-| **W2.1 项目管理与阶段评审任务** | `apps/api` / `apps/web` (`projects`) | • 实现 `Project` CRUD（含所属行业）、项目成员配置（`OWNER`/`MEMBER`）及可见范围过滤。<br>• 实现项目详情页各阶段（立项、系统设计、初验、终验）评审结果看板与历次评审记录。 |
+| **W2.1 项目管理与节点推进** | `apps/api` / `apps/web` (`projects`) | • 实现**项目流程配置**（`StageDefinition`：增加节点、排序、是否需要评审、默认评审标准、停用）。<br>• 实现 `Project` CRUD（含所属行业，创建时按当前流程生成节点快照）、项目成员配置（`OWNER`/`MEMBER`）及可见范围过滤。<br>• 实现节点看板（按项目自己的节点顺序：节点状态、已用次数 x / 3、历次评审记录）与业务管理员的「提交评审」（`SubmitForReview`）/「确认完成」（`ConfirmNode`）。 |
 | **W2.2 评审材料上传与下载** | `apps/api` / `apps/web` | • 复用 M1 文件安全校验与去重存储适配器，实现 `POST /artifacts/upload`（纯项目级上传）与鉴权下载流接口。<br>• 支持在发起评审弹窗中勾选本次使用的材料（同一材料可被后续评审再次选用）。 |
 | **W2.3 专家库、专家分配与专家打分** | `apps/api` / `apps/web` (`reviews`) | • 实现专家库维护、候选专家查询（行业回避）与系统推荐（`SuggestExperts`，待评审数少者优先）。<br>• 实现 `StartRound`（第 1 次锁定评审标准、按次数确定本次最高分、锁定专家与材料）。<br>• **专家打分页**：复用 M1 `<RubricFormRenderer />`，接入材料下载清单、$1.5\text{s}$ 防抖草稿自动保存与提交（`SubmitScore` 同事务双写 `review_submission` 与 `review_score_item`）。<br>• 接口层严格执行打分隔离，出分前任何角色看不到分数。 |
 | **W2.4 打分进度、出分、结果与导出** | `apps/api` / `apps/web` (`reviews`) | • 实现打分进度页（仅显示状态）与 `CompleteRound` 出分事务（平均分 → 复评封顶 → 合格判定，更新阶段结果）。<br>• 实现出分后的专家 × 评分项对比表与 `.xlsx` 导出（`GET /rounds/:roundId/export`）。 |
-| **W2.5 纠错（退回、更换、作废）与操作日志** | `apps/api` / `apps/web` (`reviews`, `admin`) | • 实现出分前 **退回修改（`ReturnSubmission`）**、**更换专家（`ReplaceExpert`）** 与出分后 **作废评审（`VoidRound`）**（必须填写原因、写入 `business_audit_log`、阶段结果恢复到上一次）。<br>• 实现操作日志检索与操作前后数据对比。 |
-| **W2.6 PG 原生队列加固与站内待办中心** | `apps/worker` / `apps/web` | • 完善 `async_job` 僵尸任务超时恢复与进程优雅停机（`SIGTERM`）。<br>• 实现 `domain_event_outbox` 事件中继消费者，驱动待打分、评分被退回、专家更换、待出分、结果已出、评审作废等站内待办与未读提醒。 |
+| **W2.5 纠错（退回、更换、撤回评审结果）与操作日志** | `apps/api` / `apps/web` (`reviews`, `admin`) | • 实现出分前 **退回修改（`ReturnSubmission`）**、**更换专家（`ReplaceExpert`）** 与出分后 **撤回评审结果（`VoidRound`）**（必须填写原因、本次作废不计次数、写入 `business_audit_log`、节点结果恢复到上一次、项目中止随之恢复）。<br>• 实现操作日志检索与操作前后数据对比。 |
+| **W2.6 PG 原生队列加固与站内待办中心** | `apps/worker` / `apps/web` | • 完善 `async_job` 僵尸任务超时恢复与进程优雅停机（`SIGTERM`）。<br>• 实现 `domain_event_outbox` 事件中继消费者，驱动待打分、评分被退回、专家更换、待出分、结果已出、评审结果撤回等站内待办与未读提醒。 |
 
-**M2 里程碑验收门禁**：完整跑通两次评审（第 1 次不合格 $\rightarrow$ 第 2 次平均分 90 封顶为 85 并判定合格 $\rightarrow$ 阶段结果以第 2 次为准），并验证“退回修改重提交”“更换专家”“作废后结果恢复到上一次”后的分数与操作日志 100% 准确。
+**M2 里程碑验收门禁**：按默认流程完整跑通一个项目的 6 个节点，并用新增的一个“不需要评审”节点验证「确认完成」；其中一个节点跑通“第 1 次不合格 $\rightarrow$ 修改后再提交 $\rightarrow$ 第 2 次平均分 90 封顶为 85 并判定合格 $\rightarrow$ 进入下一节点”，另一个节点跑通“3 次均不合格 $\rightarrow$ 节点终止、项目中止 $\rightarrow$ 撤回第 3 次评审结果 $\rightarrow$ 项目恢复 $\rightarrow$ 重新评审”；修改项目流程后已有项目节点不变；并验证“退回修改重提交”“更换专家”“撤回后结果恢复到上一次”后的分数与操作日志 100% 准确。
 
 ---
 
@@ -84,7 +84,7 @@
 
 | 工作包 | 所属模块 | 核心交付物与验收标准 |
 | :--- | :--- | :--- |
-| **W3.1 全链路 E2E 回归与安全隔离测试** | `tests/e2e` | • 编写自动化 E2E 回归套件，覆盖 7 大核心剧本：<br>  1. 同一人既是项目成员又是其他项目专家的权限边界；<br>  2. 行业回避：手动分配、系统推荐、更换专家均无法选到同行业专家（`422 EXPERT_AVOIDANCE_CONFLICT`）；<br>  3. 打分期间访问结果/导出接口被拦截（`403 SCORING_IN_PROGRESS`），操作日志中不出现分数；<br>  4. 多专家提交 $\rightarrow$ 退回一人修改重提交 $\rightarrow$ 出分计算；<br>  5. 第 1 次不合格 $\rightarrow$ 第 2 次复评封顶 85 $\rightarrow$ 阶段结果切换；<br>  6. 作废最近一次评审 $\rightarrow$ 结果恢复 $\rightarrow$ 重新发起（次数不增加）；<br>  7. 账号禁用/重置密码即时踢出与 `SameSite=Lax` + `Origin` 防伪校验。 |
+| **W3.1 全链路 E2E 回归与安全隔离测试** | `tests/e2e` | • 编写自动化 E2E 回归套件，覆盖 7 大核心剧本：<br>  1. 同一人既是项目成员又是其他项目专家的权限边界；<br>  2. 行业回避：手动分配、系统推荐、更换专家均无法选到同行业专家（`422 EXPERT_AVOIDANCE_CONFLICT`）；<br>  3. 打分期间访问结果/导出接口被拦截（`403 SCORING_IN_PROGRESS`），操作日志中不出现分数；<br>  4. 多专家提交 $\rightarrow$ 退回一人修改重提交 $\rightarrow$ 出分计算；<br>  5. 第 1 次不合格 $\rightarrow$ 第 2 次复评封顶 85 $\rightarrow$ 进入下一节点；第 3 次仍不合格 $\rightarrow$ 节点终止、项目中止，再发起返回 `409 MAX_ROUNDS_REACHED`；跳过节点、前一节点未完成、非业务管理员提交评审均被拦截（`409 NODE_NOT_READY` / `403`）；<br>  6. 撤回最近一次评审结果 $\rightarrow$ 结果恢复、项目当前节点回退或中止恢复 $\rightarrow$ 重新发起（次数不增加）；下一节点已提交评审后撤回被拦截；<br>  7. 账号禁用/重置密码即时踢出与 `SameSite=Lax` + `Origin` 防伪校验。 |
 | **W3.2 健康自检探针与孤儿附件 GC 联调** | `apps/api` / `apps/worker` / `apps/web` | • 完成 `GET /api/v1/admin/health` 与系统管理员健康自检面板（DB 延迟、磁盘水位预警、备份客户端版本对齐状态、队列积压、模型端点健康度）。<br>• 验证每日凌晨孤儿附件（`round_id IS NULL` 超 $7$ 天）安全 GC 清理逻辑。 |
 | **W3.3 纯内网离线交付包与操作手册** | `docs/ops` | • 导出纯内网离线 Docker 镜像归档包（`docker save`）、生产版 `docker-compose.yml` 与 `.env.example`（含 `APP_MASTER_KEY` 生成指引）。<br>• 交付《内网部署与灾备恢复手册》《业务管理员操作指南（评审标准与评审管理）》《评审专家打分指引》。 |
 | **W3.4 预发 UAT 验收与正式上线割接** | 生产/预发环境 | • 导入真实组织架构与初始化评审表模板，组织 PMO 与业务代表完成 UAT 演练与问题清零。<br>• 执行 V1 正式环境部署与首次全量自动备份验证。 |

@@ -2,7 +2,7 @@
 
 > **文档编号**：DOC-03-API
 >
-> **文档版本**：v3.0（评审业务规则简化版）
+> **文档版本**：v3.2（项目流程可配置、撤回评审结果、提交评审由业务管理员负责）
 >
 > **目标受众**：前端开发工程师、后端开发工程师、测试与联调工程师
 >
@@ -53,7 +53,9 @@
 | `403` | `FORBIDDEN_ROLE` | 调用者缺少所需的全局平台角色或业务上下文授权 |
 | `403` | `SCORING_IN_PROGRESS` | 评审仍在打分中（`SCORING`），不能查看结果或导出 |
 | `404` | `NOT_FOUND` | 目标业务对象不存在或当前调用者无权感知其存在 |
-| `409` | `INVALID_STATE_TRANSITION` | 违反状态规则（如对已出分评审提交评分、阶段已合格仍发起评审、已有打分中的评审又发起新评审、重复发布评审标准） |
+| `409` | `INVALID_STATE_TRANSITION` | 违反状态规则（如对已出分评审提交评分、重复发布评审标准） |
+| `409` | `NODE_NOT_READY` | 节点不是当前节点、尚未提交评审、前一个节点还没完成，或节点类型不符（对不需评审的节点发起评审 / 对需评审的节点确认完成） |
+| `409` | `MAX_ROUNDS_REACHED` | 本节点已评审 3 次，不能再发起评审 |
 | `409` | `NOT_ALL_SUBMITTED` | 出分时仍有专家未提交 |
 | `409` | `VERSION_CONFLICT` | 保存草稿类资源时版本号不一致（他人已修改），需刷新后重试 |
 | `422` | `EXPERT_AVOIDANCE_CONFLICT` | 分配或更换的专家与项目同行业、不在专家库或已停用 |
@@ -159,7 +161,7 @@ export interface SubmissionScoresDTO {
 | `POST` | `/admin/users/{userId}/reset-password` | `SYS_ADMIN` | `{ newPassword: string }` | 重置目标用户凭证并强制下次登录改密，吊销旧会话并生成 `AuditRecord`。 |
 | `GET` | `/admin/configs` | `SYS_ADMIN` | 无 | 返回平台运行参数集合（如单文件大小上限、允许上传格式白名单）。 |
 | `PUT` | `/admin/configs/{configKey}` | `SYS_ADMIN` | `{ value: unknown }` | 热更新平台配置参数并刷新缓存，生成 `AuditRecord`。 |
-| `GET` | `/dicts/{dictType}` | 已登录 | Path: `DEPT` \| `INDUSTRY` \| `STAGE` \| `CATEGORY_TAG` \| `PROJECT_TYPE` | 返回启用状态的业务字典选项列表 `Array<{ code, label, sortOrder, extra }>`。 |
+| `GET` | `/dicts/{dictType}` | 已登录 | Path: `DEPT` \| `INDUSTRY` \| `CATEGORY_TAG` \| `PROJECT_TYPE`（项目节点在项目流程配置中维护，不在字典中） | 返回启用状态的业务字典选项列表 `Array<{ code, label, sortOrder, extra }>`。 |
 | `POST` | `/admin/dicts` | `SYS_ADMIN` | `{ dictType, dictCode, dictLabel, sortOrder, extra?, isActive? }` | 创建或更新标准化业务字典条目。 |
 | `GET` | `/admin/audit-logs` | `SYS_ADMIN` 或 `BIZ_ADMIN` | Query: `?action=&targetType=&targetId=&actorId=&page=&pageSize=` | 分页查询不可篡改 `AuditRecord` 列表（含操作人、原因及变更前后数据）。`SYS_ADMIN` 查询结果中评审相关记录的分数字段一律屏蔽。 |
 | `GET` | `/admin/health` | `SYS_ADMIN` | 无 | 返回内网自检探针摘要 `{ dbStatus, dbLatencyMs, backupClientAligned, diskFreePct, pendingJobs, failedJobs, lastBackupAt, modelEndpoints[] }`。 |
@@ -188,16 +190,24 @@ export interface SubmissionScoresDTO {
 | `POST` | `/skills/{skillId}/copilot/import` | `BIZ_ADMIN` | `multipart/form-data` (`file`: `.xlsx` / `.docx`) | 确定性提取旧表文本并派发异步冷启动导入作业，立即返回 `202 ACCEPTED` `{ jobId }` 避免长耗时超时。 |
 | `POST` | `/skills/{skillId}/copilot/chat` | `BIZ_ADMIN` | `{ message: string, historyMessages?: ChatMessageDTO[], currentSchemaJson, currentSopMarkdown }` | **SSE 流式推送接口**：`historyMessages` 由前端传入最近 $6$ 轮对话上下文；Harness 执行标准 Tool Calling 与校验自愈，通过 SSE 推送阶段状态、变更后的草稿快照及 `traceId`。 |
 
-### 3.5 模块五：研发项目与阶段评审任务（`/api/v1/projects` & `/api/v1/tasks`）
+### 3.5 模块五：研发项目与项目节点（`/api/v1/projects` & `/api/v1/tasks`）
 
-| 方法 | 资源路径 | 权限守卫 | 请求参数 / 请求体 DTO | 响应 `data` DTO 与领域动作映射 |
+项目节点由**项目流程配置**（`StageDefinition`）决定，默认为 `INITIATION`（立项）→ `DESIGN`（设计）→ `DEVELOPMENT`（研发）→ `ACCEPTANCE_TEST`（验收测试）→ `PRE_ACCEPTANCE`（初验）→ `FINAL_ACCEPTANCE`（终验）；`stageCode` 为字符串，不是固定枚举。节点状态 `NodeStatus`：`NOT_STARTED` / `IN_PROGRESS` / `READY` / `IN_REVIEW` / `FAILED` / `PASSED` / `TERMINATED`。
+
+| 方法 | 资源路径 | 权限守卫 | 请求参数 / 请求体 DTO | 响应 `data` DTO 与业务动作 |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/projects` | 已登录 | Query: `?deptCode=&stage=&keyword=&page=&pageSize=` | 按项目可见密级与成员归属过滤，分页返回研发项目列表。 |
-| `POST` | `/projects` | `BIZ_ADMIN` 或项目建项权限 | `{ projectCode, name, description?, deptCode, industryCode, ownerId, visibilityScope, memberIds[] }` | 创建 `Project` 业务对象并建立初始项目成员语义关系。 |
-| `GET` | `/projects/{projectId}` | 项目可见权限 | 无 | 返回项目详情、成员名单及各阶段 `ReviewTask` 概览。 |
-| `PUT` | `/projects/{projectId}/members` | `BIZ_ADMIN` 或项目负责人 | `{ members: Array<{ userId: string, role: "OWNER" \| "MEMBER" }> }` | 同步更新项目成员归属关系。 |
-| `POST` | `/projects/{projectId}/tasks` | `BIZ_ADMIN` | `{ stage: ProjectStage, title: string }` | 为项目指定阶段创建或获取阶段评审（`ReviewTask`），初始结果 `NOT_STARTED`。 |
-| `GET` | `/tasks/{taskId}` | `BIZ_ADMIN` 或项目成员 | 无 | 返回阶段评审详情：所用评审标准、当前结果（`NOT_STARTED` / `IN_REVIEW` / `PASSED` / `FAILED`）、最近一次已出分评审的最终得分，以及历次评审列表（含已作废记录）。 |
+| `GET` | `/stage-definitions` | 已登录 | Query: `?includeInactive=` | 返回项目流程配置 `Array<{ stageCode, name, sortOrder, requiresReview, defaultRubricPackageId?, isActive }>`。 |
+| `PUT` | `/stage-definitions` | `BIZ_ADMIN` | `{ revision: number, stages: Array<{ stageCode, name, sortOrder, requiresReview, defaultRubricPackageId?, isActive }> }` | 触发 **`SaveStageDefinitions`**：整体保存流程（`revision` 不一致返回 `409 VERSION_CONFLICT`）；已被项目使用的 `stageCode` 只能停用不能删除；**只影响之后新建的项目**。 |
+
+| 方法 | 资源路径 | 权限守卫 | 请求参数 / 请求体 DTO | 响应 `data` DTO 与业务动作 |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/projects` | 已登录 | Query: `?deptCode=&industryCode=&currentStage=&status=&keyword=&page=&pageSize=` | 按可见范围与成员归属过滤，分页返回项目列表（含当前节点与项目状态）。 |
+| `POST` | `/projects` | `BIZ_ADMIN` | `{ projectCode, name, description?, deptCode, industryCode, ownerId, visibilityScope, memberIds[] }` | 触发 **`CreateProject`**：按当前启用的项目流程生成节点快照（第 1 个节点为 `IN_PROGRESS`，其余 `NOT_STARTED`）。 |
+| `GET` | `/projects/{projectId}` | 项目可见权限 | 无 | 返回项目详情、成员名单、当前节点、项目状态，以及全部节点的概览 `Array<{ taskId, stageCode, stageName, sortOrder, requiresReview, status, usedRounds, maxRounds, latestFinalScore? }>`。 |
+| `PUT` | `/projects/{projectId}/members` | `BIZ_ADMIN` 或项目负责人 | `{ members: Array<{ userId: string, role: "OWNER" \| "MEMBER" }> }` | 同步更新项目成员，写操作日志。 |
+| `GET` | `/tasks/{taskId}` | `BIZ_ADMIN` 或项目成员 | 无 | 返回节点详情：节点状态、已用次数（x / 3）、所用评审标准、最近一次已出分评审的最终得分，以及历次评审列表（含已作废记录）。 |
+| `POST` | `/tasks/{taskId}/submit` | `BIZ_ADMIN` | `{ comment?: string }` | 触发 **`SubmitForReview`**（提交评审）：节点必须需要评审、是当前节点且为 `IN_PROGRESS` / `FAILED`，项目中至少有 1 份材料，否则 `409 NODE_NOT_READY`；节点变为 `READY`。 |
+| `POST` | `/tasks/{taskId}/confirm` | `BIZ_ADMIN` | `{ comment?: string }` | 触发 **`ConfirmNode`**（确认完成）：仅限不需要评审的当前节点（`IN_PROGRESS`）；节点变为 `PASSED` 并推进到下一节点。 |
 
 ### 3.6 模块六：专家库、发起评审、专家打分、出分、结果与纠错（`/api/v1/experts`, `/api/v1/tasks/{taskId}/rounds`, `/api/v1/rounds`）
 
@@ -205,9 +215,9 @@ export interface SubmissionScoresDTO {
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/experts` | `BIZ_ADMIN` | Query: `?industryCode=&keyword=&page=&pageSize=` | 分页查询专家库（含所属行业与当前待评审数）。 |
 | `PUT` | `/experts/{userId}` | `BIZ_ADMIN` | `{ isExpert: boolean }` | 将人员加入或移出专家库，写操作日志。移出不影响其已分配的评审。 |
-| `GET` | `/tasks/{taskId}/expert-candidates` | `BIZ_ADMIN` | Query: `?keyword=&page=&pageSize=` | 返回本阶段评审的**候选专家**（专家库中、`ACTIVE`、行业 ≠ 项目行业），供手动分配；同行业人员不出现在结果中。 |
+| `GET` | `/tasks/{taskId}/expert-candidates` | `BIZ_ADMIN` | Query: `?keyword=&page=&pageSize=` | 返回本节点评审的**候选专家**（专家库中、`ACTIVE`、行业 ≠ 项目行业），供手动分配；同行业人员不出现在结果中。 |
 | `POST` | `/tasks/{taskId}/expert-suggestions` | `BIZ_ADMIN` | `{ count: number, excludeUserIds?: string[] }` | 触发 **`SuggestExperts`**（只读）：按“当前待评审数少者优先、相同则随机”返回推荐名单 `{ experts: Array<{ userId, displayName, industryCode, pendingCount }> }`；**不保存任何状态**，需管理员确认后随发起评审提交。 |
-| `POST` | `/tasks/{taskId}/rounds` | `BIZ_ADMIN` | `{ rubricPackageId?: string, expertUserIds: string[], assignMode: "MANUAL" \| "SUGGESTED", artifactIds: string[] }` | 触发 **`StartRound`**：第 1 次必须传 `rubricPackageId`（已发布），之后沿用、传入不同值返回 `409`；校验本阶段无打分中评审且结果不是 `PASSED`；校验专家均为候选专家（否则 `422 EXPERT_AVOIDANCE_CONFLICT`）；计算次数与本次最高分；返回 `{ roundId, roundNo, scoreCap }`。 |
+| `POST` | `/tasks/{taskId}/rounds` | `BIZ_ADMIN` | `{ rubricPackageId?: string, expertUserIds: string[], assignMode: "MANUAL" \| "SUGGESTED", artifactIds: string[] }` | 触发 **`StartRound`**：节点必须为 `READY`（否则 `409 NODE_NOT_READY`），已用次数 < 3（否则 `409 MAX_ROUNDS_REACHED`）；第 1 次传 `rubricPackageId`（已发布；不传则用节点定义中的默认评审标准），之后沿用、传入不同值返回 `409`；校验专家均为候选专家（否则 `422 EXPERT_AVOIDANCE_CONFLICT`）；计算次数与本次最高分；返回 `{ roundId, roundNo, scoreCap }`。 |
 | `GET` | `/rounds/{roundId}` | `BIZ_ADMIN` / 本次专家 / 项目成员 | 无 | 返回次数、状态、本次最高分、评审标准摘要与材料清单；**打分中隐藏一切分数与意见**。 |
 | `GET` | `/rounds/{roundId}/submissions/me` | 本次专家 | 无 | 返回本人评分（首次打开自动创建草稿）、评审标准结构与评分说明；如曾被退回，附最近一次退回原因。 |
 | `PUT` | `/rounds/{roundId}/submissions/me/draft` | 本次专家 | `{ scores: SubmissionScoresDTO, overallComment: string }` | 仅 `SCORING` 且本人评分为 `DRAFT` 时可保存；只校验分值范围与步长，不校验必填。 |
@@ -215,10 +225,10 @@ export interface SubmissionScoresDTO {
 | `GET` | `/rounds/{roundId}/progress` | `BIZ_ADMIN` | 无 | 返回每位专家的状态（`NOT_STARTED` / `DRAFT` / `SUBMITTED`）、退回次数、是否已被更换；**不返回分数**。 |
 | `POST` | `/rounds/{roundId}/submissions/{submissionId}/return` | `BIZ_ADMIN` | `{ reason: string }`（必填） | 触发 **`ReturnSubmission`**（退回修改）：仅 `SCORING` 期间、目标为 `SUBMITTED` 时有效。 |
 | `POST` | `/rounds/{roundId}/experts/{userId}/replace` | `BIZ_ADMIN` | `{ newUserId: string, reason: string }` | 触发 **`ReplaceExpert`**：被更换专家必须尚未提交，新专家必须是候选专家且不在本次名单中。 |
-| `POST` | `/rounds/{roundId}/complete` | `BIZ_ADMIN` | `{ summaryComment?: string }` | 触发 **`CompleteRound`**（出分）：未全部提交返回 `409 NOT_ALL_SUBMITTED`；返回 `{ avgScore, finalScore, scoreCap, capped, passScore, passed }`。 |
+| `POST` | `/rounds/{roundId}/complete` | `BIZ_ADMIN` | `{ summaryComment?: string }` | 触发 **`CompleteRound`**（出分）：未全部提交返回 `409 NOT_ALL_SUBMITTED`；返回 `{ avgScore, finalScore, scoreCap, capped, passScore, passed, nodeStatus, projectCurrentStage }`。 |
 | `GET` | `/rounds/{roundId}/result` | `BIZ_ADMIN` 或项目成员（仅出分后） | 无 | **打分中返回 `403 SCORING_IN_PROGRESS`**；出分后返回专家 × 评分项得分对比表、各评分项平均分、平均分、最终得分（含是否封顶）、合格与否及全部专家意见。 |
 | `GET` | `/rounds/{roundId}/export` | `BIZ_ADMIN` 或项目成员（仅出分后） | 无 | **打分中返回 `403 SCORING_IN_PROGRESS`**；出分后返回结果 `.xlsx` 文件流。 |
-| `POST` | `/rounds/{roundId}/void` | `BIZ_ADMIN` | `{ reason: string }`（必填） | 触发 **`VoidRound`**（作废评审）：仅对本阶段最近一次已出分的评审有效；阶段结果恢复为上一次已出分评审（没有则为 `NOT_STARTED`）。 |
+| `POST` | `/rounds/{roundId}/withdraw` | `BIZ_ADMIN` | `{ reason: string }`（必填） | 触发 **`VoidRound`**（撤回评审结果）：仅对本节点最近一次已出分的评审有效；本次评审作废、不计次数；若为合格评审，下一节点已提交评审或已确认完成后不能撤回；节点结果恢复为上一次已出分评审（没有则为 `READY`），项目当前节点相应回退；第 3 次不合格导致的项目中止随之恢复。 |
 
 ### 3.7 模块七：静态附件管理、异步作业状态与站内待办（`/api/v1/artifacts`, `/api/v1/jobs`, `/api/v1/notifications`）
 

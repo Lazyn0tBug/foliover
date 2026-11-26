@@ -1,6 +1,6 @@
 # foliover
 
-> **项目定位**：面向企业纯内网私有化部署的研发项目全生命周期治理与评审平台，覆盖**关键节点评审**（立项、系统设计、初验、终验）、**日常研发管控**（月报防注水交叉核查）与**组织级能力成果治理**（全要素台账、血缘图谱与防重复建设查重）。
+> **项目定位**：面向企业纯内网私有化部署的研发项目全生命周期治理与评审平台，覆盖**项目节点评审**（立项、设计、研发、验收测试、初验、终验）、**日常研发管控**（月报防注水交叉核查）与**组织级能力成果治理**（全要素台账、血缘图谱与防重复建设查重）。
 >
 > **工程基线**：V1 阶段坚持**零 Python、零 Redis、零 DuckDB、零 LibreOffice、零外部 SSO** 的极致低运维基线——仅需 **Bun 全栈进程 + PostgreSQL 16/17 + 本地磁盘/MinIO** 即可在物理断网内网稳健运行；企业内部大模型统一通过标准 OpenAI 兼容协议（`base_url` + `api_key`）由内建**模型管理组件**接入并受 **Agent Harness** 护栏管控。
 
@@ -23,7 +23,7 @@
 
 | 演进阶段 | 核心业务目标 | AI / 模型能力边界 | 基础设施增量 |
 | :--- | :--- | :--- | :--- |
-| **V1（当前首期）**<br>人工评审闭环 + 基础支撑 + 评审标准 AI 助手 | • 立项、系统设计、初验、终验四类评审（材料项目级上传、发起评审时选定、下载查看）。<br>• 专家独立打分 → 取平均 → 与合格线（默认 85）比较，自动判定合格 / 不合格；可多次评审，第 2 次起最终得分最高 85（封顶）。<br>• 按行业回避；专家手动分配或系统推荐后由业务管理员确认。<br>• 纠错：出分前退回专家修改、更换专家；出分后作废评审，全部留痕。<br>• 评审标准可视化配置 + 上传旧表 / 对话辅助修改。<br>• 用户导入、双层权限、双轨日志、模型管理组件、字典配置、站内待办与自动双备份。 | **仅启用 `RUBRIC_COPILOT`**：管理员在模型管理组件配置内部 `CHAT` 端点，基于标准 Tool Calling 辅助冷启动导入旧表与润色 `sopMarkdown`；**AI 绝不参与项目打分与判定**。 | **零新增中间件**：仅需 `Bun`（API + Worker）+ `PostgreSQL 17` + 本地磁盘/MinIO。 |
+| **V1（当前首期）**<br>人工评审闭环 + 基础支撑 + 评审标准 AI 助手 | • 项目按节点顺序推进，默认 6 个节点：立项 → 设计 → 研发 → 验收测试 → 初验 → 终验；业务管理员可配置项目流程（增加节点、排序、设置是否需要评审）；节点完成并由业务管理员提交评审后才能评审，合格后进入下一节点（材料项目级上传、发起评审时选定、下载查看）。<br>• 专家独立打分 → 取平均 → 与合格线（默认 85）比较，自动判定合格 / 不合格；每个节点最多评审 3 次，第 2、3 次最终得分最高 85（封顶），3 次均不合格则项目中止推进。<br>• 按行业回避；专家手动分配或系统推荐后由业务管理员确认。<br>• 纠错：出分前退回专家修改、更换专家；出分后撤回评审结果（本次作废、不计次数，可重新发起，也用于恢复已中止的项目），全部留痕。<br>• 评审标准可视化配置 + 上传旧表 / 对话辅助修改。<br>• 用户导入、双层权限、双轨日志、模型管理组件、字典配置、站内待办与自动双备份。 | **仅启用 `RUBRIC_COPILOT`**：管理员在模型管理组件配置内部 `CHAT` 端点，基于标准 Tool Calling 辅助冷启动导入旧表与润色 `sopMarkdown`；**AI 绝不参与项目打分与判定**。 | **零新增中间件**：仅需 `Bun`（API + Worker）+ `PostgreSQL 17` + 本地磁盘/MinIO。 |
 | **V2（AI 增强）**<br>多模态辅助预审 | • 按需启用 Word/PPT 离线转 PDF（含 Noto CJK 字体与离线 `pdf.js` 防泄密水印预览），接入多模态文档解析提取文本、表格与架构图。<br>• AI 输出带原文页码依据的参考分，供专家参考，不计入成绩。<br>• AI 辅助起草评审意见汇总，由业务管理员确认。 | **受控辅助预审**：新增 `VISION` 视觉模型端点；激活 Harness 页码真实性校验器、HITL 专家改分采集与黄金样本回归门禁。 | 按需挂载离线 `LibreOffice` 与 `MinerU/Docling` 解析 Sidecar 容器。 |
 | **V3（研发生态）**<br>日常研发管控与能力成果治理 | • 日常研发内容与月报自动检查评分（通过只读 MCP 对接 Git/工单系统防注水）。<br>• 基于轻量本体递进构建：① 能力全要素台账（生产方、归属方、交付形态、技术路线、依赖要求）$\rightarrow$ ② 血缘图谱 $\rightarrow$ ③ 权限感知混合检索与两阶段判重。 | **多源核查 + 资产抽取 + 语义判重**：新增 `EMBEDDING` 向量模型端点；受 `domain_ontology.yaml` 与 `visibility_scope` 双重约束。 | 开启 PG `pgvector` 扩展并执行 V3 能力表增量迁移；挂载内网只读 MCP Server。 |
 
@@ -57,7 +57,7 @@
 | **DOC-01** | [`01_prd.md`](docs/01_prd.md)<br>业务需求与规则规格书 | **业务需求层**<br>(What & Why) | 建设背景、三期范围、术语表、7 条评审基本规则、角色与权限、业务流程与状态、V1 工作台需求及待确认事项。 | 纯业务语言，零技术栈、API 或数据库实现细节。 |
 | **DOC-02** | [`02_arch.md`](docs/02_arch.md)<br>系统架构与业务模型设计 | **架构与领域层**<br>(Architecture & Domain) | 四层依赖倒置架构、业务术语与代码标识对照、贯穿 V1 $\rightarrow$ V3 的统一业务模型（对象、关系、状态、业务动作、业务事件）、8 大内建支撑工程规范与内网部署拓扑。 | 核心业务层零外部依赖，**不包含任何物理表名或 SQL 语句**。 |
 | **DOC-03** | [`03_api.md`](docs/03_api.md)<br>接口契约规格书 | **边界接入层**<br>(Interface Contract) | `/api/v1` REST/SSE 协议规范、Cookie + `Origin` 防伪约定、错误码字典、`@foliover/rubric-core` 共享 DTO 契约及 7 大模块全量接口清单。 | 严格以领域动作和 DTO 描述边界行为，**零持久化存储细节**。 |
-| **DOC-04** | [`04_db.md`](docs/04_db.md)<br>数据持久化设计 | **基础设施存储层**<br>(Persistence & Storage) | 业务对象到 PostgreSQL 16/17 的映射、全库 4 大数据域（25 张表，V1 建 23 张）DDL 与索引、`JSONB` 结构契约、业务动作事务边界、免 DuckDB 明细分析查询及存储布局。 | 专注物理落库、事务锁与存储布局，不涉及前端或 Prompt 逻辑。 |
+| **DOC-04** | [`04_db.md`](docs/04_db.md)<br>数据持久化设计 | **基础设施存储层**<br>(Persistence & Storage) | 业务对象到 PostgreSQL 16/17 的映射、全库 4 大数据域（26 张表，V1 建 24 张）DDL 与索引、`JSONB` 结构契约、业务动作事务边界、免 DuckDB 明细分析查询及存储布局。 | 专注物理落库、事务锁与存储布局，不涉及前端或 Prompt 逻辑。 |
 | **DOC-05** | [`05_ai_harness.md`](docs/05_ai_harness.md)<br>智能体工程设计 | **智能编排层**<br>(AI & Harness) | 内部模型动态路由层、`SkillPackage` 双层资产规范、`@foliover/agent-harness` 五大工程支柱，以及 V1 评审标准 AI 助手、V2 辅助预审与意见汇总、V3 月报核查与能力治理智能体设计。 | 严格受限于 `READ_ONLY` 与 `DRAFT_WRITE` 工具权限，不涉及建表 DDL。 |
 | **DOC-06** | [`06_impl_plan.md`](docs/06_impl_plan.md)<br>研发实施与排期规划 | **工程实施层**<br>(Delivery Plan) | V1 6 周四里程碑（M0 $\sim$ M3）拆解、三轨并行研发路径、自动化质量门禁以及 V2/V3 平滑演进检查清单。 | 指导代码仓库初始化、任务排期与交付验收。 |
 
@@ -95,7 +95,7 @@ foliover/
 │   ├── domain/                             # [DOC-02] 核心业务层（纯 TypeScript，零外部框架依赖）
 │   │   └── src/
 │   │       ├── objects/                    # Project, ReviewTask, ReviewRound, ExpertAssignment, ReviewSubmission, SkillPackage, Capability
-│   │       ├── actions/                    # StartRound, SuggestExperts, SubmitScore, ReturnSubmission, ReplaceExpert, CompleteRound, VoidRound
+│   │       ├── actions/                    # SaveStageDefinitions, CreateProject, SubmitForReview, ConfirmNode, StartRound, SuggestExperts, SubmitScore, ReturnSubmission, ReplaceExpert, CompleteRound, VoidRound
 │   │       └── ports/                      # Repository / ModelRouter / Storage / AuditLogger 抽象端口契约
 │   ├── rubric-core/                        # [DOC-02 / DOC-03] 前后端单一共享契约包
 │   │   └── src/

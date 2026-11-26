@@ -2,7 +2,7 @@
 
 > **文档编号**：DOC-02-ARCH
 >
-> **文档版本**：v3.0（评审业务规则简化版）
+> **文档版本**：v3.2（项目流程可配置、撤回评审结果、提交评审由业务管理员负责）
 >
 > **关联文档**：总览导航 `README.md` $\cdot$ 业务需求 `DOC-01-PRD` $\cdot$ 接口契约 `DOC-03-API` $\cdot$ 数据持久化 `DOC-04-DB` $\cdot$ 智能体工程 `DOC-05-AI-HARNESS` $\cdot$ 实施排期 `DOC-06-IMPL-PLAN`
 >
@@ -85,15 +85,19 @@ foliover/
 | 业务术语（PRD） | 代码标识 | 说明 |
 | :--- | :--- | :--- |
 | 评审标准 | `SkillPackage`（`packageType = SCORING_RUBRIC`） | 版本化规则包，V3 还承载核查规则（`AUDIT_POLICY`） |
-| 阶段评审 | `ReviewTask` | 项目某阶段的评审主线，承载阶段结果 |
+| 项目流程（节点定义） | `StageDefinition` | 业务管理员配置的节点模板：名称、顺序、是否需要评审、默认评审标准 |
+| 项目节点 / 节点评审 | `ReviewTask`（`stageCode`） | 项目的一个节点及其评审，创建项目时按流程生成，承载节点状态与结果 |
+| 提交评审 | `SubmitForReview` | 业务管理员确认节点完成，设为待评审 |
+| 确认完成 | `ConfirmNode` | 不需要评审的节点由业务管理员确认完成 |
 | 第 N 次评审 | `ReviewRound`（`roundNo = N`） | 一次具体评审 |
 | 专家分配 | `ExpertAssignment` | 某次评审与某位专家的分配关系 |
 | 专家评分 | `ReviewSubmission` | 一位专家对一次评审的完整评分 |
 | 出分 | `CompleteRound` | 计算平均分、最终得分并判定合格 |
 | 退回修改 | `ReturnSubmission` | 出分前把专家评分退回草稿 |
 | 更换专家 | `ReplaceExpert` | 打分期间更换未提交的专家 |
-| 作废评审 | `VoidRound` | 出分后作废本次评审 |
+| 撤回评审结果 | `VoidRound` | 出分后撤回本次评审结果：本次作废、不计次数 |
 | 合格线 / 复评最高分 | `passScore` / `retryScoreCap` | 在评审标准中设置，默认均为 85 |
+| 评审次数上限 | `MAX_ROUNDS = 3` | 每个节点固定最多 3 次（已撤回的评审不计入） |
 | 行业回避 | `IndustryAvoidance` | 专家行业 ≠ 项目行业 |
 
 > **命名约定**：所有状态与枚举值在领域层、API 与数据库中统一使用 `UPPER_SNAKE_CASE`（如 `SCORING`、`SYS_ADMIN`）；JSON 字段统一使用 `camelCase`。
@@ -105,12 +109,13 @@ foliover/
 * **`Session`（登录会话）**：登录后的访问凭证，有有效期，可被即时注销。
 * **`ModelEndpoint`（内部模型服务）**：内网大模型服务的配置：类型（`CHAT` / `VISION` / `EMBEDDING`）、OpenAI 兼容地址、加密保存的密钥、默认参数、最近连通状态。
 * **`AgentRoute`（模型用途绑定）**：把某个 AI 用途（如评审标准助手）绑定到主用与备用 `ModelEndpoint`。
-* **`AuditRecord`（操作日志）**：记录关键操作（发起评审、退回、更换专家、出分、作废、发布标准、模型与人员变更等），包含操作人（系统任务为空）、原因、操作前后数据，不可修改或删除。
+* **`AuditRecord`（操作日志）**：记录关键操作（配置流程、提交评审、确认完成、发起评审、退回、更换专家、出分、撤回评审结果、发布标准、模型与人员变更等），包含操作人（系统任务为空）、原因、操作前后数据，不可修改或删除。
 
 #### B. 项目评审（V1 核心）
+* **`StageDefinition`（项目流程中的节点定义）**：属性：节点编码、名称、顺序、是否需要评审 `requiresReview`、默认评审标准、是否启用。默认预置立项、设计、研发、验收测试、初验、终验 6 个节点，均需要评审；业务管理员可随时新增、排序、停用。**修改只影响之后新建的项目。**
 * **`SkillPackage`（评审标准）**：版本化评分表。结构部分（`schemaJson`）定义维度、评分项、满分、低分必填理由比例、统计分类、**合格线 `passScore`** 与**复评最高分 `retryScoreCap`**；说明部分（`sopMarkdown`）定义每个评分项的评分说明与示例。发布后不可修改。
-* **`Project`（项目）**：属性：所属部门、**所属行业**、负责人、成员、可见范围（`PUBLIC_INTERNAL` / `DEPT_ONLY` / `RESTRICTED`）。
-* **`ReviewTask`（阶段评审）**：项目某阶段（`INITIATION` / `SYSTEM_DESIGN` / `PRE_ACCEPTANCE` / `FINAL_ACCEPTANCE`）的评审主线。**发起第 1 次评审时锁定所用评审标准**，后续各次沿用；记录**当前结果**（指向最近一次已出分的评审）。
+* **`Project`（项目）**：属性：所属部门、**所属行业**、负责人、成员、可见范围（`PUBLIC_INTERNAL` / `DEPT_ONLY` / `RESTRICTED`）、**当前节点**（指向本项目某个 `ReviewTask`）、项目状态（`IN_PROGRESS` 进行中 / `COMPLETED` 已完成 / `SUSPENDED` 已中止）。
+* **`ReviewTask`（项目节点 / 节点评审）**：项目的一个节点。**创建项目时按当时启用的 `StageDefinition` 一次性生成**，并保存节点编码、名称、顺序、是否需要评审的快照（之后修改流程不影响已有项目）。默认编码为 `INITIATION`（立项）→ `DESIGN`（设计）→ `DEVELOPMENT`（研发）→ `ACCEPTANCE_TEST`（验收测试）→ `PRE_ACCEPTANCE`（初验）→ `FINAL_ACCEPTANCE`（终验）。记录节点状态、已用评审次数；**发起第 1 次评审时锁定所用评审标准**，后续各次沿用；当前结果指向最近一次已出分的评审。
 * **`ReviewRound`（第 N 次评审）**：一次具体评审。创建时确定：次数 `roundNo`、本次最高分 `scoreCap`（第 1 次 = 满分 100，第 2 次起 = `retryScoreCap`）、评审材料、专家名单。出分后保存平均分、最终得分与是否合格。
 * **`ExpertAssignment`（专家分配）**：某次评审与某位专家的关系；记录分配方式（`MANUAL` / `SUGGESTED`）、是否被更换。
 * **`Artifact`（评审材料）**：项目成员上传的静态文件，发起评审时选定，打分期间不可变更。
@@ -128,7 +133,10 @@ foliover/
   AgentRoute ──[ROUTES_TO]──▶ ModelEndpoint
 
 [项目评审]
-  Project ──[HAS_TASK]──▶ ReviewTask ──[USES_STANDARD]──▶ SkillPackage   (第 1 次发起时锁定)
+  StageDefinition ──[DEFAULT_STANDARD]──▶ SkillPackage
+  Project ──[HAS_NODE]──▶ ReviewTask × N（按顺序，创建时由 StageDefinition 快照生成）
+  ReviewTask ──[USES_STANDARD]──▶ SkillPackage   (第 1 次发起时锁定)
+  Project ──[CURRENT_NODE]──▶ ReviewTask
                               ├──[CURRENT_RESULT]──▶ ReviewRound        (最近一次已出分)
                               └──[HAS_ROUND]───────▶ ReviewRound        (第 1、2、3… 次)
                                                         ├──[USES_MATERIAL]──▶ Artifact
@@ -145,7 +153,7 @@ foliover/
 ### 2.3 状态
 
 #### 1. `SkillPackage`（评审标准）
-`DRAFT`（草稿，可修改） → `PUBLISHED`（已发布，永久不可修改） → `ARCHIVED`（已停用，不能用于新的阶段评审，历史可读）。
+`DRAFT`（草稿，可修改） → `PUBLISHED`（已发布，永久不可修改） → `ARCHIVED`（已停用，不能用于新的节点评审，历史可读）。
 
 #### 2. `ReviewRound`（第 N 次评审）
 
@@ -161,18 +169,37 @@ foliover/
    ┌──────────────────┐
    │ COMPLETED 已出分  │
    └────────┬─────────┘
-            │ [作废 VoidRound]（必须填写原因）
+            │ [撤回评审结果 VoidRound]（必须填写原因）
             ▼
    ┌──────────────────┐
-   │  VOIDED 已作废    │  终态：保留记录，不计次数、不计结果
+   │  VOIDED 已撤回    │  终态：本次作废，保留记录，不计次数、不计结果
    └──────────────────┘
 ```
 
 #### 3. `ReviewSubmission`（专家评分）
 `DRAFT`（草稿，仅本人可见） ⇄ `SUBMITTED`（已提交）。评审处于 `SCORING` 时，业务管理员可执行**退回修改**，把 `SUBMITTED` 退回 `DRAFT`。
 
-#### 4. `ReviewTask`（阶段评审结果）
-`NOT_STARTED`（未评审） → `IN_REVIEW`（存在打分中的评审） → `PASSED`（合格） / `FAILED`（不合格）。结果始终由**最近一次 `COMPLETED` 的评审**决定；`FAILED` 时可发起下一次评审。
+#### 4. `ReviewTask`（项目节点）
+
+```text
+ NOT_STARTED 未开始 ──(前一节点完成)──▶ IN_PROGRESS 进行中 ──[SubmitForReview]──▶ READY 待评审
+                                             │
+                                             └──[ConfirmNode]（不需要评审的节点）──▶ PASSED 已完成
+                                                                                    │ [StartRound]
+                                                                                    ▼
+                    ┌──[SubmitForReview]── FAILED 不合格 ◀──(不合格且次数 < 3)── IN_REVIEW 评审中
+                    ▼                                                               │
+                  READY                     TERMINATED 终止 ◀──(不合格且次数 = 3)───┤
+                                                                                    │ (合格)
+                                                                                    ▼
+                                                     PASSED 合格 ──▶ 下一节点变为 IN_PROGRESS
+```
+
+* 结果始终由**最近一次 `COMPLETED` 的评审**决定；已用次数 = 本节点 `COMPLETED` 的评审数（`VOIDED` 不计）。
+* `TERMINATED`：该节点不能再发起评审，项目变为 `SUSPENDED`（已中止）；业务管理员**撤回**第 3 次的评审结果后，节点恢复为 `FAILED`、项目恢复 `IN_PROGRESS`，可重新提交并发起评审。
+
+#### 5. `Project`（项目）
+`IN_PROGRESS`（进行中，当前节点指向某个节点） → `COMPLETED`（最后一个节点完成）；某节点 `TERMINATED` 时变为 `SUSPENDED`（已中止），撤回评审结果后恢复 `IN_PROGRESS`。
 
 ### 2.4 业务动作与规则校验
 
@@ -181,23 +208,29 @@ foliover/
 | 业务动作 | 执行前必须满足 | 执行结果 |
 | :--- | :--- | :--- |
 | **`PublishSkillPackage`**<br>（发布评审标准） | 1. 处于 `DRAFT`；<br>2. 各维度满分之和 = 100，各维度内评分项满分之和 = 维度满分，评分项标识全表唯一；<br>3. `0 < passScore ≤ 100`，`0 < retryScoreCap ≤ 100`。 | 变为 `PUBLISHED`，锁定版本号；写操作日志。 |
-| **`SuggestExperts`**<br>（推荐专家，只读） | 1. 阶段评审存在；<br>2. 需要人数 $\ge 1$。 | 从**候选专家**（`isExpert`、`ACTIVE`、行业 ≠ 项目行业）中按“当前待评审数少者优先、相同则随机”推荐名单；**不改变任何状态**，由管理员确认后随 `StartRound` 提交。 |
-| **`StartRound`**<br>（发起第 N 次评审） | 1. 阶段评审当前**没有**处于 `SCORING` 的评审，且结果不是 `PASSED`；<br>2. 第 1 次评审需指定一个 `PUBLISHED` 的评审标准，之后沿用；<br>3. 专家至少 $1$ 人，全部为候选专家（满足行业回避）；<br>4. 所选材料都属于本项目。 | 次数 $N$ = 本阶段未作废评审数 $+1$；`scoreCap` = $N=1$ 时 100，否则 `retryScoreCap`；创建 `SCORING` 评审，建立专家分配与材料关系；阶段结果置为 `IN_REVIEW`；写操作日志并发出 `RoundStarted`。 |
+| **`SaveStageDefinitions`**<br>（配置项目流程） | 1. 调用者为业务管理员；<br>2. 启用的节点至少 1 个，编码唯一、顺序连续；<br>3. 默认评审标准（如有）为 `PUBLISHED`。 | 保存流程配置；写操作日志。**不修改任何已有项目的节点。** |
+| **`CreateProject`**<br>（创建项目） | 1. 项目编号唯一；<br>2. 所属部门、所属行业、负责人有效；<br>3. 当前流程至少有 1 个启用节点。 | 创建项目（`IN_PROGRESS`），按当前启用的流程一次性生成节点快照：第 1 个节点为 `IN_PROGRESS`（并设为当前节点），其余为 `NOT_STARTED`。 |
+| **`SubmitForReview`**<br>（提交评审） | 1. 调用者为业务管理员；<br>2. 节点需要评审，是项目当前节点，状态为 `IN_PROGRESS` 或 `FAILED`；<br>3. 项目中至少有 1 份评审材料。 | 节点变为 `READY`；发出 `NodeSubmitted`（给业务管理员发“待发起评审”待办）。 |
+| **`ConfirmNode`**<br>（确认完成） | 1. 调用者为业务管理员；<br>2. 节点**不需要评审**，是项目当前节点，状态为 `IN_PROGRESS`。 | 节点变为 `PASSED`（已完成）；推进到下一节点（规则同出分合格）；写操作日志并发出 `NodeConfirmed`。 |
+| **`SuggestExperts`**<br>（推荐专家，只读） | 1. 节点存在；<br>2. 需要人数 $\ge 1$。 | 从**候选专家**（`isExpert`、`ACTIVE`、行业 ≠ 项目行业）中按“当前待评审数少者优先、相同则随机”推荐名单；**不改变任何状态**，由管理员确认后随 `StartRound` 提交。 |
+| **`StartRound`**<br>（发起第 N 次评审） | 1. 节点需要评审，状态为 `READY`（隐含：前面节点均已完成、当前没有打分中的评审）；<br>2. 已用次数 $<$ 3；<br>3. 第 1 次评审需指定一个 `PUBLISHED` 的评审标准（默认取节点定义中的默认评审标准），之后沿用；<br>4. 专家至少 $1$ 人，全部为候选专家（满足行业回避）；<br>5. 所选材料都属于本项目。 | 次数 $N$ = 本节点未作废评审数 $+1$；`scoreCap` = $N=1$ 时 100，否则 `retryScoreCap`；创建 `SCORING` 评审，建立专家分配与材料关系；节点变为 `IN_REVIEW`；写操作日志并发出 `RoundStarted`。 |
 | **`SubmitScore`**<br>（专家提交评分） | 1. 评审处于 `SCORING`；<br>2. 调用者是本次评审的有效专家，且本人评分为 `DRAFT`；<br>3. 通过评审标准校验（分值范围、步长、低分必填理由）。 | 计算该专家总分 $S_i$，评分变为 `SUBMITTED`；发出 `SubmissionSubmitted`。 |
 | **`ReturnSubmission`**<br>（退回修改） | 1. 评审处于 `SCORING`；<br>2. 目标评分为 `SUBMITTED`；<br>3. 原因非空。 | 评分退回 `DRAFT`，退回次数 $+1$；操作日志记录原因（**不含分数**，见 3.2）；发出 `SubmissionReturned`。 |
 | **`ReplaceExpert`**<br>（更换专家） | 1. 评审处于 `SCORING`；<br>2. 被更换的专家尚未提交；<br>3. 新专家为候选专家且不在本次名单中；<br>4. 原因非空。 | 原分配标记为已更换（其草稿作废），新增分配；写操作日志；发出 `ExpertReplaced`。 |
-| **`CompleteRound`**<br>（出分） | 1. 评审处于 `SCORING`；<br>2. **全部有效专家均已提交**。 | 计算平均分 $\bar S$（四舍五入到 2 位小数）、最终得分 $F = \min(\bar S,\ \text{scoreCap})$、是否合格 $F \ge \text{passScore}$；评审变为 `COMPLETED`；阶段结果指向本次并更新为 `PASSED` / `FAILED`；写操作日志并发出 `RoundCompleted`。 |
-| **`VoidRound`**<br>（作废评审） | 1. 评审处于 `COMPLETED`，且是本阶段**最近一次**已出分的评审；<br>2. 原因非空。 | 评审变为 `VOIDED`；阶段结果恢复为上一次 `COMPLETED` 的评审（没有则为 `NOT_STARTED`）；写操作日志（含作废前结果）并发出 `RoundVoided`。 |
+| **`CompleteRound`**<br>（出分） | 1. 评审处于 `SCORING`；<br>2. **全部有效专家均已提交**。 | 计算平均分 $\bar S$（四舍五入到 2 位小数）、最终得分 $F = \min(\bar S,\ \text{scoreCap})$、是否合格 $F \ge \text{passScore}$；评审变为 `COMPLETED`，节点当前结果指向本次：<br>• **合格**：节点 `PASSED`；下一节点变为 `IN_PROGRESS` 且项目当前节点前移；最后一个节点合格则项目 `COMPLETED`；<br>• **不合格且次数 < 3**：节点 `FAILED`；<br>• **不合格且次数 = 3**：节点 `TERMINATED`，项目 `SUSPENDED`。<br>写操作日志并发出 `RoundCompleted`。 |
+| **`VoidRound`**<br>（撤回评审结果） | 1. 调用者为业务管理员；<br>2. 评审处于 `COMPLETED`，且是本节点**最近一次**已出分的评审；<br>3. 若本次为合格，下一节点必须仍为 `IN_PROGRESS`（下一节点已提交评审或已确认完成后不能撤回）；<br>4. 原因非空。 | 评审变为 `VOIDED`（本次作废）；节点结果恢复为上一次 `COMPLETED` 的评审（`FAILED`），没有则为 `READY`；若原为合格：下一节点恢复 `NOT_STARTED`，项目当前节点退回本节点（已完成的项目恢复为 `IN_PROGRESS`）；若原为第 3 次不合格（节点 `TERMINATED`）：项目由 `SUSPENDED` 恢复为 `IN_PROGRESS`；写操作日志（含作废前结果）并发出 `RoundVoided`。 |
 
 ### 2.5 业务事件
 
 业务动作成功后发出事件，用于站内待办与通知：
+* **`NodeSubmitted`** → 给业务管理员发“待发起评审”待办。
+* **`NodeConfirmed`** → 通知项目负责人与成员“节点已完成，进入下一节点”。
 * **`RoundStarted`** → 给每位专家发“待打分”待办。
 * **`SubmissionSubmitted`** → 更新打分进度；全部提交后给业务管理员发“待出分”待办。
 * **`SubmissionReturned`** → 通知专家“评分被退回，请修改”，附退回原因。
 * **`ExpertReplaced`** → 撤销原专家待办，给新专家发“待打分”待办。
-* **`RoundCompleted`** → 通知项目负责人与成员“评审结果已出”（合格 / 不合格）。
-* **`RoundVoided`** → 通知项目负责人、成员及本次专家“评审已作废”，附原因。
+* **`RoundCompleted`** → 通知项目负责人与成员“评审结果已出”（合格并进入下一节点 / 不合格可再次提交 / 节点终止、项目中止）。
+* **`RoundVoided`** → 通知项目负责人、成员及本次专家“评审结果已撤回，本次评审作废”，附原因。
 
 ---
 
@@ -230,7 +263,7 @@ foliover/
 * **按场景热路由与主备降级**：将智能体场景与具体模型端点解耦，支持配置主用端点与备用端点；主端点发生网络异常或网关错误时自动切换备用端点重试，实现模型升级零代码修改、零服务重启。
 
 ### 3.5 全局热配置与标准化业务字典缓存
-* 系统运行参数（如单文件大小上限、允许上传格式白名单）与业务字典（部门、评审阶段、跨版本统计归口标签）在进程内存中维护带短周期过期时间（TTL）的轻量缓存；系统管理员修改保存时主动失效本地缓存并留存审计记录。
+* 系统运行参数（如单文件大小上限、允许上传格式白名单）与业务字典（部门、行业、跨版本统计归口标签）在进程内存中维护带短周期过期时间（TTL）的轻量缓存；系统管理员修改保存时主动失效本地缓存并留存审计记录。
 
 ### 3.6 站内待办与事务性事件分发总线
 * 领域动作提交时在同一事务内记录待分发领域事件；后台 Worker 的事件中继协程近实时消费未处理事件，通过抽象通道接口分发至站内待办通知中心，未来如需对接企业内网邮件或即时通讯工具，仅需挂载新通道适配器。
