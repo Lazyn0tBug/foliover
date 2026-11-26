@@ -1,12 +1,12 @@
-# 智能项目全生命周期管理系统 — 智能体与规则引擎工程设计（AI & Harness）
+# foliover — 智能体与规则引擎工程设计（AI & Harness）
 
 > **文档编号**：DOC-05-AI-HARNESS
 >
-> **文档版本**：v2.0（分层解耦与业务本体对齐重构版）
+> **文档版本**：v3.0（评审业务规则简化版）
 >
 > **目标受众**：AI 工程师、编排层后端开发、PMO / 规则资产管理员
 >
-> **文档定位**：本文档承接 `DOC-01-PRD`、`DOC-02-ARCH-ONTOLOGY` 与 `DOC-03-API`，定义系统中**智能编排与规则引擎层**的完整工程规范——包括：**内部模型统一路由层、双层 `SkillPackage` 规则引擎、`packages/agent-harness` 五大确定性工程护栏，以及 V1 至 V3 各业务智能体在统一业务本体约束下的输入、工具、校验与人机协同契约**。本文档不涉及底层物理建表 DDL 或 SQL 存储细节（见 `DOC-04-DB`）。
+> **文档定位**：本文档承接 `DOC-01-PRD`、`DOC-02-ARCH` 与 `DOC-03-API`，定义系统中**智能编排与规则引擎层**的完整工程规范——包括：**内部模型统一路由层、双层 `SkillPackage` 规则引擎、`packages/agent-harness` 五大确定性工程护栏，以及 V1 至 V3 各业务智能体在统一业务本体约束下的输入、工具、校验与人机协同契约**。本文档不涉及底层物理建表 DDL 或 SQL 存储细节（见 `DOC-04-DB`）。
 
 ---
 
@@ -15,9 +15,9 @@
 ### 1.1 核心工程原则
 
 1. **确定性外壳包裹概率性内核**：
-   * 大模型严禁直接变更业务本体对象的正式状态（如发布规则、封板轮次、确认最终评价或能力资产正式入库）；所有智能体执行均收敛于 `packages/agent-harness` 之内，受上下文装配、确定性校验自愈、权限门控与全链路追踪约束。
+   * 大模型严禁直接变更业务本体对象的正式状态（如发布评审标准、出分、作废评审或能力资产正式入库）；所有智能体执行均收敛于 `packages/agent-harness` 之内，受上下文装配、确定性校验自愈、权限门控与全链路追踪约束。
 2. **业务本体语义对齐（Ontology-Grounded Reasoning）**：
-   * 智能体不直接感知底层数据库表结构，而是以 `DOC-02-ARCH-ONTOLOGY` 定义的统一业务对象（`Project`、`ReviewTask`、`ReviewRound`、`ReviewSubmission`、`Artifact`、`SkillPackage`、`Capability`）与语义关系作为输入契约、工具参数与输出目标。
+   * 智能体不直接感知底层数据库表结构，而是以 `DOC-02-ARCH` 定义的统一业务对象（`Project`、`ReviewTask`、`ReviewRound`、`ReviewSubmission`、`Artifact`、`SkillPackage`、`Capability`）与语义关系作为输入契约、工具参数与输出目标。
 3. **协议归一化与热路由**：
    * 无论内网模型网关底层采用何种推理引擎，系统均通过标准 OpenAI 兼容协议（`baseUrl` + `apiKey`）接入，并由模型管理组件按业务场景（`agentType`）动态路由主备模型端点，实现模型升级零代码修改、零服务重启。
 
@@ -45,27 +45,26 @@
 
 | 场景标识 (`agentType`) | 演进阶段 | 要求能力类型 (`capabilityType`) | 关联业务本体对象 | 核心业务职责 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`RUBRIC_COPILOT`** | V1 | `Chat` | `SkillPackage` (`Draft`) | 辅助业务管理员将上传的 Excel/Word 旧表转化为标准评审规则包，并通过多轮对话增量修改维度与口径 |
-| **`VISION_PARSER`** | V2 | `Vision` | `Artifact` | 识别多模态解析器切出的系统架构图、部署拓扑图与流程图，输出组件关系描述与结构缺陷清单 |
-| **`PRE_REVIEW`** | V2 | `Chat` | `ReviewRound` / `ReviewSubmission` (`AiAgent`) | 结合文档文本、表格与架构图描述，对照冻结的 `ScoringRubric` 产出带页码证据锚点的初评建议单 |
-| **`DYNAMIC_EVAL`** | V2 | `Chat` | `ReviewTask` / `EvaluationPolicy` | 读取已封板轮次的折后均分与专家汇总意见，执行版本化评价政策产出结论建议草稿 |
-| **`MONTHLY_AUDIT`** | V3 | `Chat` | `ReviewRound` / `AuditPolicy` | 交叉比对月报文档与只读 MCP 拉取的研发代码/工单记录，识别“有宣称无产出”注水项 |
-| **`CAP_EXTRACT`** | V3 | `Chat` | `Project` / `Artifact` / `Capability` | 从系统设计与终验文档中抽取标准化能力成果全要素卡片草稿及隐式血缘关系边 |
-| **`CAP_EMBEDDING`** | V3 | `Embedding` | `Capability` | 为能力成果摘要与待查重查询生成稠密语义向量，支撑安全前置的混合召回 |
-| **`CAP_DEDUP`** | V3 | `Chat` | `Capability` / `AuditPolicy` | 对混合召回的 Top-K 候选能力执行语义精排判重，输出复用、重叠合并或场景分化治理建议 |
+| **`RUBRIC_COPILOT`** | V1 | `CHAT` | `SkillPackage` (`DRAFT`) | 辅助业务管理员将上传的 Excel/Word 旧表转化为评审标准草稿，并通过多轮对话增量修改维度与口径 |
+| **`VISION_PARSER`** | V2 | `VISION` | `Artifact` | 识别多模态解析器切出的系统架构图、部署拓扑图与流程图，输出组件关系描述与结构缺陷清单 |
+| **`PRE_REVIEW`** | V2 | `CHAT` | `ReviewRound` / `ReviewSubmission` (`AI_AGENT`) | 结合文档文本、表格与架构图描述，对照冻结的 `ScoringRubric` 产出带页码证据锚点的初评建议单 |
+| **`OPINION_SUMMARY`** | V2 | `CHAT` | `ReviewRound`（`COMPLETED`） | 读取已出分评审的得分与全部专家意见，起草评审意见汇总，供业务管理员修改确认 |
+| **`MONTHLY_AUDIT`** | V3 | `CHAT` | `ReviewRound` / `AuditPolicy` | 交叉比对月报文档与只读 MCP 拉取的研发代码/工单记录，识别“有宣称无产出”注水项 |
+| **`CAP_EXTRACT`** | V3 | `CHAT` | `Project` / `Artifact` / `Capability` | 从系统设计与终验文档中抽取标准化能力成果全要素卡片草稿及隐式血缘关系边 |
+| **`CAP_EMBEDDING`** | V3 | `EMBEDDING` | `Capability` | 为能力成果摘要与待查重查询生成稠密语义向量，支撑安全前置的混合召回 |
+| **`CAP_DEDUP`** | V3 | `CHAT` | `Capability` / `AuditPolicy` | 对混合召回的 Top-K 候选能力执行语义精排判重，输出复用、重叠合并或场景分化治理建议 |
 
 ---
 
 ## 2. 统一规则包引擎（`SkillPackage` 双层资产规范）
 
-所有高频变动的业务口径统一资产化为不可变版本的 `SkillPackage`，由**结构契约层（`schemaJson`）**与**语义口径层（`sopMarkdown`）**组成。一经发布（`Published`），禁止原地修改，任何调整必须克隆生成新版本号。
+所有高频变动的业务口径统一资产化为不可变版本的 `SkillPackage`，由**结构契约层（`schemaJson`）**与**语义口径层（`sopMarkdown`）**组成。一经发布（`PUBLISHED`），禁止原地修改，任何调整必须克隆生成新版本号。
 
-### 2.1 三类规则包职责划分
+### 2.1 规则包类型
 
 | 规则包类型 (`packageType`) | 启用阶段 | 结构契约层 (`schemaJson`) 职责 | 语义口径层 (`sopMarkdown`) 职责 |
 | :--- | :--- | :--- | :--- |
-| **`ScoringRubric`** | V1 ~ V3 | 定义评审维度、分项分值、统计归口标签 `categoryTag`、扣分必填理由触发比例及轮次折扣映射。 | 定义每个分项的详细打分档位与反例库（通过 `<!-- item:xxx -->` 注释锚点与结构层双向绑定）。 |
-| **`EvaluationPolicy`** | V2 ~ V3 | 定义允许输出的结论枚举（`PASSED` / `CONDITIONALLY_PASSED` / `REJECTED`）及建议输出结构。 | 定义动态定论规则（如各阶段及格线口径、特定维度低分附加整改条件、跨阶段一致性核查规则）。 |
+| **`ScoringRubric`** | V1 ~ V3 | 定义评审维度、评分项分值、统计分类 `categoryTag`、低分必填理由比例、合格线 `passScore` 与复评最高分 `retryScoreCap`。 | 定义每个分项的详细打分档位与反例库（通过 `<!-- item:xxx -->` 注释锚点与结构层双向绑定）。 |
 | **`AuditPolicy`** | V3 | 定义核查分类枚举（`VERIFIED` / `UNVERIFIED_CLAIM` / `OMITTED_WORK`）或查重三级结论枚举。 | 定义月报防注水比对细则、能力查重重叠判定阈值与并存条件。 |
 
 ### 2.2 `ScoringRubric` 双层规范示例（系统设计评审）
@@ -73,15 +72,13 @@
 1. **结构契约层（`schemaJson`）**：
    ```json
    {
-     "schemaVersion": "3.0",
+     "schemaVersion": "1.0",
      "maxTotalScore": 100,
      "scoreStep": 0.5,
      "requireOverallComment": true,
-     "discountPolicy": {
-       "round1": 1.0,
-       "round2": 0.85,
-       "round3Plus": 0.85,
-       "description": "第1轮满分100；第2轮及以上复评按0.85折扣（最高仅达到及格线85分）"
+     "scorePolicy": {
+       "passScore": 85,
+       "retryScoreCap": 85
      },
      "dimensions": [
        {
@@ -128,7 +125,7 @@
 
 ### 3.1 统一执行管线契约
 
-所有智能体任务均通过 `HarnessRunner.execute(spec, input, ctx)` 统一调度。为兼容企业内网各类开源推理网关，**包含 Tool Calling 的推理循环内部统一采用非流式调用（`generateText`）**以完整获取工具调用参数与自愈结果，避免流式输出工具参数时出现 JSON 截断或索引漂移；对外需要实时反馈的任务（如配表对话），由上层通过阶段进度回调推送 SSE 状态事件。
+所有智能体任务均通过 `HarnessRunner.execute(spec, input, ctx)` 统一调度。为兼容企业内网各类开源推理网关，**包含 Tool Calling 的推理循环内部统一采用非流式调用（`generateText`）**以完整获取工具调用参数与自愈结果，避免流式输出工具参数时出现 JSON 截断或索引漂移；对外需要实时反馈的任务（如评审标准对话），由上层通过阶段进度回调推送 SSE 状态事件。
 
 ```typescript
 // packages/agent-harness/src/contracts.ts
@@ -191,13 +188,13 @@ export interface AgentTaskSpec<TInput, TOutput> {
    * 执行确定性上下文预算裁剪（按文档目录树与章节路由相关片段，绝不将超长整本原始文档无差别塞入上下文）。
 2. **支柱 2：确定性校验与有限自愈回路（Verify-and-Repair Loop）**
    * 模型生成输出后，必须经过确定性代码校验器 `verifyOutput`：
-     * **配表副驾驶校验器**：调用 `RubricSchema` 校验维度分值之和等于总分、`itemId` 全局唯一、折扣系数位于 $(0, 1]$ 区间；
+     * **评审标准助手校验器**：调用 `RubricSchema` 校验维度满分之和 = 100、`itemId` 全表唯一、合格线与复评最高分位于 $(0, 100]$；
      * **V2 预审校验器**：校验所有分项得分未越界、低分项包含扣分理由，且每条 `evidenceRefs` 指向的 `artifactId` 存在、`pageNo` 严格满足 $1 \le \text{pageNo} \le \text{totalPages}$；
      * **V3 本体校验器**：对照业务本体契约校验抽取的 `Capability` 必填治理属性与合法语义关系边类型。
    * **有限自愈与熔断降级**：校验失败时，Harness 将结构化 `errors[]` 注入下一轮对话触发自愈修正（上限 $N \le 2$ 次）。若超过重试上限或触发 `maxSteps`（默认 $6$ 步）熔断，状态置为 `DEGRADED`，返回带告警标记的中间草稿交由人工处理，绝不静默丢弃或写入非法数据。
 3. **支柱 3：工具权限分级与 HITL 门控（Tool Permission Gate）**
    * Harness 引擎层仅允许注册 `READ_ONLY` 与 `DRAFT_WRITE` 两类工具，**物理上不存在修改正式业务状态的 `STATE_MUTATE` 工具权限**。
-   * 任何涉及“发布规则包”、“封板评审轮次”、“确认任务最终评价”、“能力资产正式入库”的操作，均必须由人类角色在前端界面触发确定性领域动作完成。
+   * 任何涉及“发布评审标准”、“出分”、“作废评审”、“能力资产正式入库”的操作，均必须由人类角色在前端界面触发确定性领域动作完成。
 4. **支柱 4：全链路可观测与确定性回放（Observability & Replay）**
    * 通过 `TraceRepositoryPort` 完整记录 `inputSnapshot`、每步 Tool Call 入参/返回、Verifier 报错与重试轨迹 `steps`、Token 消耗与耗时。
    * **确定性回放**：管理员或 AI 工程师可在后台选取任意历史 `traceId`，指定新的模型端点或新版 `SkillPackage` 重新执行，并排对比新旧输出差异。
@@ -214,17 +211,17 @@ export interface AgentTaskSpec<TInput, TOutput> {
 
 | 演进阶段 | 激活的 Harness 支柱 | 工程落地范围 |
 | :--- | :--- | :--- |
-| **V1（轻量护栏）** | 支柱 1（动态模型路由）+ 支柱 2（配表校验自愈）+ 支柱 3（草稿隔离）+ 支柱 4（全链路追踪） | 托管 `RUBRIC_COPILOT`，保障配表格式 $100\%$ 合法、单步可撤回、每次调用可追踪。 |
-| **V2（完整闭环）** | 补齐支柱 1（章节路由裁剪）+ 支柱 2（页码真实性校验）+ 支柱 5（HITL 改分沉淀与离线回归门禁） | 托管 `VISION_PARSER`、`PRE_REVIEW`、`DYNAMIC_EVAL`，建立模型与规则改版门禁。 |
+| **V1（轻量护栏）** | 支柱 1（动态模型路由）+ 支柱 2（评审标准校验自愈）+ 支柱 3（草稿隔离）+ 支柱 4（全链路追踪） | 托管 `RUBRIC_COPILOT`，保障评审标准格式 $100\%$ 合法、单步可撤回、每次调用可追踪。 |
+| **V2（完整闭环）** | 补齐支柱 1（章节路由裁剪）+ 支柱 2（页码真实性校验）+ 支柱 5（HITL 改分沉淀与离线回归门禁） | 托管 `VISION_PARSER`、`PRE_REVIEW`、`OPINION_SUMMARY`，建立模型与规则改版门禁。 |
 | **V3（全域复用）** | 全面复用五大支柱 + 业务本体契约校验器 | 托管 `MONTHLY_AUDIT`、`CAP_EXTRACT`、`CAP_DEDUP`，统一观测与配额管控。 |
 
 ---
 
-## 4. V1 智能体实现：AI 配表副驾驶（`RUBRIC_COPILOT`）
+## 4. V1 智能体实现：评审标准 AI 助手（`RUBRIC_COPILOT`）
 
 ### 4.1 确定性文档预处理与异步冷启动导入
 
-当业务管理员在配表工作台上传既有 Excel（`.xlsx`）或 Word（`.docx`）旧表时，为规避内网反向代理网关默认超时限制，采用**确定性清洗 + 异步作业投递**：
+当业务管理员在评审标准配置页上传既有 Excel（`.xlsx`）或 Word（`.docx`）旧表时，为规避内网反向代理网关默认超时限制，采用**确定性清洗 + 异步作业投递**：
 
 1. **上传即时确定性清洗（API 进程内完成）**：
    * **Excel 预处理（`exceljs`）**：遍历有效工作表，识别合并单元格区域并填充主单元格文本还原标准二维表；提取隐藏批注（`cell.note`）作为评分细则补充列拼接至表格末尾。
@@ -235,7 +232,7 @@ export interface AgentTaskSpec<TInput, TOutput> {
 
 ### 4.2 标准 Tool Calling 原子操作集
 
-摒弃容易在本地小参数模型上出错的复杂嵌套 `Union` 约束，将配表修改抽象为扁平、幂等的标准 Tool Calling：
+摒弃容易在本地小参数模型上出错的复杂嵌套 `Union` 约束，将评审标准修改抽象为扁平、幂等的标准 Tool Calling：
 
 | Tool 名称 | 触发场景 | 核心扁平入参 | 确定性草稿变更动作 |
 | :--- | :--- | :--- | :--- |
@@ -244,13 +241,13 @@ export interface AgentTaskSpec<TInput, TOutput> {
 | `upsert_item` | 新增或修改单个评审分项 | `dimensionId`, `itemId`, `title`, `maxScore`, `categoryTag` | 精准插入或更新指定分项 |
 | `remove_item` | 删除指定评审分项 | `itemId` | 从结构契约移除分项并同步清理 `sopMarkdown` 对应锚点 |
 | `update_sop_section` | 批量润色或补充某分项评分细则/反例 | `itemId`, `markdownContent` | 定位 `<!-- item:xxx -->` 区块执行精准文本替换 |
-| `update_discount_policy` | 修改多轮评审折扣系数 | `round1`, `round2`, `round3Plus` | 校验 $(0, 1]$ 合法区间后更新折扣策略 |
+| `update_score_policy` | 修改合格线与复评最高分 | `passScore`, `retryScoreCap` | 校验 $(0, 100]$ 合法区间后更新 |
 
 ### 4.3 轻量多轮对话记忆、SSE 阶段推送与单步撤回
 
-* **零持久化存储依赖的多轮记忆**：前端在内存状态中维护当前配表会话的对话列表，发起追问时自动截取最近 **$6$ 轮** `historyMessages[]` 随请求传入，确保“把刚才减掉的 10 分加到安全维度”等连续指令具备完整上下文。
+* **零持久化存储依赖的多轮记忆**：前端在内存状态中维护当前评审标准编辑会话的对话列表，发起追问时自动截取最近 **$6$ 轮** `historyMessages[]` 随请求传入，确保“把刚才减掉的 10 分加到安全维度”等连续指令具备完整上下文。
 * **非流式工具执行 + SSE 阶段推送**：Harness 内部以非流式模式执行 Tool Calling 与校验自愈，同时通过回调向前端推送 SSE 阶段事件（`ANALYZING` $\rightarrow$ `TOOL_EXECUTED` $\rightarrow$ `VERIFYING` $\rightarrow$ `DONE` 及变更后的草稿快照）。
-* **单步撤回护栏**：每次 Tool 执行前，系统留存变更前草稿快照栈；业务管理员点击「撤回上一步 AI 修改」即可瞬间回退，且仅当管理员人工核对版本 Diff 并触发发布领域动作后，规则包才变为正式 `Published` 版本。
+* **单步撤回护栏**：每次 Tool 执行前，系统留存变更前草稿快照栈；业务管理员点击「撤回上一步 AI 修改」即可瞬间回退，且仅当管理员人工核对版本 Diff 并触发发布领域动作后，评审标准才变为正式 `PUBLISHED` 版本。
 
 ---
 
@@ -277,19 +274,19 @@ V2 按需开启 AI 辅助预审时，后台异步文档管道针对不同格式�
  └── .xlsx / .csv  ──▶ 确定性表格解析器 (exceljs) ──────────▶ 结构化 Markdown 表格
 ```
 
-### 5.2 人机同构辅助预审（`PRE_REVIEW`）与绝对算分隔离
+### 5.2 辅助预审（`PRE_REVIEW`）与算分隔离
 
-1. **分维度路由预审**：Harness 遍历当前轮次冻结 `ScoringRubric` 的各个维度，从解析索引中路由相关章节文本、表格摘要及 `VISION_PARSER` 生成的架构图分析描述，结合对应 `sopMarkdown` 切片调用 `PRE_REVIEW` 模型。
+1. **分维度路由预审**：Harness 遍历本次评审所用评审标准的各个维度，从解析索引中路由相关章节文本、表格摘要及 `VISION_PARSER` 生成的架构图分析描述，结合对应 `sopMarkdown` 切片调用 `PRE_REVIEW` 模型。
 2. **页码证据锚定校验**：模型必须为每个评分项输出 `evidenceRefs`（`artifactId`、`pageNo`、原文摘录 `quote`），由 Harness 校验器核对页码位于对应 PDF 真实页数范围内。
-3. **人机同构输出与算分隔离**：
-   * 预审结果生成一份 `reviewerType = AiAgent` 的 `ReviewSubmission` 草稿；
-   * 领域动作 `SealRound` 严格只统计 `reviewerType = Human` 的已提交评审单，AI 预审分**绝不参与最终均分与折后分核算**；
-   * 专家在盲评工作台点击 AI 建议上的页码徽章，离线 `pdf.js` 自动跳转至对应页高亮证据；专家的采纳或改分行为自动沉淀至 Harness 反馈飞轮。
+3. **同结构输出、不参与计算**：
+   * 预审结果生成一份 `reviewerType = AI_AGENT` 的 `ReviewSubmission`（AI 参考分）；
+   * 出分动作 `CompleteRound` 只统计 `reviewerType = HUMAN` 的已提交评分，AI 预审分**绝不参与最终均分与折后分核算**；
+   * 专家在打分页面点击 AI 建议上的页码徽章，离线 `pdf.js` 自动跳转至对应页高亮证据；专家的采纳或改分行为自动沉淀至 Harness 反馈飞轮。
 
-### 5.3 独立动态评价智能体（`DYNAMIC_EVAL`）
+### 5.3 评审意见汇总助手（`OPINION_SUMMARY`）
 
-* 轮次封板（`Sealed`）后，若当前阶段绑定了 `EvaluationPolicy` 规则包，业务管理员可触发 `DYNAMIC_EVAL` 智能体。
-* 智能体通过只读工具读取本轮 `avgScore`、`finalScore`、各维度均分分布及所有专家文字意见，严格依据 `EvaluationPolicy.sopMarkdown` 推理出建议结论（`PASSED` / `CONDITIONALLY_PASSED` / `REJECTED`）及整改前提清单草稿，供管理员复核确认后执行 `EvaluateReviewTask` 领域动作。
+* 合格与否由出分规则确定性计算，**AI 不参与判定**。
+* 评审出分（`COMPLETED`）后，业务管理员可触发 `OPINION_SUMMARY`：通过只读工具读取本次 `avgScore`、`finalScore`、各维度平均分及全部专家意见，归纳共性问题与整改建议，起草评审意见汇总；管理员修改确认后写入本次评审的 `summaryComment`。
 
 ---
 
@@ -305,7 +302,7 @@ V2 按需开启 AI 辅助预审时，后台异步文档管道针对不同格式�
 
 ### 6.2 业务本体契约注入（`domain_ontology.yaml`）
 
-随领域代码仓维护一份版本化的 `domain_ontology.yaml`，与 `DOC-02-ARCH-ONTOLOGY` 中的业务本体严格对齐，并在运行时注入 `CAP_EXTRACT` 与 `CAP_DEDUP` 智能体提示词及校验器，防止模型编造概念或非法语义关系：
+随领域代码仓维护一份版本化的 `domain_ontology.yaml`，与 `DOC-02-ARCH` 中的业务本体严格对齐，并在运行时注入 `CAP_EXTRACT` 与 `CAP_DEDUP` 智能体提示词及校验器，防止模型编造概念或非法语义关系：
 
 ```yaml
 ontologyVersion: "1.0"
@@ -337,7 +334,7 @@ links:
 严格遵循“① 全要素台账抽取 $\rightarrow$ ② 血缘识别与关系图谱 $\rightarrow$ ③ 权限感知混合检索与两阶段判重”的治理顺序：
 
 1. **第一层：全要素台账抽取（`CAP_EXTRACT`）**
-   * 在系统设计与终验通过后触发，从交付文档中提取标准化 `Capability` 资产草稿（`Draft` 状态），完整填充**生产方部门、归属责任方、交付形态、技术路线与依赖要求**五大治理要素，经项目与归属负责人确认补全后转正为 `Active`。
+   * 在系统设计与终验通过后触发，从交付文档中提取标准化 `Capability` 资产草稿（`DRAFT` 状态），完整填充**生产方部门、归属责任方、交付形态、技术路线与依赖要求**五大治理要素，经项目与归属负责人确认补全后转正为 `ACTIVE`。
 2. **第二层：血缘识别与影响面分析**
    * `CAP_EXTRACT` 对照存量能力台账，挖掘文档中隐含的上游依赖（`DEPENDS_ON`）与旧系统重构演进关系（`EVOLVES_FROM`），生成待人工确认的语义关系边（`isVerified = false`）；人工确认后（`isVerified = true`），支撑上下游多跳血缘溯源与下线影响面分析。
 3. **第三层：权限感知混合检索与两阶段判重（`CAP_DEDUP`）**

@@ -10,12 +10,12 @@
 
 ### 1.1 四大核心架构支柱
 
-1. **业务本体驱动（Ontology-First Modeling）**：
-   以贯穿全生命周期的统一业务本体（`Objects` — `Links` — `State Machines` — `Domain Actions` — `Domain Events`）刻画业务语义，不依赖重型 OWL/RDF 框架，也不向领域层泄露物理数据库表细节。
+1. **业务模型驱动**：
+   以统一业务模型（对象 — 关系 — 状态 — 业务动作 — 业务事件）刻画业务，业务人员与研发使用同一套大白话术语（见 `DOC-01-PRD` 术语表），不向业务层泄露物理数据库表细节。
 2. **四层依赖倒置隔离（Strict Layer Isolation）**：
-   严格遵循 `边界接入层 (Interface)` $\rightarrow$ `用例编排层 (Application & Harness)` $\rightarrow$ `核心业务本体层 (Domain & Ontology)` $\rightarrow$ `基础设施适配层 (Infrastructure)` 单向依赖规则，确保核心业务规则零外部框架耦合。
-3. **人机同构（Human-AI Isomorphism）**：
-   人类评审专家（V1）与 AI 辅助预审员（V2）在领域模型中抽象为同构评审提交主体，共享同一套评审单契约、校验器与 React 19 Schema 驱动动态表单（SDUI），AI 建议分与最终算分物理隔离。
+   严格遵循 `边界接入层 (Interface)` $\rightarrow$ `用例编排层 (Application & Harness)` $\rightarrow$ `核心业务层 (Domain)` $\rightarrow$ `基础设施适配层 (Infrastructure)` 单向依赖规则，确保核心业务规则零外部框架耦合。
+3. **专家评分与 AI 参考分同结构、严隔离**：
+   人类专家（V1）与 V2 的 AI 预审使用同一种评分结构、校验器与 React 19 动态评分表（SDUI）；出分只统计人类专家评分，AI 参考分永不计入成绩。
 4. **资产化规则与 Agent Harness 工程护栏**：
    所有评审表、动态评价口径与核查规则均沉淀为不可变版本的 `SkillPackage`（结构层 `schemaJson` + 语义层 `sopMarkdown`）；所有内部模型调用均收敛于 `@foliover/agent-harness` 之内，受动态模型路由、确定性校验自愈、权限门控、全链路追踪与离线回归评测护栏约束。
 
@@ -23,9 +23,9 @@
 
 | 演进阶段 | 核心业务目标 | AI / 模型能力边界 | 基础设施增量 |
 | :--- | :--- | :--- | :--- |
-| **V1（当前首期）**<br>人工评审闭环 + 基础支撑 + 配表副驾驶 | • 立项、系统设计、初验、终验四类静态文档评审（纯项目级上传、创建轮次时一次性锁定绑定、附件下载）。<br>• 背靠背盲评（`BlindScoring` $\leftrightarrow$ `Sealed` 两态）、纯粹算术均分 + 轮次自动折扣、文字意见汇总与导出、独立人工定论。<br>• 业务管理员“撤回特定专家意见 / 反封板撤回轮次”逃生舱。<br>• 可视化配表工作台 + 上传旧表/对话辅助改规则。<br>• 用户导入、双层权限、双轨日志、模型管理组件、字典配置、站内待办与自动双备份。 | **仅启用 `RUBRIC_COPILOT`**：管理员在模型管理组件配置内部 `Chat` 端点，基于标准 Tool Calling 辅助冷启动导入旧表与润色 `sopMarkdown`；**AI 绝不参与项目打分与审批**。 | **零新增中间件**：仅需 `Bun`（API + Worker）+ `PostgreSQL 17` + 本地磁盘/MinIO。 |
-| **V2（AI 增强）**<br>多模态辅助预审与动态评价 | • 按需启用 Word/PPT 离线转 PDF（含 Noto CJK 字体与离线 `pdf.js` 防泄密水印预览），接入多模态文档解析提取文本、表格与架构图。<br>• AI 作为预审员输出带原文页码证据锚点的初评建议分。<br>• 引入动态评价政策规则包，辅助起草独立评价结论建议。 | **受控辅助预审 + 独立评价**：新增 `Vision` 视觉模型端点；激活 Harness 页码真实性校验器、HITL 专家改分采集与黄金样本回归门禁。 | 按需挂载离线 `LibreOffice` 与 `MinerU/Docling` 解析 Sidecar 容器。 |
-| **V3（研发生态）**<br>日常研发管控与能力成果治理 | • 日常研发内容与月报自动检查评分（通过只读 MCP 对接 Git/工单系统防注水）。<br>• 基于轻量本体递进构建：① 能力全要素台账（生产方、归属方、交付形态、技术路线、依赖要求）$\rightarrow$ ② 血缘图谱 $\rightarrow$ ③ 权限感知混合检索与两阶段判重。 | **多源核查 + 资产抽取 + 语义判重**：新增 `Embedding` 向量模型端点；受 `domain_ontology.yaml` 与 `visibility_scope` 双重约束。 | 开启 PG `pgvector` 扩展并执行 V3 能力表增量迁移；挂载内网只读 MCP Server。 |
+| **V1（当前首期）**<br>人工评审闭环 + 基础支撑 + 评审标准 AI 助手 | • 立项、系统设计、初验、终验四类评审（材料项目级上传、发起评审时选定、下载查看）。<br>• 专家独立打分 → 取平均 → 与合格线（默认 85）比较，自动判定合格 / 不合格；可多次评审，第 2 次起最终得分最高 85（封顶）。<br>• 按行业回避；专家手动分配或系统推荐后由业务管理员确认。<br>• 纠错：出分前退回专家修改、更换专家；出分后作废评审，全部留痕。<br>• 评审标准可视化配置 + 上传旧表 / 对话辅助修改。<br>• 用户导入、双层权限、双轨日志、模型管理组件、字典配置、站内待办与自动双备份。 | **仅启用 `RUBRIC_COPILOT`**：管理员在模型管理组件配置内部 `CHAT` 端点，基于标准 Tool Calling 辅助冷启动导入旧表与润色 `sopMarkdown`；**AI 绝不参与项目打分与判定**。 | **零新增中间件**：仅需 `Bun`（API + Worker）+ `PostgreSQL 17` + 本地磁盘/MinIO。 |
+| **V2（AI 增强）**<br>多模态辅助预审 | • 按需启用 Word/PPT 离线转 PDF（含 Noto CJK 字体与离线 `pdf.js` 防泄密水印预览），接入多模态文档解析提取文本、表格与架构图。<br>• AI 输出带原文页码依据的参考分，供专家参考，不计入成绩。<br>• AI 辅助起草评审意见汇总，由业务管理员确认。 | **受控辅助预审**：新增 `VISION` 视觉模型端点；激活 Harness 页码真实性校验器、HITL 专家改分采集与黄金样本回归门禁。 | 按需挂载离线 `LibreOffice` 与 `MinerU/Docling` 解析 Sidecar 容器。 |
+| **V3（研发生态）**<br>日常研发管控与能力成果治理 | • 日常研发内容与月报自动检查评分（通过只读 MCP 对接 Git/工单系统防注水）。<br>• 基于轻量本体递进构建：① 能力全要素台账（生产方、归属方、交付形态、技术路线、依赖要求）$\rightarrow$ ② 血缘图谱 $\rightarrow$ ③ 权限感知混合检索与两阶段判重。 | **多源核查 + 资产抽取 + 语义判重**：新增 `EMBEDDING` 向量模型端点；受 `domain_ontology.yaml` 与 `visibility_scope` 双重约束。 | 开启 PG `pgvector` 扩展并执行 V3 能力表增量迁移；挂载内网只读 MCP Server。 |
 
 ---
 
@@ -36,13 +36,13 @@
 * **业务负责人 / PMO / 评审专家代表**：
   直接阅读 **[`01_prd.md`](docs/01_prd.md)**（DOC-01 业务需求与规则规格书），核对 7 条核心业务规则、双层角色权限边界与各工作台交互流程。
 * **系统架构师 / Tech Lead**：
-  优先阅读 **[`02_arch.md`](docs/02_arch.md)**（DOC-02）与 **[`06_impl_plan.md`](docs/06_impl_plan.md)**（DOC-06），把握四层依赖倒置规范、统一业务本体模型、支撑工程保障与 6 周里程碑排期。
+  优先阅读 **[`02_arch.md`](docs/02_arch.md)**（DOC-02）与 **[`06_impl_plan.md`](docs/06_impl_plan.md)**（DOC-06），把握四层依赖倒置规范、统一业务模型、支撑工程保障与 6 周里程碑排期。
 * **后端全栈开发工程师**：
   按 **[`02_arch.md`](docs/02_arch.md)**（领域动作与不变量）$\rightarrow$ **[`03_api.md`](docs/03_api.md)**（接口契约与错误码）$\rightarrow$ **[`04_db.md`](docs/04_db.md)**（PostgreSQL DDL 与事务边界）的顺序自顶向下实现。
 * **前端开发工程师**：
   重点阅读 **[`01_prd.md`](docs/01_prd.md)**（工作台交互）与 **[`03_api.md`](docs/03_api.md)**（共享 DTO 契约、`@foliover/rubric-core` 校验接口与 REST/SSE 协议）。
 * **AI / 智能体工程师**：
-  重点阅读 **[`02_arch.md`](docs/02_arch.md)**（统一业务本体）与 **[`05_ai_harness.md`](docs/05_ai_harness.md)**（模型动态路由、`SkillPackage` 双层规范与 Harness 五大工程护栏）。
+  重点阅读 **[`02_arch.md`](docs/02_arch.md)**（统一业务模型）与 **[`05_ai_harness.md`](docs/05_ai_harness.md)**（模型动态路由、`SkillPackage` 双层规范与 Harness 五大工程护栏）。
 * **运维 / SRE 工程师**：
   重点阅读 **[`02_arch.md`](docs/02_arch.md) 第 3 节与第 5.3 节**（内网安全、双轨日志、`postgresql-client-17` 自动双备份、健康探针与 Docker Compose 拓扑）。
 
@@ -54,11 +54,11 @@
 
 | 文档编号 | 文件名 | 抽象层级 | 核心涵盖内容 | 关键约束边界 |
 | :--- | :--- | :--- | :--- | :--- |
-| **DOC-01** | [`01_prd.md`](docs/01_prd.md)<br>业务需求与规则规格书 | **业务需求层**<br>(What & Why) | 建设背景、三阶段全景、7 条锁定业务规则、全局 RBAC + 上下文 ABAC 双层权限矩阵、端到端状态流转及 V1 六大工作台需求规格。 | 纯业务语言，零技术栈、API 或数据库实现细节。 |
-| **DOC-02** | [`02_arch.md`](docs/02_arch.md)<br>系统架构与业务本体设计 | **架构与领域层**<br>(Architecture & Domain) | 四层依赖倒置架构、贯穿 V1 $\rightarrow$ V3 的统一业务本体（`Objects`、`Links`、`State Machines`、`Domain Actions`、`Domain Events`）、8 大内建支撑工程规范与内网部署拓扑。 | 核心本体层零外部依赖，**不包含任何物理表名或 SQL 语句**。 |
+| **DOC-01** | [`01_prd.md`](docs/01_prd.md)<br>业务需求与规则规格书 | **业务需求层**<br>(What & Why) | 建设背景、三期范围、术语表、7 条评审基本规则、角色与权限、业务流程与状态、V1 工作台需求及待确认事项。 | 纯业务语言，零技术栈、API 或数据库实现细节。 |
+| **DOC-02** | [`02_arch.md`](docs/02_arch.md)<br>系统架构与业务模型设计 | **架构与领域层**<br>(Architecture & Domain) | 四层依赖倒置架构、业务术语与代码标识对照、贯穿 V1 $\rightarrow$ V3 的统一业务模型（对象、关系、状态、业务动作、业务事件）、8 大内建支撑工程规范与内网部署拓扑。 | 核心业务层零外部依赖，**不包含任何物理表名或 SQL 语句**。 |
 | **DOC-03** | [`03_api.md`](docs/03_api.md)<br>接口契约规格书 | **边界接入层**<br>(Interface Contract) | `/api/v1` REST/SSE 协议规范、Cookie + `Origin` 防伪约定、错误码字典、`@foliover/rubric-core` 共享 DTO 契约及 7 大模块全量接口清单。 | 严格以领域动作和 DTO 描述边界行为，**零持久化存储细节**。 |
-| **DOC-04** | [`04_db.md`](docs/04_db.md)<br>数据持久化设计 | **基础设施存储层**<br>(Persistence & Storage) | 业务本体到 PostgreSQL 16/17 的映射、全库 4 大数据域（24 张表）DDL 与索引、`JSONB` 结构契约、领域动作原子事务边界、免 DuckDB 明细分析查询及存储布局。 | 专注物理落库、事务锁与存储布局，不涉及前端或 Prompt 逻辑。 |
-| **DOC-05** | [`05_ai_harness.md`](docs/05_ai_harness.md)<br>智能体工程设计 | **智能编排层**<br>(AI & Harness) | 内部模型动态路由层、`SkillPackage` 双层资产规范、`@foliover/agent-harness` 五大工程支柱，以及 V1 配表副驾驶、V2 预审/动态评价、V3 月报核查与本体能力治理智能体设计。 | 严格受限于 `READ_ONLY` 与 `DRAFT_WRITE` 工具权限，不涉及建表 DDL。 |
+| **DOC-04** | [`04_db.md`](docs/04_db.md)<br>数据持久化设计 | **基础设施存储层**<br>(Persistence & Storage) | 业务对象到 PostgreSQL 16/17 的映射、全库 4 大数据域（25 张表，V1 建 23 张）DDL 与索引、`JSONB` 结构契约、业务动作事务边界、免 DuckDB 明细分析查询及存储布局。 | 专注物理落库、事务锁与存储布局，不涉及前端或 Prompt 逻辑。 |
+| **DOC-05** | [`05_ai_harness.md`](docs/05_ai_harness.md)<br>智能体工程设计 | **智能编排层**<br>(AI & Harness) | 内部模型动态路由层、`SkillPackage` 双层资产规范、`@foliover/agent-harness` 五大工程支柱，以及 V1 评审标准 AI 助手、V2 辅助预审与意见汇总、V3 月报核查与能力治理智能体设计。 | 严格受限于 `READ_ONLY` 与 `DRAFT_WRITE` 工具权限，不涉及建表 DDL。 |
 | **DOC-06** | [`06_impl_plan.md`](docs/06_impl_plan.md)<br>研发实施与排期规划 | **工程实施层**<br>(Delivery Plan) | V1 6 周四里程碑（M0 $\sim$ M3）拆解、三轨并行研发路径、自动化质量门禁以及 V2/V3 平滑演进检查清单。 | 指导代码仓库初始化、任务排期与交付验收。 |
 
 > **命名约定**：`docs/` 下正式文档统一采用 `{两位编号}_{小写英文简称}.md` 命名（如 `03_api.md`），编号与文档内的 `DOC-0X` 文档编号一一对应；文档之间以 `DOC-0X` 编号互相引用，与文件名解耦。
@@ -79,8 +79,8 @@ foliover/
 │   ├── web/                                # [DOC-01 / DOC-03] React 19 + Tailwind CSS + shadcn/ui 前端单页应用
 │   │   └── src/
 │   │       ├── components/sdui/            # Schema 驱动动态表单引擎 (<RubricFormRenderer />)、SOP 提示气泡、V2 预留插槽
-│   │       ├── features/reviews/           # 专家盲评工作台、管理员封板对比矩阵、独立定论卡片、撤回逃生舱弹窗
-│   │       ├── features/rubrics/           # 双栏可视化配表编辑器、版本 Diff 对比、左侧 AI 配表副驾驶
+│   │       ├── features/reviews/           # 专家打分页、打分进度、出分结果对比表、专家分配与纠错弹窗
+│   │       ├── features/rubrics/           # 左右两栏评审标准编辑器、版本对比、左侧 AI 助手
 │   │       └── features/admin/             # 员工批量导入、模型管理端点/路由台、配置字典、审计日志与健康探针面板
 │   ├── api/                                # [DOC-03 / DOC-02] Bun + Hono HTTP/SSE 网关服务（统一前缀 /api/v1）
 │   │   └── src/
@@ -92,15 +92,15 @@ foliover/
 │           ├── outbox-relay.ts             # domain_event_outbox 消费与站内待办通知分发
 │           └── cron/                       # 每日凌晨 pg_dump 双备份、孤儿附件安全 GC 清理
 ├── packages/
-│   ├── domain-ontology/                    # [DOC-02] 核心业务本体层（纯 TypeScript，零外部框架依赖）
+│   ├── domain/                             # [DOC-02] 核心业务层（纯 TypeScript，零外部框架依赖）
 │   │   └── src/
-│   │       ├── objects/                    # Project, ReviewTask, ReviewRound, ReviewSubmission, SkillPackage, Capability
-│   │       ├── actions/                    # CreateReviewRound, SubmitReview, SealRound, WithdrawSubmission, RollbackRound, EvaluateReviewTask
+│   │       ├── objects/                    # Project, ReviewTask, ReviewRound, ExpertAssignment, ReviewSubmission, SkillPackage, Capability
+│   │       ├── actions/                    # StartRound, SuggestExperts, SubmitScore, ReturnSubmission, ReplaceExpert, CompleteRound, VoidRound
 │   │       └── ports/                      # Repository / ModelRouter / Storage / AuditLogger 抽象端口契约
 │   ├── rubric-core/                        # [DOC-02 / DOC-03] 前后端单一共享契约包
 │   │   └── src/
 │   │       ├── schema.ts                   # RubricSchema 数学守恒校验器 & buildSubmissionValidator 动态校验生成器
-│   │       ├── calculator.ts               # resolveRoundDiscount 轮次折扣派生 & calculateRoundScore 确定性均分核算器
+│   │       ├── calculator.ts               # resolveRoundScoreCap 本次最高分 & calculateRoundResult 平均分 / 复评封顶 / 合格判定
 │   │       └── sop-parser.ts               # <!-- item:xxx --> 语义口径锚点切片解析器
 │   ├── agent-harness/                      # [DOC-05] 系统化 Agent Harness 工程底座
 │   │   └── src/
@@ -149,7 +149,7 @@ bun install
 bun run db:migrate
 bun run db:seed
 
-# 3. 运行核心领域契约与算法单元测试（@foliover/rubric-core & @foliover/domain-ontology）
+# 3. 运行核心领域契约与算法单元测试（@foliover/rubric-core & @foliover/domain）
 bun test
 
 # 4. 并行启动前端（Web）、网关（API）与后台任务进程（Worker）

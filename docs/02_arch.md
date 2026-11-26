@@ -1,14 +1,14 @@
-# foliover — 系统架构与业务本体设计（ARCH & Ontology）
+# foliover — 系统架构与业务模型设计（ARCH）
 
-> **文档编号**：DOC-02-ARCH-ONTOLOGY
+> **文档编号**：DOC-02-ARCH
 >
-> **文档版本**：v2.1（全篇补全与仓库命名统一版）
+> **文档版本**：v3.0（评审业务规则简化版）
 >
 > **关联文档**：总览导航 `README.md` $\cdot$ 业务需求 `DOC-01-PRD` $\cdot$ 接口契约 `DOC-03-API` $\cdot$ 数据持久化 `DOC-04-DB` $\cdot$ 智能体工程 `DOC-05-AI-HARNESS` $\cdot$ 实施排期 `DOC-06-IMPL-PLAN`
 >
 > **目标受众**：系统架构师、领域建模师、全栈研发工程师、运维工程师
 >
-> **文档定位**：本文档承接 `DOC-01-PRD`，在系统架构层与领域层之间建立严格的**抽象隔离屏障**——定义 **`foliover`** 的**四层依赖倒置架构、全生命周期统一业务本体模型（Objects — Links — State Machines — Actions — Events）、8 大内建工程支撑规范、并发一致性边界以及纯内网部署拓扑**。本文档不涉及任何物理数据库表结构（见 `DOC-04-DB`）或对外 HTTP 路由协议（见 `DOC-03-API`）。
+> **文档定位**：本文档承接 `DOC-01-PRD`，在系统架构层与领域层之间建立严格的**抽象隔离屏障**——定义 **`foliover`** 的**四层依赖倒置架构、统一业务模型（对象 — 关系 — 状态 — 业务动作 — 业务事件）、8 大内建工程支撑规范、并发一致性边界以及纯内网部署拓扑**。本文档不涉及任何物理数据库表结构（见 `DOC-04-DB`）或对外 HTTP 路由协议（见 `DOC-03-API`）。
 
 ---
 
@@ -16,14 +16,14 @@
 
 ### 1.1 核心架构原则
 
-1. **业务本体驱动（Ontology-First Modeling）**：
-   * 引入本体的核心目的，是用“业务对象（Objects）— 语义关系（Links）— 领域动作（Actions）”精准刻画全系统的业务模型与业务语义，使业务人员、研发团队与各阶段智能体共享同一套无歧义的领域语言（Ubiquitous Language）。
-   * 无论底层是否采用重型 OWL/RDF 推理工具、也无论数据库物理表如何拆分合并，整个业务流程均严格依据业务本体模型的状态机与业务不变量（Invariants）独立流转。
+1. **业务模型驱动**：
+   * 用“业务对象 — 对象关系 — 业务动作”刻画全系统业务，业务人员、研发团队与智能体使用同一套术语（见 2.0 对照表与 `DOC-01-PRD` 术语表）。
+   * 无论数据库物理表如何拆分合并，业务流程都严格依据业务模型中的状态与规则校验流转。
 2. **四层依赖倒置与抽象隔离（Strict Layer Isolation）**：
-   * 严格遵循洋葱/六边形分层架构：**边界接入层（Interface）** $\rightarrow$ **用例编排层（Application）** $\rightarrow$ **核心业务本体层（Domain & Ontology）** $\rightarrow$ **基础设施适配层（Infrastructure）**。
-   * 所有源代码依赖方向单向指向内层：核心业务本体层零感知 PostgreSQL 物理表结构、HTTP 框架或外部模型网关实现；持久化仓储（Repository）、内部模型客户端与文件存储均作为基础设施适配器实现内层定义的抽象端口（Ports）。
-3. **人机同构（Human-AI Isomorphism）**：
-   * 人类专家（V1）与未来的 AI 预审员（V2）在业务本体中抽象为同一种评审提交主体，共享同一套规则契约、校验器与前端 Schema 驱动动态表单引擎（SDUI），AI 建议分与人类最终算分在领域规则层物理隔离。
+   * 严格遵循洋葱/六边形分层架构：**边界接入层（Interface）** $\rightarrow$ **用例编排层（Application）** $\rightarrow$ **核心业务层（Domain）** $\rightarrow$ **基础设施适配层（Infrastructure）**。
+   * 所有源代码依赖方向单向指向内层：核心业务层零感知 PostgreSQL 物理表结构、HTTP 框架或外部模型网关实现；持久化仓储（Repository）、内部模型客户端与文件存储均作为基础设施适配器实现内层定义的抽象端口（Ports）。
+3. **专家评分与 AI 参考分同结构、严隔离**：
+   * 人类专家（V1）与 V2 的 AI 预审使用同一种评分结构（`ReviewSubmission`）、同一套校验器与前端动态评分表（SDUI）；计算最终得分时只统计 `reviewerType = HUMAN` 的已提交评分，AI 参考分永不参与。
 4. **纯内网极简基线（Zero-Bloat Intranet Baseline）**：
    * V1 阶段坚持**零 Python、零 Redis、零 DuckDB、零 LibreOffice、零外部 SSO**，仅需单一全栈运行时进程（Bun）与关系型数据库底座（PostgreSQL）即可在物理断网内网稳健运行；企业内部大模型统一通过标准 OpenAI 兼容协议接入。
 
@@ -32,7 +32,7 @@
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ 1. 边界接入层 (Interface Layer)                                             │
-│    • React 19 SDUI 动态渲染终端（盲评工作台 / 封板对比矩阵 / 配表编辑器）       │
+│    • React 19 SDUI 动态渲染终端（专家打分页 / 出分结果对比表 / 评审标准编辑器） │
 │    • REST / SSE 契约网关（身份鉴权、同源头校验、双层权限守卫、DTO 边界转换）     │
 ├─────────────────────────────────────┬──────────────────────────────────────┤
 │                                     │ 调用应用用例 (Invoke Use Cases)       │
@@ -41,12 +41,12 @@
 │    • 工作单元（Unit of Work）事务边界协调、领域事件发布、异步作业派发           │
 │    • Agent Harness 工程底座（模型路由解析、校验自愈循环、权限门控、追踪评测）    │
 ├─────────────────────────────────────┬──────────────────────────────────────┤
-│                                     │ 驱动本体流转 (Execute Domain Actions) │
+│                                     │ 执行业务动作 (Execute Domain Actions)│
 │                                     ▼                                      │
-│ 3. 核心业务本体层 (Domain & Ontology Layer) —— 纯业务逻辑，零外部框架依赖      │
+│ 3. 核心业务层 (Domain Layer) —— 纯业务逻辑，零外部框架依赖                    │
 │    • 业务对象 (Objects) 与生命周期状态机 (State Machines)                     │
 │    • 语义关系拓扑 (Semantic Links) 与业务不变量 (Business Invariants)         │
-│    • 确定性规则引擎（Rubric 数学守恒校验、均分折扣核算、SOP 锚点切片）          │
+│    • 确定性规则引擎（评审标准校验、平均分与复评封顶计算、评分说明切片）        │
 ├─────────────────────────────────────▲──────────────────────────────────────┤
 │                                     │ 实现仓储与网关端口 (Adapters)         │
 │ 4. 基础设施适配层 (Infrastructure Layer)                                     │
@@ -64,125 +64,140 @@ foliover/
 │   ├── api/                    # [边界与编排层] Bun + Hono 网关与用例服务
 │   └── worker/                 # [编排与基础设施层] 异步作业消费者、事件中继、GC 与定时双备份
 ├── packages/
-│   ├── domain-ontology/        # [核心本体层] 业务对象、状态机、领域动作、不变量与仓库端口契约
-│   ├── rubric-core/            # [核心本体层] 评审规则包契约、动态表单校验器与确定性均分折扣核算器
+│   ├── domain/                 # [核心业务层] 业务对象、状态、业务动作、规则校验与仓储端口契约
+│   ├── rubric-core/            # [核心业务层] 评审标准契约、评分表校验器与确定性算分（平均分、复评封顶、合格判定）
 │   ├── agent-harness/          # [编排护栏层] 模型路由、校验自愈、权限门控、全链路追踪与离线评测
-│   └── infrastructure/         # [基础设施层] PostgreSQL 仓储实现、加密组件、文件存储与模型适配器
+│   ├── infrastructure/         # [基础设施层] PostgreSQL 仓储实现、加密组件、文件存储与模型适配器
+│   └── db/                     # [基础设施层] Drizzle Schema、SQL 迁移脚本与 db:seed
 └── services/                   # [V2 扩展] 离线多模态文档解析独立 Sidecar 容器
 ```
 
-> **架构依赖静态守卫**：通过 TypeScript Project References 与静态导入检查工具强制约束 `packages/domain-ontology` 与 `packages/rubric-core` 禁止导入任何外层包（如 `drizzle-orm`、`hono`、`react`、`@ai-sdk/openai`），保证核心领域模型 100% 纯净可测。
+> **架构依赖静态守卫**：通过 TypeScript Project References 与静态导入检查工具强制约束 `packages/domain` 与 `packages/rubric-core` 禁止导入任何外层包（如 `drizzle-orm`、`hono`、`react`、`@ai-sdk/openai`），保证核心领域模型 100% 纯净可测。
 
 ---
 
-## 2. 全生命周期统一业务本体模型（Unified Business Ontology）
+## 2. 业务模型（Business Model）
 
-本节使用**业务对象（Objects）— 语义关系（Links）— 状态机（State Machines）— 领域动作（Actions）— 领域事件（Events）**完整定义 `foliover` 的业务模型。该模型贯穿 V1 至 V3 全生命周期，不依赖任何重型本体推理引擎，也不暴露底层物理存储细节。
+本节用**业务对象 — 对象关系 — 状态 — 业务动作 — 业务事件**定义 `foliover` 的业务模型。业务术语与 `DOC-01-PRD` 第 2 节术语表一致；代码中的英文标识见 2.0 对照表。该模型贯穿 V1 至 V3，不暴露底层物理存储细节。
 
-### 2.1 核心业务对象字典（Ontology Objects）
+### 2.0 业务术语与代码标识对照表
 
-#### A. 组织与平台治理域
-* **`User`（平台用户）**：系统内的自然人主体，具备唯一身份标识、所属部门归口、全局平台角色（系统管理员 `SystemAdmin` / 业务管理员 `BusinessAdmin` / 普通员工 `StandardUser`）及账号生命周期状态（正常 `Active` / 临时锁定 `Locked` / 离职禁用 `Disabled`）。
-* **`Session`（认证会话）**：用户通过凭证验证后建立的有状态访问上下文，受有效期与即时吊销机制约束。
-* **`ModelEndpoint`（内部模型端点）**：内网大模型服务能力的抽象配置单元，包含能力类型（对话推理 `Chat` / 多模态视觉 `Vision` / 语义向量 `Embedding`）、标准 OpenAI 兼容访问地址、静态加密托管的访问密钥、默认采样参数及最近连通健康度。
-* **`AgentRoute`（智能体模型路由）**：将特定业务智能体场景（如配表副驾驶、辅助预审、动态评价、月报核查、能力查重）解耦绑定至主用与备用 `ModelEndpoint` 的动态策略对象。
-* **`AuditRecord`（业务审计记录）**：记录所有高危管理动作（撤回、封板、定论、规则发布、模型与权限变更）的不可篡改事实存证，强制包含操作人、操作原因及变更前后业务快照。
-
-#### B. 评审治理域（V1 核心 — V2 增强）
-* **`SkillPackage`（统一规则包资产）**：高频变动业务口径的版本化载体，分为打分规则（`ScoringRubric`）、结论评价政策（`EvaluationPolicy`）与核查规则（`AuditPolicy`）三类。内部由**结构契约层**（维度、分项、满分值、统计归口标签、轮次折扣映射）与**语义口径层**（分项打分档位、反例库、智能体指令）双层构成，发布后永久不可变。
-* **`Project`（研发项目）**：研发全生命周期管理的基本业务容器，归属于特定业务部门，携带当前所处研发生命周期阶段与内部可见密级边界（全员可见 `PublicInternal` / 仅本部门 `DeptOnly` / 受限访问 `Restricted`）。
-* **`ReviewTask`（阶段评审任务）**：项目在某一特定阶段（立项、系统设计、初验、终验、月报检查）的评审治理主线。遵循“末次生效”原则指向当前有效的评审轮次，并独立承载最终结论评价（与算分过程彻底解耦）。
-* **`ReviewRound`（单次独立评审轮次）**：评审执行的基本隔离单元。每次发起评审均创建完全独立、自包含的新轮次，不与历史轮次建立整改项数据耦合；创建时冻结绑定已发布的 `SkillPackage` 版本、由轮次序号派生的分数折扣率、指派专家名单以及本轮待审文档集合。
-* **`Artifact`（静态交付文档）**：项目成员上传的评审材料静态快照。系统仅对当前绑定至轮次的文档本身负责，不与外部研发修改过程耦合。
-* **`ReviewSubmission`（个体评审单）**：人机同构的评审作答载体，既可由人类评审专家填写（`Human`），也可在 V2 由预审智能体生成参考草稿（`AiAgent`）。包含按冻结规则包填写的各分项得分、扣分理由、综合文字意见及 V2 原文页码证据锚点。
-
-#### C. 研发生态与能力治理域（V3 自然延伸）
-* **`Capability`（能力成果资产）**：从研发项目中沉淀出的可复用组织级技术、业务或数据能力（原子级 / 组合级 / 平台级）。核心治理要素涵盖**生产方部门、归属与运维责任方、交付形态（服务接口 / SDK / 数据模型 / 算法 / 组件）、技术路线、依赖要求**及安全可见边界。
-
-### 2.2 统一语义关系拓扑（Semantic Links）
-
-```text
-[组织与支撑对象]
-  User ──[HAS_MEMBERSHIP]──▶ Project
-  User ──[ASSIGNED_TO]─────▶ ReviewRound
-  AgentRoute ──[ROUTES_TO]─▶ ModelEndpoint
-
-[V1~V2 核心评审本体流转]
-  Project ──[HAS_REVIEW_TASK]──▶ ReviewTask
-                                    ├──[EFFECTIVE_ROUND]──▶ ReviewRound (末次生效指针)
-                                    └──[CONTAINS_ROUND]───▶ ReviewRound (单次独立轮次)
-                                                              ├──[GOVERNED_BY]────▶ SkillPackage (版本冻结)
-                                                              ├──[EVALUATES]──────▶ Artifact (创建时锁定)
-                                                              └──[HAS_SUBMISSION]─▶ ReviewSubmission (人机同构)
-
-[V3 研发生态本体无缝扩展]
-  Project ──[PRODUCES]──▶ Capability ──[EXTRACTED_FROM]──▶ Artifact
-                             ├──[DEPENDS_ON]────▶ Capability (上下游依赖血缘)
-                             └──[EVOLVES_FROM]──▶ Capability (版本演进血缘)
-  Project ──[REUSES]────▶ Capability (复用存量能力)
-  Capability ──[OVERLAPS_WITH]──▶ Capability (查重识别出的功能重叠关注边)
-```
-
-### 2.3 核心生命周期状态机（State Machines）
-
-#### 1. `SkillPackage`（规则包资产）状态机
-* **`Draft`（草稿态）**：允许业务管理员通过可视化编辑器或 AI 副驾驶自由修改结构与口径，未发布前不可被评审轮次引用。
-* **`Published`（已发布态）**：通过数学守恒强校验后发布；**永久不可修改或删除**，任何后续调整必须克隆生成新版本号的 `Draft`。
-* **`Archived`（已归档态）**：不再用于新发起的评审轮次，但历史已绑定轮次依然永久可读。
-
-#### 2. `ReviewRound`（评审轮次）极简两态状态机
-取消多余的中间准备态，评审轮次全生命周期严格收敛为最纯粹的两态流转：
-
-```text
-   [发起评审 CreateReviewRound]
-                 │ (冻结规则包、锁定附件与专家、自动派生折扣率)
-                 ▼
-       ┌───────────────────┐
-       │   BlindScoring    │ ◀───┐  [管理员反封板 RollbackRound]
-       │   (背靠背盲评中)    │     │  (强制填原因、写审计、回退任务生效指针)
-       └─────────┬─────────┘     │
-                 │               │
-                 ▼               │
-       [轮次封板 SealRound]       │
-       (至少1位专家已提交)        │
-                 │               │
-                 ▼               │
-       ┌───────────────────┐     │
-       │      Sealed       │ ────┘
-       │   (已封板锁定)     │
-       └───────────────────┘
-```
-
-#### 3. `ReviewSubmission`（个体评审单）状态机
-* **`Draft`（草稿态）**：专家填写过程中的暂存状态，支持防抖自动保存；仅本人可见，不参与封板均分计算。
-* **`Submitted`（已提交态）**：通过冻结规则包的全部必填与分值区间校验后提交；在轮次处于 `BlindScoring` 期间，可由业务管理员执行**撤回特定专家意见**动作强制退回 `Draft` 重新修改。
-
-#### 4. `ReviewTask`（阶段评审任务）独立评价状态机
-与轮次算分完全解耦：每当任一轮次封板或反封板时，任务评价状态自动重置为 **`Pending`（待定论）**；管理员结合折后均分与汇总意见执行独立评价后，流转至 **`Passed`（通过）**、**`ConditionallyPassed`（有条件通过）** 或 **`Rejected`（退回重评）**。
-
-### 2.4 领域动作与业务不变量（Domain Actions & Business Invariants）
-
-所有业务状态跃迁必须通过核心业务本体层定义的确定性领域动作执行，每个动作受严格的业务不变量守卫：
-
-| 领域动作 (`Domain Action`) | 前置业务不变量 (`Invariants`) | 本体模型流转语义 (`State & Link Transitions`) |
+| 业务术语（PRD） | 代码标识 | 说明 |
 | :--- | :--- | :--- |
-| **`PublishSkillPackage`**<br>（发布规则包资产） | 1. 规则包当前必须处于 `Draft` 状态；<br>2. 满足数学守恒：所有维度满分之和严格等于总分，各维度内分项满分之和严格等于维度满分，且分项标识全表唯一。 | 将规则包状态跃迁为不可变 `Published`，锁定版本号与发布时间，生成 `AuditRecord`。 |
-| **`CreateReviewRound`**<br>（发起单次独立评审轮次） | 1. 绑定的 `SkillPackage` 必须处于 `Published` 状态；<br>2. 指派专家列表至少包含 $1$ 名有效 `Active` 用户；<br>3. 选定的 `Artifact` 列表均属于目标 `Project` 且尚未绑定其他轮次。 | 创建新轮次（轮次号 $k$ 在任务内递增）并**直接置为 `BlindScoring`**；依据 $k$ 自动派生折扣率 $d \in (0, 1]$；建立 `GOVERNED_BY`、`ASSIGNED_TO` 与 `EVALUATES`（一次性锁定附件）关系；发布 `RoundStarted` 事件。 |
-| **`SubmitReview`**<br>（专家提交个人盲评单） | 1. 所属 `ReviewRound` 必须处于 `BlindScoring` 状态；<br>2. 调用者必须位列本轮 `ASSIGNED_TO` 名单且本人评审单处于 `Draft` 状态；<br>3. 所有分项得分与低分扣分理由通过冻结规则包的动态校验。 | 确定性累加各分项得分得出原始总分 $S_i$，将 `ReviewSubmission` 跃迁为 `Submitted` 终态，发布 `SubmissionSubmitted` 事件。 |
-| **`SealRound`**<br>（轮次封板与均分核算） | 1. 所属 `ReviewRound` 必须处于 `BlindScoring` 状态；<br>2. 本轮次下至少存在 $1$ 份 `Submitted` 状态的人类专家（`Human`）评审单。 | 计算有效专家原始总分的算术均分 $\text{AvgScore}$ 与折后总分 $\text{FinalScore} = \text{AvgScore} \times d$；将轮次跃迁为 `Sealed`；按“末次生效”原则将任务的 `EFFECTIVE_ROUND` 指向本轮，同时重置任务评价状态为 `Pending`；生成 `AuditRecord` 并发布 `RoundSealed` 事件。 |
-| **`EvaluateReviewTask`**<br>（独立结论评价定论） | 1. 任务必须已存在有效的已封板轮次（`EFFECTIVE_ROUND` 非空）；<br>2. 定论结论必须为合法枚举（`Passed` / `ConditionallyPassed` / `Rejected`）。 | 与算分完全解耦地更新 `ReviewTask` 最终结论与定论说明，生成 `AuditRecord` 并发布 `TaskEvaluated` 事件。 |
-| **`WithdrawSubmission`**<br>（撤回特定专家意见） | 1. 所属 `ReviewRound` 必须处于 `BlindScoring` 状态；<br>2. 目标 `ReviewSubmission` 必须处于 `Submitted` 状态；<br>3. 必须提供非空的撤回原因 `reason`。 | 将撤回前分数与评语快照写入 `AuditRecord`；将目标评审单状态退回 `Draft` 并递增修订计数；发布 `SubmissionWithdrawn` 事件提醒专家重填。 |
-| **`RollbackRound`**<br>（反封板撤回本轮评审） | 1. 目标 `ReviewRound` 必须处于 `Sealed` 状态；<br>2. 必须提供非空的反封板原因 `reason`。 | 将封板前汇总分与任务指针快照写入 `AuditRecord`；将轮次状态回退至 `BlindScoring` 并清空汇总分；同步将任务的 `EFFECTIVE_ROUND` 回退至上一个仍为 `Sealed` 的历史轮次（无则清空）并将评价状态重置为 `Pending`；发布 `RoundRolledBack` 事件。 |
+| 评审标准 | `SkillPackage`（`packageType = SCORING_RUBRIC`） | 版本化规则包，V3 还承载核查规则（`AUDIT_POLICY`） |
+| 阶段评审 | `ReviewTask` | 项目某阶段的评审主线，承载阶段结果 |
+| 第 N 次评审 | `ReviewRound`（`roundNo = N`） | 一次具体评审 |
+| 专家分配 | `ExpertAssignment` | 某次评审与某位专家的分配关系 |
+| 专家评分 | `ReviewSubmission` | 一位专家对一次评审的完整评分 |
+| 出分 | `CompleteRound` | 计算平均分、最终得分并判定合格 |
+| 退回修改 | `ReturnSubmission` | 出分前把专家评分退回草稿 |
+| 更换专家 | `ReplaceExpert` | 打分期间更换未提交的专家 |
+| 作废评审 | `VoidRound` | 出分后作废本次评审 |
+| 合格线 / 复评最高分 | `passScore` / `retryScoreCap` | 在评审标准中设置，默认均为 85 |
+| 行业回避 | `IndustryAvoidance` | 专家行业 ≠ 项目行业 |
 
-### 2.5 核心领域事件目录（Domain Events）
+> **命名约定**：所有状态与枚举值在领域层、API 与数据库中统一使用 `UPPER_SNAKE_CASE`（如 `SCORING`、`SYS_ADMIN`）；JSON 字段统一使用 `camelCase`。
 
-领域动作执行成功后向用例编排层抛出不可变领域事件，用于驱动站内待办分发与未来外部办公系统集成：
-* **`RoundStarted`**：携带轮次标识、项目名称与指派专家集合 $\rightarrow$ 触发向每位专家派发「待完成盲评」站内待办。
-* **`SubmissionSubmitted`**：携带轮次标识与提交人标识 $\rightarrow$ 更新盲评进度看板计数。
-* **`SubmissionWithdrawn`**：携带评审单标识、专家标识与撤回原因 $\rightarrow$ 触发向被撤回专家发送「意见已退回请重填」高优提醒。
-* **`RoundSealed`**：携带轮次标识、任务标识与折后总分 $\rightarrow$ 触发向业务管理员派发「待录入最终评价」待办，并向项目成员发送「评审结果已出炉」通知。
-* **`RoundRolledBack`**：携带轮次标识、任务标识与反封板原因 $\rightarrow$ 通知相关干系人本轮已退回盲评重审。
-* **`TaskEvaluated`**：携带任务标识、阶段与最终结论 $\rightarrow$ 向项目负责人与成员推送阶段评审最终结论通知。
+### 2.1 业务对象
+
+#### A. 组织与平台
+* **`User`（人员）**：系统内的自然人。属性：账号、姓名、所属部门、**所属行业**（`industryCode`）、平台角色（`SYS_ADMIN` / `BIZ_ADMIN` / `USER`）、是否在专家库（`isExpert`）、账号状态（`ACTIVE` / `DISABLED`；登录锁定由 `lockedUntil` 时间表示）。
+* **`Session`（登录会话）**：登录后的访问凭证，有有效期，可被即时注销。
+* **`ModelEndpoint`（内部模型服务）**：内网大模型服务的配置：类型（`CHAT` / `VISION` / `EMBEDDING`）、OpenAI 兼容地址、加密保存的密钥、默认参数、最近连通状态。
+* **`AgentRoute`（模型用途绑定）**：把某个 AI 用途（如评审标准助手）绑定到主用与备用 `ModelEndpoint`。
+* **`AuditRecord`（操作日志）**：记录关键操作（发起评审、退回、更换专家、出分、作废、发布标准、模型与人员变更等），包含操作人（系统任务为空）、原因、操作前后数据，不可修改或删除。
+
+#### B. 项目评审（V1 核心）
+* **`SkillPackage`（评审标准）**：版本化评分表。结构部分（`schemaJson`）定义维度、评分项、满分、低分必填理由比例、统计分类、**合格线 `passScore`** 与**复评最高分 `retryScoreCap`**；说明部分（`sopMarkdown`）定义每个评分项的评分说明与示例。发布后不可修改。
+* **`Project`（项目）**：属性：所属部门、**所属行业**、负责人、成员、可见范围（`PUBLIC_INTERNAL` / `DEPT_ONLY` / `RESTRICTED`）。
+* **`ReviewTask`（阶段评审）**：项目某阶段（`INITIATION` / `SYSTEM_DESIGN` / `PRE_ACCEPTANCE` / `FINAL_ACCEPTANCE`）的评审主线。**发起第 1 次评审时锁定所用评审标准**，后续各次沿用；记录**当前结果**（指向最近一次已出分的评审）。
+* **`ReviewRound`（第 N 次评审）**：一次具体评审。创建时确定：次数 `roundNo`、本次最高分 `scoreCap`（第 1 次 = 满分 100，第 2 次起 = `retryScoreCap`）、评审材料、专家名单。出分后保存平均分、最终得分与是否合格。
+* **`ExpertAssignment`（专家分配）**：某次评审与某位专家的关系；记录分配方式（`MANUAL` / `SUGGESTED`）、是否被更换。
+* **`Artifact`（评审材料）**：项目成员上传的静态文件，发起评审时选定，打分期间不可变更。
+* **`ReviewSubmission`（专家评分）**：一位专家的完整评分：各评分项得分、扣分理由、综合意见。V2 起 AI 参考分也使用同一结构（`reviewerType = AI_AGENT`），但**永不参与计算**。
+
+#### C. 研发生态与能力治理（V3）
+* **`Capability`（能力成果）**：从项目中沉淀的可复用能力（`ATOMIC` / `COMPOSITE` / `PLATFORM`），要素包括生产方部门、归属与运维责任方、交付形态、技术路线、依赖要求及可见范围。
+
+### 2.2 对象关系
+
+```text
+[组织与平台]
+  User ──[MEMBER_OF]────▶ Project
+  User ──[ASSIGNED_TO]──▶ ReviewRound        (ExpertAssignment，受行业回避约束)
+  AgentRoute ──[ROUTES_TO]──▶ ModelEndpoint
+
+[项目评审]
+  Project ──[HAS_TASK]──▶ ReviewTask ──[USES_STANDARD]──▶ SkillPackage   (第 1 次发起时锁定)
+                              ├──[CURRENT_RESULT]──▶ ReviewRound        (最近一次已出分)
+                              └──[HAS_ROUND]───────▶ ReviewRound        (第 1、2、3… 次)
+                                                        ├──[USES_MATERIAL]──▶ Artifact
+                                                        └──[HAS_SUBMISSION]─▶ ReviewSubmission
+
+[V3 能力治理]
+  Project ──[PRODUCES]──▶ Capability ──[EXTRACTED_FROM]──▶ Artifact
+                             ├──[DEPENDS_ON]────▶ Capability
+                             └──[EVOLVES_FROM]──▶ Capability
+  Project ──[REUSES]────▶ Capability
+  Capability ──[OVERLAPS_WITH]──▶ Capability
+```
+
+### 2.3 状态
+
+#### 1. `SkillPackage`（评审标准）
+`DRAFT`（草稿，可修改） → `PUBLISHED`（已发布，永久不可修改） → `ARCHIVED`（已停用，不能用于新的阶段评审，历史可读）。
+
+#### 2. `ReviewRound`（第 N 次评审）
+
+```text
+   [发起评审 StartRound]
+            │  (确定次数与最高分、锁定材料、分配专家)
+            ▼
+   ┌──────────────────┐   退回修改 / 更换专家（状态不变）
+   │   SCORING 打分中  │ ◀──────────────┐
+   └────────┬─────────┘ ───────────────┘
+            │ [出分 CompleteRound]（全部专家已提交）
+            ▼
+   ┌──────────────────┐
+   │ COMPLETED 已出分  │
+   └────────┬─────────┘
+            │ [作废 VoidRound]（必须填写原因）
+            ▼
+   ┌──────────────────┐
+   │  VOIDED 已作废    │  终态：保留记录，不计次数、不计结果
+   └──────────────────┘
+```
+
+#### 3. `ReviewSubmission`（专家评分）
+`DRAFT`（草稿，仅本人可见） ⇄ `SUBMITTED`（已提交）。评审处于 `SCORING` 时，业务管理员可执行**退回修改**，把 `SUBMITTED` 退回 `DRAFT`。
+
+#### 4. `ReviewTask`（阶段评审结果）
+`NOT_STARTED`（未评审） → `IN_REVIEW`（存在打分中的评审） → `PASSED`（合格） / `FAILED`（不合格）。结果始终由**最近一次 `COMPLETED` 的评审**决定；`FAILED` 时可发起下一次评审。
+
+### 2.4 业务动作与规则校验
+
+所有状态变化必须通过以下业务动作完成：
+
+| 业务动作 | 执行前必须满足 | 执行结果 |
+| :--- | :--- | :--- |
+| **`PublishSkillPackage`**<br>（发布评审标准） | 1. 处于 `DRAFT`；<br>2. 各维度满分之和 = 100，各维度内评分项满分之和 = 维度满分，评分项标识全表唯一；<br>3. `0 < passScore ≤ 100`，`0 < retryScoreCap ≤ 100`。 | 变为 `PUBLISHED`，锁定版本号；写操作日志。 |
+| **`SuggestExperts`**<br>（推荐专家，只读） | 1. 阶段评审存在；<br>2. 需要人数 $\ge 1$。 | 从**候选专家**（`isExpert`、`ACTIVE`、行业 ≠ 项目行业）中按“当前待评审数少者优先、相同则随机”推荐名单；**不改变任何状态**，由管理员确认后随 `StartRound` 提交。 |
+| **`StartRound`**<br>（发起第 N 次评审） | 1. 阶段评审当前**没有**处于 `SCORING` 的评审，且结果不是 `PASSED`；<br>2. 第 1 次评审需指定一个 `PUBLISHED` 的评审标准，之后沿用；<br>3. 专家至少 $1$ 人，全部为候选专家（满足行业回避）；<br>4. 所选材料都属于本项目。 | 次数 $N$ = 本阶段未作废评审数 $+1$；`scoreCap` = $N=1$ 时 100，否则 `retryScoreCap`；创建 `SCORING` 评审，建立专家分配与材料关系；阶段结果置为 `IN_REVIEW`；写操作日志并发出 `RoundStarted`。 |
+| **`SubmitScore`**<br>（专家提交评分） | 1. 评审处于 `SCORING`；<br>2. 调用者是本次评审的有效专家，且本人评分为 `DRAFT`；<br>3. 通过评审标准校验（分值范围、步长、低分必填理由）。 | 计算该专家总分 $S_i$，评分变为 `SUBMITTED`；发出 `SubmissionSubmitted`。 |
+| **`ReturnSubmission`**<br>（退回修改） | 1. 评审处于 `SCORING`；<br>2. 目标评分为 `SUBMITTED`；<br>3. 原因非空。 | 评分退回 `DRAFT`，退回次数 $+1$；操作日志记录原因（**不含分数**，见 3.2）；发出 `SubmissionReturned`。 |
+| **`ReplaceExpert`**<br>（更换专家） | 1. 评审处于 `SCORING`；<br>2. 被更换的专家尚未提交；<br>3. 新专家为候选专家且不在本次名单中；<br>4. 原因非空。 | 原分配标记为已更换（其草稿作废），新增分配；写操作日志；发出 `ExpertReplaced`。 |
+| **`CompleteRound`**<br>（出分） | 1. 评审处于 `SCORING`；<br>2. **全部有效专家均已提交**。 | 计算平均分 $\bar S$（四舍五入到 2 位小数）、最终得分 $F = \min(\bar S,\ \text{scoreCap})$、是否合格 $F \ge \text{passScore}$；评审变为 `COMPLETED`；阶段结果指向本次并更新为 `PASSED` / `FAILED`；写操作日志并发出 `RoundCompleted`。 |
+| **`VoidRound`**<br>（作废评审） | 1. 评审处于 `COMPLETED`，且是本阶段**最近一次**已出分的评审；<br>2. 原因非空。 | 评审变为 `VOIDED`；阶段结果恢复为上一次 `COMPLETED` 的评审（没有则为 `NOT_STARTED`）；写操作日志（含作废前结果）并发出 `RoundVoided`。 |
+
+### 2.5 业务事件
+
+业务动作成功后发出事件，用于站内待办与通知：
+* **`RoundStarted`** → 给每位专家发“待打分”待办。
+* **`SubmissionSubmitted`** → 更新打分进度；全部提交后给业务管理员发“待出分”待办。
+* **`SubmissionReturned`** → 通知专家“评分被退回，请修改”，附退回原因。
+* **`ExpertReplaced`** → 撤销原专家待办，给新专家发“待打分”待办。
+* **`RoundCompleted`** → 通知项目负责人与成员“评审结果已出”（合格 / 不合格）。
+* **`RoundVoided`** → 通知项目负责人、成员及本次专家“评审已作废”，附原因。
 
 ---
 
@@ -198,10 +213,11 @@ foliover/
   * **秒级强制吊销**：管理员禁用账号或重置密码时，立即将对应用户全部有效 `Session` 标记吊销，实现即时强制踢出。
 * **防爆破与首次改密拦截**：连续登录失败 $5$ 次自动锁定账号 $15$ 分钟；首次登录或被重置密码后的账号，访问除个人档案与修改密码外的任何业务接口均被鉴权守卫拦截。
 
-### 3.2 双层权限守卫与盲评物理隔离架构
-1. **全局平台角色守卫**：校验 `SystemAdmin`（平台运维与模型配置，**严禁访问任何盲评打分明细**）与 `BusinessAdmin`（全生命周期评审与规则治理）。
+### 3.2 角色权限守卫与打分隔离
+1. **平台角色守卫**：校验 `SYS_ADMIN`（平台运维与模型配置，**严禁访问任何评审分数**）与 `BIZ_ADMIN`（评审标准与评审管理）。
 2. **业务上下文角色守卫**：动态评估调用者与目标 `Project`（项目成员 / 项目负责人）或 `ReviewRound`（被指派专家）的语义关系，支持同一自然人在不同项目中无缝兼任“项目成员”与“评审专家”。
-3. **盲评接口物理隔离**：轮次处于 `BlindScoring` 期间，专家仅能查询本人提交记录；任何请求汇总对比矩阵或归档导出的调用在路由边界即被拦截。
+3. **打分期间隔离**：评审处于 `SCORING` 期间，专家只能查询本人评分；任何请求结果对比表或导出的调用在路由边界即被拦截；退回修改等操作日志在出分前**不记录分数**，避免通过日志泄露。
+4. **行业回避校验**：发起评审、更换专家时，在业务层校验每位专家 `industryCode ≠ 项目 industryCode`，前端过滤只是辅助。
 
 ### 3.3 双轨日志与可观测性规范
 1. **结构化运行日志（Runtime Log）**：全局入口中间件为每次请求与异步作业注入唯一全链路追踪标识 `X-Trace-Id`，透传至数据库慢查询告警、内部模型调用及后台 Worker；统一使用 `pino` 输出单行 JSON 日志至本地轮转文件（按日切割、保留 $30$ 天）。
@@ -221,8 +237,8 @@ foliover/
 
 ### 3.7 文件安全校验、一次性绑定与存储垃圾回收（GC）
 * **上传三重校验**：校验扩展名白名单 $\rightarrow$ 读取文件头部二进制魔数签名（Magic Bytes，防止伪造后缀上传可执行脚本） $\rightarrow$ 流式计算 `SHA-256` 内容哈希实现物理存储去重。
-* **纯项目级上传与轮次一次性锁定**：静态文档仅在项目空间上传，仅在发起评审轮次时一次性关联锁定至目标轮次（盲评期间不可追加或替换），天然保障同轮次所有专家基于完全一致的材料进行独立审阅。
-* **定时孤儿清理**：后台 Worker 每日凌晨自动清理上传超过 $7$ 天仍未绑定至任何有效轮次的临时附件，并在确认无其他逻辑引用后安全回收物理磁盘空间。
+* **项目级上传、发起时选定**：评审材料只在项目空间上传，发起评审时选定本次使用的材料（打分期间不可追加或替换），保证同一次评审的所有专家看到完全一致的材料；同一材料可以被后续的第 N+1 次评审再次选用，无需重新上传。
+* **定时孤儿清理**：后台 Worker 每日凌晨自动清理上传超过 $7$ 天仍未被任何评审选用的材料，并在确认无其他逻辑引用后安全回收物理磁盘空间。
 
 ### 3.8 纯内网自动双备份与健康自检探针
 * **自动化双备份与客户端版本对齐**：构建离线部署镜像时显式对齐数据库导出客户端大版本（`postgresql-client-17`），杜绝因基础镜像自带旧版客户端导致的版本不匹配报错；Worker 每日凌晨自动执行数据库压缩归档与附件目录增量备份（滚动保留 $14$ 天）。
@@ -233,11 +249,11 @@ foliover/
 ## 4. 核心确定性规则引擎与并发一致性边界
 
 ### 4.1 前后端单一契约（`packages/rubric-core`）
-* 利用 Monorepo 架构，将评审规则包结构校验（维度满分之和守恒、`itemId` 全局唯一）、轮次折扣率派生、动态评审单提交校验器（低分强制填写扣分理由）、确定性算术均分与折后分核算器、以及 `SOP` 锚点切片器统一封装于零外部依赖的 `packages/rubric-core` 包中，供前端渲染器与后端用例层直接共享，彻底消除校验规则漂移。
+* 利用 Monorepo 架构，将评审标准结构校验（维度满分之和 = 100、`itemId` 全表唯一）、按次数派生本次最高分、专家评分校验器（分值范围、步长、低分必填理由）、确定性算分（平均分、复评封顶、合格判定、各评分项平均分）以及评分说明切片器统一封装于零外部依赖的 `packages/rubric-core` 包中，供前端渲染器与后端用例层直接共享，彻底消除校验规则漂移。
 
 ### 4.2 并发冲突防护与事务边界
-1. **悲观行锁防并发状态冲突**：对同一 `ReviewRound` 或 `ReviewTask` 的状态跃迁动作（如多位管理员同时点击“轮次封板”、或在封板瞬间某专家同时点击“提交打分”），持久化仓储层在工作单元开启时对目标聚合根施加排他行锁（`FOR UPDATE`），确保状态严格串行化跃迁，杜绝脏算分或双封板。
-2. **双写同步分析明细**：专家提交盲评单时，仓储层在同一数据库事务内既保存完整不可变的打分结构快照，又同步展开写入结构化评分明细，配合跨版本稳定的归口标签（`categoryTag`），无需引入独立 OLAP 引擎即可实现毫秒级跨年度质量趋势统计。
+1. **悲观行锁防并发状态冲突**：对同一 `ReviewRound` 或 `ReviewTask` 的状态跃迁动作（如多位管理员同时点击“出分”、或出分瞬间某专家同时点击“提交”），持久化仓储层在工作单元开启时对目标聚合根施加排他行锁（`FOR UPDATE`），确保状态严格串行化跃迁，杜绝重复出分或算分错乱。
+2. **双写同步分析明细**：专家提交评分时，仓储层在同一数据库事务内既保存完整不可变的打分结构快照，又同步展开写入结构化评分明细，配合跨版本稳定的归口标签（`categoryTag`），无需引入独立 OLAP 引擎即可实现毫秒级跨年度质量趋势统计。
 3. **免 Redis 原生异步队列与僵尸恢复**：后台 Worker 基于关系型数据库的行级跳过锁（`SKIP LOCKED`）原子抢占异步作业，支持多 Worker 实例水平扩展；内置僵尸任务超时巡检（自动恢复超过 $10$ 分钟未心跳的异常中断任务）与进程信号优雅停机（`SIGTERM`），保障内网重启零任务丢失。
 
 ---
@@ -250,8 +266,8 @@ V1 不部署文档格式转换与在线预览服务；V2 按需开启 AI 辅助�
 * **PDF (`.pdf`)**：跳过格式转换，直接复用原生固定页码进入离线渲染与多模态解析。
 * **Excel (`.xlsx` / `.csv`)**：保持原始表格形态（不强转 PDF 防止宽表被分页切碎），前端采用轻量只读表格视图渲染，后端直接按行列展开为结构化 Markdown。
 
-### 5.2 V3 演进：Ontology-Lite 轻量本体工程落地
-* 保持单库架构，在 `packages/domain-ontology` 中随代码仓版本化维护 `domain_ontology.yaml` 领域本体契约（定义核心业务对象、合法语义边与必填治理要素）。
+### 5.2 V3 演进：轻量业务本体（Ontology-Lite）
+* 保持单库架构，在 `packages/domain` 中随代码仓版本化维护 `domain_ontology.yaml`（定义能力治理相关的业务对象、合法关系类型与必填要素）。
 * 利用关系型数据库原生递归查询（Recursive CTE）支撑多跳血缘溯源与影响面分析；利用安全前置过滤（依据项目与能力密级边界物理隔离未授权数据）+ 全文检索 + 稠密向量检索的倒数排名融合（RRF）支撑安全可控的能力查重。
 
 ### 5.3 `foliover` 纯内网离线 Docker Compose 部署拓扑
