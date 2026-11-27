@@ -2,7 +2,10 @@
 
 > **项目定位**：面向企业纯内网私有化部署的研发项目全生命周期治理与评审平台，覆盖**项目节点评审**（立项、设计、研发、验收测试、初验、终验）、**日常研发管控**（月报防注水交叉核查）与**组织级能力成果治理**（全要素台账、血缘图谱与防重复建设查重）。
 >
-> **工程基线**：V1 阶段坚持**零 Python、零 Redis、零 DuckDB、零 LibreOffice、零外部 SSO** 的极致低运维基线——仅需 **Bun 全栈进程 + PostgreSQL 16/17 + 本地磁盘/MinIO** 即可在物理断网内网稳健运行；企业内部大模型统一通过标准 OpenAI 兼容协议（`base_url` + `api_key`）由内建**模型管理组件**接入并受 **Agent Harness** 护栏管控。
+> **工程基线（V0 当前可运行基线 vs V1+ 目标架构）**：
+> - **当前 V0 单机基线**：采用 **Node.js 22（内置 `node:sqlite` WAL）+ Express `/api/v1` + Vite/React 19 + 进程内 Worker** 单进程整合架构，零外部数据库开箱即用，并作为后续演进的稳定回退锚点；
+> - **V1+ 目标架构（见 `docs/01~06`）**：向 **Bun + Hono + PostgreSQL 17（`pgvector`）+ 独立 Worker / 离线容器** 渐进迁移，具体边界解耦与双向迁移/回退机制见 **[`migration-rollback.md`](migration-rollback.md)**；
+> - **大模型接入基线**：坚持零 Python、零 Redis、零外部 SSO，企业内部大模型统一通过标准 OpenAI 兼容协议（`base_url` + `api_key`）由内建**模型管理组件**接入并受 **Agent Harness** 护栏管控。
 
 ---
 
@@ -62,112 +65,99 @@
 | **DOC-06** | [`06_impl_plan.md`](docs/06_impl_plan.md)<br>研发实施与排期规划 | **工程实施层**<br>(Delivery Plan) | V1 6 周四里程碑（M0 $\sim$ M3）拆解、三轨并行研发路径、自动化质量门禁以及 V2/V3 平滑演进检查清单。 | 指导代码仓库初始化、任务排期与交付验收。 |
 
 > **命名约定**：`docs/` 下正式文档统一采用 `{两位编号}_{小写英文简称}.md` 命名（如 `03_api.md`），编号与文档内的 `DOC-0X` 文档编号一一对应；文档之间以 `DOC-0X` 编号互相引用，与文件名解耦。
->
-> **归档说明**：历史评审与架构决策演进记录不纳入 `docs/` 正式目录，**所有工程实现请一律以上表 6 份正式定稿文档为准**。
+> >
+> > **基线说明**：上表 6 份文档为业务规则、接口契约与 V1+ 目标架构（Bun + Hono + PostgreSQL 17）的权威规范；当前工作区 V0 单机基线（`node:sqlite` WAL + Express）的适配映射、回退保障及向目标栈的分阶段迁移路径，统一以 **[`migration-rollback.md`](migration-rollback.md)** 与 **[`todo.md`](todo.md)** 为准。
 
 ---
 
-## 4. `foliover` 仓库目录与文档映射地图（Repository Map）
+## 4. `foliover` 仓库实际目录与目标演进映射（Repository Map）
 
-未来代码仓库采用 Bun Monorepo 组织，每个目录与上述设计文档建立一一对应的映射关系：
+当前 V0 仓库沿用四层依赖倒置与核心共享包布局，入口收敛为单进程全栈服务：
 
 ```text
 foliover/
-├── docs/                                   # 本套设计规范文档目录（DOC-01 ~ DOC-06：01_prd / 02_arch / 03_api / 04_db / 05_ai_harness / 06_impl_plan）
-├── docker/                                 # [DOC-02 / DOC-06] 离线 Dockerfile（含 postgresql-client-17）与 docker-compose.yml
+├── docs/                                   # [DOC-01 ~ DOC-06] 业务规范、接口契约与目标技术栈设计文档
+├── server.ts                               # V0 单进程入口（自动 migrate+seed、挂载 Express /api/v1、Vite/静态托管与进程内 Worker）
+├── src/                                    # [DOC-01 / DOC-03] React 19 + Tailwind CSS 前端单页应用
+│   ├── components/                         # 布局外壳 & Schema 驱动动态表单引擎 (<RubricFormRenderer />) 与 V2 预留插槽
+│   ├── features/                           # auth / dashboard / projects / process / rubrics / reviews / admin 工作台页面
+│   └── lib/                                # apiFetch / SSE 客户端、内存会话降级凭证与中文字典映射
 ├── apps/
-│   ├── web/                                # [DOC-01 / DOC-03] React 19 + Tailwind CSS + shadcn/ui 前端单页应用
-│   │   └── src/
-│   │       ├── components/sdui/            # Schema 驱动动态表单引擎 (<RubricFormRenderer />)、SOP 提示气泡、V2 预留插槽
-│   │       ├── features/reviews/           # 专家打分页、打分进度、出分结果对比表、专家分配与纠错弹窗
-│   │       ├── features/rubrics/           # 左右两栏评审模板编辑器、版本对比、左侧 AI 助手
-│   │       └── features/admin/             # 员工批量导入、模型管理端点/路由台、配置字典、审计日志与健康探针面板
-│   ├── api/                                # [DOC-03 / DOC-02] Bun + Hono HTTP/SSE 网关服务（统一前缀 /api/v1）
-│   │   └── src/
-│   │       ├── middleware/                 # X-Trace-Id 注入、Session 鉴权、Origin 校验、双层权限守卫、Pino 日志
-│   │       └── modules/                    # auth / admin / models / skills / projects / tasks / rounds / artifacts / jobs / notifications
-│   └── worker/                             # [DOC-02 / DOC-04 / DOC-05] Bun 独立后台守护进程
-│       └── src/
-│           ├── consumers/                  # async_job 队列消费者（RUBRIC_IMPORT 旧表导入、V2 解析预审等）
-│           ├── outbox-relay.ts             # domain_event_outbox 消费与站内待办通知分发
-│           └── cron/                       # 每日凌晨 pg_dump 双备份、孤儿附件安全 GC 清理
+│   ├── api/src/                            # [DOC-03 / DOC-02] Express /api/v1 网关（中间件、auth/admin、skills、process/review 三大路由模块）
+│   └── worker/src/                         # [DOC-02 / DOC-05] 进程内后台轮询器（async_job 队列、outbox 通知分发、VACUUM INTO 备份与孤儿附件 GC）
 ├── packages/
-│   ├── domain/                             # [DOC-02] 核心业务层（纯 TypeScript，零外部框架依赖）
-│   │   └── src/
-│   │       ├── process/                    # 流程模块：StageDefinition, Project, ProjectNode；SaveStageDefinitions, CreateProject, SubmitNode, ConfirmNode, OnReviewTaskResultChanged
-│   │       ├── review/                     # 评审模块：ReviewTask, ReviewRound, ExpertAssignment, ReviewSubmission；StartRound, SuggestExperts, SubmitScore, ReturnSubmission, ReplaceExpert, CompleteRound, ResubmitReview, VoidRound
-│   │       └── ports/                      # Repository / ModelRouter / Storage / AuditLogger 抽象端口契约
-│   ├── rubric-core/                        # [DOC-02 / DOC-03] 前后端单一共享契约包
-│   │   └── src/
-│   │       ├── schema.ts                   # RubricSchema 数学守恒校验器 & buildSubmissionValidator 动态校验生成器
-│   │       ├── calculator.ts               # resolveRoundScoreCap 本次满分阈值、calculateRoundResult 平均 / 截断 / 合格、simulateScoringRule 计分规则试算
-│   │       └── sop-parser.ts               # <!-- item:xxx --> 语义口径锚点切片解析器
-│   ├── agent-harness/                      # [DOC-05] 系统化 Agent Harness 工程底座
-│   │   └── src/
-│   │       ├── model-router.ts             # 动态解析主备模型端点与 AES-256-GCM 凭证解密
-│   │       ├── runner.ts                   # 非流式 Tool Calling 受控执行与 Verify-and-Repair 有限自愈循环
-│   │       ├── permission-gate.ts          # READ_ONLY / DRAFT_WRITE 工具权限沙箱门控
-│   │       └── eval/                       # (V2 启用) 黄金评测集离线回归与 MAE/页码有效率计算器
-│   ├── infrastructure/                     # [DOC-04 / DOC-02] 基础设施适配层（实现 Domain Ports）
-│   │   └── src/
-│   │       ├── repositories/               # PostgreSQL 原子事务仓储实现（含 review_score_item 双写与审计落库）
-│   │       ├── security/                   # Bun.password (Argon2id) 与 AES-256-GCM 加密原语
-│   │       └── storage/                    # Magic Bytes 文件头校验与 SHA-256 内容寻址去重存储适配器
-│   └── db/                                 # [DOC-04 / DOC-05] Drizzle ORM Schema、SQL 迁移脚本、db:seed 与 domain_ontology.yaml
-└── services/                               # [DOC-02 / DOC-05] (V2 按需启用) mineru-parser 离线多模态文档解析 Sidecar
+│   ├── domain/                             # [DOC-02] 核心业务层（纯 TypeScript，零外部依赖：common / process / review / ports 异步仓储契约 + 单元测试）
+│   ├── rubric-core/                        # [DOC-02 / DOC-03] 前后端单一共享契约包（RubricSchema 守恒校验、算分/试算、SOP 锚点解析）
+│   ├── agent-harness/                      # [DOC-05] Agent Harness 底座（通过 RepositoryContext 访问模型路由与执行追踪）
+│   ├── infrastructure/                     # [DOC-02 / DOC-04] 基础设施适配层（repositories/sqlite & factory、Argon2id/AES-256-GCM、内容寻址存储、Pino 日志、审计与表格导出）
+│   └── db/                                 # [DOC-04] V0 SQLite DDL (26 张表 + 防篡改触发器)、幂等引导 seed 与 V3 预留类型 (v3-types.ts)
+├── scripts/
+│   └── check-consistency.ts                # 架构隔离、仓储边界与文档/环境变量一致性门禁校验脚本
+├── tutorial.md                             # 运维部署与分角色交互使用教程
+├── migration-rollback.md                   # V0 回退保障与向 Bun + Hono + PostgreSQL 17 三阶段迁移方案
+└── todo.md                                 # 工程任务清单与演进状态追踪
 ```
+
+> **目标架构演进预留（Phase 2 ~ Phase 3）**：向 `docs/` 目标拓扑演进时，将在现有 `ports/` 与 `repositories/factory.ts` 基础上继续新增 `packages/infrastructure/src/repositories/pg/`、`packages/db/src/pg/`（Drizzle PG17）、`docker/`（离线 Dockerfile + Compose）及独立 `apps/worker` 守护进程；详见 [`migration-rollback.md`](migration-rollback.md)。
 
 ---
 
-## 5. 本地开发与纯内网环境启动约定
+## 5. 本地开发、校验与纯内网启动约定
 
 ### 5.1 环境变量配置（`.env` 核心项）
 
 ```env
-# PostgreSQL 17 连接串
-DATABASE_URL=postgres://foliover_app:change_me_in_prod@localhost:5432/foliover_core
+# HTTP 服务监听端口（默认 3000）
+PORT=3000
 
-# 32 字节（64 位十六进制）主密钥，用于静态加密内部模型网关 API Key
+# 32 字节（64 位十六进制）主密钥，用于 AES-256-GCM 静态加密内部模型网关 API Key
 APP_MASTER_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
-# 纯内网本地文件存储与日志路径
+# 数据库引擎驱动开关（sqlite | postgres，默认 sqlite；Phase 2 接入 PG17 后可切 postgres）
+DB_DRIVER=sqlite
+
+# V0 单机 SQLite(WAL) 数据文件、纯内网本地文件存储与日志路径
+DB_PATH=./data/foliover.sqlite
 STORAGE_ROOT=./data/artifacts
 BACKUP_DIR=./data/backups
 LOG_DIR=./data/logs
 
-# 纯内网 HTTP 部署时设为 false，HTTPS 网关下设为 true
+# 纯内网 HTTP 部署时设为 false，HTTPS 反向代理下设为 true
 COOKIE_SECURE=false
+
+# [目标架构 Phase 2 启用] PostgreSQL 17 连接串
+# DATABASE_URL=postgres://foliover_app:change_me_in_prod@localhost:5432/foliover_core
 ```
 
-### 5.2 标准研发工作流命令（遵循 `DOC-06` M0 门禁）
+### 5.2 标准研发与部署命令（当前 V0 基线）
+
+当前版本**无需预先安装 PostgreSQL**，数据库建表（`runMigrations`）与初始账号/模板引导（`seedDatabase`）在服务启动时自动幂等执行：
 
 ```bash
-# 1. 安装全量 Monorepo 依赖
-bun install
+# 1. 复制环境变量配置（生产请务必配置固定 APP_MASTER_KEY）
+cp .env.example .env
 
-# 2. 执行数据库迁移并初始化默认管理员、业务字典与模型路由占位（幂等可重复执行）
-bun run db:migrate
-bun run db:seed
+# 2. 安装依赖（Node.js >= 22.14）
+npm install
 
-# 3. 运行核心领域契约与算法单元测试（@foliover/rubric-core & @foliover/domain）
-bun test
+# 3. 运行类型检查、一致性门禁与核心单元测试（单元测试需 Bun >= 1.2）
+npm run lint
+npm run check:consistency
+npm test
 
-# 4. 并行启动前端（Web）、网关（API）与后台任务进程（Worker）
-bun run dev
+# 4. 开发模式启动（Express API + 嵌入式 Worker + Vite 前端中间件，端口 3000）
+npm run dev
+
+# 或：生产构建并启动单进程全栈服务
+npm run build && npm start
 ```
+
+> 注：`DOC-06` 规划的独立命令 `db:migrate` / `db:seed` 将在完成 [`migration-rollback.md`](migration-rollback.md) Phase 2（接入 Drizzle PostgreSQL 17）时同步启用。
 
 ---
 
-## 6. 当前工作区快速部署与使用教程
+## 6. 快速体验与操作指引
 
-当前可运行版本已整合为单进程全栈服务（Node.js 22 内置 SQLite WAL + Express `/api/v1` + Vite/React 19 + 嵌入式 Worker 轮询），无需额外安装外部数据库即可开箱启动：
-
-```bash
-cp .env.example .env   # 可按需配置 APP_MASTER_KEY、DB_PATH 等环境变量
-npm install
-npm run dev            # 开发模式启动（端口 3000）
-# 或生产构建启动：npm run build && npm start
-```
-
-* 预置体验账号（默认密码 `Foliover@2026`）：`pmo`（业务管理员）、`li_sec` / `zhang_arch`（专家）、`chen_dev`（项目负责人）、`admin`（系统管理员）。
-* 完整部署参数、角色操作流程与内网大模型接入步骤请阅读 **[`tutorial.md`](tutorial.md)**。
+* **访问地址**：启动后访问 `http://localhost:3000`
+* **预置体验账号（默认密码 `Foliover@2026`）**：`pmo`（业务管理员）、`li_sec` / `zhang_arch`（专家）、`chen_dev`（项目负责人）、`admin`（系统管理员）。
+* **完整使用教程**：各角色操作闭环、评审模板 AI 助手试算及内网大模型接入步骤请阅读 **[`tutorial.md`](tutorial.md)**。

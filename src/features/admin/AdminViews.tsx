@@ -1020,7 +1020,7 @@ function HealthBackupTab() {
       const job = await apiFetch<any>(`/jobs/${res.jobId}`);
       if (job.status === 'SUCCEEDED') {
         window.clearInterval(timer);
-        setBackupMsg(`备份完成：${job.result?.backupPath ?? '已写入备份目录'}`);
+        setBackupMsg(`备份完成：${job.result?.backupFile ?? job.result?.backupPath ?? '已写入备份目录'}`);
         await loadHealth();
       } else if (job.status === 'FAILED') {
         window.clearInterval(timer);
