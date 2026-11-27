@@ -1,0 +1,149 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const failures: string[] = [];
+
+function walkTsFiles(dir: string): string[] {
+  const out: string[] = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+      out.push(...walkTsFiles(full));
+    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function rel(p: string): string {
+  return path.relative(ROOT, p);
+}
+
+// 1. Package metadata & scaffold cleanup checks
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+  name: string;
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+};
+
+if (pkg.name !== 'foliover') {
+  failures.push(`package.json name must be "foliover", found "${pkg.name}"`);
+}
+if (pkg.dependencies?.['@google/genai'] || pkg.devDependencies?.['@google/genai']) {
+  failures.push('package.json still contains unused scaffold dependency "@google/genai"');
+}
+
+// 2. Domain & rubric-core layer isolation (DOC-06 Gate #1)
+const forbiddenDomainImports = [
+  'express',
+  'hono',
+  'drizzle-orm',
+  'react',
+  'node:sqlite',
+  'pg',
+  'postgres',
+  '@google/genai',
+  'multer',
+  'pino',
+];
+
+for (const pkgDir of ['packages/domain/src', 'packages/rubric-core/src']) {
+  for (const file of walkTsFiles(path.join(ROOT, pkgDir))) {
+    const content = fs.readFileSync(file, 'utf8');
+    const importMatches = content.matchAll(/from\s+['"]([^'"]+)['"]/g);
+    for (const m of importMatches) {
+      const spec = m[1];
+      if (forbiddenDomainImports.some((bad) => spec === bad || spec.startsWith(`${bad}/`))) {
+        failures.push(`Layer isolation violation in ${rel(file)}: forbidden import "${spec}"`);
+      }
+    }
+    if (/\bconsole\.(log|info|warn|error)\b/.test(content)) {
+      failures.push(`Forbidden console.* usage in pure domain/core module ${rel(file)}`);
+    }
+  }
+}
+
+// 3. No scaffold @google/genai or GEMINI_API_KEY references in runtime source
+for (const scanDir of ['packages', 'apps', 'src']) {
+  for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+    const content = fs.readFileSync(file, 'utf8');
+    if (content.includes('@google/genai') || content.includes('GEMINI_API_KEY')) {
+      failures.push(`Scaffold reference (@google/genai or GEMINI_API_KEY) found in ${rel(file)}`);
+    }
+  }
+}
+const serverContent = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+if (serverContent.includes('@google/genai') || serverContent.includes('GEMINI_API_KEY')) {
+  failures.push('Scaffold reference found in server.ts');
+}
+
+// 4. No external Google Fonts links in index.html
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+if (/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(indexHtml)) {
+  failures.push('index.html still references external Google Fonts URLs');
+}
+
+// 5. Env var coverage against .env.example
+const envExample = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
+if (/^\s*GEMINI_API_KEY\s*=|^\s*APP_URL\s*=/m.test(envExample)) {
+  failures.push('.env.example still contains scaffold GEMINI_API_KEY or APP_URL variables');
+}
+const documentedEnv = new Set(
+  Array.from(envExample.matchAll(/^\s*#?\s*([A-Z][A-Z0-9_]+)\s*=/gm)).map((m) => m[1]),
+);
+const allowedImplicitEnv = new Set(['NODE_ENV', 'DISABLE_HMR']);
+
+for (const file of [...walkTsFiles(path.join(ROOT, 'packages')), ...walkTsFiles(path.join(ROOT, 'apps')), path.join(ROOT, 'server.ts')]) {
+  const content = fs.readFileSync(file, 'utf8');
+  for (const m of content.matchAll(/process\.env\.([A-Z][A-Z0-9_]+)/g)) {
+    const key = m[1];
+    if (!documentedEnv.has(key) && !allowedImplicitEnv.has(key)) {
+      failures.push(`Undocumented env var process.env.${key} in ${rel(file)} (missing from .env.example)`);
+    }
+  }
+}
+
+// 6. npm scripts referenced in README.md / tutorial.md exist in package.json
+const definedScripts = new Set(Object.keys(pkg.scripts ?? {}));
+for (const docName of ['README.md', 'tutorial.md']) {
+  const docText = fs.readFileSync(path.join(ROOT, docName), 'utf8');
+  for (const m of docText.matchAll(/\bnpm\s+run\s+([a-zA-Z0-9:_-]+)/g)) {
+    const scriptName = m[1];
+    if (!definedScripts.has(scriptName)) {
+      failures.push(`${docName} references missing npm script "npm run ${scriptName}"`);
+    }
+  }
+}
+
+// 7. Phase 1 repository boundary check: apps/, agent-harness, and server.ts must stay DB-driver agnostic
+const forbiddenRuntimeDbPatterns = [
+  /from\s+['"][^'"]*node:sqlite[^'"]*['"]/,
+  /from\s+['"][^'"]*packages\/db\/[^'"]*['"]/,
+  /from\s+['"][^'"]*infrastructure\/src\/audit[^'"]*['"]/,
+  /\b(DbClient|withTransaction|openDatabase|runMigrations|seedDatabase)\b/,
+];
+for (const file of [
+  ...walkTsFiles(path.join(ROOT, 'apps')),
+  ...walkTsFiles(path.join(ROOT, 'packages/agent-harness')),
+  path.join(ROOT, 'server.ts'),
+]) {
+  const content = fs.readFileSync(file, 'utf8');
+  for (const rx of forbiddenRuntimeDbPatterns) {
+    if (rx.test(content)) {
+      failures.push(`Phase 1 repository boundary violation in ${rel(file)}: matched ${rx}`);
+    }
+  }
+}
+
+if (failures.length > 0) {
+  console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
+  process.exit(1);
+}
+
+console.log('foliover consistency check passed (package metadata, layer isolation, repository boundary, offline assets, env vars, doc scripts).');
+

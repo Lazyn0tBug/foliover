@@ -38,34 +38,44 @@
 - [x] 系统管理后台（`AdminViews`）：人员管理与 `.xlsx`/`.csv` 批量导入、禁用/重置密码踢出旧会话、参数与字典维护、审计日志 JSON 快照检索、系统健康探针与手工触发冷备份
 - [x] 全量 TypeScript 编译（`vite build`）、类型检查（`tsc --noEmit`）与端到端 HTTP 冒烟验证（`server.ts` 端口监听、登录、项目、模板、流程、待办接口均通过）
 - [x] 编写运维与操作文档：`tutorial.md` 与 `README.md` 快速部署指引
+- [x] 完成文档与代码分叉审计及 V0 回退与目标栈迁移方案设计（见 [`migration-rollback.md`](migration-rollback.md)）
 
 ---
 
-## 二、未完成（Unfinished — 后续加固与 V2/V3 演进）
+## 二、未完成（Unfinished — 一致性治理、迁移演进与后续加固）
 
-### 2.1 V1 运维与测试补强（可选加固）
+### 2.1 文档与代码一致性收敛（V0 基线清理）
+- [x] **清理脚手架残留**：将 `package.json` 的 `name` 改为 `foliover`、移除零引用的 `@google/genai` 依赖
+- [x] **清理环境变量与离线残留**：移除 `.env.example` 中的 `GEMINI_API_KEY` 与 `APP_URL` 模板行（保留 `DATABASE_URL` 注释占位）；移除 `index.html` 的 `fonts.googleapis.com` 外链确保物理断网零阻塞（`metadata.json` 按预览运行约束保留，导出独立内网仓库时清理）
+- [x] **对齐 `README.md` 与接口契约**：明确区分「V0 当前单机基线（Node 22 + SQLite WAL）」与「V1+ 目标架构（`docs/01~06`：Bun + Hono + PG17）」，修正 §3 绝对化表述、§4 目录树与 §5.2 无效脚本指令；对齐 `GET /api/v1/admin/health` 响应契约（`backupClientAligned` + `storageEngine`）并修复备份完成文件名读取
+- [x] **新增自动化一致性门禁**：实现 `npm run check:consistency`（`scripts/check-consistency.ts`），校验 `packages/domain` 与 `packages/rubric-core` 零外部框架/DB 驱动导入，以及文档命令、`.env.example` 与源码读取一致
+
+### 2.2 V0 回退保障与向目标技术栈迁移（Phase 1 ~ Phase 3）
+- [x] **Phase 1（异步仓储边界解耦，保持 V0 可运行）**：在 `packages/domain/src/ports/repositories.ts` 定义异步 Repository Ports、`RepositoryContext`（含 `runInTx`）与 `DatabaseMaintenancePort`；在 `packages/infrastructure/src/repositories/` 实现 `SqliteRepository` 与 `createRepositoryContext`（`DB_DRIVER=sqlite|postgres` 开关），将 `apps/api/src/*.ts`、`apps/worker/src/worker.ts`、`packages/agent-harness/src/*` 与 `server.ts` 中的直接 `DatabaseSync` 调用剥离并在 `npm run check:consistency` 中固化边界门禁（已初始化 Git 并打基线 Tag `v0.1.0-sqlite-standalone`）
+- [ ] **Phase 2（PostgreSQL 17 适配与双向迁移工具）**：在 `packages/db/src/pg/` 落地 `DOC-04` 全量 26 张 V1 Drizzle 表（`JSONB`、`TIMESTAMPTZ`、`BOOLEAN`、`FOR UPDATE SKIP LOCKED`、`pg_dump -Fc`）及真实 `db:migrate` / `db:seed` 脚本；编写 `scripts/migrate-sqlite-to-pg.ts` 正向迁移与 `scripts/export-pg-to-sqlite.ts` V0 应急反向回退脚本并完成实库往返核验
+- [ ] **Phase 3（Bun + Hono + 独立 Worker 与离线容器）**：在 PG17 稳态后将 Express 薄网关切换为 Hono，拆分独立 `apps/worker` 守护进程并接入每日凌晨 `BACKUP_RUN` / `ARTIFACT_GC` 定时 Cron；交付 `docker/Dockerfile`（`oven/bun` + `postgresql-client-17`）与 `docker-compose.yml`
+
+### 2.3 V1 运维与测试补强（可选加固）
 - [ ] **W3.1 自动化浏览器 E2E 回归套件**：编写 Playwright 回归脚本覆盖 PRD 7 大核心剧本（并发出分竞态、强制改密流程、完整 UI 交互回归等）
-- [ ] **定时 Cron 调度器**：在 `apps/worker` 中补充每日凌晨自动触发 `BACKUP_RUN` 与 `ARTIFACT_GC` 的定时调度（当前支持通过管理台或队列按需触发）
-- [ ] **离线容器交付物**：如生产需容器化或切换回独立 PostgreSQL，补充 `docker/Dockerfile` 与 `docker-compose.yml`（当前已支持 Node 22 单进程直接运行）
 
-### 2.2 V2（AI 多模态辅助预审）
+### 2.4 V2（AI 多模态辅助预审）
 - [ ] 离线文档转 PDF 与防泄密在线预览 Sidecar（LibreOffice + Noto CJK 字体 + `pdf.js` 姓名工号水印），挂载至 `<DocumentPreviewSlot />`
 - [ ] 视觉解析（`VISION_PARSER`）与 `MinerU/Docling` 解析服务对接，提取文档表格与架构图页码索引
 - [ ] 多模态 AI 辅助预审（`PRE_REVIEW`）：生成带原文页码的参考分与意见（严格隔离不计入正式得分），挂载至 `<AiSuggestionSlot />` 与页码真实性校验器
 - [ ] 出分意见汇总起草（`OPINION_SUMMARY`），挂载至 `<OpinionSummarySlot />` 供 PMO 确认编辑
 - [ ] Harness 黄金评测集离线回归与 HITL 专家改分偏差统计
 
-### 2.3 V3（日常研发管控与能力成果治理）
+### 2.5 V3（日常研发管控与能力成果治理 — 硬门禁：需先完成 2.2 Phase 2 迁回 PG17）
 - [ ] 日常研发月报防注水交叉核查（`MONTHLY_AUDIT`）及内网 Git/工单只读 MCP Server 对接
 - [ ] 能力成果全要素抽取（`CAP_EXTRACT`）、能力台账（`capability_asset`）与上下游血缘图谱（`entity_link`）增量迁移
 - [ ] 基于向量检索（`CAP_EMBEDDING` / `pgvector`）与重叠判重（`CAP_DEDUP`）的新项目查重引擎
 
 ---
 
-## 三、已调整 / 已废弃（Deprecated / Superseded）
+## 三、已调整 / 已替代（Deprecated / Superseded）
 
-- [~] **PostgreSQL 17 + Drizzle ORM + `pg_dump -Fc` 方案**：因当前交付环境强调零外部数据库开箱即用，已替换为 **Node.js 22 内置 `node:sqlite`（WAL 模式）**，业务表结构、事务边界与触发器与 `DOC-04` 保持同构，备份由 `BACKUP_RUN` 复制一致化 `.sqlite` 快照替代 `pg_dump`；后续若需多实例水平扩展再迁移回 PostgreSQL 17。
-- [~] **Bun + Hono 网关与前端独立容器拓扑**：已整合为 **Node 22 + Express (`/api/v1`) + Vite 中间件（开发）/ 静态托管 `dist/`（生产）+ 进程内 Worker** 的单进程全栈架构，端口统一收敛至 `3000`。
+- [~] **V0 单机运行基线暂代 PostgreSQL 17 + Drizzle ORM + `pg_dump -Fc`**：当前先以 **Node.js 22 内置 `node:sqlite`（WAL 模式）** 落地为 V0 单机零依赖基线与回退锚点（业务表结构、事务边界与防篡改触发器与 `DOC-04` 同构，冷备份由 `BACKUP_RUN` 执行 `VACUUM INTO` 替代）；正式向 PG17 的回切与双向迁移方案已列入 2.2 节及 [`migration-rollback.md`](migration-rollback.md)。
+- [~] **V0 单进程模式暂代 Bun + Hono 网关与独立前端/Worker 容器**：当前先以 **Node 22 + Express (`/api/v1`) + Vite 中间件（开发）/ 静态托管 `dist/`（生产）+ 进程内 Worker** 收敛端口 `3000`，向 Bun + Hono + 独立进程拆分路径见 2.2 节 Phase 3。
 - [~] **纯 Cookie 会话传输策略**：为兼容 HTTPS 嵌入式 iframe 预览及本地 HTTP 开发环境，在保留 `HttpOnly` Cookie 与 `Origin`/`Referer` 校验的同时，补充了**仅内存态 Bearer Token** 鉴权通道（严禁写入 `localStorage`）。
 
 ---
