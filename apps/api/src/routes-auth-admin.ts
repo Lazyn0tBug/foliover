@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { Router } from 'express';
-import multer from 'multer';
+import type { Hono } from 'hono';
 import { testModelEndpointConnectivity } from '../../../packages/agent-harness/src/model-router.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { ModelConfigRecord, RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
@@ -16,27 +15,26 @@ import {
 } from '../../../packages/infrastructure/src/security.ts';
 import { getBackupRoot, getStorageRoot } from '../../../packages/infrastructure/src/storage.ts';
 import {
-  type AuthedRequest,
+  type AppEnv,
   authSessionMiddleware,
   clearSessionCookie,
   getSysConfigValue,
+  readJsonBody,
+  readUploadedFile,
   requirePlatformRole,
   sendError,
   sendOk,
   setSessionCookie,
 } from './middleware.ts';
 
-const uploadMem = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
-
-export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
-  const router = Router();
+export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
   const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
 
   // ==================== 3.1 Auth ====================
-  router.post('/auth/login', async (req, res) => {
+  app.post('/auth/login', async (c) => {
     try {
-      const { username, password } = req.body ?? {};
+      const { username, password } = await readJsonBody(c);
       if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
         throw new DomainError('VALIDATION_ERROR', '请输入账号和密码');
       }
@@ -80,50 +78,50 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
         await tx.auth.recordLoginSuccessAndCreateSession(user.id, {
           id: sessionId,
           tokenHash,
-          ipAddress: req.ip ?? null,
-          userAgent: (req.header('user-agent') ?? '').slice(0, 250),
+          ipAddress: c.get('clientIp'),
+          userAgent: (c.req.header('user-agent') ?? '').slice(0, 250),
           expiresAt,
         });
       });
 
-      setSessionCookie(req, res, rawToken);
-      sendOk(req, res, {
+      setSessionCookie(c, rawToken);
+      return sendOk(c, {
         sessionToken: rawToken,
         user,
         mustChangePwd: user.mustChangePwd,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/auth/logout', requireAuthAllowPwdChange, async (req, res) => {
+  app.post('/auth/logout', requireAuthAllowPwdChange, async (c) => {
     try {
-      const authReq = req as AuthedRequest;
-      if (authReq.sessionId) {
-        await repos.auth.revokeSessionById(authReq.sessionId);
+      const sessionId = c.get('sessionId');
+      if (sessionId) {
+        await repos.auth.revokeSessionById(sessionId);
       }
-      clearSessionCookie(req, res);
-      sendOk(req, res, { loggedOut: true });
+      clearSessionCookie(c);
+      return sendOk(c, { loggedOut: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/auth/me', requireAuthAllowPwdChange, async (req, res) => {
+  app.get('/auth/me', requireAuthAllowPwdChange, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       const unreadCount = await repos.jobs.countUnreadNotifications(user.id);
-      sendOk(req, res, { user, unreadCount });
+      return sendOk(c, { user, unreadCount });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/auth/change-password', requireAuthAllowPwdChange, async (req, res) => {
+  app.post('/auth/change-password', requireAuthAllowPwdChange, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const { oldPassword, newPassword } = req.body ?? {};
+      const user = c.get('currentUser')!;
+      const { oldPassword, newPassword } = await readJsonBody(c);
       if (typeof oldPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length < 8) {
         throw new DomainError('VALIDATION_ERROR', '新密码长度至少 8 位');
       }
@@ -136,29 +134,29 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
       const nextHash = await hashPassword(newPassword);
       await repos.auth.updatePasswordAndClearMustChange(user.id, nextHash);
 
-      sendOk(req, res, { changed: true });
+      return sendOk(c, { changed: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // ==================== 3.2 Dicts & Admin ====================
-  router.get('/dicts/:dictType', requireAuth, async (req, res) => {
+  app.get('/dicts/:dictType', requireAuth, async (c) => {
     try {
-      const dictType = String(req.params.dictType).toUpperCase();
-      const includeInactive = req.query.includeInactive === 'true';
+      const dictType = String(c.req.param('dictType')).toUpperCase();
+      const includeInactive = c.req.query('includeInactive') === 'true';
       const items = await repos.admin.listDicts(dictType, includeInactive);
-      sendOk(req, res, items);
+      return sendOk(c, items);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/dicts', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.post('/admin/dicts', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = await readJsonBody(c);
       if (!dictType || !dictCode || !dictLabel) {
         throw new DomainError('VALIDATION_ERROR', '字典类型、编码与名称不能为空');
       }
@@ -181,40 +179,41 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'SYS_DICT',
           targetId: `${dictType}:${dictCode}`,
           diffSnapshot: { dictLabel, isActive: isActive !== false },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
-      sendOk(req, res, { saved: true });
+      return sendOk(c, { saved: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (req, res) => {
+  app.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const keyword = String(req.query.keyword ?? '').trim();
-      const deptCode = String(req.query.deptCode ?? '').trim();
-      const status = String(req.query.status ?? '').trim();
-      const page = Math.max(1, Number(req.query.page ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
+      const keyword = String(c.req.query('keyword') ?? '').trim();
+      const deptCode = String(c.req.query('deptCode') ?? '').trim();
+      const status = String(c.req.query('status') ?? '').trim();
+      const page = Math.max(1, Number(c.req.query('page') ?? 1));
+      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
 
       const result = await repos.admin.listUsers({ keyword, deptCode, status, page, pageSize });
-      sendOk(req, res, {
+      return sendOk(c, {
         items: result.items,
         total: result.total,
         page,
         pageSize,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.post('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const { username, displayName, empNo, deptCode, industryCode, platformRole, isExpert, initPassword } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { username, displayName, empNo, deptCode, industryCode, platformRole, isExpert, initPassword } =
+        await readJsonBody(c);
       if (!username || !displayName || !deptCode || !industryCode || !initPassword) {
         throw new DomainError('VALIDATION_ERROR', '账号、姓名、部门、行业与初始密码均为必填');
       }
@@ -250,26 +249,27 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'SYS_USER',
           targetId: userId,
           diffSnapshot: { username, displayName, deptCode, industryCode, platformRole: role },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
       const created = await repos.admin.findUserById(userId);
-      sendOk(req, res, created!);
+      return sendOk(c, created!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/users/import', requireAuth, requirePlatformRole('SYS_ADMIN'), uploadMem.single('file'), async (req, res) => {
+  app.post('/admin/users/import', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      if (!req.file) {
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { file, buffer } = await readUploadedFile(c, 20 * 1024 * 1024);
+      if (!file || !buffer) {
         throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 或 .csv 文件');
       }
-      const ext = req.file.originalname.toLowerCase().endsWith('.csv') ? '.csv' : '.xlsx';
-      const parsedRows = await parseUserImportFile(ext, req.file.buffer);
+      const ext = file.name.toLowerCase().endsWith('.csv') ? '.csv' : '.xlsx';
+      const parsedRows = await parseUserImportFile(ext, buffer);
       let imported = 0;
       const failedRows: Array<{ rowNo: number; username: string; reason: string }> = [];
 
@@ -305,29 +305,29 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
             targetType: 'SYS_USER',
             targetId: uid,
             diffSnapshot: { source: 'BULK_IMPORT', username: r.username },
-            clientIp: req.ip,
+            clientIp: c.get('clientIp'),
           });
         });
         imported++;
       }
 
-      sendOk(req, res, { total: parsedRows.length, imported, failedRows });
+      return sendOk(c, { total: parsedRows.length, imported, failedRows });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.patch('/admin/users/:userId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.patch('/admin/users/:userId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const targetId = String(req.params.userId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const targetId = String(c.req.param('userId'));
       const target = await repos.admin.findUserById(targetId);
       if (!target) {
         throw new DomainError('NOT_FOUND', '未找到指定用户');
       }
 
-      const { displayName, deptCode, industryCode, platformRole, status, isExpert } = req.body ?? {};
+      const { displayName, deptCode, industryCode, platformRole, status, isExpert } = await readJsonBody(c);
       if (targetId === actor.id && platformRole && platformRole !== actor.platformRole) {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能修改自己的平台角色');
       }
@@ -363,23 +363,23 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
             before: { deptCode: target.deptCode, industryCode: target.industryCode, platformRole: target.platformRole, status: target.status },
             after: { deptCode: deptCode ?? target.deptCode, industryCode: industryCode ?? target.industryCode, platformRole: nextRole, status: nextStatus },
           },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
       const updated = await repos.admin.findUserById(targetId);
-      sendOk(req, res, updated!);
+      return sendOk(c, updated!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/users/:userId/reset-password', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.post('/admin/users/:userId/reset-password', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const targetId = String(req.params.userId);
-      const { newPassword } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const targetId = String(c.req.param('userId'));
+      const { newPassword } = await readJsonBody(c);
       if (typeof newPassword !== 'string' || newPassword.length < 8) {
         throw new DomainError('VALIDATION_ERROR', '重置密码长度至少 8 位');
       }
@@ -400,31 +400,31 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'SYS_USER',
           targetId,
           diffSnapshot: { username: target.username, sessionsRevoked: true },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { reset: true });
+      return sendOk(c, { reset: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/admin/configs', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.get('/admin/configs', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
       const rows = await repos.admin.listConfigs();
-      sendOk(req, res, rows);
+      return sendOk(c, rows);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/admin/configs/:configKey', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.put('/admin/configs/:configKey', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const configKey = String(req.params.configKey);
-      const { value } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const configKey = String(c.req.param('configKey'));
+      const { value } = await readJsonBody(c);
       if (value === undefined) {
         throw new DomainError('VALIDATION_ERROR', '缺少配置值 value');
       }
@@ -440,24 +440,24 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'SYS_CONFIG',
           targetId: configKey,
           diffSnapshot: { before: prev, after: value },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { configKey, value });
+      return sendOk(c, { configKey, value });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/admin/audit-logs', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (req, res) => {
+  app.get('/admin/audit-logs', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const action = String(req.query.action ?? '').trim();
-      const targetType = String(req.query.targetType ?? '').trim();
-      const targetId = String(req.query.targetId ?? '').trim();
-      const page = Math.max(1, Number(req.query.page ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
+      const actor = c.get('currentUser')!;
+      const action = String(c.req.query('action') ?? '').trim();
+      const targetType = String(c.req.query('targetType') ?? '').trim();
+      const targetId = String(c.req.query('targetId') ?? '').trim();
+      const page = Math.max(1, Number(c.req.query('page') ?? 1));
+      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
 
       const result = await repos.admin.listAuditLogs({ action, targetType, targetId, page, pageSize });
       const items = result.items.map((item) => {
@@ -468,13 +468,13 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
         return item;
       });
 
-      sendOk(req, res, { items, total: result.total, page, pageSize });
+      return sendOk(c, { items, total: result.total, page, pageSize });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/admin/health', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.get('/admin/health', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
       const dbLatencyMs = await repos.admin.pingDbLatency();
       const pendingJobs = await repos.admin.countJobsByStatus(['PENDING', 'RUNNING']);
@@ -503,7 +503,7 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
         repos.maintenance.isBackupClientAligned(),
       ]);
 
-      sendOk(req, res, {
+      return sendOk(c, {
         dbStatus: 'OK',
         dbLatencyMs,
         backupClientAligned,
@@ -523,43 +523,43 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
         })),
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/backups/trigger', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.post('/admin/backups/trigger', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
       const jobId = await repos.jobs.enqueueJob('BACKUP_RUN', { traceId }, actor.id);
-      sendOk(req, res, { jobId }, 202);
+      return sendOk(c, { jobId }, 202);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // ==================== 3.3 Models & Agent Routes ====================
-  router.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const capabilityType = String(req.query.capabilityType ?? '').trim();
+      const capabilityType = String(c.req.query('capabilityType') ?? '').trim();
       const rows = await repos.admin.listModels(capabilityType || undefined);
-      sendOk(req, res, rows.map(toPublicModelDto));
+      return sendOk(c, rows.map(toPublicModelDto));
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.post('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const { displayName, capabilityType, baseUrl, apiKey, modelName, defaultParams, timeoutMs } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { displayName, capabilityType, baseUrl, apiKey, modelName, defaultParams, timeoutMs } = await readJsonBody(c);
       if (!displayName || !baseUrl || !apiKey || !modelName) {
         throw new DomainError('VALIDATION_ERROR', '显示名称、接口地址、API Key 与模型标识均不能为空');
       }
       const cap = capabilityType === 'VISION' || capabilityType === 'EMBEDDING' ? capabilityType : 'CHAT';
       const id = crypto.randomUUID();
-      const enc = baseUrl.startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey));
+      const enc = String(baseUrl).startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey));
       const mask = maskApiKey(String(apiKey));
 
       await repos.runInTx(async (tx) => {
@@ -583,28 +583,28 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'AI_MODEL_CONFIG',
           targetId: id,
           diffSnapshot: { displayName, capabilityType: cap, baseUrl, modelName, apiKeyMask: mask },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
       const created = await repos.admin.findModelById(id);
-      sendOk(req, res, toPublicModelDto(created!));
+      return sendOk(c, toPublicModelDto(created!));
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.patch('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.patch('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const modelId = String(req.params.modelId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const modelId = String(c.req.param('modelId'));
       const existing = await repos.admin.findModelById(modelId);
       if (!existing) {
         throw new DomainError('NOT_FOUND', '未找到模型端点配置');
       }
 
-      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } = req.body ?? {};
+      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } = await readJsonBody(c);
       const nextUrl = baseUrl ? String(baseUrl).trim() : existing.baseUrl;
       const nextEnc = apiKey ? (nextUrl.startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey))) : existing.apiKeyEncrypted;
       const nextMask = apiKey ? maskApiKey(String(apiKey)) : existing.apiKeyMask;
@@ -629,26 +629,26 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'AI_MODEL_CONFIG',
           targetId: modelId,
           diffSnapshot: { displayName: displayName ?? existing.displayName, isActive: isActive ?? existing.isActive },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
       const updated = await repos.admin.findModelById(modelId);
-      sendOk(req, res, toPublicModelDto(updated!));
+      return sendOk(c, toPublicModelDto(updated!));
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/admin/models/:modelId/test', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.post('/admin/models/:modelId/test', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const modelId = String(req.params.modelId);
+      const modelId = String(c.req.param('modelId'));
       const existing = await repos.admin.findModelById(modelId);
       if (!existing) {
         throw new DomainError('NOT_FOUND', '未找到模型端点');
       }
 
-      const body = req.body ?? {};
+      const body = await readJsonBody(c);
       const baseUrl = body.baseUrl ? String(body.baseUrl).trim() : existing.baseUrl;
       const apiKey = body.apiKey
         ? String(body.apiKey)
@@ -668,31 +668,31 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
 
       await repos.admin.recordModelTestResult(modelId, probe.status, probe.latencyMs);
 
-      sendOk(req, res, probe);
+      return sendOk(c, probe);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/admin/agent-routes', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.get('/admin/agent-routes', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
       const rows = await repos.admin.listAgentRoutes();
-      sendOk(req, res, rows);
+      return sendOk(c, rows);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/admin/agent-routes/:agentType', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
+  app.put('/admin/agent-routes/:agentType', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const agentType = String(req.params.agentType);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const agentType = String(c.req.param('agentType'));
       const existing = await repos.admin.findAgentRoute(agentType);
       if (!existing) {
         throw new DomainError('NOT_FOUND', `未找到智能体场景 ${agentType}`);
       }
-      const { primaryModelId, fallbackModelId } = req.body ?? {};
+      const { primaryModelId, fallbackModelId } = await readJsonBody(c);
       const expectedCap = agentType === 'VISION_PARSER' ? 'VISION' : agentType === 'CAP_EMBEDDING' ? 'EMBEDDING' : 'CHAT';
 
       const validateModel = async (id: string | null | undefined) => {
@@ -717,17 +717,15 @@ export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
           targetType: 'AI_AGENT_ROUTE',
           targetId: agentType,
           diffSnapshot: { primaryModelId: primaryModelId ?? null, fallbackModelId: fallbackModelId ?? null },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { agentType, primaryModelId: primaryModelId ?? null, fallbackModelId: fallbackModelId ?? null });
+      return sendOk(c, { agentType, primaryModelId: primaryModelId ?? null, fallbackModelId: fallbackModelId ?? null });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
-
-  return router;
 }
 
 function toPublicModelDto(m: ModelConfigRecord) {

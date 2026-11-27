@@ -334,7 +334,7 @@ export interface AuthRepository {
 export interface AdminRepository {
   getConfigValue<T>(key: string, fallback: T): Promise<T>;
   listConfigs(): Promise<ConfigItemRecord[]>;
-  upsertConfig(configKey: string, value: unknown, actorId: string): Promise<void>;
+  upsertConfig(configKey: string, value: unknown, actorId: string | null): Promise<void>;
   listDicts(dictType: string, includeInactive: boolean): Promise<DictItemRecord[]>;
   upsertDict(input: {
     id: string;

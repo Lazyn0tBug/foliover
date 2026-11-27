@@ -53,7 +53,7 @@
 ### 2.2 V0 回退保障与向目标技术栈迁移（Phase 1 ~ Phase 3）
 - [x] **Phase 1（异步仓储边界解耦，保持 V0 可运行）**：在 `packages/domain/src/ports/repositories.ts` 定义异步 Repository Ports、`RepositoryContext`（含 `runInTx`）与 `DatabaseMaintenancePort`；在 `packages/infrastructure/src/repositories/` 实现 `SqliteRepository` 与 `createRepositoryContext`（`DB_DRIVER=sqlite|postgres` 开关），将 `apps/api/src/*.ts`、`apps/worker/src/worker.ts`、`packages/agent-harness/src/*` 与 `server.ts` 中的直接 `DatabaseSync` 调用剥离并在 `npm run check:consistency` 中固化边界门禁（已初始化 Git 并打基线 Tag `v0.1.0-sqlite-standalone`）
 - [x] **Phase 2（PostgreSQL 17 适配与双向迁移工具）**：在 `packages/db/src/pg/` 落地 `DOC-04` 全量 26 张 V1 Drizzle 表与 `0001_init_v1.sql`（含 `JSONB`、`TIMESTAMPTZ`、`BOOLEAN`、`BIGSERIAL`、追加防篡改触发器与 V3 延迟类型）、真实 `db:migrate` / `db:seed` 脚本及 `PgRepository`（`FOR UPDATE SKIP LOCKED` 队列抢占、`pg_dump -Fc` 与服务端主版本对齐校验）；交付 `scripts/migrate-sqlite-to-pg.ts` 正向迁移与 `scripts/export-pg-to-sqlite.ts` V0 应急反向回退脚本并完成 26 表一致性与类型转换单测（因当前无本地 PG17 实例，实库往返演练待接入 PG17 测试机后补跑）
-- [ ] **Phase 3（Bun + Hono + 独立 Worker 与离线容器）**：在 PG17 稳态后将 Express 薄网关切换为 Hono，拆分独立 `apps/worker` 守护进程并接入每日凌晨 `BACKUP_RUN` / `ARTIFACT_GC` 定时 Cron；交付 `docker/Dockerfile`（`oven/bun` + `postgresql-client-17`）与 `docker-compose.yml`
+- [x] **Phase 3（Bun + Hono + 独立 Worker 与离线容器）**：将 `apps/api/src/` 全量迁至纯 Web 标准 **Hono**（`hono`、`hono/cookie`、`streamSSE`、`c.req.parseBody()`、Origin CSRF 与 `/healthz`），在 `packages/infrastructure/src/security.ts` 兼容原生 `Bun.password` Argon2id；新增独立入口 `apps/api/src/index.ts`（支持 `Bun.serve` 与静态托管 `SERVE_STATIC=true`）与 `apps/worker/src/index.ts`（支持 `SIGTERM` 优雅停机与每日凌晨 `BACKUP_RUN` / `ARTIFACT_GC` 幂等 Cron）；交付 `docker/Dockerfile`（`oven/bun:1-debian` + `postgresql-client-17`）、`docker-compose.yml`（`pgvector/pgvector:pg17` + `api` + `worker`）与 `check:consistency` Phase 3 纯 Hono 门禁（保留 `server.ts` + `DB_DRIVER=sqlite` 作为 V0 一键回退入口）
 
 ### 2.3 V1 运维与测试补强（可选加固）
 - [ ] **W3.1 自动化浏览器 E2E 回归套件**：编写 Playwright 回归脚本覆盖 PRD 7 大核心剧本（并发出分竞态、强制改密流程、完整 UI 交互回归等）
@@ -75,7 +75,7 @@
 ## 三、已调整 / 已替代（Deprecated / Superseded）
 
 - [~] **V0 单机运行基线暂代 PostgreSQL 17 + Drizzle ORM + `pg_dump -Fc`**：当前先以 **Node.js 22 内置 `node:sqlite`（WAL 模式）** 落地为 V0 单机零依赖基线与回退锚点（业务表结构、事务边界与防篡改触发器与 `DOC-04` 同构，冷备份由 `BACKUP_RUN` 执行 `VACUUM INTO` 替代）；正式向 PG17 的回切与双向迁移方案已列入 2.2 节及 [`migration-rollback.md`](migration-rollback.md)。
-- [~] **V0 单进程模式暂代 Bun + Hono 网关与独立前端/Worker 容器**：当前先以 **Node 22 + Express (`/api/v1`) + Vite 中间件（开发）/ 静态托管 `dist/`（生产）+ 进程内 Worker** 收敛端口 `3000`，向 Bun + Hono + 独立进程拆分路径见 2.2 节 Phase 3。
+- [~] **V0 单进程开发/回退入口与拆分架构共存**：本地开发与 AI Studio 预览保留 `server.ts`（Node 22 + Vite 中间件 + 挂载 Hono `/api/v1` + 可选嵌入式 Worker）以收敛端口 `3000`；生产容器与目标环境已拆分独立 `apps/api/src/index.ts`（Bun + Hono）与 `apps/worker/src/index.ts` 守护进程。
 - [~] **纯 Cookie 会话传输策略**：为兼容 HTTPS 嵌入式 iframe 预览及本地 HTTP 开发环境，在保留 `HttpOnly` Cookie 与 `Origin`/`Referer` 校验的同时，补充了**仅内存态 Bearer Token** 鉴权通道（严禁写入 `localStorage`）。
 
 ---

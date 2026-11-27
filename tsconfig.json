@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "packages/**/tests"]
+  "exclude": ["dist", "packages/**/tests", "apps/**/tests"]
 }

@@ -140,10 +140,22 @@ for (const file of [
   }
 }
 
+// 8. Phase 3 API gateway check: apps/api/src must stay pure Hono (no Express/Multer/cookie-parser)
+const forbiddenApiGatewayImports = ['express', 'multer', 'cookie-parser'];
+for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
+  const content = fs.readFileSync(file, 'utf8');
+  for (const m of content.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
+    const spec = m[1];
+    if (forbiddenApiGatewayImports.some((bad) => spec === bad || spec.startsWith(`${bad}/`))) {
+      failures.push(`Phase 3 Hono gateway violation in ${rel(file)}: forbidden import "${spec}"`);
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
-console.log('foliover consistency check passed (package metadata, layer isolation, repository boundary, offline assets, env vars, doc scripts).');
+console.log('foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, doc scripts).');
 

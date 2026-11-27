@@ -1,56 +1,61 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
-import multer from 'multer';
+import type { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
 import { runRubricCopilot } from '../../../packages/agent-harness/src/rubric-copilot.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
 import { assertCanPublishSkill } from '../../../packages/domain/src/review/actions.ts';
 import { extractExcelToMarkdown, extractWordToMarkdown } from '../../../packages/infrastructure/src/doc-extract.ts';
 import { RubricSchema, type ScoringRubricSchemaDTO, simulateScoringRule, validateScoringRule } from '../../../packages/rubric-core/src/index.ts';
-import { type AuthedRequest, authSessionMiddleware, requirePlatformRole, sendError, sendOk } from './middleware.ts';
+import {
+  type AppEnv,
+  authSessionMiddleware,
+  readJsonBody,
+  readUploadedFile,
+  requirePlatformRole,
+  sendError,
+  sendOk,
+} from './middleware.ts';
 
-const uploadMem = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
-
-export function createSkillsRouter(repos: RepositoryContext): Router {
-  const router = Router();
+export function registerSkillsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
-  router.get('/skills', requireAuth, async (req, res) => {
+  app.get('/skills', requireAuth, async (c) => {
     try {
-      const packageType = String(req.query.packageType ?? '').trim();
-      const packageCode = String(req.query.packageCode ?? '').trim();
-      const status = String(req.query.status ?? '').trim();
-      const page = Math.max(1, Number(req.query.page ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 50)));
+      const packageType = String(c.req.query('packageType') ?? '').trim();
+      const packageCode = String(c.req.query('packageCode') ?? '').trim();
+      const status = String(c.req.query('status') ?? '').trim();
+      const page = Math.max(1, Number(c.req.query('page') ?? 1));
+      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 50)));
 
       const result = await repos.skills.listSkills({ packageType, packageCode, status, page, pageSize });
-      sendOk(req, res, {
+      return sendOk(c, {
         items: result.items,
         total: result.total,
         page,
         pageSize,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/skills/:skillId', requireAuth, async (req, res) => {
+  app.get('/skills/:skillId', requireAuth, async (c) => {
     try {
-      const skill = await repos.skills.findSkillById(String(req.params.skillId));
+      const skill = await repos.skills.findSkillById(String(c.req.param('skillId')));
       if (!skill) {
         throw new DomainError('NOT_FOUND', '未找到评审模板');
       }
-      sendOk(req, res, skill);
+      return sendOk(c, skill);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/skills', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/skills', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const { packageCode, packageType, name, version, cloneFromId } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const { packageCode, packageType, name, version, cloneFromId } = await readJsonBody(c);
       if (!packageCode || !name || !version) {
         throw new DomainError('VALIDATION_ERROR', '模板编码、名称和版本号不能为空');
       }
@@ -84,16 +89,16 @@ export function createSkillsRouter(repos: RepositoryContext): Router {
       });
 
       const created = await repos.skills.findSkillById(id);
-      sendOk(req, res, created!);
+      return sendOk(c, created!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/skills/:skillId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.put('/skills/:skillId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const skillId = String(req.params.skillId);
-      const { revision, name, schemaJson, sopMarkdown, changeSummary } = req.body ?? {};
+      const skillId = String(c.req.param('skillId'));
+      const { revision, name, schemaJson, sopMarkdown, changeSummary } = await readJsonBody(c);
       const existing = await repos.skills.findSkillById(skillId);
       if (!existing) {
         throw new DomainError('NOT_FOUND', '未找到评审模板');
@@ -114,23 +119,23 @@ export function createSkillsRouter(repos: RepositoryContext): Router {
       });
 
       const updated = await repos.skills.findSkillById(skillId);
-      sendOk(req, res, {
+      return sendOk(c, {
         skill: updated!,
         validationErrors: check.errors,
         validationWarnings: check.warnings,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/skills/:skillId/scoring-rule/simulate', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/skills/:skillId/scoring-rule/simulate', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const skillId = String(req.params.skillId);
+      const skillId = String(c.req.param('skillId'));
       const existing = await repos.skills.findSkillById(skillId);
       if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
 
-      const { scoringRule, cases } = req.body ?? {};
+      const { scoringRule, cases } = await readJsonBody(c);
       const targetRule = scoringRule ?? existing.schemaJson.scoringRule;
       const check = validateScoringRule(targetRule);
       if (!check.valid || !check.data) {
@@ -138,18 +143,18 @@ export function createSkillsRouter(repos: RepositoryContext): Router {
       }
 
       const samples = simulateScoringRule(check.data, cases);
-      sendOk(req, res, { scoringRule: check.data, samples });
+      return sendOk(c, { scoringRule: check.data, samples });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/skills/:skillId/publish', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/skills/:skillId/publish', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const skillId = String(req.params.skillId);
-      const { changeSummary } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const skillId = String(c.req.param('skillId'));
+      const { changeSummary } = await readJsonBody(c);
       const skillRecord = await repos.skills.findSkillById(skillId);
       if (!skillRecord) throw new DomainError('NOT_FOUND', '未找到评审模板');
 
@@ -166,20 +171,20 @@ export function createSkillsRouter(repos: RepositoryContext): Router {
           targetId: skillId,
           reason: changeSummary ?? '发布评审模板',
           diffSnapshot: { packageCode: skillRecord.packageCode, version: skillRecord.version },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
       const published = await repos.skills.findSkillById(skillId);
-      sendOk(req, res, published!);
+      return sendOk(c, published!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/skills/:skillId/archive', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/skills/:skillId/archive', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const skillId = String(req.params.skillId);
+      const skillId = String(c.req.param('skillId'));
       const existing = await repos.skills.findSkillById(skillId);
       if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
       if (existing.status !== 'PUBLISHED') {
@@ -187,29 +192,31 @@ export function createSkillsRouter(repos: RepositoryContext): Router {
       }
       await repos.skills.archiveSkill(skillId);
       const updated = await repos.skills.findSkillById(skillId);
-      sendOk(req, res, updated!);
+      return sendOk(c, updated!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // Async import old Excel/Word rubric
-  router.post('/skills/:skillId/copilot/import', requireAuth, requirePlatformRole('BIZ_ADMIN'), uploadMem.single('file'), async (req, res) => {
+  app.post('/skills/:skillId/copilot/import', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const skillId = String(req.params.skillId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const skillId = String(c.req.param('skillId'));
       const existing = await repos.skills.findSkillById(skillId);
       if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
       if (existing.status !== 'DRAFT') throw new DomainError('INVALID_STATE_TRANSITION', '仅草稿状态支持 AI 导入覆盖');
-      if (!req.file) throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 或 .docx 文件');
 
-      const nameLower = req.file.originalname.toLowerCase();
+      const { file, buffer } = await readUploadedFile(c, 20 * 1024 * 1024);
+      if (!file || !buffer) throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 或 .docx 文件');
+
+      const nameLower = file.name.toLowerCase();
       let extractedText = '';
       if (nameLower.endsWith('.xlsx')) {
-        extractedText = await extractExcelToMarkdown(req.file.buffer);
+        extractedText = await extractExcelToMarkdown(buffer);
       } else if (nameLower.endsWith('.docx')) {
-        extractedText = await extractWordToMarkdown(req.file.buffer);
+        extractedText = await extractWordToMarkdown(buffer);
       } else {
         throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 或 .docx 格式的旧评审表');
       }
@@ -226,74 +233,79 @@ export function createSkillsRouter(repos: RepositoryContext): Router {
         actor.id,
       );
 
-      sendOk(req, res, { jobId }, 202);
+      return sendOk(c, { jobId }, 202);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // SSE interactive copilot chat
-  router.post('/skills/:skillId/copilot/chat', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
-    const actor = (req as AuthedRequest).currentUser!;
-    const traceId = (req as AuthedRequest).traceId;
-    const skillId = String(req.params.skillId);
+  app.post('/skills/:skillId/copilot/chat', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    const actor = c.get('currentUser')!;
+    const traceId = c.get('traceId');
+    const skillId = String(c.req.param('skillId'));
 
     try {
       const existing = await repos.skills.findSkillById(skillId);
       if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
       if (existing.status !== 'DRAFT') throw new DomainError('INVALID_STATE_TRANSITION', '仅草稿状态可使用 AI 助手修改');
 
-      const { message, historyMessages, currentSchemaJson, currentSopMarkdown } = req.body ?? {};
+      const { message, historyMessages, currentSchemaJson, currentSopMarkdown } = await readJsonBody(c);
       if (typeof message !== 'string' || !message.trim()) {
         throw new DomainError('VALIDATION_ERROR', '请输入对话指令');
       }
 
-      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
+      return streamSSE(c, async (stream) => {
+        let writeChain = Promise.resolve();
+        const enqueueEvent = (event: string, data: unknown) => {
+          writeChain = writeChain.then(() =>
+            stream.writeSSE({
+              event,
+              data: JSON.stringify(data),
+            }),
+          );
+        };
 
-      const pushEvent = (event: string, data: unknown) => {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      };
+        try {
+          const result = await runRubricCopilot({
+            repos,
+            skillId,
+            traceId,
+            actorId: actor.id,
+            message: message.trim(),
+            historyMessages: Array.isArray(historyMessages) ? historyMessages.slice(-12) : [],
+            currentSchemaJson: currentSchemaJson ?? existing.schemaJson,
+            currentSopMarkdown: currentSopMarkdown ?? existing.sopMarkdown,
+            onStageProgress: (stage, detail) => {
+              enqueueEvent('stage', { stage, detail, traceId });
+            },
+          });
 
-      const result = await runRubricCopilot({
-        repos,
-        skillId,
-        traceId,
-        actorId: actor.id,
-        message: message.trim(),
-        historyMessages: Array.isArray(historyMessages) ? historyMessages.slice(-12) : [],
-        currentSchemaJson: currentSchemaJson ?? existing.schemaJson,
-        currentSopMarkdown: currentSopMarkdown ?? existing.sopMarkdown,
-        onStageProgress: (stage, detail) => {
-          pushEvent('stage', { stage, detail, traceId });
-        },
+          enqueueEvent('done', {
+            traceId,
+            traceRecordId: result.traceRecordId,
+            status: result.status,
+            assistantMessage: result.assistantMessage,
+            appliedTools: result.appliedTools,
+            fallbackUsed: result.fallbackUsed,
+            errors: result.errors,
+            schemaJson: result.output?.schemaJson,
+            sopMarkdown: result.output?.sopMarkdown,
+            unsupportedNotice: result.output?.unsupportedNotice,
+          });
+          await writeChain;
+        } catch (err) {
+          enqueueEvent('error', {
+            message: err instanceof Error ? err.message : '执行失败',
+            traceId,
+          });
+          await writeChain;
+        }
       });
-
-      pushEvent('done', {
-        traceId,
-        traceRecordId: result.traceRecordId,
-        status: result.status,
-        assistantMessage: result.assistantMessage,
-        appliedTools: result.appliedTools,
-        fallbackUsed: result.fallbackUsed,
-        errors: result.errors,
-        schemaJson: result.output?.schemaJson,
-        sopMarkdown: result.output?.sopMarkdown,
-        unsupportedNotice: result.output?.unsupportedNotice,
-      });
-      res.end();
     } catch (err) {
-      if (!res.headersSent) {
-        sendError(req, res, err);
-      } else {
-        res.write(`event: error\ndata: ${JSON.stringify({ message: err instanceof Error ? err.message : '执行失败', traceId })}\n\n`);
-        res.end();
-      }
+      return sendError(c, err);
     }
   });
-
-  return router;
 }
 
 function defaultDraftSchema(): ScoringRubricSchemaDTO {

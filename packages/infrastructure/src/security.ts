@@ -21,7 +21,28 @@ function getMasterKey(): Buffer {
   return cachedMasterKey;
 }
 
+type BunPasswordApi = {
+  hash: (
+    password: string,
+    opts?: { algorithm: 'argon2id'; memoryCost?: number; timeCost?: number },
+  ) => Promise<string>;
+  verify: (password: string, hash: string) => Promise<boolean>;
+};
+
+function getBunPassword(): BunPasswordApi | undefined {
+  const g = globalThis as { Bun?: { password?: BunPasswordApi } };
+  return g.Bun?.password;
+}
+
 export async function hashPassword(plainPassword: string): Promise<string> {
+  const bunPwd = getBunPassword();
+  if (bunPwd) {
+    return bunPwd.hash(plainPassword, {
+      algorithm: 'argon2id',
+      memoryCost: 65536, // 64 MB per DOC-02 §3.1
+      timeCost: 3, // 3 iterations per DOC-02 §3.1
+    });
+  }
   return argon2.hash(plainPassword, {
     type: argon2.argon2id,
     memoryCost: 65536, // 64 MB per DOC-02 §3.1
@@ -33,6 +54,10 @@ export async function hashPassword(plainPassword: string): Promise<string> {
 export async function verifyPassword(plainPassword: string, storedHash: string): Promise<boolean> {
   if (storedHash.startsWith('$argon2')) {
     try {
+      const bunPwd = getBunPassword();
+      if (bunPwd) {
+        return await bunPwd.verify(plainPassword, storedHash);
+      }
       return await argon2.verify(storedHash, plainPassword);
     } catch {
       return false;

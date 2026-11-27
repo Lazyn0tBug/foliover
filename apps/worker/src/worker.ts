@@ -335,32 +335,105 @@ async function dispatchNotificationsForEvent(
   }
 }
 
-let workerTimer: NodeJS.Timeout | null = null;
+export async function maybeEnqueueDailyMaintenance(
+  repos: RepositoryContext,
+  now: Date = new Date(),
+): Promise<{ backupEnqueued: boolean; gcEnqueued: boolean; scheduledDate: string }> {
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (process.env.DAILY_MAINTENANCE_ENABLED === 'false') {
+    return { backupEnqueued: false, gcEnqueued: false, scheduledDate: todayKey };
+  }
 
-export function startWorkerLoop(repos: RepositoryContext): void {
-  if (workerTimer) return;
-  let running = false;
-  workerTimer = setInterval(async () => {
-    if (running) return;
-    running = true;
+  const rawHour = Number(process.env.MAINTENANCE_CRON_HOUR ?? 2);
+  const cronHour = Number.isFinite(rawHour) ? Math.min(23, Math.max(0, Math.floor(rawHour))) : 2;
+  if (now.getHours() < cronHour) {
+    return { backupEnqueued: false, gcEnqueued: false, scheduledDate: todayKey };
+  }
+
+  let backupEnqueued = false;
+  let gcEnqueued = false;
+
+  await repos.runInTx(async (tx) => {
+    const [lastBackupDate, lastGcDate] = await Promise.all([
+      tx.admin.getConfigValue<string>('maintenance.lastAutoBackupDate', ''),
+      tx.admin.getConfigValue<string>('maintenance.lastAutoGcDate', ''),
+    ]);
+
+    if (lastBackupDate !== todayKey) {
+      await tx.admin.upsertConfig('maintenance.lastAutoBackupDate', todayKey, null);
+      await tx.jobs.enqueueJob(
+        'BACKUP_RUN',
+        { traceId: crypto.randomUUID(), source: 'DAILY_CRON', scheduledDate: todayKey },
+        null,
+      );
+      backupEnqueued = true;
+    }
+
+    if (lastGcDate !== todayKey) {
+      await tx.admin.upsertConfig('maintenance.lastAutoGcDate', todayKey, null);
+      await tx.jobs.enqueueJob(
+        'ARTIFACT_GC',
+        { traceId: crypto.randomUUID(), source: 'DAILY_CRON', scheduledDate: todayKey },
+        null,
+      );
+      gcEnqueued = true;
+    }
+  });
+
+  if (backupEnqueued || gcEnqueued) {
+    logger.info({ scheduledDate: todayKey, backupEnqueued, gcEnqueued }, 'Daily maintenance cron enqueued jobs');
+  }
+
+  return { backupEnqueued, gcEnqueued, scheduledDate: todayKey };
+}
+
+let workerTimer: NodeJS.Timeout | null = null;
+let startupTimer: NodeJS.Timeout | null = null;
+let stopRequested = false;
+let activeTickPromise: Promise<void> | null = null;
+
+async function executeScheduledTick(repos: RepositoryContext): Promise<void> {
+  if (stopRequested || activeTickPromise) return;
+  const promise = (async () => {
     try {
+      await maybeEnqueueDailyMaintenance(repos);
       await runWorkerTick(repos);
     } catch (err) {
       logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Worker tick error');
     } finally {
-      running = false;
+      activeTickPromise = null;
     }
+  })();
+  activeTickPromise = promise;
+  await promise;
+}
+
+export function startWorkerLoop(repos: RepositoryContext): void {
+  if (workerTimer) return;
+  stopRequested = false;
+  workerTimer = setInterval(() => {
+    void executeScheduledTick(repos);
   }, 1500);
 
   // Schedule periodic check on startup
-  setTimeout(() => {
-    void runWorkerTick(repos);
+  startupTimer = setTimeout(() => {
+    startupTimer = null;
+    void executeScheduledTick(repos);
   }, 300);
 }
 
-export function stopWorkerLoop(): void {
+export async function stopWorkerLoop(): Promise<void> {
+  stopRequested = true;
+  if (startupTimer) {
+    clearTimeout(startupTimer);
+    startupTimer = null;
+  }
   if (workerTimer) {
     clearInterval(workerTimer);
     workerTimer = null;
   }
+  if (activeTickPromise) {
+    await activeTickPromise;
+  }
 }
+

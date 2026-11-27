@@ -1,34 +1,29 @@
 import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
-import cookieParser from 'cookie-parser';
+import { getRequestListener } from '@hono/node-server';
 import express from 'express';
-import { createAuthAndAdminRouter } from './apps/api/src/routes-auth-admin.ts';
-import { createProcessAndReviewRouter } from './apps/api/src/routes-process-review.ts';
-import { createSkillsRouter } from './apps/api/src/routes-skills.ts';
-import { originCsrfGuard, traceMiddleware } from './apps/api/src/middleware.ts';
+import { createApiApp } from './apps/api/src/app.ts';
 import { startWorkerLoop, stopWorkerLoop } from './apps/worker/src/worker.ts';
-import { createRepositoryContext } from './packages/infrastructure/src/repositories/factory.ts';
 import { logger } from './packages/infrastructure/src/logger.ts';
+import { createRepositoryContext } from './packages/infrastructure/src/repositories/factory.ts';
 
 async function bootstrap() {
   const repos = await createRepositoryContext();
+  const apiApp = createApiApp(repos);
+  const honoListener = getRequestListener(apiApp.fetch);
 
   const app = express();
   app.set('trust proxy', true);
-  app.use(express.json({ limit: '10mb' }));
-  app.use(cookieParser());
-  app.use(traceMiddleware);
-  app.use(originCsrfGuard);
 
-  // Mount /api/v1 routes
-  const apiRouter = express.Router();
-  apiRouter.use(createAuthAndAdminRouter(repos));
-  apiRouter.use(createSkillsRouter(repos));
-  apiRouter.use(createProcessAndReviewRouter(repos));
-  app.use('/api/v1', apiRouter);
-
-  const httpServer = http.createServer(app);
+  const httpServer = http.createServer((req, res) => {
+    const rawUrl = req.url ?? '/';
+    if (rawUrl === '/api/v1' || rawUrl.startsWith('/api/v1/') || rawUrl.startsWith('/api/v1?')) {
+      void honoListener(req, res);
+      return;
+    }
+    app(req, res);
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -49,19 +44,26 @@ async function bootstrap() {
     });
   }
 
-  startWorkerLoop(repos);
+  const embeddedWorker = process.env.EMBEDDED_WORKER !== 'false';
+  if (embeddedWorker) {
+    startWorkerLoop(repos);
+  }
 
   const port = Number(process.env.PORT ?? 3000);
   httpServer.listen(port, '0.0.0.0', () => {
-    logger.info({ port }, 'foliover server listening');
+    logger.info({ port, driver: repos.maintenance.driver, embeddedWorker }, 'foliover server listening');
     console.log(`foliover server listening on http://0.0.0.0:${port}`);
   });
 
+  let shuttingDown = false;
   const shutdown = () => {
-    stopWorkerLoop();
-    httpServer.close(() => {
-      void repos.maintenance.close().finally(() => {
-        process.exit(0);
+    if (shuttingDown) return;
+    shuttingDown = true;
+    void (embeddedWorker ? stopWorkerLoop() : Promise.resolve()).finally(() => {
+      httpServer.close(() => {
+        void repos.maintenance.close().finally(() => {
+          process.exit(0);
+        });
       });
     });
   };

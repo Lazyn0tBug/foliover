@@ -1,0 +1,86 @@
+# foliover pure intranet deployment topology (DOC-02 §5.3 + DOC-06 W1.6/W3.3)
+# Pre-load images in air-gapped environments via `docker load`:
+#   - pgvector/pgvector:pg17
+#   - foliover-bun:1.0.0 (built from ./docker/Dockerfile)
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-foliover_core}
+      POSTGRES_USER: ${POSTGRES_USER:-foliover_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+    volumes:
+      - foliover_pgdata:/var/lib/postgresql/data
+      - foliover_backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-foliover_app} -d ${POSTGRES_DB:-foliover_core}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: foliover-bun:1.0.0
+    command: ["bun", "run", "apps/api/src/index.ts"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_DRIVER: postgres
+      DATABASE_URL: postgres://${POSTGRES_USER:-foliover_app}:${DB_PASSWORD:?DB_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-foliover_core}
+      PG_AUTO_MIGRATE: ${PG_AUTO_MIGRATE:-true}
+      PG_POOL_MAX: ${PG_POOL_MAX:-15}
+      APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY (64 hex chars) must be set}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SERVE_STATIC: "true"
+      EMBEDDED_WORKER: "false"
+      STORAGE_ROOT: /data/foliover/artifacts
+      BACKUP_DIR: /data/foliover/backups
+      LOG_DIR: /data/foliover/logs
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - foliover_artifacts:/data/foliover/artifacts
+      - foliover_backups:/data/foliover/backups
+      - foliover_logs:/data/foliover/logs
+    ports:
+      - "3000:3000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: foliover-bun:1.0.0
+    command: ["bun", "run", "apps/worker/src/index.ts"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DB_DRIVER: postgres
+      DATABASE_URL: postgres://${POSTGRES_USER:-foliover_app}:${DB_PASSWORD:?DB_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-foliover_core}
+      PG_AUTO_MIGRATE: "false"
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
+      APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY (64 hex chars) must be set}
+      DAILY_MAINTENANCE_ENABLED: ${DAILY_MAINTENANCE_ENABLED:-true}
+      MAINTENANCE_CRON_HOUR: ${MAINTENANCE_CRON_HOUR:-2}
+      STORAGE_ROOT: /data/foliover/artifacts
+      BACKUP_DIR: /data/foliover/backups
+      LOG_DIR: /data/foliover/logs
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - foliover_artifacts:/data/foliover/artifacts
+      - foliover_backups:/data/foliover/backups
+      - foliover_logs:/data/foliover/logs
+
+volumes:
+  foliover_pgdata:
+  foliover_artifacts:
+  foliover_backups:
+  foliover_logs:

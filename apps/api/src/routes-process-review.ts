@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { Router } from 'express';
-import multer from 'multer';
+import { Readable } from 'node:stream';
+import type { Hono } from 'hono';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type {
   ProjectRecord,
@@ -36,24 +36,23 @@ import {
   type SubmissionScoresDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import {
-  type AuthedRequest,
+  type AppEnv,
   authSessionMiddleware,
   getSysConfigValue,
+  readJsonBody,
+  readUploadedFile,
   requirePlatformRole,
   sendError,
   sendOk,
 } from './middleware.ts';
 
-const uploadMem = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
-
-export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
-  const router = Router();
+export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
   // ==================== 3.5 Stage Definitions ====================
-  router.get('/stage-definitions', requireAuth, async (req, res) => {
+  app.get('/stage-definitions', requireAuth, async (c) => {
     try {
-      const includeInactive = req.query.includeInactive === 'true';
+      const includeInactive = c.req.query('includeInactive') === 'true';
       const [stages, bindings, usedCodes] = await Promise.all([
         repos.process.listStageDefinitions(includeInactive),
         repos.process.listStageBindingsWithDisplayNames(),
@@ -62,7 +61,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
       const usedSet = new Set(usedCodes);
       const maxRev = stages.reduce((acc, s) => Math.max(acc, s.revision ?? 1), 1);
 
-      sendOk(req, res, {
+      return sendOk(c, {
         revision: maxRev,
         stages: stages.map((s) => ({
           stageCode: s.stageCode,
@@ -79,15 +78,15 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         })),
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/stage-definitions', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.put('/stage-definitions', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const { revision, stages } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { revision, stages } = await readJsonBody(c);
 
       const [currentRows, usedCodes, pubCodes] = await Promise.all([
         repos.process.listStageDefinitions(true),
@@ -122,26 +121,26 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           targetType: 'STAGE_DEFINITION',
           targetId: 'GLOBAL_FLOW',
           diffSnapshot: { revision: nextRev, stageCount: validated.length },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { revision: nextRev, stages: validated });
+      return sendOk(c, { revision: nextRev, stages: validated });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // ==================== 3.5 Projects & Nodes ====================
-  router.get('/projects', requireAuth, async (req, res) => {
+  app.get('/projects', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const deptCode = String(req.query.deptCode ?? '').trim();
-      const industryCode = String(req.query.industryCode ?? '').trim();
-      const status = String(req.query.status ?? '').trim();
-      const keyword = String(req.query.keyword ?? '').trim();
-      const page = Math.max(1, Number(req.query.page ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
+      const user = c.get('currentUser')!;
+      const deptCode = String(c.req.query('deptCode') ?? '').trim();
+      const industryCode = String(c.req.query('industryCode') ?? '').trim();
+      const status = String(c.req.query('status') ?? '').trim();
+      const keyword = String(c.req.query('keyword') ?? '').trim();
+      const page = Math.max(1, Number(c.req.query('page') ?? 1));
+      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
 
       const [rows, memberIds, expertProjectIds] = await Promise.all([
         repos.process.listProjectsWithMeta(),
@@ -181,17 +180,18 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         createdAt: p.createdAt,
       }));
 
-      sendOk(req, res, { items, total, page, pageSize });
+      return sendOk(c, { items, total, page, pageSize });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/projects', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/projects', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const { projectCode, name, description, deptCode, industryCode, ownerId, visibilityScope, memberIds } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { projectCode, name, description, deptCode, industryCode, ownerId, visibilityScope, memberIds } =
+        await readJsonBody(c);
       if (!projectCode || !name || !deptCode || !industryCode || !ownerId) {
         throw new DomainError('VALIDATION_ERROR', '项目编号、名称、部门、行业与负责人为必填');
       }
@@ -239,20 +239,20 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           targetType: 'PROJECT',
           targetId: projectId,
           diffSnapshot: { projectCode, name, industryCode, nodeCount: activeStages.length },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { projectId });
+      return sendOk(c, { projectId });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/projects/:projectId', requireAuth, async (req, res) => {
+  app.get('/projects/:projectId', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const projectId = String(req.params.projectId);
+      const user = c.get('currentUser')!;
+      const projectId = String(c.req.param('projectId'));
       const proj = await repos.process.findProjectById(projectId);
       if (!proj) throw new DomainError('NOT_FOUND', '未找到项目');
 
@@ -274,7 +274,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
 
       const hideScores = user.platformRole === 'SYS_ADMIN';
 
-      sendOk(req, res, {
+      return sendOk(c, {
         project: {
           id: proj.id,
           projectCode: proj.projectCode,
@@ -320,15 +320,15 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         artifacts,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/projects/:projectId/members', requireAuth, async (req, res) => {
+  app.put('/projects/:projectId/members', requireAuth, async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const projectId = String(req.params.projectId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const projectId = String(c.req.param('projectId'));
       const proj = await repos.process.findProjectById(projectId);
       if (!proj) throw new DomainError('NOT_FOUND', '未找到项目');
 
@@ -337,7 +337,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或本项目负责人可维护成员列表');
       }
 
-      const { members } = req.body ?? {};
+      const { members } = await readJsonBody(c);
       if (!Array.isArray(members) || members.length === 0) {
         throw new DomainError('VALIDATION_ERROR', '项目至少保留 1 名负责人');
       }
@@ -361,21 +361,22 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           targetType: 'PROJECT',
           targetId: projectId,
           diffSnapshot: { memberCount: normalizedMembers.length },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { updated: true });
+      return sendOk(c, { updated: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/nodes/:nodeId/submit', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/nodes/:nodeId/submit', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const nodeId = String(req.params.nodeId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const nodeId = String(c.req.param('nodeId'));
+      const body = await readJsonBody(c);
 
       const node = await repos.process.findNodeById(nodeId);
       if (!node) throw new DomainError('NOT_FOUND', '未找到项目节点');
@@ -398,9 +399,9 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           action: 'NODE_SUBMITTED',
           targetType: 'PROJECT_NODE',
           targetId: nodeId,
-          reason: req.body?.comment ?? '提交评审',
+          reason: body.comment ?? '提交评审',
           diffSnapshot: { projectId: proj.id, stageCode: node.stageCode },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -416,17 +417,18 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, { nodeId, nodeStatus: 'IN_REVIEW' });
+      return sendOk(c, { nodeId, nodeStatus: 'IN_REVIEW' });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/nodes/:nodeId/confirm', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/nodes/:nodeId/confirm', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const nodeId = String(req.params.nodeId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const nodeId = String(c.req.param('nodeId'));
+      const body = await readJsonBody(c);
 
       const node = await repos.process.findNodeById(nodeId);
       if (!node) throw new DomainError('NOT_FOUND', '未找到项目节点');
@@ -457,9 +459,9 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           action: 'NODE_COMPLETED',
           targetType: 'PROJECT_NODE',
           targetId: nodeId,
-          reason: req.body?.comment ?? '无挂接评审节点确认完成',
+          reason: body.comment ?? '无挂接评审节点确认完成',
           diffSnapshot: { projectId: proj.id, nextNodeId: nextNode?.id ?? null, projectCompleted: !nextNode },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -475,20 +477,20 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, { nodeId, nodeStatus: 'COMPLETED', nextNodeId: nextNode?.id ?? null });
+      return sendOk(c, { nodeId, nodeStatus: 'COMPLETED', nextNodeId: nextNode?.id ?? null });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // ==================== 3.5b Review Tasks ====================
-  router.get('/tasks/:taskId', requireAuth, async (req, res) => {
+  app.get('/tasks/:taskId', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       if (user.platformRole === 'SYS_ADMIN') {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能查看评审任务与分数明细');
       }
-      const taskId = String(req.params.taskId);
+      const taskId = String(c.req.param('taskId'));
       const task = await repos.review.findTaskWithContext(taskId);
       if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
 
@@ -502,7 +504,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
       const activeSchema = lockedRubric?.schemaJson ?? availableVersions[0]?.schemaJson ?? null;
       const maxRounds = activeSchema?.scoringRule?.maxRounds ?? 3;
 
-      sendOk(req, res, {
+      return sendOk(c, {
         task: {
           taskId: task.id,
           projectId: task.projectId,
@@ -546,15 +548,16 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         })),
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/tasks/:taskId/resubmit', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/tasks/:taskId/resubmit', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const taskId = String(req.params.taskId);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const taskId = String(c.req.param('taskId'));
+      const body = await readJsonBody(c);
       const task = await repos.review.findTaskById(taskId);
       if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
 
@@ -569,23 +572,23 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           action: 'REVIEW_RESUBMITTED',
           targetType: 'REVIEW_TASK',
           targetId: taskId,
-          reason: req.body?.comment ?? '修改后重新提交评审',
-          clientIp: req.ip,
+          reason: body.comment ?? '修改后重新提交评审',
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { taskId, status: 'WAITING' });
+      return sendOk(c, { taskId, status: 'WAITING' });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // ==================== 3.6 Experts, Rounds, Submissions, Complete, Void ====================
-  router.get('/experts', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.get('/experts', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const industryCode = String(req.query.industryCode ?? '').trim();
-      const keyword = String(req.query.keyword ?? '').trim();
-      const includeNonExperts = req.query.includeNonExperts === 'true';
+      const industryCode = String(c.req.query('industryCode') ?? '').trim();
+      const keyword = String(c.req.query('keyword') ?? '').trim();
+      const includeNonExperts = c.req.query('includeNonExperts') === 'true';
 
       const rows = await repos.review.listExperts(includeNonExperts);
       const filtered = rows.filter((u) => {
@@ -596,18 +599,18 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         return true;
       });
 
-      sendOk(req, res, { items: filtered });
+      return sendOk(c, { items: filtered });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/experts/:userId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.put('/experts/:userId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const userId = String(req.params.userId);
-      const { isExpert } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const userId = String(c.req.param('userId'));
+      const { isExpert } = await readJsonBody(c);
       const row = await repos.admin.findUserById(userId);
       if (!row) throw new DomainError('NOT_FOUND', '未找到人员');
 
@@ -621,50 +624,50 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           targetType: 'SYS_USER',
           targetId: userId,
           diffSnapshot: { displayName: row.displayName, before: row.isExpert, after: Boolean(isExpert) },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
       });
 
-      sendOk(req, res, { userId, isExpert: Boolean(isExpert) });
+      return sendOk(c, { userId, isExpert: Boolean(isExpert) });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/tasks/:taskId/expert-candidates', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.get('/tasks/:taskId/expert-candidates', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const taskId = String(req.params.taskId);
+      const taskId = String(c.req.param('taskId'));
       const task = await repos.review.findTaskWithContext(taskId);
       if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
 
       const candidates = await repos.review.listExpertCandidates(task.projectIndustryCode);
-      sendOk(req, res, { projectIndustryCode: task.projectIndustryCode, candidates });
+      return sendOk(c, { projectIndustryCode: task.projectIndustryCode, candidates });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/tasks/:taskId/expert-suggestions', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/tasks/:taskId/expert-suggestions', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const taskId = String(req.params.taskId);
-      const { count, excludeUserIds } = req.body ?? {};
+      const taskId = String(c.req.param('taskId'));
+      const { count, excludeUserIds } = await readJsonBody(c);
       const task = await repos.review.findTaskWithContext(taskId);
       if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
 
       const candidates = await repos.review.listExpertCandidates(task.projectIndustryCode);
       const experts = rankSuggestedExperts(candidates, Number(count ?? 3), new Set(Array.isArray(excludeUserIds) ? excludeUserIds : []));
-      sendOk(req, res, { experts });
+      return sendOk(c, { experts });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/tasks/:taskId/rounds', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/tasks/:taskId/rounds', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const taskId = String(req.params.taskId);
-      const { rubricPackageId, expertUserIds, assignMode, artifactIds } = req.body ?? {};
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const taskId = String(c.req.param('taskId'));
+      const { rubricPackageId, expertUserIds, assignMode, artifactIds } = await readJsonBody(c);
 
       const task = await repos.review.findTaskById(taskId);
       if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
@@ -733,7 +736,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           targetType: 'REVIEW_ROUND',
           targetId: roundId,
           diffSnapshot: { taskId, roundNo: prep.roundNo, scoreCap: prep.scoreCap, expertCount: expertIds.length },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -752,26 +755,26 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, { roundId, roundNo: prep.roundNo, scoreCap: prep.scoreCap });
+      return sendOk(c, { roundId, roundNo: prep.roundNo, scoreCap: prep.scoreCap });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/rounds/:roundId', requireAuth, async (req, res) => {
+  app.get('/rounds/:roundId', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       if (user.platformRole === 'SYS_ADMIN') {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能访问评审详情');
       }
-      const roundId = String(req.params.roundId);
+      const roundId = String(c.req.param('roundId'));
       const [round, artifacts] = await Promise.all([
         repos.review.findRoundWithContext(roundId),
         repos.review.listRoundArtifacts(roundId),
       ]);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审记录');
 
-      sendOk(req, res, {
+      return sendOk(c, {
         roundId: round.id,
         taskId: round.taskId,
         projectId: round.projectId,
@@ -792,14 +795,14 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         isPassed: round.status === 'SCORING' ? null : round.isPassed ?? null,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/rounds/:roundId/submissions/me', requireAuth, async (req, res) => {
+  app.get('/rounds/:roundId/submissions/me', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const roundId = String(req.params.roundId);
+      const user = c.get('currentUser')!;
+      const roundId = String(c.req.param('roundId'));
       const round = await repos.review.findRoundById(roundId);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
 
@@ -829,7 +832,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         submission = (await repos.review.findActiveHumanSubmission(roundId, user.id))!;
       }
 
-      sendOk(req, res, {
+      return sendOk(c, {
         submission,
         rubric: {
           id: rubric.id,
@@ -840,15 +843,15 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         },
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.put('/rounds/:roundId/submissions/me/draft', requireAuth, async (req, res) => {
+  app.put('/rounds/:roundId/submissions/me/draft', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const roundId = String(req.params.roundId);
-      const { scores, overallComment } = req.body ?? {};
+      const user = c.get('currentUser')!;
+      const roundId = String(c.req.param('roundId'));
+      const { scores, overallComment } = await readJsonBody(c);
 
       const round = await repos.review.findRoundById(roundId);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
@@ -874,17 +877,17 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
       await repos.review.updateDraftSubmission(sub.id, scores, draftTotal, String(overallComment ?? ''));
 
       const updated = await repos.review.findActiveHumanSubmission(roundId, user.id);
-      sendOk(req, res, updated!);
+      return sendOk(c, updated!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/rounds/:roundId/submissions/me/submit', requireAuth, async (req, res) => {
+  app.post('/rounds/:roundId/submissions/me/submit', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const roundId = String(req.params.roundId);
-      const { scores, overallComment } = req.body ?? {};
+      const user = c.get('currentUser')!;
+      const roundId = String(c.req.param('roundId'));
+      const { scores, overallComment } = await readJsonBody(c);
 
       const round = await repos.review.findRoundById(roundId);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
@@ -967,15 +970,15 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
       });
 
       const saved = await repos.review.findSubmissionByIdAndRound(subId, roundId);
-      sendOk(req, res, saved!);
+      return sendOk(c, saved!);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/rounds/:roundId/progress', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.get('/rounds/:roundId/progress', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const roundId = String(req.params.roundId);
+      const roundId = String(c.req.param('roundId'));
       const [round, assignments] = await Promise.all([
         repos.review.findRoundById(roundId),
         repos.review.listRoundAssignmentsWithProgress(roundId),
@@ -986,7 +989,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
       const allSubmitted = active.length > 0 && active.every((a) => a.submissionStatus === 'SUBMITTED');
 
       // Strictly return progress statuses ONLY — NEVER return scores here!
-      sendOk(req, res, {
+      return sendOk(c, {
         roundId,
         roundStatus: round.status,
         allSubmitted,
@@ -1008,17 +1011,18 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         })),
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/rounds/:roundId/submissions/:submissionId/return', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/rounds/:roundId/submissions/:submissionId/return', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const roundId = String(req.params.roundId);
-      const submissionId = String(req.params.submissionId);
-      const reason = String(req.body?.reason ?? '').trim();
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const roundId = String(c.req.param('roundId'));
+      const submissionId = String(c.req.param('submissionId'));
+      const body = await readJsonBody(c);
+      const reason = String(body.reason ?? '').trim();
 
       const [round, sub] = await Promise.all([
         repos.review.findRoundById(roundId),
@@ -1049,7 +1053,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
             newStatus: 'DRAFT',
             returnCount: (sub!.returnCount ?? 0) + 1,
           },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -1067,20 +1071,21 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, { submissionId, status: 'DRAFT' });
+      return sendOk(c, { submissionId, status: 'DRAFT' });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/rounds/:roundId/experts/:userId/replace', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/rounds/:roundId/experts/:userId/replace', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const roundId = String(req.params.roundId);
-      const oldUserId = String(req.params.userId);
-      const newUserId = String(req.body?.newUserId ?? '');
-      const reason = String(req.body?.reason ?? '').trim();
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const roundId = String(c.req.param('roundId'));
+      const oldUserId = String(c.req.param('userId'));
+      const body = await readJsonBody(c);
+      const newUserId = String(body.newUserId ?? '');
+      const reason = String(body.reason ?? '').trim();
 
       const round = await repos.review.findRoundById(roundId);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
@@ -1122,7 +1127,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
           targetId: roundId,
           reason,
           diffSnapshot: { oldUserId, newUserId },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -1142,18 +1147,19 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, { replaced: true, newUserId });
+      return sendOk(c, { replaced: true, newUserId });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/rounds/:roundId/complete', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/rounds/:roundId/complete', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const roundId = String(req.params.roundId);
-      const summaryComment = typeof req.body?.summaryComment === 'string' ? req.body.summaryComment.trim() : null;
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const roundId = String(c.req.param('roundId'));
+      const body = await readJsonBody(c);
+      const summaryComment = typeof body.summaryComment === 'string' ? body.summaryComment.trim() : null;
 
       const round = await repos.review.findRoundById(roundId);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
@@ -1189,7 +1195,6 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
 
         await tx.review.updateTaskStatus(task.id, completion.nextTaskStatus, roundId);
 
-        // Same-transaction Process reaction (OnReviewTaskResultChanged)
         const [orderedNodes, nodeTaskStatuses, allProjTaskStatuses] = await Promise.all([
           tx.process.listProjectNodes(proj!.id),
           tx.process.listTaskStatusesByNode(task.nodeId),
@@ -1221,7 +1226,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
             passed: completion.result.passed,
             taskStatus: completion.nextTaskStatus,
           },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -1240,7 +1245,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, {
+      return sendOk(c, {
         avgScore: completion.result.avgScore,
         finalScore: completion.result.finalScore,
         scoreCap: completion.result.scoreCap,
@@ -1252,30 +1257,30 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         projectStatus: reactionResult!.newProjectStatus,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/rounds/:roundId/result', requireAuth, async (req, res) => {
+  app.get('/rounds/:roundId/result', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       if (user.platformRole === 'SYS_ADMIN') {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员无权查看评审分数与结果');
       }
-      const payload = await buildRoundResultData(repos, String(req.params.roundId));
-      sendOk(req, res, payload);
+      const payload = await buildRoundResultData(repos, String(c.req.param('roundId')));
+      return sendOk(c, payload);
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/rounds/:roundId/export', requireAuth, async (req, res) => {
+  app.get('/rounds/:roundId/export', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       if (user.platformRole === 'SYS_ADMIN') {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员无权导出评审结果');
       }
-      const data = await buildRoundResultData(repos, String(req.params.roundId));
+      const data = await buildRoundResultData(repos, String(c.req.param('roundId')));
       const buffer = await buildRoundExportWorkbook({
         projectName: data.projectName,
         projectCode: data.projectCode,
@@ -1298,23 +1303,25 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         })),
       });
 
-      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename*=UTF-8''${encodeURIComponent(`${data.projectCode}_${data.taskTitle}_第${data.roundNo}次评审结果.xlsx`)}`,
-      );
-      res.send(buffer);
+      return new Response(new Uint8Array(buffer), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${data.projectCode}_${data.taskTitle}_第${data.roundNo}次评审结果.xlsx`)}`,
+        },
+      });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/rounds/:roundId/withdraw', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
+  app.post('/rounds/:roundId/withdraw', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const traceId = (req as AuthedRequest).traceId;
-      const roundId = String(req.params.roundId);
-      const reason = String(req.body?.reason ?? '').trim();
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const roundId = String(c.req.param('roundId'));
+      const body = await readJsonBody(c);
+      const reason = String(body.reason ?? '').trim();
 
       const round = await repos.review.findRoundById(roundId);
       if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
@@ -1385,7 +1392,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
             taskStatusAfter: restoredTaskStatus,
             currentRoundAfter: restoredCurrentRoundId,
           },
-          clientIp: req.ip,
+          clientIp: c.get('clientIp'),
         });
 
         await tx.audit.enqueueOutboxEvent({
@@ -1404,7 +1411,7 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         });
       });
 
-      sendOk(req, res, {
+      return sendOk(c, {
         roundId,
         roundStatus: 'VOIDED',
         taskStatus: restoredTaskStatus,
@@ -1412,17 +1419,18 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         projectStatus: reactionResult!.newProjectStatus,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // ==================== 3.7 Artifacts, Jobs, Notifications ====================
-  router.post('/artifacts/upload', requireAuth, uploadMem.single('file'), async (req, res) => {
+  app.post('/artifacts/upload', requireAuth, async (c) => {
     try {
-      const actor = (req as AuthedRequest).currentUser!;
-      const projectId = String(req.body?.projectId ?? '').trim();
+      const actor = c.get('currentUser')!;
+      const { file, buffer, fields } = await readUploadedFile(c, 100 * 1024 * 1024);
+      const projectId = String(fields.projectId ?? '').trim();
       if (!projectId) throw new DomainError('VALIDATION_ERROR', '缺少 projectId');
-      if (!req.file) throw new DomainError('VALIDATION_ERROR', '请选择需要上传的文件');
+      if (!file || !buffer) throw new DomainError('VALIDATION_ERROR', '请选择需要上传的文件');
 
       const proj = await repos.process.findProjectById(projectId);
       if (!proj) throw new DomainError('NOT_FOUND', '未找到目标项目');
@@ -1447,11 +1455,10 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         ]),
       ]);
 
-      // Fix Multer latin1 filename encoding for UTF-8 Chinese filenames
-      const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+      const originalName = file.name;
       const stored = storeContentAddressedArtifact({
         originalName,
-        buffer: req.file.buffer,
+        buffer,
         allowedExts,
         maxSizeMb,
       });
@@ -1462,28 +1469,28 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         projectId,
         fileName: originalName,
         fileExt: stored.fileExt,
-        mimeType: req.file.mimetype || 'application/octet-stream',
+        mimeType: file.type || 'application/octet-stream',
         fileSizeBytes: stored.fileSizeBytes,
         fileHash: stored.fileHash,
         storageUri: stored.storageUri,
         uploadedBy: actor.id,
       });
 
-      sendOk(req, res, {
+      return sendOk(c, {
         artifactId,
         fileName: originalName,
         fileExt: stored.fileExt,
         fileSizeBytes: stored.fileSizeBytes,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/artifacts/:artifactId/download', requireAuth, async (req, res) => {
+  app.get('/artifacts/:artifactId/download', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const artifactId = String(req.params.artifactId);
+      const user = c.get('currentUser')!;
+      const artifactId = String(c.req.param('artifactId'));
       const art = await repos.artifacts.findArtifactById(artifactId);
       if (!art) throw new DomainError('NOT_FOUND', '未找到材料文件');
 
@@ -1501,24 +1508,29 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         throw new DomainError('NOT_FOUND', '物理文件不存在或已被归档清理');
       }
 
-      res.setHeader('Content-Type', art.mimeType || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(art.fileName)}`);
-      fs.createReadStream(diskPath).pipe(res);
+      const webStream = Readable.toWeb(fs.createReadStream(diskPath)) as ReadableStream;
+      return new Response(webStream, {
+        status: 200,
+        headers: {
+          'Content-Type': art.mimeType || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(art.fileName)}`,
+        },
+      });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/jobs/:jobId', requireAuth, async (req, res) => {
+  app.get('/jobs/:jobId', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const jobId = Number(req.params.jobId);
+      const user = c.get('currentUser')!;
+      const jobId = Number(c.req.param('jobId'));
       const job = await repos.jobs.findJobById(jobId);
       if (!job) throw new DomainError('NOT_FOUND', '未找到后台作业');
       if (user.platformRole !== 'SYS_ADMIN' && job.createdBy && job.createdBy !== user.id) {
         throw new DomainError('FORBIDDEN_ROLE', '无权查看他人提交的后台作业');
       }
-      sendOk(req, res, {
+      return sendOk(c, {
         jobId: job.id,
         jobType: job.jobType,
         status: job.status,
@@ -1528,58 +1540,58 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         updatedAt: job.updatedAt,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.get('/notifications', requireAuth, async (req, res) => {
+  app.get('/notifications', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const isReadParam = req.query.isRead;
+      const user = c.get('currentUser')!;
+      const isReadParam = c.req.query('isRead');
       const isReadFilter = isReadParam === 'true' ? true : isReadParam === 'false' ? false : undefined;
-      const page = Math.max(1, Number(req.query.page ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
+      const page = Math.max(1, Number(c.req.query('page') ?? 1));
+      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
 
       const result = await repos.jobs.listNotifications(user.id, isReadFilter, page, pageSize);
-      sendOk(req, res, {
+      return sendOk(c, {
         items: result.items,
         total: result.total,
         page,
         pageSize,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/notifications/:notificationId/read', requireAuth, async (req, res) => {
+  app.post('/notifications/:notificationId/read', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
-      const id = String(req.params.notificationId);
+      const user = c.get('currentUser')!;
+      const id = String(c.req.param('notificationId'));
       const recipientId = await repos.jobs.findNotificationRecipient(id);
       if (!recipientId) throw new DomainError('NOT_FOUND', '未找到通知');
       if (recipientId !== user.id) throw new DomainError('FORBIDDEN_ROLE', '无权操作他人通知');
       await repos.jobs.markNotificationRead(id);
-      sendOk(req, res, { read: true });
+      return sendOk(c, { read: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
-  router.post('/notifications/read-all', requireAuth, async (req, res) => {
+  app.post('/notifications/read-all', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       await repos.jobs.markAllNotificationsRead(user.id);
-      sendOk(req, res, { readAll: true });
+      return sendOk(c, { readAll: true });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
 
   // Actionable todos summary for current user's dashboard
-  router.get('/todos/summary', requireAuth, async (req, res) => {
+  app.get('/todos/summary', requireAuth, async (c) => {
     try {
-      const user = (req as AuthedRequest).currentUser!;
+      const user = c.get('currentUser')!;
       const myScoringRounds = await repos.review.listMyScoringRounds(user.id);
 
       let waitingTasks: any[] = [];
@@ -1597,17 +1609,15 @@ export function createProcessAndReviewRouter(repos: RepositoryContext): Router {
         }));
       }
 
-      sendOk(req, res, {
+      return sendOk(c, {
         myScoringRounds,
         waitingTasks,
         readyToCompleteRounds,
       });
     } catch (err) {
-      sendError(req, res, err);
+      return sendError(c, err);
     }
   });
-
-  return router;
 }
 
 async function buildRoundResultData(repos: RepositoryContext, roundId: string) {

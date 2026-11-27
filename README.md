@@ -2,9 +2,9 @@
 
 > **项目定位**：面向企业纯内网私有化部署的研发项目全生命周期治理与评审平台，覆盖**项目节点评审**（立项、设计、研发、验收测试、初验、终验）、**日常研发管控**（月报防注水交叉核查）与**组织级能力成果治理**（全要素台账、血缘图谱与防重复建设查重）。
 >
-> **工程基线（V0 当前可运行基线 vs V1+ 目标架构）**：
-> - **当前 V0 单机基线**：采用 **Node.js 22（内置 `node:sqlite` WAL）+ Express `/api/v1` + Vite/React 19 + 进程内 Worker** 单进程整合架构，零外部数据库开箱即用，并作为后续演进的稳定回退锚点；
-> - **V1+ 目标架构（见 `docs/01~06`）**：向 **Bun + Hono + PostgreSQL 17（`pgvector`）+ 独立 Worker / 离线容器** 渐进迁移，具体边界解耦与双向迁移/回退机制见 **[`migration-rollback.md`](migration-rollback.md)**；
+> **工程基线（V0 单机回退底座 vs V1 目标架构）**：
+> - **V0 单机零依赖运行模式**：支持直接通过 `npm run dev` / `npm start`（Node 22 + `node:sqlite` WAL + Hono `/api/v1` + Vite/React 19 + 嵌入式 Worker）单进程开箱即用，并作为全栈演进的稳定回退锚点；
+> - **V1 目标运行架构（已完成 Phase 1~3）**：支持 **Bun + Hono（`apps/api/src/index.ts`）+ PostgreSQL 17（`pgvector`）+ 独立 Worker 守护进程（`apps/worker/src/index.ts` + 每日定时 Cron）+ 离线容器拓扑（`docker/Dockerfile` & `docker-compose.yml`）**，双向迁移与回退机制见 **[`migration-rollback.md`](migration-rollback.md)**；
 > - **大模型接入基线**：坚持零 Python、零 Redis、零外部 SSO，企业内部大模型统一通过标准 OpenAI 兼容协议（`base_url` + `api_key`）由内建**模型管理组件**接入并受 **Agent Harness** 护栏管控。
 
 ---
@@ -66,33 +66,36 @@
 
 > **命名约定**：`docs/` 下正式文档统一采用 `{两位编号}_{小写英文简称}.md` 命名（如 `03_api.md`），编号与文档内的 `DOC-0X` 文档编号一一对应；文档之间以 `DOC-0X` 编号互相引用，与文件名解耦。
 > >
-> > **基线说明**：上表 6 份文档为业务规则、接口契约与 V1+ 目标架构（Bun + Hono + PostgreSQL 17）的权威规范；当前工作区 V0 单机基线（`node:sqlite` WAL + Express）的适配映射、回退保障及向目标栈的分阶段迁移路径，统一以 **[`migration-rollback.md`](migration-rollback.md)** 与 **[`todo.md`](todo.md)** 为准。
+> > **基线说明**：上表 6 份文档为业务规则、接口契约与 V1+ 目标架构（Bun + Hono + PostgreSQL 17）的权威规范；工作区 V0 单机基线（`node:sqlite` WAL）与目标架构的双模式适配、回退保障及三阶段迁移验收记录，统一以 **[`migration-rollback.md`](migration-rollback.md)** 与 **[`todo.md`](todo.md)** 为准。
 
 ---
 
-## 4. `foliover` 仓库实际目录与目标演进映射（Repository Map）
+## 4. `foliover` 仓库目录结构（Repository Map）
 
-当前 V0 仓库沿用四层依赖倒置与核心共享包布局，入口收敛为单进程全栈服务：
+当前仓库已完成四层依赖倒置隔离与双模式运行时收敛（单进程开发态与 Bun + PG17 拆分部署态共享同一套领域与仓储接口）：
 
 ```text
 foliover/
 ├── docs/                                   # [DOC-01 ~ DOC-06] 业务规范、接口契约与目标技术栈设计文档
-├── server.ts                               # V0 单进程入口（自动 migrate+seed、挂载 Express /api/v1、Vite/静态托管与进程内 Worker）
+├── docker/
+│   └── Dockerfile                          # [DOC-06 W1.6] oven/bun:1-debian + postgresql-client-17 离线生产镜像
+├── docker-compose.yml                      # [DOC-02 §5.3] pgvector:pg17 + 独立 api + 独立 worker 离线编排
+├── server.ts                               # V0/本地开发单进程入口（Vite/静态托管 + 挂载 Hono /api/v1 + 可选嵌入式 Worker）
 ├── src/                                    # [DOC-01 / DOC-03] React 19 + Tailwind CSS 前端单页应用
 │   ├── components/                         # 布局外壳 & Schema 驱动动态表单引擎 (<RubricFormRenderer />) 与 V2 预留插槽
 │   ├── features/                           # auth / dashboard / projects / process / rubrics / reviews / admin 工作台页面
 │   └── lib/                                # apiFetch / SSE 客户端、内存会话降级凭证与中文字典映射
 ├── apps/
-│   ├── api/src/                            # [DOC-03 / DOC-02] Express /api/v1 网关（中间件、auth/admin、skills、process/review 三大路由模块）
-│   └── worker/src/                         # [DOC-02 / DOC-05] 进程内后台轮询器（async_job 队列、outbox 通知分发、VACUUM INTO 备份与孤儿附件 GC）
+│   ├── api/src/                            # [DOC-03 / DOC-02] 纯 Hono /api/v1 网关（app.ts、index.ts Bun/Node 独立入口、middleware 与三大路由模块）
+│   └── worker/src/                         # [DOC-02 / DOC-05] 独立/嵌入式后台 Worker（index.ts 守护入口、async_job、outbox、每日凌晨 Cron 备份与 GC）
 ├── packages/
 │   ├── domain/                             # [DOC-02] 核心业务层（纯 TypeScript，零外部依赖：common / process / review / ports 异步仓储契约 + 单元测试）
 │   ├── rubric-core/                        # [DOC-02 / DOC-03] 前后端单一共享契约包（RubricSchema 守恒校验、算分/试算、SOP 锚点解析）
 │   ├── agent-harness/                      # [DOC-05] Agent Harness 底座（通过 RepositoryContext 访问模型路由与执行追踪）
-│   ├── infrastructure/                     # [DOC-02 / DOC-04] 基础设施适配层（repositories/sqlite & repositories/pg & factory、Argon2id/AES-256-GCM、内容寻址存储、Pino 日志与导出）
+│   ├── infrastructure/                     # [DOC-02 / DOC-04] 基础设施适配层（repositories/sqlite & repositories/pg & factory、Bun.password/Argon2id、AES-256-GCM、内容寻址存储与 Pino 日志）
 │   └── db/                                 # [DOC-04] V0 SQLite DDL + pg/ Drizzle PG17 26 表 Schema、0001_init_v1.sql、migrate/seed 与 V3 预留类型
 ├── scripts/
-│   ├── check-consistency.ts                # 架构隔离、仓储边界与文档/环境变量一致性门禁校验脚本
+│   ├── check-consistency.ts                # 架构隔离、仓储边界、Hono 网关与文档/环境变量一致性门禁校验脚本
 │   ├── migrate-sqlite-to-pg.ts             # V0 SQLite -> PostgreSQL 17 拓扑迁移与一致性核对 CLI
 │   └── export-pg-to-sqlite.ts              # PostgreSQL 17 -> V0 SQLite 应急反向导出回退 CLI
 ├── drizzle.config.ts                       # Drizzle PostgreSQL 17 迁移配置
@@ -100,8 +103,6 @@ foliover/
 ├── migration-rollback.md                   # V0 回退保障与向 Bun + Hono + PostgreSQL 17 三阶段迁移方案
 └── todo.md                                 # 工程任务清单与演进状态追踪
 ```
-
-> **目标架构演进预留（Phase 3）**：在 PG17 稳态后，将基于现有仓储接口完成 `apps/api` Hono 切换、独立 `apps/worker` 守护进程拆分与 `docker/` 离线容器交付；详见 [`migration-rollback.md`](migration-rollback.md)。
 
 ---
 
@@ -132,25 +133,24 @@ COOKIE_SECURE=false
 # DATABASE_URL=postgres://foliover_app:change_me_in_prod@localhost:5432/foliover_core
 ```
 
-### 5.2 标准研发与部署命令（当前 V0 基线）
+### 5.2 标准研发与部署命令（V0 单机 & V1 Bun/PG17 目标架构）
 
-当前版本**无需预先安装 PostgreSQL**，数据库建表（`runMigrations`）与初始账号/模板引导（`seedDatabase`）在服务启动时自动幂等执行：
+V0 单机模式**无需预先安装 PostgreSQL**，数据库建表（`runMigrations`）与初始账号/模板引导（`seedDatabase`）在服务启动时自动幂等执行：
 
 ```bash
 # 1. 复制环境变量配置（生产请务必配置固定 APP_MASTER_KEY）
 cp .env.example .env
 
-# 2. 安装依赖（Node.js >= 22.14）
+# 2. 安装依赖（Node.js >= 22.14 或 Bun >= 1.2）
 npm install
 
-# 3. 运行类型检查、一致性门禁与核心单元测试（单元测试需 Bun >= 1.2）
+# 3. 运行类型检查、一致性门禁与全量测试（领域内核 + DB 映射 + Hono/Worker 集成）
 npm run lint
 npm run check:consistency
 npm test
 
-# 4. 开发模式启动（Express API + 嵌入式 Worker + Vite 前端中间件，端口 3000）
+# 4. V0 开发与单进程运行模式（Hono /api/v1 + 嵌入式 Worker + Vite，端口 3000）
 npm run dev
-
 # 或：生产构建并启动单进程全栈服务
 npm run build && npm start
 
@@ -160,6 +160,13 @@ npm run db:seed
 # 或从已有 V0 SQLite 一键正向迁移 / 应急反向导出回退：
 npm run db:migrate:sqlite-to-pg -- --auto-migrate
 npm run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
+
+# 6. [Phase 3 Bun + Hono + 独立 Worker 与离线 Docker 交付]
+npm run build
+SERVE_STATIC=true EMBEDDED_WORKER=false npm run api:bun
+npm run worker:bun
+# 或使用 Docker Compose 一键拉起 pgvector:pg17 + api + 独立 worker（内含 postgresql-client-17）：
+# DB_PASSWORD=change_me APP_MASTER_KEY=<64位hex> docker compose up -d --build
 ```
 
 ---
