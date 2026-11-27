@@ -1,0 +1,1082 @@
+import { useEffect, useState } from 'react';
+import {
+  Activity,
+  Cpu,
+  DatabaseBackup,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Upload,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import { apiFetch, apiUpload, formatDateTime } from '../../lib/api.ts';
+import { AUDIT_ACTION_LABELS, PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
+
+export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
+  const [experts, setExperts] = useState<any[]>([]);
+  const [industries, setIndustries] = useState<any[]>([]);
+  const [industryFilter, setIndustryFilter] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [banner, setBanner] = useState<string | null>(null);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ includeNonExperts: 'true' });
+      if (industryFilter) qs.set('industryCode', industryFilter);
+      if (keyword.trim()) qs.set('keyword', keyword.trim());
+      const [expData, indData] = await Promise.all([
+        apiFetch<{ items: any[] }>(`/experts?${qs.toString()}`),
+        apiFetch<any[]>('/dicts/INDUSTRY'),
+      ]);
+      setExperts(expData.items);
+      setIndustries(indData);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [industryFilter]);
+
+  const toggleExpert = async (userId: string, nextVal: boolean) => {
+    setBanner(null);
+    await apiFetch(`/experts/${userId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ isExpert: nextVal }),
+    });
+    setExperts((prev) => prev.map((u) => (u.userId === userId ? { ...u, isExpert: nextVal } : u)));
+    setBanner('专家资格已更新并写入审计日志。');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900">专家库资格维护</h1>
+        <p className="text-xs text-slate-500 mt-1">
+          业务管理员（{currentUser.displayName}）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。
+        </p>
+      </div>
+
+      {banner && <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">{banner}</div>}
+
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-52">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void loadData()}
+            placeholder="搜索姓名或账号..."
+            className="w-full rounded-md border border-slate-300 pl-8 pr-3 py-1.5 text-xs"
+          />
+        </div>
+        <select
+          value={industryFilter}
+          onChange={(e) => setIndustryFilter(e.target.value)}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs bg-white"
+        >
+          <option value="">全部行业</option>
+          {industries.map((i) => (
+            <option key={i.code} value={i.code}>
+              {i.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => void loadData()}
+          className="px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+        >
+          查询
+        </button>
+      </div>
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-xs text-slate-400">加载中...</div>
+        ) : (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3">姓名 / 账号</th>
+                <th className="px-4 py-3">所属部门</th>
+                <th className="px-4 py-3">所属行业</th>
+                <th className="px-4 py-3">当前在评待办</th>
+                <th className="px-5 py-3 text-right">专家资格</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {experts.map((u) => (
+                <tr key={u.userId} className="hover:bg-slate-50/70">
+                  <td className="px-5 py-3">
+                    <div className="font-medium text-slate-900">{u.displayName}</div>
+                    <div className="font-mono text-[11px] text-slate-500">{u.username}</div>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-slate-600">{u.deptCode}</td>
+                  <td className="px-4 py-3 font-mono text-slate-600">{u.industryCode}</td>
+                  <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{u.pendingCount} 项</td>
+                  <td className="px-5 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpert(u.userId, !u.isExpert)}
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded border text-xs font-medium whitespace-nowrap ${
+                        u.isExpert
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      {u.isExpert ? '已入专家库（点击移出）' : '设为评审专家'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function AdminConsoleView({ currentUser }: { currentUser: any }) {
+  const isSysAdmin = currentUser.platformRole === 'SYS_ADMIN';
+  const [tab, setTab] = useState<'users' | 'models' | 'configs' | 'audit' | 'health'>(isSysAdmin ? 'users' : 'audit');
+
+  const tabs = isSysAdmin
+    ? [
+        { id: 'users', label: '人员与账号' },
+        { id: 'models', label: '内部模型与路由' },
+        { id: 'configs', label: '系统参数与字典' },
+        { id: 'audit', label: '全链路审计日志' },
+        { id: 'health', label: '系统健康与备份' },
+      ]
+    : [{ id: 'audit', label: '全链路审计日志' }];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900">
+          {isSysAdmin ? '平台管理与安全运维台' : '全链路业务审计日志'}
+        </h1>
+        <p className="text-xs text-slate-500 mt-1">
+          {isSysAdmin
+            ? '管理系统用户、OpenAI 兼容内部模型端点（AES-256-GCM 加密）、全局参数字典、操作审计及备份健康状态。'
+            : '查阅项目治理、评审发起、退回改判、出分与撤回等关键业务审计留痕（仅追加不可篡改）。'}
+        </p>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-lg p-1.5 inline-flex flex-wrap gap-1">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id as any)}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'users' && isSysAdmin && <UsersAdminTab currentUser={currentUser} />}
+      {tab === 'models' && isSysAdmin && <ModelsRoutesTab />}
+      {tab === 'configs' && isSysAdmin && <ConfigsDictsTab />}
+      {tab === 'audit' && <AuditLogsTab isSysAdmin={isSysAdmin} />}
+      {tab === 'health' && isSysAdmin && <HealthBackupTab />}
+    </div>
+  );
+}
+
+function UsersAdminTab({ currentUser }: { currentUser: any }) {
+  const [users, setUsers] = useState<any[]>([]);
+  const [depts, setDepts] = useState<any[]>([]);
+  const [industries, setIndustries] = useState<any[]>([]);
+  const [keyword, setKeyword] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [importResult, setImportResult] = useState<any | null>(null);
+  const [resetTarget, setResetTarget] = useState<any | null>(null);
+  const [resetPwd, setResetPwd] = useState('Foliover@2026');
+  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const loadData = async () => {
+    const qs = new URLSearchParams({ pageSize: '100' });
+    if (keyword.trim()) qs.set('keyword', keyword.trim());
+    const [uData, dData, iData] = await Promise.all([
+      apiFetch<{ items: any[] }>(`/admin/users?${qs.toString()}`),
+      apiFetch<any[]>('/dicts/DEPARTMENT'),
+      apiFetch<any[]>('/dicts/INDUSTRY'),
+    ]);
+    setUsers(uData.items);
+    setDepts(dData);
+    setIndustries(iData);
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const handleBulkImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBanner(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiUpload<any>('/admin/users/import', fd);
+      setImportResult(res);
+      await loadData();
+    } catch (err) {
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : '导入失败' });
+    }
+  };
+
+  const toggleStatus = async (u: any) => {
+    setBanner(null);
+    try {
+      await apiFetch(`/admin/users/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' }),
+      });
+      await loadData();
+    } catch (err) {
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : '状态修改失败' });
+    }
+  };
+
+  const handleResetPwd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    try {
+      await apiFetch(`/admin/users/${resetTarget.id}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: resetPwd }),
+      });
+      setBanner({ type: 'ok', text: `已重置 ${resetTarget.username} 密码，并强制其下次登录改密。` });
+      setResetTarget(null);
+    } catch (err) {
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : '重置密码失败' });
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {banner && (
+        <div
+          className={`p-3 rounded-lg border text-xs ${
+            banner.type === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-red-200 bg-red-50 text-red-700'
+          }`}
+        >
+          {banner.text}
+        </div>
+      )}
+
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void loadData()}
+            placeholder="搜索账号 / 姓名 / 工号..."
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs w-60"
+          />
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"
+          >
+            搜索
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+            <Upload className="w-3.5 h-3.5" />
+            批量导入 (.xlsx / .csv)
+            <input type="file" accept=".xlsx,.csv" onChange={handleBulkImport} className="hidden" />
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            新增人员
+          </button>
+        </div>
+      </div>
+
+      {importResult && (
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs space-y-2">
+          <div className="font-medium text-slate-900">
+            批量导入完成：总计 {importResult.total} 条，成功 {importResult.imported} 条，失败{' '}
+            {importResult.failedRows.length} 条
+          </div>
+          {importResult.failedRows.length > 0 && (
+            <div className="text-red-700 space-y-1">
+              {importResult.failedRows.map((f: any, idx: number) => (
+                <div key={idx}>
+                  第 {f.rowNo} 行（{f.username || '空'}）：{f.reason}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3">账号 / 姓名</th>
+                <th className="px-4 py-3">部门 / 行业</th>
+                <th className="px-4 py-3">平台角色</th>
+                <th className="px-4 py-3">状态</th>
+                <th className="px-4 py-3">最近登录</th>
+                <th className="px-5 py-3 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => (
+                <tr key={u.id} className="hover:bg-slate-50/70">
+                  <td className="px-5 py-3">
+                    <div className="font-medium text-slate-900">
+                      {u.displayName} {u.empNo ? <span className="text-slate-400 font-mono">({u.empNo})</span> : null}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500">{u.username}</div>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-slate-600">
+                    {u.deptCode} / {u.industryCode}
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">{PLATFORM_ROLE_LABELS[u.platformRole] ?? u.platformRole}</td>
+                  <td className="px-4 py-3">
+                    <span className={u.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-red-600'}>
+                      {u.status === 'ACTIVE' ? '正常' : '已禁用'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-mono tabular-nums text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
+                  <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetTarget(u);
+                        setResetPwd('Foliover@2026');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      重置密码
+                    </button>
+                    {u.id !== currentUser.id && (
+                      <button
+                        type="button"
+                        onClick={() => toggleStatus(u)}
+                        className={`px-2.5 py-1 rounded border ${
+                          u.status === 'ACTIVE'
+                            ? 'border-red-200 text-red-700 hover:bg-red-50'
+                            : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {u.status === 'ACTIVE' ? '禁用' : '启用'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {showCreate && (
+        <CreateUserModal
+          depts={depts}
+          industries={industries}
+          onClose={() => setShowCreate(false)}
+          onCreated={async () => {
+            setShowCreate(false);
+            await loadData();
+          }}
+        />
+      )}
+
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900">重置 {resetTarget.displayName} 密码</h3>
+              <button type="button" onClick={() => setResetTarget(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleResetPwd} className="space-y-3">
+              <div>
+                <label className="block text-xs text-slate-600 mb-1">临时密码（至少 8 位）</label>
+                <input
+                  type="text"
+                  required
+                  value={resetPwd}
+                  onChange={(e) => setResetPwd(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setResetTarget(null)} className="px-3 py-1.5 text-xs text-slate-600">
+                  取消
+                </button>
+                <button type="submit" className="px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white">
+                  确认重置
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CreateUserModal({
+  depts,
+  industries,
+  onClose,
+  onCreated,
+}: {
+  depts: any[];
+  industries: any[];
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [empNo, setEmpNo] = useState('');
+  const [deptCode, setDeptCode] = useState(depts[0]?.code ?? 'DEPT_ARCH');
+  const [industryCode, setIndustryCode] = useState(industries[0]?.code ?? 'IND_FIN');
+  const [platformRole, setPlatformRole] = useState('USER');
+  const [isExpert, setIsExpert] = useState(false);
+  const [initPassword, setInitPassword] = useState('Foliover@2026');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch('/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username,
+          displayName,
+          empNo,
+          deptCode,
+          industryCode,
+          platformRole,
+          isExpert,
+          initPassword,
+        }),
+      });
+      onCreated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '创建用户失败');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-900">新增企业人员账号</h3>
+          <button type="button" onClick={onClose} className="text-slate-400">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
+          {error && <div className="p-2.5 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-600 mb-1">登录账号 *</label>
+              <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">姓名 *</label>
+              <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-600 mb-1">工号</label>
+              <input value={empNo} onChange={(e) => setEmpNo(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">平台角色 *</label>
+              <select value={platformRole} onChange={(e) => setPlatformRole(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+                <option value="USER">普通员工</option>
+                <option value="BIZ_ADMIN">业务管理员 (PMO)</option>
+                <option value="SYS_ADMIN">系统管理员</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-600 mb-1">所属部门 *</label>
+              <select value={deptCode} onChange={(e) => setDeptCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+                {depts.map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">所属行业 *</label>
+              <select value={industryCode} onChange={(e) => setIndustryCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+                {industries.map((i) => (
+                  <option key={i.code} value={i.code}>
+                    {i.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-1">初始密码 *（首次登录将强制改密）</label>
+            <input required value={initPassword} onChange={(e) => setInitPassword(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono" />
+          </div>
+          <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
+            <input type="checkbox" checked={isExpert} onChange={(e) => setIsExpert(e.target.checked)} />
+            同时纳入评审专家库
+          </label>
+          <div className="flex justify-end gap-2 pt-3">
+            <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600">
+              取消
+            </button>
+            <button type="submit" className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+              确认创建
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ModelsRoutesTab() {
+  const [models, setModels] = useState<any[]>([]);
+  const [routes, setRoutes] = useState<any[]>([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [capabilityType, setCapabilityType] = useState('CHAT');
+  const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1');
+  const [apiKey, setApiKey] = useState('');
+  const [modelName, setModelName] = useState('qwen2.5-72b-instruct');
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+
+  const loadData = async () => {
+    const [mData, rData] = await Promise.all([apiFetch<any[]>('/admin/models'), apiFetch<any[]>('/admin/agent-routes')]);
+    setModels(mData);
+    setRoutes(rData);
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const handleCreateModel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await apiFetch('/admin/models', {
+      method: 'POST',
+      body: JSON.stringify({ displayName, capabilityType, baseUrl, apiKey, modelName }),
+    });
+    setShowAdd(false);
+    setDisplayName('');
+    setApiKey('');
+    setBanner('模型端点已加密保存。');
+    await loadData();
+  };
+
+  const testModel = async (modelId: string) => {
+    setTestingId(modelId);
+    try {
+      const res = await apiFetch<any>(`/admin/models/${modelId}/test`, { method: 'POST', body: JSON.stringify({}) });
+      setBanner(`探活结果 (${res.status})：延迟 ${res.latencyMs}ms · ${res.message}`);
+      await loadData();
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const saveRoute = async (agentType: string, primaryModelId: string | null, fallbackModelId: string | null) => {
+    await apiFetch(`/admin/agent-routes/${agentType}`, {
+      method: 'PUT',
+      body: JSON.stringify({ primaryModelId, fallbackModelId }),
+    });
+    setBanner(`已更新场景 ${agentType} 的主备模型路由。`);
+    await loadData();
+  };
+
+  return (
+    <div className="space-y-6">
+      {banner && <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">{banner}</div>}
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-blue-600" />
+            <h2 className="text-sm font-semibold text-slate-900">内部 OpenAI 兼容模型端点（密钥 AES-256-GCM 脱敏存储）</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAdd(!showAdd)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            新增模型端点
+          </button>
+        </div>
+
+        {showAdd && (
+          <form onSubmit={handleCreateModel} className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-6 gap-3 text-xs items-end">
+            <div>
+              <label className="block text-slate-600 mb-1">端点名称</label>
+              <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="内网 Qwen-72B" className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">能力类型</label>
+              <select value={capabilityType} onChange={(e) => setCapabilityType(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5">
+                <option value="CHAT">CHAT</option>
+                <option value="VISION">VISION (V2)</option>
+                <option value="EMBEDDING">EMBEDDING (V2)</option>
+              </select>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-slate-600 mb-1">Base URL</label>
+              <input required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">模型标识</label>
+              <input required value={modelName} onChange={(e) => setModelName(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">API Key</label>
+              <div className="flex gap-1.5">
+                <input required type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono" />
+                <button type="submit" className="px-3 py-1.5 rounded bg-slate-900 text-white whitespace-nowrap">
+                  保存
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <div className="divide-y divide-slate-100">
+          {models.map((m) => (
+            <div key={m.id} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-900">{m.displayName}</span>
+                  <span className="font-mono text-[11px] text-blue-700">{m.capabilityType}</span>
+                  <span className={m.isActive ? 'text-emerald-700' : 'text-slate-400'}>{m.isActive ? '启用' : '停用'}</span>
+                </div>
+                <div className="font-mono text-[11px] text-slate-500">
+                  {m.baseUrl} · model={m.modelName} · key={m.apiKeyMask}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                {m.lastTestStatus && (
+                  <span className={`font-mono text-[11px] ${m.lastTestStatus === 'OK' ? 'text-emerald-700' : 'text-red-600'}`}>
+                    {m.lastTestStatus} ({m.lastTestLatencyMs ?? 0}ms)
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={testingId === m.id}
+                  onClick={() => testModel(m.id)}
+                  className="px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  {testingId === m.id ? '探活中...' : '连通性测试'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200">
+          <h2 className="text-sm font-semibold text-slate-900">Agent 场景主备模型路由</h2>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {routes.map((r) => {
+            const expectedCap = r.agentType === 'VISION_PARSER' ? 'VISION' : r.agentType === 'CAP_EMBEDDING' ? 'EMBEDDING' : 'CHAT';
+            const compatibleModels = models.filter((m) => m.capabilityType === expectedCap);
+            return (
+              <div key={r.agentType} className="px-5 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
+                <div className="md:col-span-4">
+                  <div className="font-mono font-semibold text-slate-900">{r.agentType}</div>
+                  <div className="text-slate-500 mt-0.5">{r.description}</div>
+                </div>
+                <div className="md:col-span-4">
+                  <label className="block text-[11px] text-slate-500 mb-1">主用模型 ({expectedCap})</label>
+                  <select
+                    value={r.primaryModelId ?? ''}
+                    onChange={(e) => saveRoute(r.agentType, e.target.value || null, r.fallbackModelId)}
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="">未绑定</option>
+                    {compatibleModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName} ({m.modelName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-4">
+                  <label className="block text-[11px] text-slate-500 mb-1">备用模型（主用失败自动降级）</label>
+                  <select
+                    value={r.fallbackModelId ?? ''}
+                    onChange={(e) => saveRoute(r.agentType, r.primaryModelId, e.target.value || null)}
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="">不设置备用</option>
+                    {compatibleModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName} ({m.modelName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ConfigsDictsTab() {
+  const [configs, setConfigs] = useState<any[]>([]);
+  const [depts, setDepts] = useState<any[]>([]);
+  const [industries, setIndustries] = useState<any[]>([]);
+  const [dictType, setDictType] = useState<'DEPARTMENT' | 'INDUSTRY'>('DEPARTMENT');
+  const [dictCode, setDictCode] = useState('');
+  const [dictLabel, setDictLabel] = useState('');
+  const [banner, setBanner] = useState<string | null>(null);
+
+  const loadData = async () => {
+    const [cData, dData, iData] = await Promise.all([
+      apiFetch<any[]>('/admin/configs'),
+      apiFetch<any[]>('/dicts/DEPARTMENT?includeInactive=true'),
+      apiFetch<any[]>('/dicts/INDUSTRY?includeInactive=true'),
+    ]);
+    setConfigs(cData);
+    setDepts(dData);
+    setIndustries(iData);
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const saveConfig = async (key: string, rawVal: string) => {
+    let parsed: unknown = rawVal;
+    try {
+      parsed = JSON.parse(rawVal);
+    } catch {
+      parsed = rawVal;
+    }
+    await apiFetch(`/admin/configs/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ value: parsed }),
+    });
+    setBanner(`系统参数 ${key} 已更新。`);
+    await loadData();
+  };
+
+  const addDict = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await apiFetch('/admin/dicts', {
+      method: 'POST',
+      body: JSON.stringify({ dictType, dictCode, dictLabel, isActive: true }),
+    });
+    setDictCode('');
+    setDictLabel('');
+    setBanner('字典项已保存。');
+    await loadData();
+  };
+
+  return (
+    <div className="space-y-6">
+      {banner && <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">{banner}</div>}
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200">
+          <h2 className="text-sm font-semibold text-slate-900">系统运行参数 (sys_config)</h2>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {configs.map((c) => (
+            <ConfigRow key={c.configKey} config={c} onSave={(v) => saveConfig(c.configKey, v)} />
+          ))}
+        </div>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900">部门与行业字典管理</h2>
+        <form onSubmit={addDict} className="flex flex-wrap items-end gap-3 text-xs">
+          <select value={dictType} onChange={(e) => setDictType(e.target.value as any)} className="rounded border border-slate-300 px-3 py-1.5 bg-white">
+            <option value="DEPARTMENT">部门字典 (DEPARTMENT)</option>
+            <option value="INDUSTRY">行业字典 (INDUSTRY)</option>
+          </select>
+          <input required value={dictCode} onChange={(e) => setDictCode(e.target.value)} placeholder="编码如 IND_HEALTH" className="rounded border border-slate-300 px-3 py-1.5 font-mono w-44" />
+          <input required value={dictLabel} onChange={(e) => setDictLabel(e.target.value)} placeholder="显示名称" className="rounded border border-slate-300 px-3 py-1.5 w-48" />
+          <button type="submit" className="px-3.5 py-1.5 rounded bg-blue-600 text-white font-medium whitespace-nowrap">
+            新增 / 更新字典项
+          </button>
+        </form>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          {[
+            { title: '部门列表', items: depts },
+            { title: '行业列表（用于专家回避匹配）', items: industries },
+          ].map((grp) => (
+            <div key={grp.title} className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-medium text-slate-700">{grp.title}</div>
+              <div className="divide-y divide-slate-100">
+                {grp.items.map((it) => (
+                  <div key={it.id} className="px-4 py-2 flex items-center justify-between">
+                    <span>{it.label}</span>
+                    <span className="font-mono text-slate-500">{it.code}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ConfigRow({ config, onSave }: { config: any; onSave: (val: string) => void }) {
+  const [val, setVal] = useState(JSON.stringify(config.value));
+  return (
+    <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-4 text-xs">
+      <div>
+        <div className="font-mono font-semibold text-slate-900">{config.configKey}</div>
+        <div className="text-slate-500 mt-0.5">{config.description}</div>
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          className="rounded border border-slate-300 px-2.5 py-1.5 font-mono w-64"
+        />
+        <button
+          type="button"
+          onClick={() => onSave(val)}
+          className="px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+        >
+          保存
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
+  const [logs, setLogs] = useState<any[]>([]);
+  const [actionFilter, setActionFilter] = useState('');
+  const [selectedLog, setSelectedLog] = useState<any | null>(null);
+
+  const loadLogs = async () => {
+    const qs = new URLSearchParams({ pageSize: '50' });
+    if (actionFilter) qs.set('action', actionFilter);
+    const data = await apiFetch<{ items: any[] }>(`/admin/audit-logs?${qs.toString()}`);
+    setLogs(data.items);
+  };
+
+  useEffect(() => {
+    void loadLogs();
+  }, [actionFilter]);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-3">
+          <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} className="rounded border border-slate-300 px-3 py-1.5 bg-white">
+            <option value="">全部操作类型</option>
+            {Object.entries(AUDIT_ACTION_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={() => void loadLogs()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50">
+            <RefreshCw className="w-3.5 h-3.5" />
+            刷新
+          </button>
+        </div>
+        {isSysAdmin && (
+          <div className="inline-flex items-center gap-1.5 text-amber-700">
+            <ShieldAlert className="w-3.5 h-3.5" />
+            三权分立保护：评审分值字段对系统管理员自动脱敏。
+          </div>
+        )}
+      </div>
+
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3">时间</th>
+                <th className="px-4 py-3">操作人</th>
+                <th className="px-4 py-3">动作</th>
+                <th className="px-4 py-3">目标对象</th>
+                <th className="px-4 py-3">原因说明</th>
+                <th className="px-5 py-3 text-right">变更快照</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {logs.map((l) => (
+                <tr key={l.id} className="hover:bg-slate-50/70">
+                  <td className="px-5 py-3 font-mono tabular-nums text-slate-500">{formatDateTime(l.createdAt)}</td>
+                  <td className="px-4 py-3 text-slate-900">{l.actorName}</td>
+                  <td className="px-4 py-3 font-medium text-slate-800">{AUDIT_ACTION_LABELS[l.action] ?? l.action}</td>
+                  <td className="px-4 py-3 font-mono text-slate-600">
+                    {l.targetType}:{l.targetId.slice(0, 12)}
+                  </td>
+                  <td className="px-4 py-3 text-slate-600 max-w-xs truncate">{l.reason || '—'}</td>
+                  <td className="px-5 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLog(l)}
+                      className="px-2.5 py-1 rounded border border-slate-200 text-blue-700 hover:bg-blue-50 whitespace-nowrap"
+                    >
+                      查看 JSON
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {selectedLog && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900">
+                审计快照 #{selectedLog.id} · {AUDIT_ACTION_LABELS[selectedLog.action] ?? selectedLog.action}
+              </h3>
+              <button type="button" onClick={() => setSelectedLog(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-[11px] font-mono text-slate-500">traceId: {selectedLog.traceId}</div>
+            <pre className="bg-slate-900 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto max-h-96">
+              {JSON.stringify(selectedLog.diffSnapshot, null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HealthBackupTab() {
+  const [health, setHealth] = useState<any | null>(null);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+
+  const loadHealth = async () => {
+    const data = await apiFetch<any>('/admin/health');
+    setHealth(data);
+  };
+
+  useEffect(() => {
+    void loadHealth();
+  }, []);
+
+  const triggerBackup = async () => {
+    setBackupMsg('正在调度数据库冷备份作业...');
+    const res = await apiFetch<{ jobId: number }>('/admin/backups/trigger', { method: 'POST' });
+    const timer = window.setInterval(async () => {
+      const job = await apiFetch<any>(`/jobs/${res.jobId}`);
+      if (job.status === 'SUCCEEDED') {
+        window.clearInterval(timer);
+        setBackupMsg(`备份完成：${job.result?.backupPath ?? '已写入备份目录'}`);
+        await loadHealth();
+      } else if (job.status === 'FAILED') {
+        window.clearInterval(timer);
+        setBackupMsg(`备份失败：${job.errorMessage ?? '未知错误'}`);
+      }
+    }, 1000);
+  };
+
+  if (!health) {
+    return <div className="p-8 text-xs text-slate-400">正在采集运行健康探针...</div>;
+  }
+
+  return (
+    <div className="space-y-6">
+      {backupMsg && <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">{backupMsg}</div>}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="text-xs text-slate-500">数据库探活</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-emerald-700 mt-1">
+            {health.dbStatus} · {health.dbLatencyMs}ms
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="text-xs text-slate-500">磁盘剩余空间</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">{health.diskFreePct}%</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="text-xs text-slate-500">异步作业队列（待跑 / 失败）</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+            {health.pendingJobs} / {health.failedJobs}
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="text-xs text-slate-500">最近一次数据库备份</div>
+          <div className="text-sm font-mono tabular-nums text-slate-900 mt-1">{formatDateTime(health.lastBackupAt)}</div>
+        </div>
+      </div>
+
+      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Activity className="w-5 h-5 text-blue-600" />
+          <div>
+            <div className="text-sm font-semibold text-slate-900">存储引擎与手工备份触发</div>
+            <div className="text-xs text-slate-500 mt-0.5">{health.storageEngine}</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={triggerBackup}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+        >
+          <DatabaseBackup className="w-3.5 h-3.5" />
+          立即触发数据库备份
+        </button>
+      </section>
+    </div>
+  );
+}

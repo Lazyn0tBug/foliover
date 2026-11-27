@@ -1,0 +1,109 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DomainError } from '../../domain/src/common/errors.ts';
+
+export function getStorageRoot(): string {
+  return path.resolve(process.env.STORAGE_ROOT ?? path.resolve(process.cwd(), 'data', 'artifacts'));
+}
+
+export function getBackupRoot(): string {
+  return path.resolve(process.env.BACKUP_DIR ?? path.resolve(process.cwd(), 'data', 'backups'));
+}
+
+export function detectFileSignatureValid(ext: string, buffer: Buffer): boolean {
+  const lower = ext.toLowerCase();
+  if (buffer.length === 0) return false;
+
+  // Reject executable headers immediately (PE MZ, ELF, Mach-O, Shebang script)
+  if (
+    (buffer.length >= 2 && buffer[0] === 0x4d && buffer[1] === 0x5a) ||
+    (buffer.length >= 4 && buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) ||
+    (buffer.length >= 2 && buffer[0] === 0x23 && buffer[1] === 0x21)
+  ) {
+    return false;
+  }
+
+  switch (lower) {
+    case '.pdf':
+      return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    case '.docx':
+    case '.xlsx':
+    case '.pptx':
+      // ZIP PK\x03\x04 or OLE2 legacy office header \xD0\xCF\x11\xE0
+      return (
+        (buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) ||
+        (buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0)
+      );
+    case '.png':
+      return buffer.length >= 4 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+    case '.jpg':
+    case '.jpeg':
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case '.txt':
+    case '.md':
+    case '.csv': {
+      // Ensure no null bytes in text files
+      const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
+      for (let i = 0; i < sample.length; i++) {
+        if (sample[i] === 0) return false;
+      }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+export function storeContentAddressedArtifact(params: {
+  originalName: string;
+  buffer: Buffer;
+  allowedExts: string[];
+  maxSizeMb: number;
+}): { fileExt: string; fileHash: string; storageUri: string; fileSizeBytes: number } {
+  const maxBytes = params.maxSizeMb * 1024 * 1024;
+  if (params.buffer.length > maxBytes) {
+    throw new DomainError('VALIDATION_ERROR', `文件大小超过系统限制（最大 ${params.maxSizeMb} MB）`);
+  }
+
+  const ext = path.extname(params.originalName).toLowerCase();
+  const normalizedAllowed = new Set(params.allowedExts.map((e) => e.toLowerCase()));
+  if (!ext || !normalizedAllowed.has(ext)) {
+    throw new DomainError('VALIDATION_ERROR', `不支持的文件扩展名「${ext || '未知'}」，允许类型：${Array.from(normalizedAllowed).join(', ')}`);
+  }
+
+  if (!detectFileSignatureValid(ext, params.buffer)) {
+    throw new DomainError('VALIDATION_ERROR', `文件二进制头签名与扩展名 ${ext} 不匹配，拒绝上传`);
+  }
+
+  const fileHash = crypto.createHash('sha256').update(params.buffer).digest('hex');
+  const root = getStorageRoot();
+  const bucketDir = path.join(root, 'artifacts', fileHash.slice(0, 2));
+  fs.mkdirSync(bucketDir, { recursive: true });
+  const targetPath = path.resolve(bucketDir, `${fileHash}${ext}`);
+
+  if (!targetPath.startsWith(root + path.sep)) {
+    throw new DomainError('VALIDATION_ERROR', '非法存储路径');
+  }
+
+  if (!fs.existsSync(targetPath)) {
+    fs.writeFileSync(targetPath, params.buffer);
+  }
+
+  const relativeUri = path.join('artifacts', fileHash.slice(0, 2), `${fileHash}${ext}`);
+  return {
+    fileExt: ext,
+    fileHash,
+    storageUri: relativeUri,
+    fileSizeBytes: params.buffer.length,
+  };
+}
+
+export function resolveArtifactDiskPath(storageUri: string): string {
+  const root = getStorageRoot();
+  const resolved = path.resolve(root, storageUri);
+  if (!resolved.startsWith(root + path.sep)) {
+    throw new DomainError('FORBIDDEN_ROLE', '非法文件路径访问');
+  }
+  return resolved;
+}

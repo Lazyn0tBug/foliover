@@ -1,0 +1,277 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, CheckCheck, ClipboardCheck, Inbox } from 'lucide-react';
+import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { SUBMISSION_PROGRESS_LABELS } from '../../lib/labels.ts';
+
+interface TodosDashboardProps {
+  currentUser: any;
+  onNavigate: (route: string) => void;
+  onUnreadChanged: () => void;
+}
+
+export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: TodosDashboardProps) {
+  const [loading, setLoading] = useState(true);
+  const [todos, setTodos] = useState<{
+    myScoringRounds: any[];
+    waitingTasks: any[];
+    readyToCompleteRounds: any[];
+  }>({ myScoringRounds: [], waitingTasks: [], readyToCompleteRounds: [] });
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [filterUnread, setFilterUnread] = useState(false);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [todoData, notifData] = await Promise.all([
+        apiFetch<any>('/todos/summary'),
+        apiFetch<{ items: any[] }>(`/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`),
+      ]);
+      setTodos(todoData);
+      setNotifications(notifData.items);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, [filterUnread]);
+
+  const markRead = async (id: string) => {
+    await apiFetch(`/notifications/${id}/read`, { method: 'POST' });
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    onUnreadChanged();
+  };
+
+  const markAllRead = async () => {
+    await apiFetch('/notifications/read-all', { method: 'POST' });
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    onUnreadChanged();
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">工作台与我的待办</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            {currentUser.displayName} · {currentUser.deptCode} · 待处理评审与站内通知汇总
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('/projects')}
+          className="px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+        >
+          进入项目治理台
+        </button>
+      </div>
+
+      {/* Actionable Todos Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Expert Scoring Todos */}
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">待我打分的评审</h2>
+            <span className="text-xs font-mono tabular-nums text-slate-500">{todos.myScoringRounds.length} 项</span>
+          </div>
+          {loading ? (
+            <div className="p-5 text-xs text-slate-400">正在加载待办...</div>
+          ) : todos.myScoringRounds.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">当前没有分配给您的待打分评审任务。</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {todos.myScoringRounds.map((r) => {
+                const subMeta = SUBMISSION_PROGRESS_LABELS[r.submissionStatus] ?? {
+                  label: r.submissionStatus,
+                  tone: 'text-slate-600',
+                };
+                return (
+                  <div key={r.roundId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-slate-900 truncate">
+                        {r.projectName} · {r.taskTitle}
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                        <span className="font-mono">{r.projectCode}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{r.stageName}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">第 {r.roundNo} 次（封顶 {r.scoreCap}）</span>
+                        <span aria-hidden="true">·</span>
+                        <span className={subMeta.tone}>{subMeta.label}</span>
+                      </div>
+                      {r.lastReturnReason && (
+                        <div className="text-xs text-red-600">被退回原因：{r.lastReturnReason}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/rounds/${r.roundId}/score`)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap shrink-0"
+                    >
+                      {r.submissionStatus === 'SUBMITTED' ? '已提交' : '去打分'}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* BIZ_ADMIN Todos */}
+        {currentUser.platformRole === 'BIZ_ADMIN' ? (
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900">业务管理员待办（待发起 / 待出分）</h2>
+              <span className="text-xs font-mono tabular-nums text-slate-500">
+                {todos.waitingTasks.length + todos.readyToCompleteRounds.length} 项
+              </span>
+            </div>
+            {loading ? (
+              <div className="p-5 text-xs text-slate-400">正在加载...</div>
+            ) : todos.waitingTasks.length === 0 && todos.readyToCompleteRounds.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">暂无待发起或进行中的评审。</div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {todos.readyToCompleteRounds.map((r) => (
+                  <div key={r.roundId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-slate-900 truncate">
+                        {r.projectName} · {r.taskTitle}（第 {r.roundNo} 次）
+                      </div>
+                      <div className="text-xs text-slate-500 tabular-nums">
+                        {r.stageName} · 专家进度 {r.expertSubmitted} / {r.expertTotal}
+                        {r.allSubmitted && <span className="ml-2 text-emerald-700 font-medium">全部已提交，可出分</span>}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/rounds/${r.roundId}/manage`)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      {r.allSubmitted ? '去出分' : '看进度'}
+                    </button>
+                  </div>
+                ))}
+                {todos.waitingTasks.map((t) => (
+                  <div key={t.taskId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-slate-900 truncate">
+                        待发起评审：{t.projectName} · {t.taskTitle}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        <span className="font-mono">{t.projectCode}</span> · 节点 {t.stageName}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/projects/${t.projectId}`)}
+                      className="px-3 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap shrink-0"
+                    >
+                      去发起评审
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-center space-y-2">
+            <div className="text-sm font-semibold text-slate-900">我的角色职责</div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {currentUser.platformRole === 'SYS_ADMIN'
+                ? '您当前为系统管理员：负责人员账号与行业部门维护、内部模型端点配置、业务字典与运行健康监控。为保证评审独立性，系统已对系统管理员屏蔽评审分数。'
+                : '您可在「项目治理与评审」中查看有权限的项目节点进展、上传评审材料及查看已出分评审结果；若被分配为跨行业评审专家，请在左侧「待我打分的评审」中独立完成评分。'}
+            </p>
+          </section>
+        )}
+      </div>
+
+      {/* Notifications Inbox */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-semibold text-slate-900">站内待办与系统通知</h2>
+            <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+              <button
+                type="button"
+                onClick={() => setFilterUnread(false)}
+                className={`px-2.5 py-1 text-xs rounded transition-colors ${!filterUnread ? 'bg-white text-slate-900 shadow-xs font-medium' : 'text-slate-600'}`}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterUnread(true)}
+                className={`px-2.5 py-1 text-xs rounded transition-colors ${filterUnread ? 'bg-white text-slate-900 shadow-xs font-medium' : 'text-slate-600'}`}
+              >
+                仅未读
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={markAllRead}
+            className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900 whitespace-nowrap"
+          >
+            <CheckCheck className="w-3.5 h-3.5" />
+            全部标记已读
+          </button>
+        </div>
+
+        {notifications.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <Inbox className="w-6 h-6 text-slate-300 mx-auto" />
+            <div className="text-xs text-slate-500">暂无站内通知</div>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {notifications.map((n) => (
+              <div
+                key={n.id}
+                className={`px-5 py-3.5 flex items-start justify-between gap-4 ${n.isRead ? 'bg-white' : 'bg-blue-50/30'}`}
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={`text-sm ${n.isRead ? 'font-normal text-slate-700' : 'font-semibold text-slate-900'}`}>
+                      {n.title}
+                    </span>
+                    {!n.isRead && <span className="text-[11px] font-medium text-blue-700">未读</span>}
+                  </div>
+                  {n.content && <p className="text-xs text-slate-500">{n.content}</p>}
+                  <div className="text-[11px] font-mono tabular-nums text-slate-400">{formatDateTime(n.createdAt)}</div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {!n.isRead && (
+                    <button
+                      type="button"
+                      onClick={() => markRead(n.id)}
+                      className="px-2.5 py-1 rounded border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      已读
+                    </button>
+                  )}
+                  {n.targetUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!n.isRead) void markRead(n.id);
+                        onNavigate(n.targetUrl);
+                      }}
+                      className="px-2.5 py-1 rounded border border-slate-200 text-xs text-blue-700 hover:bg-blue-50 whitespace-nowrap"
+                    >
+                      前往处理
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

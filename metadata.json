@@ -1,0 +1,6 @@
+{
+  "name": "foliover",
+  "description": "面向企业纯内网私有化部署的研发项目全生命周期治理与评审平台",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

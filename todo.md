@@ -1,0 +1,81 @@
+# foliover — 任务与演进清单（TODO）
+
+> 状态图例：
+> - `[x]` **Finished**（已完成并验证）
+> - `[ ]` **Unfinished**（未完成 / 待实施，含 V1 后续加固及 V2/V3 演进项）
+> - `[~]` **Deprecated / Superseded**（已调整或被当前运行时方案替代的旧设想）
+> - `[-]` **Canceled**（已明确取消或不纳入建设范围）
+
+---
+
+## 一、已完成（Finished — V1 核心交付与验证）
+
+### 1.1 M0：工程底座、领域内核与数据初始化
+- [x] 建立四层隔离模块结构：`packages/rubric-core`、`packages/domain`（`process/` 与 `review/` 严格隔离）、`packages/infrastructure`、`packages/agent-harness`、`packages/db`、`apps/api`、`apps/worker`、`src/`
+- [x] 实现 `@foliover/rubric-core` 零依赖契约包：`RubricSchema`（100 分守恒校验）、`buildSubmissionValidator`（步长与低分理由校验）、`calculateSubmissionTotal`、`calculateRoundResult`（半入两位小数 + 按次封顶截断 + 合格判定）、`simulateScoringRule`、`parseSopAnchors`/`upsertSopAnchor`/`removeSopAnchor`
+- [x] 实现 `@foliover/domain` 纯领域逻辑与不变量守卫：`StageDefinition` 校验、`SubmitNode`/`ConfirmNode`/`OnReviewTaskResultChanged`、`StartRound`（行业回避 + 模板锁定）、`SuggestExperts`（待办负载均衡）、`SubmitScore`、`ReturnSubmission`、`ReplaceExpert`、`CompleteRound`、`VoidRound`
+- [x] 通过核心单元测试（`bun test packages/` 12/12 全绿，39 项断言）
+- [x] 完成 V1 全量 26 张数据表初始化、外键/唯一约束、`business_audit_log` 仅追加防篡改触发器与 V3 预留类型定义（`v3-types.ts`）
+- [x] 实现幂等引导初始化 `seedDatabase`：预置 7 个测试账号、部门/行业/分类字典、`sys_config`、6 个默认阶段与 6 套已发布 `SkillPackage`、离线 Mock 模型及 8 条 `ai_agent_route`、2 个演示项目（含在评与已出分历史）
+
+### 1.2 M1：安全鉴权、平台运维、模型网关与模板工作台
+- [x] 认证与会话防护：**Argon2id** 密码哈希（`64MB` 内存、3 次迭代，对齐 `DOC-02`）、连续 5 次错密锁定 15 分钟、首次登录/重置后强制改密拦截、`HttpOnly` Cookie + 内存 Bearer 降级会话、`Origin`/`Referer` CSRF 校验
+- [x] 双层权限与三权分立：`SYS_ADMIN`、`BIZ_ADMIN`、`USER` 路由守卫，`SYS_ADMIN` 访问审计日志与接口时强制屏蔽/脱敏评审分值明细
+- [x] 文件安全与内容寻址存储：`upload.maxSizeMb` / `upload.allowedExts` 校验、二进制 Magic Bytes 文件头检测（拦截可执行脚本/伪造后缀）、SHA-256 去重落盘与路径穿越防护
+- [x] 内部模型管理组件（Registry & Router）：OpenAI 兼容端点 CRUD、API Key 使用 `APP_MASTER_KEY` 进行 AES-256-GCM 加密与脱敏掩码展示、连通性探针（`POST /admin/models/:id/test`）、`AgentRoute` 主备热切换
+- [x] React 19 SDUI 动态表单引擎（`<RubricFormRenderer />`）：按 Schema 实时渲染维度/分项、滑块与步长输入框、SOP 锚点折叠说明、低于阈值扣分理由必填校验及 V2 插槽预留
+- [x] 评审模板版本管理与左右两栏编辑器：草稿创建/克隆/发布/停用/版本 Diff 对比；右侧可视化维度分值编辑、实时表单预览、计分规则配置与试算校验
+- [x] `@foliover/agent-harness` 与 `RUBRIC_COPILOT`：主备模型动态路由 + 本地离线 Mock 智能降级、Verify-and-Repair 自愈循环、权限门控（`READ_ONLY`/`DRAFT_WRITE`）、`agent_run_trace` 落库、`.xlsx`/`.docx` 异步导入（`202` + Worker 轮询）及 SSE 对话（最近 6 轮记忆 + 7 个原子工具 + 前端单步撤销）
+
+### 1.3 M2：项目治理与评审闭环
+- [x] 项目流程与评审挂接配置（`StageFlowView`）：新增/排序/停用阶段、多选挂接已发布模板、乐观锁修订号校验及「仅影响新建项目」隔离提示
+- [x] 项目生命周期看板（`ProjectsView`、`ProjectDetailView`）：创建项目时固化节点与任务快照、成员与可见范围控制（`PUBLIC_INTERNAL`/`DEPT_ONLY`/`RESTRICTED`）、交付材料上传/下载、无评审节点直接「确认完成」、挂评审节点「提交评审」
+- [x] 专家库与盲评流程（`ExpertsPoolView`、`RoundScoringView`）：跨行业回避过滤、智能推荐（最少待办优先）、1.5s 防抖草稿自动保存、提交锁定及出分前全角色分数隔离
+- [x] 出分、纠错与结果导出（`RoundManageResultView`）：进度监控、出分前退回重改与更换专家、一键出分并联动节点推进/项目中止、出分后撤回最近一次结果（作废不计次数并恢复节点与中止项目）、`.xlsx` 明细表导出
+
+### 1.4 M3：后台队列、审计探针与文档
+- [x] 嵌入式 `async_job` Worker：任务认领、10 分钟心跳僵尸恢复、`RUBRIC_IMPORT` / `BACKUP_RUN` / `ARTIFACT_GC`（7 天未绑定材料清理）及 `domain_event_outbox` 站内待办通知分发
+- [x] 系统管理后台（`AdminViews`）：人员管理与 `.xlsx`/`.csv` 批量导入、禁用/重置密码踢出旧会话、参数与字典维护、审计日志 JSON 快照检索、系统健康探针与手工触发冷备份
+- [x] 全量 TypeScript 编译（`vite build`）、类型检查（`tsc --noEmit`）与端到端 HTTP 冒烟验证（`server.ts` 端口监听、登录、项目、模板、流程、待办接口均通过）
+- [x] 编写运维与操作文档：`tutorial.md` 与 `README.md` 快速部署指引
+
+---
+
+## 二、未完成（Unfinished — 后续加固与 V2/V3 演进）
+
+### 2.1 V1 运维与测试补强（可选加固）
+- [ ] **W3.1 自动化浏览器 E2E 回归套件**：编写 Playwright 回归脚本覆盖 PRD 7 大核心剧本（并发出分竞态、强制改密流程、完整 UI 交互回归等）
+- [ ] **定时 Cron 调度器**：在 `apps/worker` 中补充每日凌晨自动触发 `BACKUP_RUN` 与 `ARTIFACT_GC` 的定时调度（当前支持通过管理台或队列按需触发）
+- [ ] **离线容器交付物**：如生产需容器化或切换回独立 PostgreSQL，补充 `docker/Dockerfile` 与 `docker-compose.yml`（当前已支持 Node 22 单进程直接运行）
+
+### 2.2 V2（AI 多模态辅助预审）
+- [ ] 离线文档转 PDF 与防泄密在线预览 Sidecar（LibreOffice + Noto CJK 字体 + `pdf.js` 姓名工号水印），挂载至 `<DocumentPreviewSlot />`
+- [ ] 视觉解析（`VISION_PARSER`）与 `MinerU/Docling` 解析服务对接，提取文档表格与架构图页码索引
+- [ ] 多模态 AI 辅助预审（`PRE_REVIEW`）：生成带原文页码的参考分与意见（严格隔离不计入正式得分），挂载至 `<AiSuggestionSlot />` 与页码真实性校验器
+- [ ] 出分意见汇总起草（`OPINION_SUMMARY`），挂载至 `<OpinionSummarySlot />` 供 PMO 确认编辑
+- [ ] Harness 黄金评测集离线回归与 HITL 专家改分偏差统计
+
+### 2.3 V3（日常研发管控与能力成果治理）
+- [ ] 日常研发月报防注水交叉核查（`MONTHLY_AUDIT`）及内网 Git/工单只读 MCP Server 对接
+- [ ] 能力成果全要素抽取（`CAP_EXTRACT`）、能力台账（`capability_asset`）与上下游血缘图谱（`entity_link`）增量迁移
+- [ ] 基于向量检索（`CAP_EMBEDDING` / `pgvector`）与重叠判重（`CAP_DEDUP`）的新项目查重引擎
+
+---
+
+## 三、已调整 / 已废弃（Deprecated / Superseded）
+
+- [~] **PostgreSQL 17 + Drizzle ORM + `pg_dump -Fc` 方案**：因当前交付环境强调零外部数据库开箱即用，已替换为 **Node.js 22 内置 `node:sqlite`（WAL 模式）**，业务表结构、事务边界与触发器与 `DOC-04` 保持同构，备份由 `BACKUP_RUN` 复制一致化 `.sqlite` 快照替代 `pg_dump`；后续若需多实例水平扩展再迁移回 PostgreSQL 17。
+- [~] **Bun + Hono 网关与前端独立容器拓扑**：已整合为 **Node 22 + Express (`/api/v1`) + Vite 中间件（开发）/ 静态托管 `dist/`（生产）+ 进程内 Worker** 的单进程全栈架构，端口统一收敛至 `3000`。
+- [~] **纯 Cookie 会话传输策略**：为兼容 HTTPS 嵌入式 iframe 预览及本地 HTTP 开发环境，在保留 `HttpOnly` Cookie 与 `Origin`/`Referer` 校验的同时，补充了**仅内存态 Bearer Token** 鉴权通道（严禁写入 `localStorage`）。
+
+---
+
+## 四、已取消 / 不纳入范围（Canceled / Out of Scope）
+
+- [-] **外部 SSO / OAuth2 第三方登录集成**：遵循纯内网物理隔离基线，V1 取消外部身份源接入，统一采用内建账号密码与批量表格导入。
+- [-] **V1 引入 Python / Redis / DuckDB / LibreOffice**：按 `DOC-02` 低运维原则取消上述重型中间件，队列与统计分析全部复用原生数据库与 JS 生态库（`exceljs`、`mammoth`）。
+- [-] **AI 评分计入最终成绩**：永久取消该路径，V1 不对项目自动打分，V2 参考分亦与专家最终算术均分严格物理隔离。
+- [-] **以下 PRD 待定扩展规则（按已定稿规格保持关闭）**：
+  - [-] 专家加权评分（确定采用等权算术平均）；
+  - [-] 单节点多评审“部分合格即推进”（确定须所挂评审全部合格方推进）；
+  - [-] 除所属行业回避外再叠加项目成员自动回避（V1 确定仅按行业回避，同行业专家系统自动屏蔽）。

@@ -155,3 +155,19 @@ bun test
 # 4. 并行启动前端（Web）、网关（API）与后台任务进程（Worker）
 bun run dev
 ```
+
+---
+
+## 6. 当前工作区快速部署与使用教程
+
+当前可运行版本已整合为单进程全栈服务（Node.js 22 内置 SQLite WAL + Express `/api/v1` + Vite/React 19 + 嵌入式 Worker 轮询），无需额外安装外部数据库即可开箱启动：
+
+```bash
+cp .env.example .env   # 可按需配置 APP_MASTER_KEY、DB_PATH 等环境变量
+npm install
+npm run dev            # 开发模式启动（端口 3000）
+# 或生产构建启动：npm run build && npm start
+```
+
+* 预置体验账号（默认密码 `Foliover@2026`）：`pmo`（业务管理员）、`li_sec` / `zhang_arch`（专家）、`chen_dev`（项目负责人）、`admin`（系统管理员）。
+* 完整部署参数、角色操作流程与内网大模型接入步骤请阅读 **[`tutorial.md`](tutorial.md)**。
