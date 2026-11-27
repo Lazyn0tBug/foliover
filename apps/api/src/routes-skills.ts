@@ -2,21 +2,20 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import multer from 'multer';
 import { runRubricCopilot } from '../../../packages/agent-harness/src/rubric-copilot.ts';
-import { type DbClient, withTransaction } from '../../../packages/db/src/schema.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
 import { assertCanPublishSkill } from '../../../packages/domain/src/review/actions.ts';
-import { recordAuditLog } from '../../../packages/infrastructure/src/audit.ts';
 import { extractExcelToMarkdown, extractWordToMarkdown } from '../../../packages/infrastructure/src/doc-extract.ts';
-import { RubricSchema, simulateScoringRule, validateScoringRule } from '../../../packages/rubric-core/src/index.ts';
+import { RubricSchema, type ScoringRubricSchemaDTO, simulateScoringRule, validateScoringRule } from '../../../packages/rubric-core/src/index.ts';
 import { type AuthedRequest, authSessionMiddleware, requirePlatformRole, sendError, sendOk } from './middleware.ts';
 
 const uploadMem = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
-export function createSkillsRouter(db: DbClient): Router {
+export function createSkillsRouter(repos: RepositoryContext): Router {
   const router = Router();
-  const requireAuth = authSessionMiddleware(db);
+  const requireAuth = authSessionMiddleware(repos);
 
-  router.get('/skills', requireAuth, (req, res) => {
+  router.get('/skills', requireAuth, async (req, res) => {
     try {
       const packageType = String(req.query.packageType ?? '').trim();
       const packageCode = String(req.query.packageCode ?? '').trim();
@@ -24,30 +23,10 @@ export function createSkillsRouter(db: DbClient): Router {
       const page = Math.max(1, Number(req.query.page ?? 1));
       const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 50)));
 
-      const conditions = ['1=1'];
-      const args: any[] = [];
-      if (packageType) {
-        conditions.push('package_type = ?');
-        args.push(packageType);
-      }
-      if (packageCode) {
-        conditions.push('package_code = ?');
-        args.push(packageCode);
-      }
-      if (status) {
-        conditions.push('status = ?');
-        args.push(status);
-      }
-
-      const whereSql = conditions.join(' AND ');
-      const total = (db.prepare(`SELECT COUNT(*) AS c FROM skill_package WHERE ${whereSql}`).get(...args) as { c: number }).c;
-      const rows = db
-        .prepare(`SELECT * FROM skill_package WHERE ${whereSql} ORDER BY package_code ASC, created_at DESC LIMIT ? OFFSET ?`)
-        .all(...args, pageSize, (page - 1) * pageSize) as Array<Record<string, any>>;
-
+      const result = await repos.skills.listSkills({ packageType, packageCode, status, page, pageSize });
       sendOk(req, res, {
-        items: rows.map(mapSkillRow),
-        total,
+        items: result.items,
+        total: result.total,
         page,
         pageSize,
       });
@@ -56,19 +35,19 @@ export function createSkillsRouter(db: DbClient): Router {
     }
   });
 
-  router.get('/skills/:skillId', requireAuth, (req, res) => {
+  router.get('/skills/:skillId', requireAuth, async (req, res) => {
     try {
-      const row = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(String(req.params.skillId)) as Record<string, any> | undefined;
-      if (!row) {
+      const skill = await repos.skills.findSkillById(String(req.params.skillId));
+      if (!skill) {
         throw new DomainError('NOT_FOUND', '未找到评审模板');
       }
-      sendOk(req, res, mapSkillRow(row));
+      sendOk(req, res, skill);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.post('/skills', requireAuth, requirePlatformRole('BIZ_ADMIN'), (req, res) => {
+  router.post('/skills', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const { packageCode, packageType, name, version, cloneFromId } = req.body ?? {};
@@ -78,7 +57,7 @@ export function createSkillsRouter(db: DbClient): Router {
 
       const code = String(packageCode).trim().toUpperCase();
       const ver = String(version).trim();
-      const dup = db.prepare(`SELECT id FROM skill_package WHERE package_code = ? AND version = ?`).get(code, ver);
+      const dup = await repos.skills.findSkillByCodeAndVersion(code, ver);
       if (dup) {
         throw new DomainError('VALIDATION_ERROR', `模板编码 ${code} 的版本 ${ver} 已存在`);
       }
@@ -86,32 +65,36 @@ export function createSkillsRouter(db: DbClient): Router {
       let schemaJson = defaultDraftSchema();
       let sopMarkdown = defaultDraftSop();
       if (cloneFromId) {
-        const src = db.prepare(`SELECT schema_json, sop_markdown FROM skill_package WHERE id = ?`).get(String(cloneFromId)) as
-          | { schema_json: string; sop_markdown: string }
-          | undefined;
+        const src = await repos.skills.findSkillById(String(cloneFromId));
         if (!src) throw new DomainError('NOT_FOUND', '未找到被克隆的来源模板');
-        schemaJson = JSON.parse(src.schema_json);
-        sopMarkdown = src.sop_markdown;
+        schemaJson = src.schemaJson;
+        sopMarkdown = src.sopMarkdown;
       }
 
       const id = crypto.randomUUID();
-      db.prepare(
-        `INSERT INTO skill_package (id, package_code, package_type, name, version, status, revision, schema_json, sop_markdown, created_by)
-         VALUES (?, ?, ?, ?, ?, 'DRAFT', 1, ?, ?, ?)`,
-      ).run(id, code, packageType === 'AUDIT_POLICY' ? 'AUDIT_POLICY' : 'SCORING_RUBRIC', String(name).trim(), ver, JSON.stringify(schemaJson), sopMarkdown, actor.id);
+      await repos.skills.createSkill({
+        id,
+        packageCode: code,
+        packageType: packageType === 'AUDIT_POLICY' ? 'AUDIT_POLICY' : 'SCORING_RUBRIC',
+        name: String(name).trim(),
+        version: ver,
+        schemaJson,
+        sopMarkdown,
+        createdBy: actor.id,
+      });
 
-      const created = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(id) as Record<string, any>;
-      sendOk(req, res, mapSkillRow(created));
+      const created = await repos.skills.findSkillById(id);
+      sendOk(req, res, created!);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.put('/skills/:skillId', requireAuth, requirePlatformRole('BIZ_ADMIN'), (req, res) => {
+  router.put('/skills/:skillId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
     try {
       const skillId = String(req.params.skillId);
       const { revision, name, schemaJson, sopMarkdown, changeSummary } = req.body ?? {};
-      const existing = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any> | undefined;
+      const existing = await repos.skills.findSkillById(skillId);
       if (!existing) {
         throw new DomainError('NOT_FOUND', '未找到评审模板');
       }
@@ -123,22 +106,16 @@ export function createSkillsRouter(db: DbClient): Router {
       }
 
       const check = RubricSchema.safeParse(schemaJson);
-      db.prepare(
-        `UPDATE skill_package
-         SET name = ?, schema_json = ?, sop_markdown = ?, change_summary = ?, revision = revision + 1, updated_at = datetime('now')
-         WHERE id = ? AND revision = ?`,
-      ).run(
-        name ? String(name).trim() : existing.name,
-        JSON.stringify(schemaJson),
-        String(sopMarkdown ?? ''),
-        changeSummary ?? existing.change_summary,
-        skillId,
-        revision,
-      );
+      await repos.skills.updateDraftSkill(skillId, revision, {
+        name: name ? String(name).trim() : existing.name,
+        schemaJson,
+        sopMarkdown: String(sopMarkdown ?? ''),
+        changeSummary: changeSummary ?? existing.changeSummary ?? null,
+      });
 
-      const updated = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any>;
+      const updated = await repos.skills.findSkillById(skillId);
       sendOk(req, res, {
-        skill: mapSkillRow(updated),
+        skill: updated!,
         validationErrors: check.errors,
         validationWarnings: check.warnings,
       });
@@ -147,14 +124,14 @@ export function createSkillsRouter(db: DbClient): Router {
     }
   });
 
-  router.post('/skills/:skillId/scoring-rule/simulate', requireAuth, requirePlatformRole('BIZ_ADMIN'), (req, res) => {
+  router.post('/skills/:skillId/scoring-rule/simulate', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
     try {
       const skillId = String(req.params.skillId);
-      const existing = db.prepare(`SELECT schema_json FROM skill_package WHERE id = ?`).get(skillId) as { schema_json: string } | undefined;
+      const existing = await repos.skills.findSkillById(skillId);
       if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
 
       const { scoringRule, cases } = req.body ?? {};
-      const targetRule = scoringRule ?? JSON.parse(existing.schema_json).scoringRule;
+      const targetRule = scoringRule ?? existing.schemaJson.scoringRule;
       const check = validateScoringRule(targetRule);
       if (!check.valid || !check.data) {
         throw new DomainError('VALIDATION_ERROR', check.errors.join('；'), 400, check.errors);
@@ -167,26 +144,20 @@ export function createSkillsRouter(db: DbClient): Router {
     }
   });
 
-  router.post('/skills/:skillId/publish', requireAuth, requirePlatformRole('BIZ_ADMIN'), (req, res) => {
+  router.post('/skills/:skillId/publish', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
       const skillId = String(req.params.skillId);
       const { changeSummary } = req.body ?? {};
-      const row = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any> | undefined;
-      if (!row) throw new DomainError('NOT_FOUND', '未找到评审模板');
+      const skillRecord = await repos.skills.findSkillById(skillId);
+      if (!skillRecord) throw new DomainError('NOT_FOUND', '未找到评审模板');
 
-      const skillRecord = mapSkillRow(row);
       assertCanPublishSkill(skillRecord);
 
-      withTransaction(db, () => {
-        db.prepare(
-          `UPDATE skill_package
-           SET status = 'PUBLISHED', change_summary = ?, published_by = ?, published_at = datetime('now'), updated_at = datetime('now')
-           WHERE id = ?`,
-        ).run(changeSummary ?? skillRecord.changeSummary ?? '发布正式版本', actor.id, skillId);
-
-        recordAuditLog(db, {
+      await repos.runInTx(async (tx) => {
+        await tx.skills.publishSkill(skillId, actor.id, changeSummary ?? skillRecord.changeSummary ?? '发布正式版本');
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -199,24 +170,24 @@ export function createSkillsRouter(db: DbClient): Router {
         });
       });
 
-      const published = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any>;
-      sendOk(req, res, mapSkillRow(published));
+      const published = await repos.skills.findSkillById(skillId);
+      sendOk(req, res, published!);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.post('/skills/:skillId/archive', requireAuth, requirePlatformRole('BIZ_ADMIN'), (req, res) => {
+  router.post('/skills/:skillId/archive', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (req, res) => {
     try {
       const skillId = String(req.params.skillId);
-      const row = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any> | undefined;
-      if (!row) throw new DomainError('NOT_FOUND', '未找到评审模板');
-      if (row.status !== 'PUBLISHED') {
+      const existing = await repos.skills.findSkillById(skillId);
+      if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
+      if (existing.status !== 'PUBLISHED') {
         throw new DomainError('INVALID_STATE_TRANSITION', '只有已发布状态的评审模板才能停用');
       }
-      db.prepare(`UPDATE skill_package SET status = 'ARCHIVED', updated_at = datetime('now') WHERE id = ?`).run(skillId);
-      const updated = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any>;
-      sendOk(req, res, mapSkillRow(updated));
+      await repos.skills.archiveSkill(skillId);
+      const updated = await repos.skills.findSkillById(skillId);
+      sendOk(req, res, updated!);
     } catch (err) {
       sendError(req, res, err);
     }
@@ -228,9 +199,9 @@ export function createSkillsRouter(db: DbClient): Router {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
       const skillId = String(req.params.skillId);
-      const row = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any> | undefined;
-      if (!row) throw new DomainError('NOT_FOUND', '未找到评审模板');
-      if (row.status !== 'DRAFT') throw new DomainError('INVALID_STATE_TRANSITION', '仅草稿状态支持 AI 导入覆盖');
+      const existing = await repos.skills.findSkillById(skillId);
+      if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
+      if (existing.status !== 'DRAFT') throw new DomainError('INVALID_STATE_TRANSITION', '仅草稿状态支持 AI 导入覆盖');
       if (!req.file) throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 或 .docx 文件');
 
       const nameLower = req.file.originalname.toLowerCase();
@@ -243,20 +214,19 @@ export function createSkillsRouter(db: DbClient): Router {
         throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 或 .docx 格式的旧评审表');
       }
 
-      const jobInsert = db
-        .prepare(`INSERT INTO async_job (job_type, payload_json, created_by) VALUES ('RUBRIC_IMPORT', ?, ?)`)
-        .run(
-          JSON.stringify({
-            skillId,
-            traceId,
-            extractedText,
-            currentSchemaJson: JSON.parse(row.schema_json),
-            currentSopMarkdown: row.sop_markdown,
-          }),
-          actor.id,
-        );
+      const jobId = await repos.jobs.enqueueJob(
+        'RUBRIC_IMPORT',
+        {
+          skillId,
+          traceId,
+          extractedText,
+          currentSchemaJson: existing.schemaJson,
+          currentSopMarkdown: existing.sopMarkdown,
+        },
+        actor.id,
+      );
 
-      sendOk(req, res, { jobId: Number(jobInsert.lastInsertRowid) }, 202);
+      sendOk(req, res, { jobId }, 202);
     } catch (err) {
       sendError(req, res, err);
     }
@@ -269,9 +239,9 @@ export function createSkillsRouter(db: DbClient): Router {
     const skillId = String(req.params.skillId);
 
     try {
-      const row = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any> | undefined;
-      if (!row) throw new DomainError('NOT_FOUND', '未找到评审模板');
-      if (row.status !== 'DRAFT') throw new DomainError('INVALID_STATE_TRANSITION', '仅草稿状态可使用 AI 助手修改');
+      const existing = await repos.skills.findSkillById(skillId);
+      if (!existing) throw new DomainError('NOT_FOUND', '未找到评审模板');
+      if (existing.status !== 'DRAFT') throw new DomainError('INVALID_STATE_TRANSITION', '仅草稿状态可使用 AI 助手修改');
 
       const { message, historyMessages, currentSchemaJson, currentSopMarkdown } = req.body ?? {};
       if (typeof message !== 'string' || !message.trim()) {
@@ -287,14 +257,14 @@ export function createSkillsRouter(db: DbClient): Router {
       };
 
       const result = await runRubricCopilot({
-        db,
+        repos,
         skillId,
         traceId,
         actorId: actor.id,
         message: message.trim(),
         historyMessages: Array.isArray(historyMessages) ? historyMessages.slice(-12) : [],
-        currentSchemaJson: currentSchemaJson ?? JSON.parse(row.schema_json),
-        currentSopMarkdown: currentSopMarkdown ?? row.sop_markdown,
+        currentSchemaJson: currentSchemaJson ?? existing.schemaJson,
+        currentSopMarkdown: currentSopMarkdown ?? existing.sopMarkdown,
         onStageProgress: (stage, detail) => {
           pushEvent('stage', { stage, detail, traceId });
         },
@@ -326,27 +296,7 @@ export function createSkillsRouter(db: DbClient): Router {
   return router;
 }
 
-function mapSkillRow(r: Record<string, any>) {
-  return {
-    id: r.id,
-    packageCode: r.package_code,
-    packageType: r.package_type,
-    name: r.name,
-    version: r.version,
-    status: r.status,
-    revision: r.revision,
-    schemaJson: JSON.parse(r.schema_json),
-    sopMarkdown: r.sop_markdown,
-    changeSummary: r.change_summary,
-    createdBy: r.created_by,
-    publishedBy: r.published_by,
-    publishedAt: r.published_at,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  };
-}
-
-function defaultDraftSchema() {
+function defaultDraftSchema(): ScoringRubricSchemaDTO {
   return {
     schemaVersion: '1.0' as const,
     maxTotalScore: 100 as const,

@@ -3,9 +3,8 @@ import fs from 'node:fs';
 import { Router } from 'express';
 import multer from 'multer';
 import { testModelEndpointConnectivity } from '../../../packages/agent-harness/src/model-router.ts';
-import { type DbClient, withTransaction } from '../../../packages/db/src/schema.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
-import { recordAuditLog } from '../../../packages/infrastructure/src/audit.ts';
+import type { ModelConfigRecord, RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
 import { parseUserImportFile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
   decryptSecret,
@@ -29,10 +28,10 @@ import {
 
 const uploadMem = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
-export function createAuthAndAdminRouter(db: DbClient): Router {
+export function createAuthAndAdminRouter(repos: RepositoryContext): Router {
   const router = Router();
-  const requireAuth = authSessionMiddleware(db);
-  const requireAuthAllowPwdChange = authSessionMiddleware(db, { allowMustChangePwd: true });
+  const requireAuth = authSessionMiddleware(repos);
+  const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
 
   // ==================== 3.1 Auth ====================
   router.post('/auth/login', async (req, res) => {
@@ -42,74 +41,67 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
         throw new DomainError('VALIDATION_ERROR', '请输入账号和密码');
       }
 
-      const userRow = db
-        .prepare(`SELECT * FROM sys_user WHERE username = ?`)
-        .get(username.trim()) as Record<string, any> | undefined;
-
-      if (!userRow) {
+      const authRecord = await repos.auth.findUserAuthByUsername(username.trim());
+      if (!authRecord) {
         throw new DomainError('UNAUTHORIZED', '账号或密码错误');
       }
-      if (userRow.status !== 'ACTIVE') {
+      const { user, passwordHash } = authRecord;
+
+      if (user.status !== 'ACTIVE') {
         throw new DomainError('UNAUTHORIZED', '该账号已被禁用，请联系系统管理员');
       }
-      if (userRow.locked_until && new Date(userRow.locked_until).getTime() > Date.now()) {
+      if (user.lockedUntil && new Date(user.lockedUntil).getTime() > Date.now()) {
         throw new DomainError('ACCOUNT_LOCKED', '连续输错密码次数过多，账号已临时锁定，请 15 分钟后再试');
       }
 
-      const maxAttempts = getSysConfigValue<number>(db, 'auth.maxFailedAttempts', 5);
-      const lockMinutes = getSysConfigValue<number>(db, 'auth.lockMinutes', 15);
+      const maxAttempts = await getSysConfigValue<number>(repos, 'auth.maxFailedAttempts', 5);
+      const lockMinutes = await getSysConfigValue<number>(repos, 'auth.lockMinutes', 15);
 
-      if (!(await verifyPassword(password, userRow.password_hash))) {
-        const nextFailed = (userRow.failed_login_attempts ?? 0) + 1;
+      if (!(await verifyPassword(password, passwordHash))) {
+        const nextFailed = (user.failedLoginAttempts ?? 0) + 1;
         if (nextFailed >= maxAttempts) {
           const lockedUntil = new Date(Date.now() + lockMinutes * 60 * 1000).toISOString();
-          db.prepare(
-            `UPDATE sys_user SET failed_login_attempts = ?, locked_until = ?, updated_at = datetime('now') WHERE id = ?`,
-          ).run(nextFailed, lockedUntil, userRow.id);
+          await repos.auth.recordFailedLogin(user.id, nextFailed, lockedUntil);
           throw new DomainError('ACCOUNT_LOCKED', `连续登录失败 ${maxAttempts} 次，账号已锁定 ${lockMinutes} 分钟`);
         }
-        db.prepare(
-          `UPDATE sys_user SET failed_login_attempts = ?, updated_at = datetime('now') WHERE id = ?`,
-        ).run(nextFailed, userRow.id);
+        await repos.auth.recordFailedLogin(user.id, nextFailed, null);
         throw new DomainError('UNAUTHORIZED', `账号或密码错误（连续失败 ${nextFailed}/${maxAttempts} 次将锁定）`);
       }
 
-      const upgradedHash = !String(userRow.password_hash).startsWith('$argon2id$')
-        ? await hashPassword(password)
-        : null;
+      const upgradedHash = !String(passwordHash).startsWith('$argon2id$') ? await hashPassword(password) : null;
       const { rawToken, tokenHash } = generateSessionToken();
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
       const sessionId = crypto.randomUUID();
 
-      withTransaction(db, () => {
+      await repos.runInTx(async (tx) => {
         if (upgradedHash) {
-          db.prepare(`UPDATE sys_user SET password_hash = ? WHERE id = ?`).run(upgradedHash, userRow.id);
+          await tx.auth.upgradePasswordHash(user.id, upgradedHash);
         }
-        db.prepare(
-          `UPDATE sys_user SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
-        ).run(userRow.id);
-        db.prepare(
-          `INSERT INTO sys_session (id, user_id, token_hash, ip_address, user_agent, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run(sessionId, userRow.id, tokenHash, req.ip ?? null, (req.header('user-agent') ?? '').slice(0, 250), expiresAt);
+        await tx.auth.recordLoginSuccessAndCreateSession(user.id, {
+          id: sessionId,
+          tokenHash,
+          ipAddress: req.ip ?? null,
+          userAgent: (req.header('user-agent') ?? '').slice(0, 250),
+          expiresAt,
+        });
       });
 
       setSessionCookie(req, res, rawToken);
       sendOk(req, res, {
         sessionToken: rawToken,
-        user: mapUserRow(userRow),
-        mustChangePwd: Boolean(userRow.must_change_pwd),
+        user,
+        mustChangePwd: user.mustChangePwd,
       });
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.post('/auth/logout', requireAuthAllowPwdChange, (req, res) => {
+  router.post('/auth/logout', requireAuthAllowPwdChange, async (req, res) => {
     try {
       const authReq = req as AuthedRequest;
       if (authReq.sessionId) {
-        db.prepare(`UPDATE sys_session SET revoked_at = datetime('now') WHERE id = ?`).run(authReq.sessionId);
+        await repos.auth.revokeSessionById(authReq.sessionId);
       }
       clearSessionCookie(req, res);
       sendOk(req, res, { loggedOut: true });
@@ -118,13 +110,11 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.get('/auth/me', requireAuthAllowPwdChange, (req, res) => {
+  router.get('/auth/me', requireAuthAllowPwdChange, async (req, res) => {
     try {
       const user = (req as AuthedRequest).currentUser!;
-      const unread = db
-        .prepare(`SELECT COUNT(*) AS cnt FROM sys_notification WHERE recipient_id = ? AND is_read = 0`)
-        .get(user.id) as { cnt: number };
-      sendOk(req, res, { user, unreadCount: unread.cnt });
+      const unreadCount = await repos.jobs.countUnreadNotifications(user.id);
+      sendOk(req, res, { user, unreadCount });
     } catch (err) {
       sendError(req, res, err);
     }
@@ -138,15 +128,13 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
         throw new DomainError('VALIDATION_ERROR', '新密码长度至少 8 位');
       }
 
-      const row = db.prepare(`SELECT password_hash FROM sys_user WHERE id = ?`).get(user.id) as { password_hash: string };
-      if (!(await verifyPassword(oldPassword, row.password_hash))) {
+      const currentHash = await repos.auth.findUserPasswordHash(user.id);
+      if (!currentHash || !(await verifyPassword(oldPassword, currentHash))) {
         throw new DomainError('UNAUTHORIZED', '原密码校验失败');
       }
 
       const nextHash = await hashPassword(newPassword);
-      db.prepare(
-        `UPDATE sys_user SET password_hash = ?, must_change_pwd = 0, updated_at = datetime('now') WHERE id = ?`,
-      ).run(nextHash, user.id);
+      await repos.auth.updatePasswordAndClearMustChange(user.id, nextHash);
 
       sendOk(req, res, { changed: true });
     } catch (err) {
@@ -155,37 +143,18 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
   });
 
   // ==================== 3.2 Dicts & Admin ====================
-  router.get('/dicts/:dictType', requireAuth, (req, res) => {
+  router.get('/dicts/:dictType', requireAuth, async (req, res) => {
     try {
       const dictType = String(req.params.dictType).toUpperCase();
       const includeInactive = req.query.includeInactive === 'true';
-      const rows = db
-        .prepare(
-          `SELECT id, dict_type, dict_code, dict_label, sort_order, extra_json, is_active
-           FROM sys_dict
-           WHERE dict_type = ? ${includeInactive ? '' : 'AND is_active = 1'}
-           ORDER BY sort_order ASC, dict_code ASC`,
-        )
-        .all(dictType) as Array<Record<string, any>>;
-      sendOk(
-        req,
-        res,
-        rows.map((r) => ({
-          id: r.id,
-          dictType: r.dict_type,
-          code: r.dict_code,
-          label: r.dict_label,
-          sortOrder: r.sort_order,
-          extra: JSON.parse(r.extra_json || '{}'),
-          isActive: Boolean(r.is_active),
-        })),
-      );
+      const items = await repos.admin.listDicts(dictType, includeInactive);
+      sendOk(req, res, items);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.post('/admin/dicts', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.post('/admin/dicts', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
@@ -194,25 +163,17 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
         throw new DomainError('VALIDATION_ERROR', '字典类型、编码与名称不能为空');
       }
       const id = crypto.randomUUID();
-      withTransaction(db, () => {
-        db.prepare(
-          `INSERT INTO sys_dict (id, dict_type, dict_code, dict_label, sort_order, extra_json, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (dict_type, dict_code) DO UPDATE SET
-             dict_label = excluded.dict_label,
-             sort_order = excluded.sort_order,
-             extra_json = excluded.extra_json,
-             is_active = excluded.is_active`,
-        ).run(
+      await repos.runInTx(async (tx) => {
+        await tx.admin.upsertDict({
           id,
-          String(dictType).toUpperCase(),
-          String(dictCode).trim(),
-          String(dictLabel).trim(),
-          Number(sortOrder ?? 0),
-          JSON.stringify(extra ?? {}),
-          isActive === false ? 0 : 1,
-        );
-        recordAuditLog(db, {
+          dictType: String(dictType).toUpperCase(),
+          dictCode: String(dictCode).trim(),
+          dictLabel: String(dictLabel).trim(),
+          sortOrder: Number(sortOrder ?? 0),
+          extra: (extra ?? {}) as Record<string, unknown>,
+          isActive: isActive !== false,
+        });
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -229,7 +190,7 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), (req, res) => {
+  router.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (req, res) => {
     try {
       const keyword = String(req.query.keyword ?? '').trim();
       const deptCode = String(req.query.deptCode ?? '').trim();
@@ -237,31 +198,10 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       const page = Math.max(1, Number(req.query.page ?? 1));
       const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
 
-      const conditions: string[] = ['1=1'];
-      const args: any[] = [];
-      if (keyword) {
-        conditions.push('(username LIKE ? OR display_name LIKE ? OR emp_no LIKE ?)');
-        const pat = `%${keyword}%`;
-        args.push(pat, pat, pat);
-      }
-      if (deptCode) {
-        conditions.push('dept_code = ?');
-        args.push(deptCode);
-      }
-      if (status) {
-        conditions.push('status = ?');
-        args.push(status);
-      }
-
-      const whereSql = conditions.join(' AND ');
-      const countRow = db.prepare(`SELECT COUNT(*) AS total FROM sys_user WHERE ${whereSql}`).get(...args) as { total: number };
-      const rows = db
-        .prepare(`SELECT * FROM sys_user WHERE ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-        .all(...args, pageSize, (page - 1) * pageSize) as Array<Record<string, any>>;
-
+      const result = await repos.admin.listUsers({ keyword, deptCode, status, page, pageSize });
       sendOk(req, res, {
-        items: rows.map(mapUserRow),
-        total: countRow.total,
+        items: result.items,
+        total: result.total,
         page,
         pageSize,
       });
@@ -281,7 +221,7 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       if (String(initPassword).length < 8) {
         throw new DomainError('VALIDATION_ERROR', '初始密码至少 8 位');
       }
-      const existing = db.prepare(`SELECT id FROM sys_user WHERE username = ?`).get(String(username).trim());
+      const existing = await repos.admin.findUserIdByUsername(String(username).trim());
       if (existing) {
         throw new DomainError('VALIDATION_ERROR', `账号「${username}」已存在`);
       }
@@ -290,22 +230,19 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       const role = platformRole === 'SYS_ADMIN' || platformRole === 'BIZ_ADMIN' ? platformRole : 'USER';
       const pwdHash = await hashPassword(String(initPassword));
 
-      withTransaction(db, () => {
-        db.prepare(
-          `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, must_change_pwd)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
-        ).run(
-          userId,
-          String(username).trim(),
-          pwdHash,
-          String(displayName).trim(),
-          empNo ? String(empNo).trim() : null,
-          String(deptCode).trim(),
-          String(industryCode).trim(),
-          isExpert ? 1 : 0,
-          role,
-        );
-        recordAuditLog(db, {
+      await repos.runInTx(async (tx) => {
+        await tx.admin.createUser({
+          id: userId,
+          username: String(username).trim(),
+          passwordHash: pwdHash,
+          displayName: String(displayName).trim(),
+          empNo: empNo ? String(empNo).trim() : null,
+          deptCode: String(deptCode).trim(),
+          industryCode: String(industryCode).trim(),
+          isExpert: Boolean(isExpert),
+          platformRole: role,
+        });
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -317,8 +254,8 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
         });
       });
 
-      const created = db.prepare(`SELECT * FROM sys_user WHERE id = ?`).get(userId) as Record<string, any>;
-      sendOk(req, res, mapUserRow(created));
+      const created = await repos.admin.findUserById(userId);
+      sendOk(req, res, created!);
     } catch (err) {
       sendError(req, res, err);
     }
@@ -341,19 +278,26 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
           failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号、姓名、部门或行业缺失' });
           continue;
         }
-        const dup = db.prepare(`SELECT id FROM sys_user WHERE username = ?`).get(r.username);
+        const dup = await repos.admin.findUserIdByUsername(r.username);
         if (dup) {
           failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
           continue;
         }
         const uid = crypto.randomUUID();
         const pwdHash = await hashPassword(r.initPassword);
-        withTransaction(db, () => {
-          db.prepare(
-            `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, must_change_pwd)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
-          ).run(uid, r.username, pwdHash, r.displayName, r.empNo ?? null, r.deptCode, r.industryCode, r.isExpert ? 1 : 0, r.platformRole);
-          recordAuditLog(db, {
+        await repos.runInTx(async (tx) => {
+          await tx.admin.createUser({
+            id: uid,
+            username: r.username,
+            passwordHash: pwdHash,
+            displayName: r.displayName,
+            empNo: r.empNo ?? null,
+            deptCode: r.deptCode,
+            industryCode: r.industryCode,
+            isExpert: Boolean(r.isExpert),
+            platformRole: r.platformRole,
+          });
+          await tx.audit.recordAuditLog({
             traceId,
             actorId: actor.id,
             actorRole: actor.platformRole,
@@ -373,12 +317,12 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.patch('/admin/users/:userId', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.patch('/admin/users/:userId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
       const targetId = String(req.params.userId);
-      const target = db.prepare(`SELECT * FROM sys_user WHERE id = ?`).get(targetId) as Record<string, any> | undefined;
+      const target = await repos.admin.findUserById(targetId);
       if (!target) {
         throw new DomainError('NOT_FOUND', '未找到指定用户');
       }
@@ -392,28 +336,23 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       }
 
       const nextStatus = status === 'DISABLED' ? 'DISABLED' : status === 'ACTIVE' ? 'ACTIVE' : target.status;
-      const nextRole = platformRole ?? target.platform_role;
+      const nextRole = platformRole ?? target.platformRole;
 
-      withTransaction(db, () => {
-        db.prepare(
-          `UPDATE sys_user
-           SET display_name = ?, dept_code = ?, industry_code = ?, platform_role = ?, status = ?, is_expert = ?, updated_at = datetime('now')
-           WHERE id = ?`,
-        ).run(
-          displayName ?? target.display_name,
-          deptCode ?? target.dept_code,
-          industryCode ?? target.industry_code,
-          nextRole,
-          nextStatus,
-          typeof isExpert === 'boolean' ? (isExpert ? 1 : 0) : target.is_expert,
-          targetId,
-        );
+      await repos.runInTx(async (tx) => {
+        await tx.admin.updateUser(targetId, {
+          displayName: displayName ?? target.displayName,
+          deptCode: deptCode ?? target.deptCode,
+          industryCode: industryCode ?? target.industryCode,
+          platformRole: nextRole,
+          status: nextStatus,
+          isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
+        });
 
         if (nextStatus === 'DISABLED') {
-          db.prepare(`UPDATE sys_session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`).run(targetId);
+          await tx.auth.revokeActiveSessionsForUser(targetId);
         }
 
-        recordAuditLog(db, {
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -421,15 +360,15 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
           targetType: 'SYS_USER',
           targetId,
           diffSnapshot: {
-            before: { deptCode: target.dept_code, industryCode: target.industry_code, platformRole: target.platform_role, status: target.status },
-            after: { deptCode: deptCode ?? target.dept_code, industryCode: industryCode ?? target.industry_code, platformRole: nextRole, status: nextStatus },
+            before: { deptCode: target.deptCode, industryCode: target.industryCode, platformRole: target.platformRole, status: target.status },
+            after: { deptCode: deptCode ?? target.deptCode, industryCode: industryCode ?? target.industryCode, platformRole: nextRole, status: nextStatus },
           },
           clientIp: req.ip,
         });
       });
 
-      const updated = db.prepare(`SELECT * FROM sys_user WHERE id = ?`).get(targetId) as Record<string, any>;
-      sendOk(req, res, mapUserRow(updated));
+      const updated = await repos.admin.findUserById(targetId);
+      sendOk(req, res, updated!);
     } catch (err) {
       sendError(req, res, err);
     }
@@ -444,20 +383,16 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       if (typeof newPassword !== 'string' || newPassword.length < 8) {
         throw new DomainError('VALIDATION_ERROR', '重置密码长度至少 8 位');
       }
-      const target = db.prepare(`SELECT id, username FROM sys_user WHERE id = ?`).get(targetId) as { id: string; username: string } | undefined;
+      const target = await repos.admin.findUserById(targetId);
       if (!target) {
         throw new DomainError('NOT_FOUND', '未找到目标用户');
       }
 
       const pwdHash = await hashPassword(newPassword);
-      withTransaction(db, () => {
-        db.prepare(
-          `UPDATE sys_user
-           SET password_hash = ?, must_change_pwd = 1, failed_login_attempts = 0, locked_until = NULL, updated_at = datetime('now')
-           WHERE id = ?`,
-        ).run(pwdHash, targetId);
-        db.prepare(`UPDATE sys_session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`).run(targetId);
-        recordAuditLog(db, {
+      await repos.runInTx(async (tx) => {
+        await tx.admin.resetUserPassword(targetId, pwdHash);
+        await tx.auth.revokeActiveSessionsForUser(targetId);
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -475,25 +410,16 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.get('/admin/configs', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.get('/admin/configs', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
-      const rows = db.prepare(`SELECT * FROM sys_config ORDER BY config_key ASC`).all() as Array<Record<string, any>>;
-      sendOk(
-        req,
-        res,
-        rows.map((r) => ({
-          configKey: r.config_key,
-          value: JSON.parse(r.config_value),
-          description: r.description,
-          updatedAt: r.updated_at,
-        })),
-      );
+      const rows = await repos.admin.listConfigs();
+      sendOk(req, res, rows);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.put('/admin/configs/:configKey', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.put('/admin/configs/:configKey', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
@@ -502,26 +428,18 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       if (value === undefined) {
         throw new DomainError('VALIDATION_ERROR', '缺少配置值 value');
       }
-      const prev = db.prepare(`SELECT config_value FROM sys_config WHERE config_key = ?`).get(configKey) as { config_value: string } | undefined;
+      const prev = await repos.admin.getConfigValue<unknown>(configKey, null);
 
-      withTransaction(db, () => {
-        db.prepare(
-          `INSERT INTO sys_config (config_key, config_value, updated_by, updated_at)
-           VALUES (?, ?, ?, datetime('now'))
-           ON CONFLICT (config_key) DO UPDATE SET
-             config_value = excluded.config_value,
-             updated_by = excluded.updated_by,
-             updated_at = datetime('now')`,
-        ).run(configKey, JSON.stringify(value), actor.id);
-
-        recordAuditLog(db, {
+      await repos.runInTx(async (tx) => {
+        await tx.admin.upsertConfig(configKey, value, actor.id);
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
           action: 'CONFIG_CHANGED',
           targetType: 'SYS_CONFIG',
           targetId: configKey,
-          diffSnapshot: { before: prev ? JSON.parse(prev.config_value) : null, after: value },
+          diffSnapshot: { before: prev, after: value },
           clientIp: req.ip,
         });
       });
@@ -532,7 +450,7 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.get('/admin/audit-logs', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), (req, res) => {
+  router.get('/admin/audit-logs', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const action = String(req.query.action ?? '').trim();
@@ -541,74 +459,32 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       const page = Math.max(1, Number(req.query.page ?? 1));
       const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20)));
 
-      const conditions = ['1=1'];
-      const args: any[] = [];
-      if (action) {
-        conditions.push('l.action = ?');
-        args.push(action);
-      }
-      if (targetType) {
-        conditions.push('l.target_type = ?');
-        args.push(targetType);
-      }
-      if (targetId) {
-        conditions.push('l.target_id = ?');
-        args.push(targetId);
-      }
-
-      const whereSql = conditions.join(' AND ');
-      const countRow = db.prepare(`SELECT COUNT(*) AS total FROM business_audit_log l WHERE ${whereSql}`).get(...args) as { total: number };
-      const rows = db
-        .prepare(
-          `SELECT l.*, u.display_name AS actor_name
-           FROM business_audit_log l
-           LEFT JOIN sys_user u ON u.id = l.actor_id
-           WHERE ${whereSql}
-           ORDER BY l.id DESC LIMIT ? OFFSET ?`,
-        )
-        .all(...args, pageSize, (page - 1) * pageSize) as Array<Record<string, any>>;
-
-      const items = rows.map((r) => {
-        let diff = JSON.parse(r.diff_snapshot || '{}') as Record<string, unknown>;
+      const result = await repos.admin.listAuditLogs({ action, targetType, targetId, page, pageSize });
+      const items = result.items.map((item) => {
         // Strictly mask any review score fields from SYS_ADMIN per DOC-03-API §3.2
-        if (actor.platformRole === 'SYS_ADMIN' && (r.target_type.startsWith('REVIEW_') || r.action.startsWith('ROUND_'))) {
-          diff = maskScoresRecursively(diff);
+        if (actor.platformRole === 'SYS_ADMIN' && (item.targetType.startsWith('REVIEW_') || item.action.startsWith('ROUND_'))) {
+          return { ...item, diffSnapshot: maskScoresRecursively(item.diffSnapshot) };
         }
-        return {
-          id: r.id,
-          traceId: r.trace_id,
-          actorId: r.actor_id,
-          actorName: r.actor_name ?? '系统任务',
-          actorRole: r.actor_role,
-          action: r.action,
-          targetType: r.target_type,
-          targetId: r.target_id,
-          reason: r.reason,
-          diffSnapshot: diff,
-          clientIp: r.client_ip,
-          createdAt: r.created_at,
-        };
+        return item;
       });
 
-      sendOk(req, res, { items, total: countRow.total, page, pageSize });
+      sendOk(req, res, { items, total: result.total, page, pageSize });
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.get('/admin/health', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.get('/admin/health', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
-      const start = Date.now();
-      db.prepare('SELECT 1').get();
-      const dbLatencyMs = Date.now() - start;
-
-      const pendingJobs = (db.prepare(`SELECT COUNT(*) AS c FROM async_job WHERE status IN ('PENDING', 'RUNNING')`).get() as { c: number }).c;
-      const failedJobs = (db.prepare(`SELECT COUNT(*) AS c FROM async_job WHERE status = 'FAILED'`).get() as { c: number }).c;
+      const dbLatencyMs = await repos.admin.pingDbLatency();
+      const pendingJobs = await repos.admin.countJobsByStatus(['PENDING', 'RUNNING']);
+      const failedJobs = await repos.admin.countJobsByStatus(['FAILED']);
 
       const backupDir = `${getBackupRoot()}/db`;
+      const backupExt = repos.maintenance.backupFileExtension;
       let lastBackupAt: string | null = null;
       if (fs.existsSync(backupDir)) {
-        const files = fs.readdirSync(backupDir).filter((f) => f.endsWith('.sqlite')).sort().reverse();
+        const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(backupExt)).sort().reverse();
         if (files.length > 0) {
           lastBackupAt = fs.statSync(`${backupDir}/${files[0]}`).mtime.toISOString();
         }
@@ -622,26 +498,28 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
         diskFreePct = 85;
       }
 
-      const modelEndpoints = db
-        .prepare(`SELECT id, display_name, capability_type, is_active, last_tested_at, last_test_status, last_test_latency_ms FROM ai_model_config ORDER BY created_at DESC`)
-        .all() as Array<Record<string, any>>;
+      const [modelEndpoints, backupClientAligned] = await Promise.all([
+        repos.admin.listModels(),
+        repos.maintenance.isBackupClientAligned(),
+      ]);
 
       sendOk(req, res, {
         dbStatus: 'OK',
         dbLatencyMs,
-        storageEngine: 'SQLite (WAL) · Local Content-Addressed Storage',
+        backupClientAligned,
+        storageEngine: repos.maintenance.storageEngineLabel,
         diskFreePct,
         pendingJobs,
         failedJobs,
         lastBackupAt,
         modelEndpoints: modelEndpoints.map((m) => ({
           id: m.id,
-          displayName: m.display_name,
-          capabilityType: m.capability_type,
-          isActive: Boolean(m.is_active),
-          lastTestedAt: m.last_tested_at,
-          lastTestStatus: m.last_test_status,
-          lastTestLatencyMs: m.last_test_latency_ms,
+          displayName: m.displayName,
+          capabilityType: m.capabilityType,
+          isActive: m.isActive,
+          lastTestedAt: m.lastTestedAt ?? null,
+          lastTestStatus: m.lastTestStatus ?? null,
+          lastTestLatencyMs: m.lastTestLatencyMs ?? null,
         })),
       });
     } catch (err) {
@@ -649,36 +527,29 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.post('/admin/backups/trigger', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.post('/admin/backups/trigger', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
-      const resInsert = db
-        .prepare(`INSERT INTO async_job (job_type, payload_json, created_by) VALUES ('BACKUP_RUN', ?, ?)`)
-        .run(JSON.stringify({ traceId }), actor.id);
-      sendOk(req, res, { jobId: Number(resInsert.lastInsertRowid) }, 202);
+      const jobId = await repos.jobs.enqueueJob('BACKUP_RUN', { traceId }, actor.id);
+      sendOk(req, res, { jobId }, 202);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
   // ==================== 3.3 Models & Agent Routes ====================
-  router.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const capabilityType = String(req.query.capabilityType ?? '').trim();
-      const rows = db
-        .prepare(
-          `SELECT * FROM ai_model_config ${capabilityType ? 'WHERE capability_type = ?' : ''} ORDER BY created_at DESC`,
-        )
-        .all(...(capabilityType ? [capabilityType] : [])) as Array<Record<string, any>>;
-
-      sendOk(req, res, rows.map(mapModelRow));
+      const rows = await repos.admin.listModels(capabilityType || undefined);
+      sendOk(req, res, rows.map(toPublicModelDto));
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.post('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.post('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
@@ -691,24 +562,20 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
       const enc = baseUrl.startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey));
       const mask = maskApiKey(String(apiKey));
 
-      withTransaction(db, () => {
-        db.prepare(
-          `INSERT INTO ai_model_config
-            (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, created_by)
-           VALUES (?, ?, 'OPENAI_COMPATIBLE', ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
+      await repos.runInTx(async (tx) => {
+        await tx.admin.createModel({
           id,
-          String(displayName).trim(),
-          cap,
-          String(baseUrl).trim(),
-          enc,
-          mask,
-          String(modelName).trim(),
-          JSON.stringify(defaultParams ?? { temperature: 0.1, max_tokens: 8192 }),
-          Number(timeoutMs ?? 60000),
-          actor.id,
-        );
-        recordAuditLog(db, {
+          displayName: String(displayName).trim(),
+          capabilityType: cap,
+          baseUrl: String(baseUrl).trim(),
+          apiKeyEncrypted: enc,
+          apiKeyMask: mask,
+          modelName: String(modelName).trim(),
+          defaultParams: defaultParams ?? { temperature: 0.1, max_tokens: 8192 },
+          timeoutMs: Number(timeoutMs ?? 60000),
+          createdBy: actor.id,
+        });
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -720,59 +587,54 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
         });
       });
 
-      const created = db.prepare(`SELECT * FROM ai_model_config WHERE id = ?`).get(id) as Record<string, any>;
-      sendOk(req, res, mapModelRow(created));
+      const created = await repos.admin.findModelById(id);
+      sendOk(req, res, toPublicModelDto(created!));
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.patch('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.patch('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
       const modelId = String(req.params.modelId);
-      const existing = db.prepare(`SELECT * FROM ai_model_config WHERE id = ?`).get(modelId) as Record<string, any> | undefined;
+      const existing = await repos.admin.findModelById(modelId);
       if (!existing) {
         throw new DomainError('NOT_FOUND', '未找到模型端点配置');
       }
 
       const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } = req.body ?? {};
-      const nextUrl = baseUrl ? String(baseUrl).trim() : existing.base_url;
-      const nextEnc = apiKey ? (nextUrl.startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey))) : existing.api_key_encrypted;
-      const nextMask = apiKey ? maskApiKey(String(apiKey)) : existing.api_key_mask;
+      const nextUrl = baseUrl ? String(baseUrl).trim() : existing.baseUrl;
+      const nextEnc = apiKey ? (nextUrl.startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey))) : existing.apiKeyEncrypted;
+      const nextMask = apiKey ? maskApiKey(String(apiKey)) : existing.apiKeyMask;
 
-      withTransaction(db, () => {
-        db.prepare(
-          `UPDATE ai_model_config
-           SET display_name = ?, base_url = ?, api_key_encrypted = ?, api_key_mask = ?, model_name = ?, default_params_json = ?, timeout_ms = ?, is_active = ?, updated_by = ?, updated_at = datetime('now')
-           WHERE id = ?`,
-        ).run(
-          displayName ?? existing.display_name,
-          nextUrl,
-          nextEnc,
-          nextMask,
-          modelName ?? existing.model_name,
-          defaultParams ? JSON.stringify(defaultParams) : existing.default_params_json,
-          timeoutMs ?? existing.timeout_ms,
-          typeof isActive === 'boolean' ? (isActive ? 1 : 0) : existing.is_active,
-          actor.id,
-          modelId,
-        );
-        recordAuditLog(db, {
+      await repos.runInTx(async (tx) => {
+        await tx.admin.updateModel(modelId, {
+          displayName: displayName ?? existing.displayName,
+          baseUrl: nextUrl,
+          apiKeyEncrypted: nextEnc,
+          apiKeyMask: nextMask,
+          modelName: modelName ?? existing.modelName,
+          defaultParams: defaultParams ?? existing.defaultParams,
+          timeoutMs: timeoutMs ?? existing.timeoutMs,
+          isActive: typeof isActive === 'boolean' ? isActive : existing.isActive,
+          updatedBy: actor.id,
+        });
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
           action: 'MODEL_CONFIG_CHANGED',
           targetType: 'AI_MODEL_CONFIG',
           targetId: modelId,
-          diffSnapshot: { displayName: displayName ?? existing.display_name, isActive: isActive ?? Boolean(existing.is_active) },
+          diffSnapshot: { displayName: displayName ?? existing.displayName, isActive: isActive ?? existing.isActive },
           clientIp: req.ip,
         });
       });
 
-      const updated = db.prepare(`SELECT * FROM ai_model_config WHERE id = ?`).get(modelId) as Record<string, any>;
-      sendOk(req, res, mapModelRow(updated));
+      const updated = await repos.admin.findModelById(modelId);
+      sendOk(req, res, toPublicModelDto(updated!));
     } catch (err) {
       sendError(req, res, err);
     }
@@ -781,34 +643,30 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
   router.post('/admin/models/:modelId/test', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const modelId = String(req.params.modelId);
-      const existing = db.prepare(`SELECT * FROM ai_model_config WHERE id = ?`).get(modelId) as Record<string, any> | undefined;
+      const existing = await repos.admin.findModelById(modelId);
       if (!existing) {
         throw new DomainError('NOT_FOUND', '未找到模型端点');
       }
 
       const body = req.body ?? {};
-      const baseUrl = body.baseUrl ? String(body.baseUrl).trim() : existing.base_url;
+      const baseUrl = body.baseUrl ? String(body.baseUrl).trim() : existing.baseUrl;
       const apiKey = body.apiKey
         ? String(body.apiKey)
-        : existing.base_url.startsWith('mock://')
+        : existing.baseUrl.startsWith('mock://')
           ? 'mock'
-          : decryptSecret(existing.api_key_encrypted);
-      const modelName = body.modelName ? String(body.modelName).trim() : existing.model_name;
-      const capabilityType = body.capabilityType || existing.capability_type;
+          : decryptSecret(existing.apiKeyEncrypted);
+      const modelName = body.modelName ? String(body.modelName).trim() : existing.modelName;
+      const capabilityType = body.capabilityType || existing.capabilityType;
 
       const probe = await testModelEndpointConnectivity({
         baseUrl,
         apiKey,
         modelName,
         capabilityType,
-        timeoutMs: existing.timeout_ms,
+        timeoutMs: existing.timeoutMs,
       });
 
-      db.prepare(
-        `UPDATE ai_model_config
-         SET last_tested_at = datetime('now'), last_test_status = ?, last_test_latency_ms = ?, updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(probe.status, probe.latencyMs, modelId);
+      await repos.admin.recordModelTestResult(modelId, probe.status, probe.latencyMs);
 
       sendOk(req, res, probe);
     } catch (err) {
@@ -816,59 +674,42 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
     }
   });
 
-  router.get('/admin/agent-routes', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.get('/admin/agent-routes', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
-      const rows = db.prepare(`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`).all() as Array<Record<string, any>>;
-      sendOk(
-        req,
-        res,
-        rows.map((r) => ({
-          agentType: r.agent_type,
-          description: r.description,
-          primaryModelId: r.primary_model_id,
-          fallbackModelId: r.fallback_model_id,
-          updatedAt: r.updated_at,
-        })),
-      );
+      const rows = await repos.admin.listAgentRoutes();
+      sendOk(req, res, rows);
     } catch (err) {
       sendError(req, res, err);
     }
   });
 
-  router.put('/admin/agent-routes/:agentType', requireAuth, requirePlatformRole('SYS_ADMIN'), (req, res) => {
+  router.put('/admin/agent-routes/:agentType', requireAuth, requirePlatformRole('SYS_ADMIN'), async (req, res) => {
     try {
       const actor = (req as AuthedRequest).currentUser!;
       const traceId = (req as AuthedRequest).traceId;
       const agentType = String(req.params.agentType);
-      const existing = db.prepare(`SELECT * FROM ai_agent_route WHERE agent_type = ?`).get(agentType) as Record<string, any> | undefined;
+      const existing = await repos.admin.findAgentRoute(agentType);
       if (!existing) {
         throw new DomainError('NOT_FOUND', `未找到智能体场景 ${agentType}`);
       }
       const { primaryModelId, fallbackModelId } = req.body ?? {};
       const expectedCap = agentType === 'VISION_PARSER' ? 'VISION' : agentType === 'CAP_EMBEDDING' ? 'EMBEDDING' : 'CHAT';
 
-      const validateModel = (id: string | null | undefined) => {
+      const validateModel = async (id: string | null | undefined) => {
         if (!id) return;
-        const m = db.prepare(`SELECT capability_type, is_active FROM ai_model_config WHERE id = ?`).get(id) as
-          | { capability_type: string; is_active: number }
-          | undefined;
+        const m = await repos.admin.findModelById(id);
         if (!m) throw new DomainError('NOT_FOUND', `模型端点 ${id} 不存在`);
-        if (m.capability_type !== expectedCap) {
-          throw new DomainError('VALIDATION_ERROR', `场景 ${agentType} 需要 ${expectedCap} 模型，当前选定模型为 ${m.capability_type}`);
+        if (m.capabilityType !== expectedCap) {
+          throw new DomainError('VALIDATION_ERROR', `场景 ${agentType} 需要 ${expectedCap} 模型，当前选定模型为 ${m.capabilityType}`);
         }
       };
 
-      validateModel(primaryModelId);
-      validateModel(fallbackModelId);
+      await validateModel(primaryModelId);
+      await validateModel(fallbackModelId);
 
-      withTransaction(db, () => {
-        db.prepare(
-          `UPDATE ai_agent_route
-           SET primary_model_id = ?, fallback_model_id = ?, updated_by = ?, updated_at = datetime('now')
-           WHERE agent_type = ?`,
-        ).run(primaryModelId ?? null, fallbackModelId ?? null, actor.id, agentType);
-
-        recordAuditLog(db, {
+      await repos.runInTx(async (tx) => {
+        await tx.admin.updateAgentRoute(agentType, primaryModelId ?? null, fallbackModelId ?? null, actor.id);
+        await tx.audit.recordAuditLog({
           traceId,
           actorId: actor.id,
           actorRole: actor.platformRole,
@@ -889,41 +730,22 @@ export function createAuthAndAdminRouter(db: DbClient): Router {
   return router;
 }
 
-function mapUserRow(r: Record<string, any>) {
-  return {
-    id: r.id,
-    username: r.username,
-    displayName: r.display_name,
-    empNo: r.emp_no,
-    deptCode: r.dept_code,
-    industryCode: r.industry_code,
-    isExpert: Boolean(r.is_expert),
-    platformRole: r.platform_role,
-    status: r.status,
-    failedLoginAttempts: r.failed_login_attempts,
-    lockedUntil: r.locked_until,
-    mustChangePwd: Boolean(r.must_change_pwd),
-    lastLoginAt: r.last_login_at,
-    createdAt: r.created_at,
-  };
-}
-
-function mapModelRow(m: Record<string, any>) {
+function toPublicModelDto(m: ModelConfigRecord) {
   return {
     id: m.id,
-    displayName: m.display_name,
-    providerType: m.provider_type,
-    capabilityType: m.capability_type,
-    baseUrl: m.base_url,
-    apiKeyMask: m.api_key_mask,
-    modelName: m.model_name,
-    defaultParams: JSON.parse(m.default_params_json || '{}'),
-    timeoutMs: m.timeout_ms,
-    isActive: Boolean(m.is_active),
-    lastTestedAt: m.last_tested_at,
-    lastTestStatus: m.last_test_status,
-    lastTestLatencyMs: m.last_test_latency_ms,
-    createdAt: m.created_at,
+    displayName: m.displayName,
+    providerType: m.providerType,
+    capabilityType: m.capabilityType,
+    baseUrl: m.baseUrl,
+    apiKeyMask: m.apiKeyMask,
+    modelName: m.modelName,
+    defaultParams: m.defaultParams,
+    timeoutMs: m.timeoutMs,
+    isActive: m.isActive,
+    lastTestedAt: m.lastTestedAt ?? null,
+    lastTestStatus: m.lastTestStatus ?? null,
+    lastTestLatencyMs: m.lastTestLatencyMs ?? null,
+    createdAt: m.createdAt,
   };
 }
 

@@ -8,14 +8,11 @@ import { createProcessAndReviewRouter } from './apps/api/src/routes-process-revi
 import { createSkillsRouter } from './apps/api/src/routes-skills.ts';
 import { originCsrfGuard, traceMiddleware } from './apps/api/src/middleware.ts';
 import { startWorkerLoop, stopWorkerLoop } from './apps/worker/src/worker.ts';
-import { openDatabase, runMigrations } from './packages/db/src/schema.ts';
-import { seedDatabase } from './packages/db/src/seed.ts';
+import { createRepositoryContext } from './packages/infrastructure/src/repositories/factory.ts';
 import { logger } from './packages/infrastructure/src/logger.ts';
 
 async function bootstrap() {
-  const db = openDatabase();
-  runMigrations(db);
-  await seedDatabase(db);
+  const repos = await createRepositoryContext();
 
   const app = express();
   app.set('trust proxy', true);
@@ -26,9 +23,9 @@ async function bootstrap() {
 
   // Mount /api/v1 routes
   const apiRouter = express.Router();
-  apiRouter.use(createAuthAndAdminRouter(db));
-  apiRouter.use(createSkillsRouter(db));
-  apiRouter.use(createProcessAndReviewRouter(db));
+  apiRouter.use(createAuthAndAdminRouter(repos));
+  apiRouter.use(createSkillsRouter(repos));
+  apiRouter.use(createProcessAndReviewRouter(repos));
   app.use('/api/v1', apiRouter);
 
   const httpServer = http.createServer(app);
@@ -52,7 +49,7 @@ async function bootstrap() {
     });
   }
 
-  startWorkerLoop(db);
+  startWorkerLoop(repos);
 
   const port = Number(process.env.PORT ?? 3000);
   httpServer.listen(port, '0.0.0.0', () => {
@@ -63,8 +60,9 @@ async function bootstrap() {
   const shutdown = () => {
     stopWorkerLoop();
     httpServer.close(() => {
-      db.close();
-      process.exit(0);
+      void repos.maintenance.close().finally(() => {
+        process.exit(0);
+      });
     });
   };
   process.on('SIGTERM', shutdown);

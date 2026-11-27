@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import type { DbClient } from '../../../packages/db/src/schema.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../../packages/domain/src/common/types.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { hashSessionToken } from '../../../packages/infrastructure/src/security.ts';
 
@@ -108,67 +108,48 @@ export function originCsrfGuard(req: Request, res: Response, next: NextFunction)
   next();
 }
 
-export function authSessionMiddleware(db: DbClient, opts?: { allowMustChangePwd?: boolean }) {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const authReq = req as AuthedRequest;
-    const cookieToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const authHeader = req.header('authorization');
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
-    const rawToken = cookieToken || bearerToken;
+export function authSessionMiddleware(repos: RepositoryContext, opts?: { allowMustChangePwd?: boolean }) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const authReq = req as AuthedRequest;
+      const cookieToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+      const authHeader = req.header('authorization');
+      const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+      const rawToken = cookieToken || bearerToken;
 
-    if (!rawToken) {
-      sendError(req, res, new DomainError('UNAUTHORIZED', '未登录或会话已失效，请重新登录'));
-      return;
+      if (!rawToken) {
+        sendError(req, res, new DomainError('UNAUTHORIZED', '未登录或会话已失效，请重新登录'));
+        return;
+      }
+
+      const tokenHash = hashSessionToken(rawToken);
+      const sessionWithUser = await repos.auth.findSessionWithUserByTokenHash(tokenHash);
+
+      if (
+        !sessionWithUser ||
+        sessionWithUser.revokedAt ||
+        new Date(sessionWithUser.expiresAt).getTime() <= Date.now()
+      ) {
+        sendError(req, res, new DomainError('UNAUTHORIZED', '登录会话已过期或已被注销'));
+        return;
+      }
+
+      if (sessionWithUser.user.status !== 'ACTIVE') {
+        sendError(req, res, new DomainError('UNAUTHORIZED', '当前账号已被禁用'));
+        return;
+      }
+
+      if (!opts?.allowMustChangePwd && sessionWithUser.user.mustChangePwd) {
+        sendError(req, res, new DomainError('MUST_CHANGE_PASSWORD', '首次登录或重置密码后，请先修改密码后再访问业务功能'));
+        return;
+      }
+
+      authReq.currentUser = sessionWithUser.user;
+      authReq.sessionId = sessionWithUser.sessionId;
+      next();
+    } catch (err) {
+      sendError(req, res, err);
     }
-
-    const tokenHash = hashSessionToken(rawToken);
-    const row = db
-      .prepare(
-        `SELECT s.id AS session_id, s.expires_at, s.revoked_at,
-                u.id, u.username, u.display_name, u.emp_no, u.dept_code, u.industry_code,
-                u.is_expert, u.platform_role, u.status, u.failed_login_attempts, u.locked_until,
-                u.must_change_pwd, u.last_login_at, u.created_at
-         FROM sys_session s
-         JOIN sys_user u ON u.id = s.user_id
-         WHERE s.token_hash = ?`,
-      )
-      .get(tokenHash) as Record<string, any> | undefined;
-
-    if (!row || row.revoked_at || new Date(row.expires_at).getTime() <= Date.now()) {
-      sendError(req, res, new DomainError('UNAUTHORIZED', '登录会话已过期或已被注销'));
-      return;
-    }
-
-    if (row.status !== 'ACTIVE') {
-      sendError(req, res, new DomainError('UNAUTHORIZED', '当前账号已被禁用'));
-      return;
-    }
-
-    const user: UserRecord = {
-      id: row.id,
-      username: row.username,
-      displayName: row.display_name,
-      empNo: row.emp_no,
-      deptCode: row.dept_code,
-      industryCode: row.industry_code,
-      isExpert: Boolean(row.is_expert),
-      platformRole: row.platform_role as PlatformRole,
-      status: row.status,
-      failedLoginAttempts: row.failed_login_attempts,
-      lockedUntil: row.locked_until,
-      mustChangePwd: Boolean(row.must_change_pwd),
-      lastLoginAt: row.last_login_at,
-      createdAt: row.created_at,
-    };
-
-    if (!opts?.allowMustChangePwd && user.mustChangePwd) {
-      sendError(req, res, new DomainError('MUST_CHANGE_PASSWORD', '首次登录或重置密码后，请先修改密码后再访问业务功能'));
-      return;
-    }
-
-    authReq.currentUser = user;
-    authReq.sessionId = row.session_id;
-    next();
   };
 }
 
@@ -218,14 +199,6 @@ export function clearSessionCookie(req: Request, res: Response): void {
   });
 }
 
-export function getSysConfigValue<T>(db: DbClient, key: string, fallback: T): T {
-  const row = db.prepare(`SELECT config_value FROM sys_config WHERE config_key = ?`).get(key) as
-    | { config_value: string }
-    | undefined;
-  if (!row) return fallback;
-  try {
-    return JSON.parse(row.config_value) as T;
-  } catch {
-    return fallback;
-  }
+export async function getSysConfigValue<T>(repos: RepositoryContext, key: string, fallback: T): Promise<T> {
+  return repos.admin.getConfigValue(key, fallback);
 }

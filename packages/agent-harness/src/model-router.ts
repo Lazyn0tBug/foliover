@@ -1,60 +1,41 @@
-import type { DbClient } from '../../db/src/schema.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { CapabilityType } from '../../domain/src/common/types.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repositories.ts';
 import { decryptSecret } from '../../infrastructure/src/security.ts';
 import type { CoreMessage, ResolvedModelEndpoint } from './contracts.ts';
 
-interface ModelRow {
-  id: string;
-  display_name: string;
-  capability_type: CapabilityType;
-  base_url: string;
-  api_key_encrypted: string;
-  model_name: string;
-  default_params_json: string;
-  timeout_ms: number;
-  is_active: number;
-}
-
-export function resolveAgentEndpoints(
-  db: DbClient,
+export async function resolveAgentEndpoints(
+  repos: RepositoryContext,
   agentType: string,
   requiredCapability: CapabilityType,
-): { primary?: ResolvedModelEndpoint; fallback?: ResolvedModelEndpoint } {
-  const route = db
-    .prepare(`SELECT primary_model_id, fallback_model_id FROM ai_agent_route WHERE agent_type = ?`)
-    .get(agentType) as { primary_model_id: string | null; fallback_model_id: string | null } | undefined;
+): Promise<{ primary?: ResolvedModelEndpoint; fallback?: ResolvedModelEndpoint }> {
+  const route = await repos.admin.findAgentRoute(agentType);
 
   if (!route) {
     throw new DomainError('MODEL_GATEWAY_ERROR', `未找到智能体场景路由配置: ${agentType}`);
   }
 
-  const loadEndpoint = (id: string | null): ResolvedModelEndpoint | undefined => {
+  const loadEndpoint = async (id: string | null | undefined): Promise<ResolvedModelEndpoint | undefined> => {
     if (!id) return undefined;
-    const row = db
-      .prepare(
-        `SELECT id, display_name, capability_type, base_url, api_key_encrypted, model_name, default_params_json, timeout_ms, is_active
-         FROM ai_model_config WHERE id = ?`,
-      )
-      .get(id) as ModelRow | undefined;
-    if (!row || !row.is_active || row.capability_type !== requiredCapability) {
+    const row = await repos.admin.findModelById(id);
+    if (!row || !row.isActive || row.capabilityType !== requiredCapability) {
       return undefined;
     }
-    const apiKey = row.base_url.startsWith('mock://') ? 'mock-key' : decryptSecret(row.api_key_encrypted);
+    const apiKey = row.baseUrl.startsWith('mock://') ? 'mock-key' : decryptSecret(row.apiKeyEncrypted);
     return {
       id: row.id,
-      displayName: row.display_name,
-      capabilityType: row.capability_type,
-      baseUrl: row.base_url.replace(/\/+$/, ''),
+      displayName: row.displayName,
+      capabilityType: row.capabilityType,
+      baseUrl: row.baseUrl.replace(/\/+$/, ''),
       apiKey,
-      modelName: row.model_name,
-      defaultParams: JSON.parse(row.default_params_json || '{}'),
-      timeoutMs: row.timeout_ms || 60000,
+      modelName: row.modelName,
+      defaultParams: row.defaultParams,
+      timeoutMs: row.timeoutMs || 60000,
     };
   };
 
-  const primary = loadEndpoint(route.primary_model_id);
-  const fallback = loadEndpoint(route.fallback_model_id);
+  const primary = await loadEndpoint(route.primaryModelId);
+  const fallback = await loadEndpoint(route.fallbackModelId);
   if (!primary && !fallback) {
     throw new DomainError('MODEL_GATEWAY_ERROR', `场景 ${agentType} 尚未配置可用的 ${requiredCapability} 模型端点，请联系系统管理员配置`);
   }

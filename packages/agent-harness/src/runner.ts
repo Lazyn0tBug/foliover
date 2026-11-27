@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import type { DbClient } from '../../db/src/schema.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repositories.ts';
 import type {
   AgentTaskSpec,
   CoreMessage,
@@ -31,13 +31,13 @@ export interface HarnessRunResult<TOutput> {
 }
 
 export async function executeHarnessTask<TInput, TOutput>(params: {
-  db: DbClient;
+  repos: RepositoryContext;
   spec: AgentTaskSpec<TInput, TOutput>;
   input: TInput;
   ctx: HarnessContext;
   mockResponder?: MockModelResponder;
 }): Promise<HarnessRunResult<TOutput>> {
-  const { db, spec, input, ctx, mockResponder } = params;
+  const { repos, spec, input, ctx, mockResponder } = params;
   const startTime = Date.now();
   const traceRecordId = crypto.randomUUID();
 
@@ -50,7 +50,7 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
 
   spec.onStageProgress?.('ANALYZING', '正在解析模型路由与装配上下文');
 
-  const { primary, fallback } = resolveAgentEndpoints(db, spec.agentType, spec.requiredCapability);
+  const { primary, fallback } = await resolveAgentEndpoints(repos, spec.agentType, spec.requiredCapability);
   let activeEndpoint: ResolvedModelEndpoint = (primary ?? fallback)!;
   let fallbackUsed = !primary && Boolean(fallback);
 
@@ -60,22 +60,18 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     ...assembled.messages,
   ];
 
-  db.prepare(
-    `INSERT INTO agent_run_trace
-      (id, trace_id, agent_type, business_ref_id, triggered_by, model_config_id, model_name, skill_package_id, ontology_version, status, input_snapshot)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?)`,
-  ).run(
-    traceRecordId,
-    ctx.traceId,
-    spec.agentType,
-    spec.businessRefId ?? null,
-    ctx.actorId ?? null,
-    activeEndpoint.id,
-    activeEndpoint.modelName,
-    spec.skillPackageId ?? null,
-    spec.ontologyVersion ?? null,
-    JSON.stringify(assembled.inputSnapshot),
-  );
+  await repos.traces.createRunTrace({
+    id: traceRecordId,
+    traceId: ctx.traceId,
+    agentType: spec.agentType,
+    businessRefId: spec.businessRefId ?? null,
+    triggeredBy: ctx.actorId ?? null,
+    modelConfigId: activeEndpoint.id,
+    modelName: activeEndpoint.modelName,
+    skillPackageId: spec.skillPackageId ?? null,
+    ontologyVersion: spec.ontologyVersion ?? null,
+    inputSnapshot: assembled.inputSnapshot,
+  });
 
   const toolMap = new Map(spec.tools.map((t) => [t.name, t]));
   const openAiToolDefs = spec.tools.map((t) => ({
@@ -222,20 +218,15 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     stepsLog.push({ event: 'FATAL_ERROR', message: finalErrors[0] });
   } finally {
     const latencyMs = Date.now() - startTime;
-    db.prepare(
-      `UPDATE agent_run_trace
-       SET status = ?, steps_json = ?, output_json = ?, retry_count = ?, prompt_tokens = ?, completion_tokens = ?, latency_ms = ?
-       WHERE id = ?`,
-    ).run(
+    await repos.traces.completeRunTrace(traceRecordId, {
       status,
-      JSON.stringify(stepsLog),
-      JSON.stringify({ output: finalVerifiedOutput, errors: finalErrors, assistantMessage: lastAssistantMessage }),
+      steps: stepsLog,
+      outputPayload: { output: finalVerifiedOutput, errors: finalErrors, assistantMessage: lastAssistantMessage },
       retryCount,
       promptTokens,
       completionTokens,
       latencyMs,
-      traceRecordId,
-    );
+    });
   }
 
   return {

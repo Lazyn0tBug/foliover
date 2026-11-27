@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { DbClient } from '../../db/src/schema.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repositories.ts';
 import {
   RubricSchema,
   removeSopAnchor,
@@ -457,7 +457,7 @@ const copilotMockResponder: MockModelResponder = async (messages, _tools, ctx) =
 };
 
 export async function runRubricCopilot(params: {
-  db: DbClient;
+  repos: RepositoryContext;
   skillId: string;
   traceId: string;
   actorId: string;
@@ -528,7 +528,7 @@ export async function runRubricCopilot(params: {
   };
 
   return executeHarnessTask({
-    db: params.db,
+    repos: params.repos,
     spec,
     input: {
       message: params.message,
