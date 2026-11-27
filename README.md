@@ -89,16 +89,19 @@ foliover/
 │   ├── domain/                             # [DOC-02] 核心业务层（纯 TypeScript，零外部依赖：common / process / review / ports 异步仓储契约 + 单元测试）
 │   ├── rubric-core/                        # [DOC-02 / DOC-03] 前后端单一共享契约包（RubricSchema 守恒校验、算分/试算、SOP 锚点解析）
 │   ├── agent-harness/                      # [DOC-05] Agent Harness 底座（通过 RepositoryContext 访问模型路由与执行追踪）
-│   ├── infrastructure/                     # [DOC-02 / DOC-04] 基础设施适配层（repositories/sqlite & factory、Argon2id/AES-256-GCM、内容寻址存储、Pino 日志、审计与表格导出）
-│   └── db/                                 # [DOC-04] V0 SQLite DDL (26 张表 + 防篡改触发器)、幂等引导 seed 与 V3 预留类型 (v3-types.ts)
+│   ├── infrastructure/                     # [DOC-02 / DOC-04] 基础设施适配层（repositories/sqlite & repositories/pg & factory、Argon2id/AES-256-GCM、内容寻址存储、Pino 日志与导出）
+│   └── db/                                 # [DOC-04] V0 SQLite DDL + pg/ Drizzle PG17 26 表 Schema、0001_init_v1.sql、migrate/seed 与 V3 预留类型
 ├── scripts/
-│   └── check-consistency.ts                # 架构隔离、仓储边界与文档/环境变量一致性门禁校验脚本
+│   ├── check-consistency.ts                # 架构隔离、仓储边界与文档/环境变量一致性门禁校验脚本
+│   ├── migrate-sqlite-to-pg.ts             # V0 SQLite -> PostgreSQL 17 拓扑迁移与一致性核对 CLI
+│   └── export-pg-to-sqlite.ts              # PostgreSQL 17 -> V0 SQLite 应急反向导出回退 CLI
+├── drizzle.config.ts                       # Drizzle PostgreSQL 17 迁移配置
 ├── tutorial.md                             # 运维部署与分角色交互使用教程
 ├── migration-rollback.md                   # V0 回退保障与向 Bun + Hono + PostgreSQL 17 三阶段迁移方案
 └── todo.md                                 # 工程任务清单与演进状态追踪
 ```
 
-> **目标架构演进预留（Phase 2 ~ Phase 3）**：向 `docs/` 目标拓扑演进时，将在现有 `ports/` 与 `repositories/factory.ts` 基础上继续新增 `packages/infrastructure/src/repositories/pg/`、`packages/db/src/pg/`（Drizzle PG17）、`docker/`（离线 Dockerfile + Compose）及独立 `apps/worker` 守护进程；详见 [`migration-rollback.md`](migration-rollback.md)。
+> **目标架构演进预留（Phase 3）**：在 PG17 稳态后，将基于现有仓储接口完成 `apps/api` Hono 切换、独立 `apps/worker` 守护进程拆分与 `docker/` 离线容器交付；详见 [`migration-rollback.md`](migration-rollback.md)。
 
 ---
 
@@ -150,9 +153,14 @@ npm run dev
 
 # 或：生产构建并启动单进程全栈服务
 npm run build && npm start
-```
 
-> 注：`DOC-06` 规划的独立命令 `db:migrate` / `db:seed` 将在完成 [`migration-rollback.md`](migration-rollback.md) Phase 2（接入 Drizzle PostgreSQL 17）时同步启用。
+# 5. [Phase 2 PostgreSQL 17 切换] 配置 DB_DRIVER=postgres 与 DATABASE_URL 后执行：
+npm run db:migrate
+npm run db:seed
+# 或从已有 V0 SQLite 一键正向迁移 / 应急反向导出回退：
+npm run db:migrate:sqlite-to-pg -- --auto-migrate
+npm run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
+```
 
 ---
 

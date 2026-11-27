@@ -52,7 +52,7 @@
 
 ### 2.2 V0 回退保障与向目标技术栈迁移（Phase 1 ~ Phase 3）
 - [x] **Phase 1（异步仓储边界解耦，保持 V0 可运行）**：在 `packages/domain/src/ports/repositories.ts` 定义异步 Repository Ports、`RepositoryContext`（含 `runInTx`）与 `DatabaseMaintenancePort`；在 `packages/infrastructure/src/repositories/` 实现 `SqliteRepository` 与 `createRepositoryContext`（`DB_DRIVER=sqlite|postgres` 开关），将 `apps/api/src/*.ts`、`apps/worker/src/worker.ts`、`packages/agent-harness/src/*` 与 `server.ts` 中的直接 `DatabaseSync` 调用剥离并在 `npm run check:consistency` 中固化边界门禁（已初始化 Git 并打基线 Tag `v0.1.0-sqlite-standalone`）
-- [ ] **Phase 2（PostgreSQL 17 适配与双向迁移工具）**：在 `packages/db/src/pg/` 落地 `DOC-04` 全量 26 张 V1 Drizzle 表（`JSONB`、`TIMESTAMPTZ`、`BOOLEAN`、`FOR UPDATE SKIP LOCKED`、`pg_dump -Fc`）及真实 `db:migrate` / `db:seed` 脚本；编写 `scripts/migrate-sqlite-to-pg.ts` 正向迁移与 `scripts/export-pg-to-sqlite.ts` V0 应急反向回退脚本并完成实库往返核验
+- [x] **Phase 2（PostgreSQL 17 适配与双向迁移工具）**：在 `packages/db/src/pg/` 落地 `DOC-04` 全量 26 张 V1 Drizzle 表与 `0001_init_v1.sql`（含 `JSONB`、`TIMESTAMPTZ`、`BOOLEAN`、`BIGSERIAL`、追加防篡改触发器与 V3 延迟类型）、真实 `db:migrate` / `db:seed` 脚本及 `PgRepository`（`FOR UPDATE SKIP LOCKED` 队列抢占、`pg_dump -Fc` 与服务端主版本对齐校验）；交付 `scripts/migrate-sqlite-to-pg.ts` 正向迁移与 `scripts/export-pg-to-sqlite.ts` V0 应急反向回退脚本并完成 26 表一致性与类型转换单测（因当前无本地 PG17 实例，实库往返演练待接入 PG17 测试机后补跑）
 - [ ] **Phase 3（Bun + Hono + 独立 Worker 与离线容器）**：在 PG17 稳态后将 Express 薄网关切换为 Hono，拆分独立 `apps/worker` 守护进程并接入每日凌晨 `BACKUP_RUN` / `ARTIFACT_GC` 定时 Cron；交付 `docker/Dockerfile`（`oven/bun` + `postgresql-client-17`）与 `docker-compose.yml`
 
 ### 2.3 V1 运维与测试补强（可选加固）

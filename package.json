@@ -11,7 +11,11 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "bun test packages/",
-    "check:consistency": "node scripts/check-consistency.ts"
+    "check:consistency": "node scripts/check-consistency.ts",
+    "db:migrate": "tsx packages/db/src/pg/migrate.ts",
+    "db:seed": "tsx packages/db/src/pg/seed.ts",
+    "db:migrate:sqlite-to-pg": "tsx scripts/migrate-sqlite-to-pg.ts",
+    "db:export:pg-to-sqlite": "tsx scripts/export-pg-to-sqlite.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -21,6 +25,7 @@
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
@@ -28,6 +33,7 @@
     "motion": "^12.23.24",
     "multer": "^2.5.0",
     "pino": "^10.4.0",
+    "postgres": "^4.1.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
