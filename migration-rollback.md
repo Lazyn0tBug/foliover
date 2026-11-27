@@ -1,6 +1,8 @@
 # foliover — V0 回退保障与向目标技术栈迁移方案
 
 > **文档定位**：本方案旨在解决当前可运行实现（V0 单机版）与 `docs/01~06`（目标架构）之间的基线分叉问题，确立 **“V0 稳定回退为底座、按三阶段渐进迁往 Bun + Hono + PostgreSQL 17、并同步消弭文档与代码不一致”** 的工程演进规范。
+>
+> **实施进度**：截至当前基线，**一致性清理、Phase 1（异步仓储边界解耦，`v0.1.0-sqlite-standalone`）、Phase 2（PG17 Drizzle 26 表适配与双向迁移 CLI）及 Phase 3（Hono 网关、Bun/独立 Worker 每日 Cron 与 Docker 离线编排，`v0.3.0-bun-hono-docker`）均已编码落地并完成本地静态与单元/集成验收**；实库 PG17 往返演练与 `docker compose` 镜像拉起待接入外部 PG17/Docker 主机后补跑确认。
 
 ---
 

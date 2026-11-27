@@ -8,8 +8,8 @@
 
 ### 1. 环境要求
 
-* **Node.js >= 22.14**（内置 `node:sqlite` 与 `--experimental-strip-types`，免外部数据库安装即可启动）
-* **npm**（随 Node.js 提供；若运行单元测试建议安装 **Bun >= 1.2**）
+* **V0 单机运行**：**Node.js >= 22.14**（内置 `node:sqlite` 与 TypeScript 运行能力，免外部数据库即可启动）
+* **测试与 V1 目标拆分运行**：**Bun >= 1.2**（用于 `npm test` 单元测试及独立 Hono API / Worker 守护进程；生产容器化部署需 **Docker / PostgreSQL 17**）
 
 ### 2. 配置环境变量
 
@@ -25,11 +25,15 @@ cp .env.example .env
 | :--- | :--- | :--- |
 | `PORT` | `3000` | HTTP 服务监听端口 |
 | `APP_MASTER_KEY` | （空则生成进程临时密钥） | **生产必配**：64 位十六进制密钥（32 字节），用于 AES-256-GCM 静态加密内部大模型 API Key |
-| `DB_PATH` | `./data/foliover.sqlite` | SQLite（WAL 模式）数据库文件路径 |
+| `DB_DRIVER` | `sqlite` | 数据库驱动：`sqlite`（V0 单机）或 `postgres`（PostgreSQL 17） |
+| `DB_PATH` | `./data/foliover.sqlite` | V0 SQLite（WAL 模式）数据库文件路径 |
+| `DATABASE_URL` | （空） | 当 `DB_DRIVER=postgres` 时的 PostgreSQL 17 连接串 |
 | `STORAGE_ROOT` | `./data/artifacts` | 内容寻址（SHA-256）评审材料存储根目录 |
-| `BACKUP_DIR` | `./data/backups` | 管理员触发冷备份输出目录 |
+| `BACKUP_DIR` | `./data/backups` | 自动定时与手工冷备份输出目录 |
 | `LOG_DIR` | `./data/logs` | Pino 结构化运行日志目录 |
 | `COOKIE_SECURE` | `false` | 内网纯 HTTP 部署保持 `false`；HTTPS 反向代理下设为 `true` |
+| `DAILY_MAINTENANCE_ENABLED` | `true` | 是否开启 Worker 每日定时冷备份与 7 天孤儿附件 GC |
+| `MAINTENANCE_CRON_HOUR` | `2` | 每日定时维护触发小时（0~23，默认凌晨 2 点） |
 
 生成 64 位十六进制 `APP_MASTER_KEY` 示例：
 
@@ -43,10 +47,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 # 1. 安装依赖
 npm install
 
-# 2. 开发模式启动（Express API + Worker + Vite 前端中间件，端口 3000）
+# 2. V0 开发模式启动（Hono /api/v1 + 嵌入式 Worker + Vite 前端中间件，端口 3000）
 npm run dev
 
-# 或：生产模式构建并启动（构建前端 dist/ 后由 server.ts 统一托管）
+# 或：V0 生产模式构建并启动单进程服务（构建前端 dist/ 后由 server.ts 统一托管）
 npm run build
 npm start
 ```
@@ -54,11 +58,27 @@ npm start
 常用校验命令：
 
 ```bash
-npm run lint   # TypeScript 全量类型检查 (tsc --noEmit)
-npm test       # 运行 @foliover/rubric-core 与 @foliover/domain 核心单元测试 (bun test)
+npm run lint               # TypeScript 全量类型检查 (tsc --noEmit)
+npm run check:consistency  # 架构隔离、仓储边界、Hono 网关与配置一致性门禁
+npm test                   # 全量单元与集成测试 (bun test packages/ apps/)
 ```
 
-启动后，首次运行会自动建表（26 张 V1 核心表 + 防篡改审计触发器）并幂等注入初始化字典、流程节点、评审模板与演示项目，访问 `http://localhost:3000` 即可登录。
+V0 启动后首次运行会自动建表（26 张 V1 核心表 + 防篡改审计触发器）并幂等注入初始化字典、流程节点、评审模板与演示项目，访问 `http://localhost:3000` 即可登录。
+
+如需切换至 **PostgreSQL 17 / Bun 独立进程 / Docker 离线部署**：
+
+```bash
+# 1. PG17 初始化与双向迁移工具
+npm run db:migrate
+npm run db:seed
+npm run db:migrate:sqlite-to-pg -- --auto-migrate
+npm run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
+
+# 2. 独立 Bun + Hono API 与独立 Worker 进程
+npm run build
+SERVE_STATIC=true EMBEDDED_WORKER=false npm run api:bun
+npm run worker:bun
+```
 
 ---
 
@@ -127,12 +147,14 @@ npm test       # 运行 @foliover/rubric-core 与 @foliover/domain 核心单元�
 * **内部模型与路由**：新增企业内网 OpenAI 兼容端点（如 vLLM / Ollama / OneAPI 部署的 Qwen、DeepSeek 等，API Key 经 AES-256-GCM 加密存储且仅展示掩码），点击 **连通性测试** 探活后，在下方「Agent 场景主备模型路由」中将 `RUBRIC_COPILOT` 绑定至真实内部 `CHAT` 模型端点（默认已预置离线可用的 Mock 助手保证开箱可测）。
 * **系统参数与字典**：动态调整上传大小上限、允许扩展名白名单、登录失败锁定阈值，以及维护部门/行业字典。
 * **全链路审计日志**：可按动作与目标检索全部不可篡改的业务操作快照（系统管理员视图下评审分值字段自动脱敏）。
-* **系统健康与备份**：查看数据库响应延迟、磁盘剩余空间、后台队列积压，并支持一键触发数据库冷备份至 `BACKUP_DIR`。
+* **系统健康与备份**：查看数据库响应延迟、磁盘剩余空间、`pg_dump` 版本对齐状态与后台队列积压；Worker 默认在每日凌晨自动调度冷备份与 7 天孤儿附件 GC，亦支持一键手工触发数据库冷备份至 `BACKUP_DIR`。
 
 ---
 
 ## 四、内网生产环境部署建议
 
 1. **反向代理与 HTTPS**：建议前置 Nginx / Caddy 提供内网 HTTPS 终端，并配置 `COOKIE_SECURE=true` 与固定 `APP_MASTER_KEY`。
-2. **数据持久化**：确保 `DB_PATH`、`STORAGE_ROOT`、`BACKUP_DIR`、`LOG_DIR` 挂载至持久化磁盘卷。
-3. **单进程/多实例注意**：V1 默认采用嵌入式 SQLite（WAL 模式）与进程内 Worker 轮询；生产环境下建议以单实例运行 `node server.ts`（或通过 `systemd` / Docker 容器托管并配置健康检查），确保写锁与文件存储一致性。
+2. **数据持久化**：确保 `DB_PATH`（或 PG17 数据卷）、`STORAGE_ROOT`、`BACKUP_DIR`、`LOG_DIR` 挂载至持久化磁盘卷。
+3. **部署拓扑选择**：
+   * **V0 轻量单机模式（`DB_DRIVER=sqlite`）**：适合中小规模开箱部署或紧急回退锚点；须以单实例运行 `node server.ts`，确保 SQLite 写锁与本地附件目录一致。
+   * **V1 生产拆分模式（`DB_DRIVER=postgres`）**：推荐直接使用仓库根目录 `docker-compose.yml`（`pgvector/pgvector:pg17` + 独立 `api` + 独立 `worker`，镜像基于 `docker/Dockerfile` 预装 `postgresql-client-17`），通过 `FOR UPDATE` 与 `SKIP LOCKED` 支持安全横向扩展与每日自动双备份。
