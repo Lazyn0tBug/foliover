@@ -144,10 +144,11 @@ cp .env.example .env
 # 2. 安装依赖（Node.js >= 22.14 或 Bun >= 1.2）
 npm install
 
-# 3. 运行类型检查、一致性门禁与全量测试（领域内核 + DB 映射 + Hono/Worker 集成）
+# 3. 运行类型检查、一致性门禁、单元测试与 W3.1 全链路 E2E 回归
 npm run lint
 npm run check:consistency
 npm test
+npm run test:e2e
 
 # 4. V0 开发与单进程运行模式（Hono /api/v1 + 嵌入式 Worker + Vite，端口 3000）
 npm run dev

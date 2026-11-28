@@ -108,6 +108,9 @@ export function prepareStartRound(params: {
 } {
   const { task, project, rubric, existingRounds, experts, requestedArtifactIds, projectArtifactIds, requestedRubricPackageId } = params;
 
+  if (task.status === 'TERMINATED') {
+    throw new DomainError('MAX_ROUNDS_REACHED', `该评审任务已达到最多次数上限 (${rubric.schemaJson.scoringRule.maxRounds} 次) 并终止`);
+  }
   if (project.status !== 'IN_PROGRESS') {
     throw new DomainError('INVALID_STATE_TRANSITION', '项目非进行中状态，不能发起评审');
   }

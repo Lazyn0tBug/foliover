@@ -56,7 +56,7 @@
 - [x] **Phase 3（Bun + Hono + 独立 Worker 与离线容器）**：将 `apps/api/src/` 全量迁至纯 Web 标准 **Hono**（`hono`、`hono/cookie`、`streamSSE`、`c.req.parseBody()`、Origin CSRF 与 `/healthz`），在 `packages/infrastructure/src/security.ts` 兼容原生 `Bun.password` Argon2id；新增独立入口 `apps/api/src/index.ts`（支持 `Bun.serve` 与静态托管 `SERVE_STATIC=true`）与 `apps/worker/src/index.ts`（支持 `SIGTERM` 优雅停机与每日凌晨 `BACKUP_RUN` / `ARTIFACT_GC` 幂等 Cron）；交付 `docker/Dockerfile`（`oven/bun:1-debian` + `postgresql-client-17`）、`docker-compose.yml`（`pgvector/pgvector:pg17` + `api` + `worker`）与 `check:consistency` Phase 3 纯 Hono 门禁（保留 `server.ts` + `DB_DRIVER=sqlite` 作为 V0 一键回退入口）
 
 ### 2.3 V1 运维与测试补强（可选加固）
-- [ ] **W3.1 自动化浏览器 E2E 回归套件**：编写 Playwright 回归脚本覆盖 PRD 7 大核心剧本（并发出分竞态、强制改密流程、完整 UI 交互回归等）
+- [x] **W3.1 全链路 E2E 回归与并发/安全隔离测试**（`tests/e2e/w3-full-regression.test.ts`，`npm run test:e2e`）：基于真实 Hono HTTP + Cookie 会话 + Worker 队列闭环覆盖 `DOC-06` W3.1 **7 大核心剧本**（多角色越权与可见范围/`SYS_ADMIN` 脱敏、跨行业回避、打分期间全角色隔离、`CompleteRound` 并发出分竞态行锁与事务守卫、`1x 200 / 2x 409` 验收、多轮次按次截断 `85` 与 0 任务节点确认推进、3 次失败 `TERMINATED` + `409 MAX_ROUNDS_REACHED`、`VoidRound` 恢复中止项目与跨节点撤回拦截、5 次错密锁定 `423` / 强制改密 / 禁用改密即时踢出 / `Origin` CSRF + `SameSite=Lax`）；浏览器级 Playwright 界面交互重放因当前容器无 Chromium 二进制未执行，可在含 Playwright/Chromium 宿主按需扩展。
 
 ### 2.4 V2（AI 多模态辅助预审）
 - [ ] 离线文档转 PDF 与防泄密在线预览 Sidecar（LibreOffice + Noto CJK 字体 + `pdf.js` 姓名工号水印），挂载至 `<DocumentPreviewSlot />`

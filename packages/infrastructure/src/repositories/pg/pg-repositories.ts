@@ -71,6 +71,7 @@ import type {
   WaitingTaskTodo,
 } from '../../../../domain/src/ports/repositories.ts';
 import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../../../rubric-core/src/types.ts';
+import { DomainError } from '../../../../domain/src/common/errors.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1121,6 +1122,11 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0] ? mapRoundRow(rows[0]) : undefined;
       },
 
+      async findRoundByIdForUpdate(roundId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM review_round WHERE id = ${roundId} FOR UPDATE`;
+        return rows[0] ? mapRoundRow(rows[0]) : undefined;
+      },
+
       async findRoundWithContext(roundId): Promise<RoundWithContext | undefined> {
         const rows = await q<Record<string, any>[]>`
           SELECT rr.*, rt.project_id, rt.node_id, rt.display_name AS task_title,
@@ -1366,23 +1372,31 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async completeRound(roundId, params) {
-        await q`
+        const rows = await q<{ id: string }[]>`
           UPDATE review_round
           SET status = 'COMPLETED', submitted_expert_count = ${params.submittedExpertCount},
               avg_score = ${params.avgScore}, final_score = ${params.finalScore},
               is_capped = ${params.isCapped}, is_passed = ${params.isPassed},
               summary_comment = ${params.summaryComment}, completed_by = ${params.completedBy},
               completed_at = NOW(), updated_at = NOW()
-          WHERE id = ${roundId}
+          WHERE id = ${roundId} AND status = 'SCORING'
+          RETURNING id
         `;
+        if (rows.length === 0) {
+          throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能执行出分');
+        }
       },
 
       async voidRound(roundId, actorId, reason) {
-        await q`
+        const rows = await q<{ id: string }[]>`
           UPDATE review_round
           SET status = 'VOIDED', void_reason = ${reason}, voided_by = ${actorId}, voided_at = NOW(), updated_at = NOW()
-          WHERE id = ${roundId}
+          WHERE id = ${roundId} AND status = 'COMPLETED'
+          RETURNING id
         `;
+        if (rows.length === 0) {
+          throw new DomainError('INVALID_STATE_TRANSITION', '只能撤回处于「已出分」状态的评审');
+        }
       },
 
       async listMyScoringRounds(userId): Promise<MyScoringRoundTodo[]> {

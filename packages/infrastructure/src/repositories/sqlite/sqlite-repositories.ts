@@ -61,6 +61,7 @@ import type {
   VisibilityScope,
 } from '../../../../domain/src/common/types.ts';
 import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../../../rubric-core/src/types.ts';
+import { DomainError } from '../../../../domain/src/common/errors.ts';
 import { enqueueOutboxEvent, recordAuditLog } from '../../audit.ts';
 
 function mapUserRow(r: Record<string, any>): UserRecord {
@@ -1199,6 +1200,12 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return row ? mapRoundRow(row) : undefined;
     },
 
+    async findRoundByIdForUpdate(roundId) {
+      // runInTx already serializes SQLite write transactions under BEGIN IMMEDIATE + txLock
+      const row = db.prepare(`SELECT * FROM review_round WHERE id = ?`).get(roundId) as Record<string, any> | undefined;
+      return row ? mapRoundRow(row) : undefined;
+    },
+
     async findRoundWithContext(roundId): Promise<RoundWithContext | undefined> {
       const row = db
         .prepare(
@@ -1468,29 +1475,39 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async completeRound(roundId, params) {
-      db.prepare(
-        `UPDATE review_round
-         SET status = 'COMPLETED', submitted_expert_count = ?, avg_score = ?, final_score = ?, is_capped = ?, is_passed = ?,
-             summary_comment = ?, completed_by = ?, completed_at = datetime('now'), updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(
-        params.submittedExpertCount,
-        params.avgScore,
-        params.finalScore,
-        params.isCapped ? 1 : 0,
-        params.isPassed ? 1 : 0,
-        params.summaryComment,
-        params.completedBy,
-        roundId,
-      );
+      const res = db
+        .prepare(
+          `UPDATE review_round
+           SET status = 'COMPLETED', submitted_expert_count = ?, avg_score = ?, final_score = ?, is_capped = ?, is_passed = ?,
+               summary_comment = ?, completed_by = ?, completed_at = datetime('now'), updated_at = datetime('now')
+           WHERE id = ? AND status = 'SCORING'`,
+        )
+        .run(
+          params.submittedExpertCount,
+          params.avgScore,
+          params.finalScore,
+          params.isCapped ? 1 : 0,
+          params.isPassed ? 1 : 0,
+          params.summaryComment,
+          params.completedBy,
+          roundId,
+        );
+      if (res.changes === 0) {
+        throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能执行出分');
+      }
     },
 
     async voidRound(roundId, actorId, reason) {
-      db.prepare(
-        `UPDATE review_round
-         SET status = 'VOIDED', void_reason = ?, voided_by = ?, voided_at = datetime('now'), updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(reason, actorId, roundId);
+      const res = db
+        .prepare(
+          `UPDATE review_round
+           SET status = 'VOIDED', void_reason = ?, voided_by = ?, voided_at = datetime('now'), updated_at = datetime('now')
+           WHERE id = ? AND status = 'COMPLETED'`,
+        )
+        .run(reason, actorId, roundId);
+      if (res.changes === 0) {
+        throw new DomainError('INVALID_STATE_TRANSITION', '只能撤回处于「已出分」状态的评审');
+      }
     },
 
     async listMyScoringRounds(userId): Promise<MyScoringRoundTodo[]> {

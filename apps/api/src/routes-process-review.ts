@@ -669,59 +669,60 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
       const taskId = String(c.req.param('taskId'));
       const { rubricPackageId, expertUserIds, assignMode, artifactIds } = await readJsonBody(c);
 
-      const task = await repos.review.findTaskById(taskId);
-      if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
-
-      const proj = (await repos.process.findProjectById(task.projectId))!;
-      const targetRubricId = task.rubricPackageId || rubricPackageId;
-
-      const rubric = targetRubricId
-        ? await repos.skills.findSkillById(String(targetRubricId))
-        : await repos.skills.findLatestPublishedByCode(task.packageCode);
-      if (!rubric) {
-        throw new DomainError('NOT_FOUND', `评审模板「${task.packageCode}」尚无已发布版本`);
-      }
-
       const expertIds: string[] = Array.isArray(expertUserIds) ? expertUserIds : [];
-      const [existingRounds, expertUsers, projArtIds] = await Promise.all([
-        repos.review.listRoundsByTask(taskId),
-        Promise.all(
-          expertIds.map(async (uid): Promise<UserRecord> => {
-            const u = await repos.admin.findUserById(uid);
-            if (!u) throw new DomainError('NOT_FOUND', `未找到专家账号 ${uid}`);
-            return u;
-          }),
-        ),
-        repos.artifacts.listProjectArtifactIds(proj.id),
-      ]);
-
       const requestedArtifactIds = Array.isArray(artifactIds) ? (artifactIds as string[]) : [];
-      const prep = prepareStartRound({
-        task,
-        project: proj,
-        rubric,
-        existingRounds,
-        experts: expertUsers,
-        requestedArtifactIds,
-        projectArtifactIds: new Set(projArtIds),
-        requestedRubricPackageId: rubricPackageId,
-      });
-
       const roundId = crypto.randomUUID();
       const mode = assignMode === 'SUGGESTED' ? 'SUGGESTED' : 'MANUAL';
+      let prepResult!: ReturnType<typeof prepareStartRound>;
 
       await repos.runInTx(async (tx) => {
+        const task = await tx.review.findTaskById(taskId);
+        if (!task) throw new DomainError('NOT_FOUND', '未找到评审任务');
+
+        const proj = (await tx.process.findProjectById(task.projectId))!;
+        const targetRubricId = task.rubricPackageId || rubricPackageId;
+
+        const rubric = targetRubricId
+          ? await tx.skills.findSkillById(String(targetRubricId))
+          : await tx.skills.findLatestPublishedByCode(task.packageCode);
+        if (!rubric) {
+          throw new DomainError('NOT_FOUND', `评审模板「${task.packageCode}」尚无已发布版本`);
+        }
+
+        const [existingRounds, expertUsers, projArtIds] = await Promise.all([
+          tx.review.listRoundsByTask(taskId),
+          Promise.all(
+            expertIds.map(async (uid): Promise<UserRecord> => {
+              const u = await tx.admin.findUserById(uid);
+              if (!u) throw new DomainError('NOT_FOUND', `未找到专家账号 ${uid}`);
+              return u;
+            }),
+          ),
+          tx.artifacts.listProjectArtifactIds(proj.id),
+        ]);
+
+        prepResult = prepareStartRound({
+          task,
+          project: proj,
+          rubric,
+          existingRounds,
+          experts: expertUsers,
+          requestedArtifactIds,
+          projectArtifactIds: new Set(projArtIds),
+          requestedRubricPackageId: rubricPackageId,
+        });
+
         if (!task.rubricPackageId) {
-          await tx.review.lockTaskRubricIfUnset(taskId, prep.lockedRubricId);
+          await tx.review.lockTaskRubricIfUnset(taskId, prepResult.lockedRubricId);
         }
 
         await tx.review.createRoundWithExpertsAndArtifacts({
           roundId,
           taskId,
-          roundNo: prep.roundNo,
-          rubricPackageId: prep.lockedRubricId,
-          scoreCap: prep.scoreCap,
-          passScore: prep.passScore,
+          roundNo: prepResult.roundNo,
+          rubricPackageId: prepResult.lockedRubricId,
+          scoreCap: prepResult.scoreCap,
+          passScore: prepResult.passScore,
           createdBy: actor.id,
           assignMode: mode,
           expertIds,
@@ -735,7 +736,7 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
           action: 'ROUND_STARTED',
           targetType: 'REVIEW_ROUND',
           targetId: roundId,
-          diffSnapshot: { taskId, roundNo: prep.roundNo, scoreCap: prep.scoreCap, expertCount: expertIds.length },
+          diffSnapshot: { taskId, roundNo: prepResult.roundNo, scoreCap: prepResult.scoreCap, expertCount: expertIds.length },
           clientIp: c.get('clientIp'),
         });
 
@@ -749,13 +750,13 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
             taskId,
             taskTitle: task.displayName,
             roundId,
-            roundNo: prep.roundNo,
+            roundNo: prepResult.roundNo,
             expertIds,
           },
         });
       });
 
-      return sendOk(c, { roundId, roundNo: prep.roundNo, scoreCap: prep.scoreCap });
+      return sendOk(c, { roundId, roundNo: prepResult.roundNo, scoreCap: prepResult.scoreCap });
     } catch (err) {
       return sendError(c, err);
     }
@@ -889,53 +890,55 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
       const roundId = String(c.req.param('roundId'));
       const { scores, overallComment } = await readJsonBody(c);
 
-      const round = await repos.review.findRoundById(roundId);
-      if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
-
-      const [task, assign, sub, rubric] = await Promise.all([
-        repos.review.findTaskWithContext(round.taskId),
-        repos.review.findActiveAssignment(roundId, user.id),
-        repos.review.findActiveHumanSubmission(roundId, user.id),
-        repos.skills.findSkillById(round.rubricPackageId),
-      ]);
-
-      const schemaJson = rubric!.schemaJson;
-      const { totalScore } = validateAndScoreSubmission({
-        round,
-        assignment: assign,
-        submission: sub,
-        rubricSchema: schemaJson,
-        scores,
-        overallComment: String(overallComment ?? ''),
-      });
-
-      const subId = sub ? sub.id : crypto.randomUUID();
-      const itemMeta = new Map<string, { dimId: string; maxScore: number; tag?: string }>();
-      for (const d of schemaJson.dimensions) {
-        for (const it of d.items) {
-          itemMeta.set(it.itemId, { dimId: d.dimensionId, maxScore: it.maxScore, tag: it.categoryTag });
-        }
-      }
-      const itemCommentMap = new Map<string, { score: number; comment: string }>();
-      for (const d of (scores as SubmissionScoresDTO).dimensions) {
-        for (const it of d.items) {
-          itemCommentMap.set(it.itemId, { score: it.score, comment: it.comment });
-        }
-      }
-
-      const normalizedItems = Array.from(itemMeta.entries()).map(([itemId, meta]) => {
-        const val = itemCommentMap.get(itemId)!;
-        return {
-          dimensionId: meta.dimId,
-          itemId,
-          categoryTag: meta.tag ?? null,
-          score: val.score,
-          maxScore: meta.maxScore,
-          itemComment: val.comment ?? '',
-        };
-      });
+      let subId = '';
 
       await repos.runInTx(async (tx) => {
+        const round = await tx.review.findRoundByIdForUpdate(roundId);
+        if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
+
+        const [task, assign, sub, rubric] = await Promise.all([
+          tx.review.findTaskWithContext(round.taskId),
+          tx.review.findActiveAssignment(roundId, user.id),
+          tx.review.findActiveHumanSubmission(roundId, user.id),
+          tx.skills.findSkillById(round.rubricPackageId),
+        ]);
+
+        const schemaJson = rubric!.schemaJson;
+        const { totalScore } = validateAndScoreSubmission({
+          round,
+          assignment: assign,
+          submission: sub,
+          rubricSchema: schemaJson,
+          scores,
+          overallComment: String(overallComment ?? ''),
+        });
+
+        subId = sub ? sub.id : crypto.randomUUID();
+        const itemMeta = new Map<string, { dimId: string; maxScore: number; tag?: string }>();
+        for (const d of schemaJson.dimensions) {
+          for (const it of d.items) {
+            itemMeta.set(it.itemId, { dimId: d.dimensionId, maxScore: it.maxScore, tag: it.categoryTag });
+          }
+        }
+        const itemCommentMap = new Map<string, { score: number; comment: string }>();
+        for (const d of (scores as SubmissionScoresDTO).dimensions) {
+          for (const it of d.items) {
+            itemCommentMap.set(it.itemId, { score: it.score, comment: it.comment });
+          }
+        }
+
+        const normalizedItems = Array.from(itemMeta.entries()).map(([itemId, meta]) => {
+          const val = itemCommentMap.get(itemId)!;
+          return {
+            dimensionId: meta.dimId,
+            itemId,
+            categoryTag: meta.tag ?? null,
+            score: val.score,
+            maxScore: meta.maxScore,
+            itemComment: val.comment ?? '',
+          };
+        });
+
         await tx.review.upsertSubmittedSubmissionAndItems({
           submissionId: subId,
           isUpdate: Boolean(sub),
@@ -1024,17 +1027,14 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
       const body = await readJsonBody(c);
       const reason = String(body.reason ?? '').trim();
 
-      const [round, sub] = await Promise.all([
-        repos.review.findRoundById(roundId),
-        repos.review.findSubmissionByIdAndRound(submissionId, roundId),
-      ]);
-      if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
-
-      assertCanReturnSubmission(round, sub, reason);
-
-      const task = (await repos.review.findTaskWithContext(round.taskId))!;
-
       await repos.runInTx(async (tx) => {
+        const round = await tx.review.findRoundByIdForUpdate(roundId);
+        if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
+
+        const sub = await tx.review.findSubmissionByIdAndRound(submissionId, roundId);
+        assertCanReturnSubmission(round, sub, reason);
+
+        const task = (await tx.review.findTaskWithContext(round.taskId))!;
         await tx.review.returnSubmissionToDraft(submissionId, reason);
 
         // Strictly DO NOT log score values in audit diff_snapshot before round completion!
@@ -1087,28 +1087,28 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
       const newUserId = String(body.newUserId ?? '');
       const reason = String(body.reason ?? '').trim();
 
-      const round = await repos.review.findRoundById(roundId);
-      if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
-
-      const [task, oldAssign, oldSub, newExpert, allRoundUsers] = await Promise.all([
-        repos.review.findTaskWithContext(round.taskId),
-        repos.review.findActiveAssignment(roundId, oldUserId),
-        repos.review.findActiveHumanSubmission(roundId, oldUserId),
-        repos.admin.findUserById(newUserId),
-        repos.review.listRoundExpertUserIds(roundId),
-      ]);
-
-      assertCanReplaceExpert({
-        round,
-        oldAssignment: oldAssign,
-        oldSubmission: oldSub,
-        newExpert,
-        projectIndustryCode: task!.projectIndustryCode,
-        activeExpertIds: new Set(allRoundUsers),
-        reason,
-      });
-
       await repos.runInTx(async (tx) => {
+        const round = await tx.review.findRoundByIdForUpdate(roundId);
+        if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
+
+        const [task, oldAssign, oldSub, newExpert, allRoundUsers] = await Promise.all([
+          tx.review.findTaskWithContext(round.taskId),
+          tx.review.findActiveAssignment(roundId, oldUserId),
+          tx.review.findActiveHumanSubmission(roundId, oldUserId),
+          tx.admin.findUserById(newUserId),
+          tx.review.listRoundExpertUserIds(roundId),
+        ]);
+
+        assertCanReplaceExpert({
+          round,
+          oldAssignment: oldAssign,
+          oldSubmission: oldSub,
+          newExpert,
+          projectIndustryCode: task!.projectIndustryCode,
+          activeExpertIds: new Set(allRoundUsers),
+          reason,
+        });
+
         await tx.review.markExpertReplacedAndAssignReplacement({
           oldAssignmentId: oldAssign!.id,
           roundId,
@@ -1161,28 +1161,29 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
       const body = await readJsonBody(c);
       const summaryComment = typeof body.summaryComment === 'string' ? body.summaryComment.trim() : null;
 
-      const round = await repos.review.findRoundById(roundId);
-      if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
-
-      const task = (await repos.review.findTaskById(round.taskId))!;
-      const [proj, rubric, assignments, submissions] = await Promise.all([
-        repos.process.findProjectById(task.projectId),
-        repos.skills.findSkillById(round.rubricPackageId),
-        repos.review.listRoundAssignments(roundId),
-        repos.review.listRoundSubmissions(roundId),
-      ]);
-
-      const maxRounds = rubric!.schemaJson.scoringRule?.maxRounds ?? 3;
-      const completion = computeRoundCompletion({
-        round,
-        assignments,
-        submissions,
-        maxRounds,
-      });
-
-      let reactionResult: ReturnType<typeof computeNodeReactionPlan> | null = null;
+      let completion!: ReturnType<typeof computeRoundCompletion>;
+      let reactionResult!: ReturnType<typeof computeNodeReactionPlan>;
 
       await repos.runInTx(async (tx) => {
+        const round = await tx.review.findRoundByIdForUpdate(roundId);
+        if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
+
+        const task = (await tx.review.findTaskById(round.taskId))!;
+        const [proj, rubric, assignments, submissions] = await Promise.all([
+          tx.process.findProjectById(task.projectId),
+          tx.skills.findSkillById(round.rubricPackageId),
+          tx.review.listRoundAssignments(roundId),
+          tx.review.listRoundSubmissions(roundId),
+        ]);
+
+        const maxRounds = rubric!.schemaJson.scoringRule?.maxRounds ?? 3;
+        completion = computeRoundCompletion({
+          round,
+          assignments,
+          submissions,
+          maxRounds,
+        });
+
         await tx.review.completeRound(roundId, {
           submittedExpertCount: completion.submittedExpertCount,
           avgScore: completion.result.avgScore,
@@ -1253,8 +1254,8 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
         passScore: completion.result.passScore,
         passed: completion.result.passed,
         taskStatus: completion.nextTaskStatus,
-        nodeStatus: reactionResult!.newNodeStatus,
-        projectStatus: reactionResult!.newProjectStatus,
+        nodeStatus: reactionResult.newNodeStatus,
+        projectStatus: reactionResult.newProjectStatus,
       });
     } catch (err) {
       return sendError(c, err);
@@ -1323,38 +1324,39 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
       const body = await readJsonBody(c);
       const reason = String(body.reason ?? '').trim();
 
-      const round = await repos.review.findRoundById(roundId);
-      if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
-
-      const task = (await repos.review.findTaskById(round.taskId))!;
-      const [proj, orderedNodes] = await Promise.all([
-        repos.process.findProjectById(task.projectId),
-        repos.process.listProjectNodes(task.projectId),
-      ]);
-
-      const nodeIdx = orderedNodes.findIndex((n) => n.id === task.nodeId);
-      const node = orderedNodes[nodeIdx];
-      const nextNode = nodeIdx + 1 < orderedNodes.length ? orderedNodes[nodeIdx + 1] : undefined;
-
-      assertCanVoidRound({
-        task,
-        round,
-        node,
-        nextNode,
-        reason,
-      });
-
-      const [prevRoundId, assignedExpertIds] = await Promise.all([
-        repos.review.findLatestOtherCompletedRound(task.id, roundId),
-        repos.review.listActiveRoundExpertUserIds(roundId),
-      ]);
-
-      const restoredTaskStatus: ReviewTaskStatus = prevRoundId ? 'FAILED' : 'WAITING';
-      const restoredCurrentRoundId = prevRoundId ?? null;
-
-      let reactionResult: ReturnType<typeof computeNodeReactionPlan> | null = null;
+      let restoredTaskStatus: ReviewTaskStatus = 'WAITING';
+      let reactionResult!: ReturnType<typeof computeNodeReactionPlan>;
 
       await repos.runInTx(async (tx) => {
+        const round = await tx.review.findRoundByIdForUpdate(roundId);
+        if (!round) throw new DomainError('NOT_FOUND', '未找到评审');
+
+        const task = (await tx.review.findTaskById(round.taskId))!;
+        const [proj, orderedNodes] = await Promise.all([
+          tx.process.findProjectById(task.projectId),
+          tx.process.listProjectNodes(task.projectId),
+        ]);
+
+        const nodeIdx = orderedNodes.findIndex((n) => n.id === task.nodeId);
+        const node = orderedNodes[nodeIdx];
+        const nextNode = nodeIdx + 1 < orderedNodes.length ? orderedNodes[nodeIdx + 1] : undefined;
+
+        assertCanVoidRound({
+          task,
+          round,
+          node,
+          nextNode,
+          reason,
+        });
+
+        const [prevRoundId, assignedExpertIds] = await Promise.all([
+          tx.review.findLatestOtherCompletedRound(task.id, roundId),
+          tx.review.listActiveRoundExpertUserIds(roundId),
+        ]);
+
+        restoredTaskStatus = prevRoundId ? 'FAILED' : 'WAITING';
+        const restoredCurrentRoundId = prevRoundId ?? null;
+
         await tx.review.voidRound(roundId, actor.id, reason);
         await tx.review.updateTaskStatus(task.id, restoredTaskStatus, restoredCurrentRoundId);
 
@@ -1415,8 +1417,8 @@ export function registerProcessAndReviewRoutes(app: Hono<AppEnv>, repos: Reposit
         roundId,
         roundStatus: 'VOIDED',
         taskStatus: restoredTaskStatus,
-        nodeStatus: reactionResult!.newNodeStatus,
-        projectStatus: reactionResult!.newProjectStatus,
+        nodeStatus: reactionResult.newNodeStatus,
+        projectStatus: reactionResult.newProjectStatus,
       });
     } catch (err) {
       return sendError(c, err);

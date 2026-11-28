@@ -535,6 +535,7 @@ export interface ReviewRepository {
   lockTaskRubricIfUnset(taskId: string, rubricPackageId: string): Promise<void>;
   listRoundsByTask(taskId: string): Promise<ReviewRoundRecord[]>;
   findRoundById(roundId: string): Promise<ReviewRoundRecord | undefined>;
+  findRoundByIdForUpdate(roundId: string): Promise<ReviewRoundRecord | undefined>;
   findRoundWithContext(roundId: string): Promise<RoundWithContext | undefined>;
   findLatestOtherCompletedRound(taskId: string, excludeRoundId: string): Promise<string | undefined>;
   createRoundWithExpertsAndArtifacts(input: {
