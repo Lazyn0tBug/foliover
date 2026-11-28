@@ -108,14 +108,14 @@ for (const file of [...walkTsFiles(path.join(ROOT, 'packages')), ...walkTsFiles(
   }
 }
 
-// 6. npm scripts referenced in README.md / tutorial.md exist in package.json
+// 6. bun/npm scripts referenced in README.md / tutorial.md exist in package.json
 const definedScripts = new Set(Object.keys(pkg.scripts ?? {}));
 for (const docName of ['README.md', 'tutorial.md']) {
   const docText = fs.readFileSync(path.join(ROOT, docName), 'utf8');
-  for (const m of docText.matchAll(/\bnpm\s+run\s+([a-zA-Z0-9:_-]+)/g)) {
+  for (const m of docText.matchAll(/\b(?:bun|npm)\s+run\s+([a-zA-Z0-9:_-]+)(?![./])/g)) {
     const scriptName = m[1];
     if (!definedScripts.has(scriptName)) {
-      failures.push(`${docName} references missing npm script "npm run ${scriptName}"`);
+      failures.push(`${docName} references missing package.json script "${scriptName}"`);
     }
   }
 }

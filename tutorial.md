@@ -8,8 +8,7 @@
 
 ### 1. 环境要求
 
-* **V0 单机运行**：**Node.js >= 22.14**（内置 `node:sqlite` 与 TypeScript 运行能力，免外部数据库即可启动）
-* **测试与 V1 目标拆分运行**：**Bun >= 1.2**（用于 `npm test` 单元测试及独立 Hono API / Worker 守护进程；生产容器化部署需 **Docker / PostgreSQL 17**）
+* **统一运行时**：**Bun >= 1.2**（本地单机直接运行 SQLite WAL + Hono + Vite，免外部数据库即可启动；同时直接支撑 `bun test`、独立 Hono API / Worker 守护进程；生产容器化拆分部署需 **Docker / PostgreSQL 17**）
 
 ### 2. 配置环境变量
 
@@ -38,29 +37,29 @@ cp .env.example .env
 生成 64 位十六进制 `APP_MASTER_KEY` 示例：
 
 ```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+bun -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
 ### 3. 安装依赖、构建与启动
 
 ```bash
 # 1. 安装依赖
-npm install
+bun install
 
-# 2. V0 开发模式启动（Hono /api/v1 + 嵌入式 Worker + Vite 前端中间件，端口 3000）
-npm run dev
+# 2. V0 开发模式启动（Bun + Hono /api/v1 + 嵌入式 Worker + Vite 前端中间件，端口 3000）
+bun run dev
 
 # 或：V0 生产模式构建并启动单进程服务（构建前端 dist/ 后由 server.ts 统一托管）
-npm run build
-npm start
+bun run build
+bun run start
 ```
 
 常用校验命令：
 
 ```bash
-npm run lint               # TypeScript 全量类型检查 (tsc --noEmit)
-npm run check:consistency  # 架构隔离、仓储边界、Hono 网关与配置一致性门禁
-npm test                   # 全量单元与集成测试 (bun test packages/ apps/)
+bun run lint               # TypeScript 全量类型检查 (tsc --noEmit)
+bun run check:consistency  # 架构隔离、仓储边界、Hono 网关与配置一致性门禁
+bun run test               # 全量单元与集成测试 (bun test packages/ apps/)
 ```
 
 V0 启动后首次运行会自动建表（26 张 V1 核心表 + 防篡改审计触发器）并幂等注入初始化字典、流程节点、评审模板与演示项目，访问 `http://localhost:3000` 即可登录。
@@ -69,15 +68,15 @@ V0 启动后首次运行会自动建表（26 张 V1 核心表 + 防篡改审计�
 
 ```bash
 # 1. PG17 初始化与双向迁移工具
-npm run db:migrate
-npm run db:seed
-npm run db:migrate:sqlite-to-pg -- --auto-migrate
-npm run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
+bun run db:migrate
+bun run db:seed
+bun run db:migrate:sqlite-to-pg -- --auto-migrate
+bun run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
 
 # 2. 独立 Bun + Hono API 与独立 Worker 进程
-npm run build
-SERVE_STATIC=true EMBEDDED_WORKER=false npm run api:bun
-npm run worker:bun
+bun run build
+SERVE_STATIC=true EMBEDDED_WORKER=false bun run api:bun
+bun run worker:bun
 ```
 
 ---
@@ -156,5 +155,5 @@ npm run worker:bun
 1. **反向代理与 HTTPS**：建议前置 Nginx / Caddy 提供内网 HTTPS 终端，并配置 `COOKIE_SECURE=true` 与固定 `APP_MASTER_KEY`。
 2. **数据持久化**：确保 `DB_PATH`（或 PG17 数据卷）、`STORAGE_ROOT`、`BACKUP_DIR`、`LOG_DIR` 挂载至持久化磁盘卷。
 3. **部署拓扑选择**：
-   * **V0 轻量单机模式（`DB_DRIVER=sqlite`）**：适合中小规模开箱部署或紧急回退锚点；须以单实例运行 `node server.ts`，确保 SQLite 写锁与本地附件目录一致。
+   * **V0 轻量单机模式（`DB_DRIVER=sqlite`）**：适合中小规模开箱部署或紧急回退锚点；须以单实例运行 `bun server.ts`，确保 SQLite 写锁与本地附件目录一致。
    * **V1 生产拆分模式（`DB_DRIVER=postgres`）**：推荐直接使用仓库根目录 `docker-compose.yml`（`pgvector/pgvector:pg17` + 独立 `api` + 独立 `worker`，镜像基于 `docker/Dockerfile` 预装 `postgresql-client-17`），通过 `FOR UPDATE` 与 `SKIP LOCKED` 支持安全横向扩展与每日自动双备份。

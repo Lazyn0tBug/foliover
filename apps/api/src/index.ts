@@ -40,7 +40,7 @@ function createRootHonoApp(apiApp: ReturnType<typeof createApiApp>, serveStatic:
         targetPath = path.join(distDir, 'index.html');
       }
       if (!fs.existsSync(targetPath)) {
-        return c.text('Frontend build (dist/index.html) not found. Run npm run build first.', 404);
+        return c.text('Frontend build (dist/index.html) not found. Run bun run build first.', 404);
       }
       const ext = path.extname(targetPath).toLowerCase();
       const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
