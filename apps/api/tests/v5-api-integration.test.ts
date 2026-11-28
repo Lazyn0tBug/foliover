@@ -1,0 +1,630 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import ExcelJS from 'exceljs';
+import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createApiApp } from '../src/app.ts';
+
+interface ApiEnvelope<T = any> {
+  code: string;
+  message: string;
+  data: T;
+  traceId: string;
+}
+
+async function loginAs(
+  app: ReturnType<typeof createApiApp>,
+  username: string,
+  password: string,
+): Promise<{ token: string; user: any }> {
+  const res = await app.request('http://localhost:3000/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  if (res.status !== 200) {
+    throw new Error(`Login failed for ${username}: ${res.status} ${await res.text()}`);
+  }
+  const json = (await res.json()) as ApiEnvelope<{ sessionToken: string; user: any }>;
+  return { token: json.data.sessionToken, user: json.data.user };
+}
+
+async function reqJson<T = any>(
+  app: ReturnType<typeof createApiApp>,
+  token: string,
+  method: string,
+  apiPath: string,
+  body?: unknown,
+): Promise<{ status: number; json: ApiEnvelope<T> }> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await app.request(`http://localhost:3000/api/v1${apiPath}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const json = (await res.json()) as ApiEnvelope<T>;
+  return { status: res.status, json };
+}
+
+async function buildHybridRubricWorkbook(): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('架构设计评审表');
+
+  ws.addRow(['评估维度', '评估项', '分值/权重', '评审细则与门槛说明', '备注']);
+  ws.addRow([
+    '一、技术方案与架构',
+    '核心架构解耦与扩展性',
+    '40分',
+    '权重 40%，按 10分制 打分并折算；关注模块隔离。',
+    '',
+  ]);
+  ws.addRow([
+    '一、技术方案与架构',
+    '部署与运维高可用设计',
+    '40分',
+    '满分 40 分，具备故障自动切换方案。',
+    '',
+  ]);
+  // Merged dimension cell (A2:A3)
+  ws.mergeCells('A2:A3');
+
+  const row4 = ws.addRow([
+    '二、红线与性能阈值',
+    '高危安全漏洞与密钥明文检查',
+    '红线',
+    '必须全票通过，不允许存在任何高危风险。',
+    '',
+  ]);
+  // Add cell comment/note indicating 一票否决
+  row4.getCell(4).note = '一票否决：任意专家判不通过即本轮评审直接不通过。';
+
+  ws.addRow([
+    '二、红线与性能阈值',
+    '核心链路自动化覆盖率',
+    '阈值',
+    '单元测试与集成测试覆盖率 >= 85%',
+    '',
+  ]);
+
+  ws.addRow([
+    '二、红线与性能阈值',
+    '主要技术风险与整改建议',
+    '文本',
+    '请专家填写重点风险建议意见',
+    '',
+  ]);
+
+  const out = await wb.xlsx.writeBuffer();
+  return Buffer.from(out);
+}
+
+describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile + Branching Execution)', () => {
+  let tmpDir: string;
+  let prevBackup: string | undefined;
+  let repos: V5RepositoryContext;
+  let app: ReturnType<typeof createApiApp>;
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v5-int-'));
+    prevBackup = process.env.BACKUP_DIR;
+    process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
+
+    repos = await createRepositoryContext({
+      driver: 'sqlite',
+      dbPath: path.join(tmpDir, 'v5.sqlite'),
+    });
+    app = createApiApp(repos);
+  });
+
+  afterAll(async () => {
+    await repos.maintenance.close();
+    if (prevBackup === undefined) delete process.env.BACKUP_DIR;
+    else process.env.BACKUP_DIR = prevBackup;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test('1. User CRUD, CSV import, Roles overview, Expert Pool, Disable & Password Reset session kick', async () => {
+    const { token: adminToken } = await loginAs(app, 'admin', 'Foliover@2026');
+    const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
+
+    // Roles overview returns built-in roles with user counts & scoreBlind metadata
+    const rolesRes = await reqJson<any[]>(app, adminToken, 'GET', '/admin/roles');
+    expect(rolesRes.status).toBe(200);
+    const sysRole = rolesRes.json.data.find((r) => r.role === 'SYS_ADMIN');
+    expect(sysRole.scoreBlind).toBe(true);
+    expect(sysRole.userCount).toBeGreaterThanOrEqual(1);
+
+    // Create a new user via POST /admin/users
+    const createRes = await reqJson<any>(app, adminToken, 'POST', '/admin/users', {
+      username: 'new_exp_fin',
+      displayName: '孙建军（新晋金融专家）',
+      empNo: 'E3001',
+      deptCode: 'DEPT_ARCH',
+      industryCode: 'IND_FIN',
+      platformRole: 'USER',
+      isExpert: false,
+      initPassword: 'InitPass@2026',
+    });
+    expect(createRes.status).toBe(200);
+    const newUserId = createRes.json.data.id;
+    expect(createRes.json.data.mustChangePwd).toBe(true);
+
+    // Log in as new user -> mustChangePwd enforces password change
+    const { token: newUserToken } = await loginAs(app, 'new_exp_fin', 'InitPass@2026');
+    const blockedBeforePwdChange = await reqJson(app, newUserToken, 'GET', '/projects');
+    expect(blockedBeforePwdChange.status).toBe(403);
+    expect(blockedBeforePwdChange.json.code).toBe('MUST_CHANGE_PASSWORD');
+
+    const chPwd = await reqJson(app, newUserToken, 'POST', '/auth/change-password', {
+      oldPassword: 'InitPass@2026',
+      newPassword: 'ChangedPass@2026',
+    });
+    expect(chPwd.status).toBe(200);
+    const afterPwdChange = await reqJson(app, newUserToken, 'GET', '/projects');
+    expect(afterPwdChange.status).toBe(200);
+
+    // PMO grants expert qualification via PUT /experts/:userId
+    const grantExp = await reqJson<any>(app, pmoToken, 'PUT', `/experts/${newUserId}`, {
+      isExpert: true,
+    });
+    expect(grantExp.status).toBe(200);
+    expect(grantExp.json.data.isExpert).toBe(true);
+
+    // GET /experts lists qualified experts filtered by industryCode
+    const expPoolRes = await reqJson<any[]>(app, pmoToken, 'GET', '/experts?industryCode=IND_FIN');
+    expect(expPoolRes.status).toBe(200);
+    expect(expPoolRes.json.data.some((e) => e.userId === newUserId)).toBe(true);
+
+    // CSV bulk import via POST /admin/users/import
+    const csvContent = [
+      'username,displayName,empNo,deptCode,industryCode,platformRole,isExpert,initPassword',
+      'csv_user_01,吴敏敏,E3010,DEPT_QA,IND_ENERGY,USER,true,CsvPass@2026',
+      'new_exp_fin,重复账号,E3011,DEPT_QA,IND_FIN,USER,false,CsvPass@2026',
+    ].join('\n');
+    const importForm = new FormData();
+    importForm.set('file', new File([Buffer.from(csvContent, 'utf8')], 'users.csv', { type: 'text/csv' }));
+    const importHttpRes = await app.request('http://localhost:3000/api/v1/admin/users/import', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: importForm,
+    });
+    expect(importHttpRes.status).toBe(200);
+    const importJson = (await importHttpRes.json()) as ApiEnvelope<{ imported: number; failedRows: any[] }>;
+    expect(importJson.data.imported).toBe(1);
+    expect(importJson.data.failedRows.length).toBe(1);
+
+    // Reset password kicks active sessions & re-arms mustChangePwd
+    const resetRes = await reqJson(app, adminToken, 'POST', `/admin/users/${newUserId}/reset-password`, {
+      newPassword: 'ResetPass@2026',
+    });
+    expect(resetRes.status).toBe(200);
+    const kickedCheck = await reqJson(app, newUserToken, 'GET', '/auth/me');
+    expect(kickedCheck.status).toBe(401);
+
+    // Disable user also kicks sessions
+    const { token: reloginToken } = await loginAs(app, 'new_exp_fin', 'ResetPass@2026');
+    const disableRes = await reqJson(app, adminToken, 'PATCH', `/admin/users/${newUserId}`, {
+      status: 'DISABLED',
+    });
+    expect(disableRes.status).toBe(200);
+    const disabledCheck = await reqJson(app, reloginToken, 'GET', '/auth/me');
+    expect(disabledCheck.status).toBe(401);
+  });
+
+  test('2. AI Model Config, Route Hot-Switch, Excel Compile (AI + Degraded Fallback), Simulation & Publish', async () => {
+    const { token: adminToken } = await loginAs(app, 'admin', 'Foliover@2026');
+    const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
+
+    // Upload real Excel workbook with merged cells, cell note (veto), threshold %, weight & text item
+    const excelBuffer = await buildHybridRubricWorkbook();
+    const form = new FormData();
+    form.set('name', '架构混合评审 Excel 编译测试');
+    form.set('code', 'RUBRIC_XL_INT_TEST');
+    form.set('file', new File([excelBuffer], 'architecture_hybrid.xlsx'));
+
+    const compileRes1 = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pmoToken}` },
+      body: form,
+    });
+    expect(compileRes1.status).toBe(200);
+    const c1Json = (await compileRes1.json()) as ApiEnvelope<{
+      rubric: any;
+      aiInferences: Array<{ itemId: string; inferredType: string; inferredRule: string }>;
+      degraded: boolean;
+      traceRecordId: string | null;
+    }>;
+    expect(c1Json.data.degraded).toBe(false);
+    expect(c1Json.data.traceRecordId).toBeTruthy();
+    const compiledRubric = c1Json.data.rubric;
+    expect(compiledRubric.schemaJson.verdictRule.evaluationMode).toBe('HYBRID');
+
+    const flatItems = compiledRubric.schemaJson.dimensions.flatMap((d: any) => d.items);
+    expect(flatItems.some((it: any) => it.itemType === 'PASS_FAIL' && it.isVeto === true)).toBe(true);
+    expect(
+      flatItems.some(
+        (it: any) => it.itemType === 'THRESHOLD' && it.operator === '>=' && it.targetValue === 85,
+      ),
+    ).toBe(true);
+    expect(flatItems.some((it: any) => it.itemType === 'TEXT')).toBe(true);
+    expect(c1Json.data.aiInferences.length).toBeGreaterThanOrEqual(4);
+
+    // Deterministic verdict simulation on compiled rubric
+    const simRes = await reqJson<{ results: Array<{ name: string; result: { passed: boolean } }> }>(
+      app,
+      pmoToken,
+      'POST',
+      `/rubrics/${compiledRubric.id}/simulate`,
+      {},
+    );
+    expect(simRes.status).toBe(200);
+    expect(simRes.json.data.results.length).toBeGreaterThanOrEqual(3);
+
+    // Publish compiled rubric
+    const pubRes = await reqJson<any>(app, pmoToken, 'POST', `/rubrics/${compiledRubric.id}/publish`, {});
+    expect(pubRes.status).toBe(200);
+    expect(pubRes.json.data.status).toBe('PUBLISHED');
+
+    // SYS_ADMIN disables active route for RUBRIC_COPILOT -> Excel compile gracefully degrades (degraded: true)
+    const unbindRes = await reqJson(app, adminToken, 'PUT', '/admin/agent-routes/RUBRIC_COPILOT', {
+      primaryModelId: null,
+      fallbackModelId: null,
+    });
+    expect(unbindRes.status).toBe(200);
+
+    const form2 = new FormData();
+    form2.set('name', '降级兜底编译测试');
+    form2.set('code', 'RUBRIC_XL_DEGRADED');
+    form2.set('file', new File([excelBuffer], 'degraded_test.xlsx'));
+    const compileRes2 = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pmoToken}` },
+      body: form2,
+    });
+    expect(compileRes2.status).toBe(200);
+    const c2Json = (await compileRes2.json()) as ApiEnvelope<{ degraded: boolean; rubric: any }>;
+    expect(c2Json.data.degraded).toBe(true);
+    expect(c2Json.data.rubric.schemaJson.verdictRule.evaluationMode).toBe('HYBRID');
+
+    // Restore route & test mock model creation + connectivity probe
+    const modelsRes = await reqJson<any[]>(app, adminToken, 'GET', '/admin/models');
+    expect(modelsRes.status).toBe(200);
+    const seedModelId = modelsRes.json.data[0].id;
+    await reqJson(app, adminToken, 'PUT', '/admin/agent-routes/RUBRIC_COPILOT', {
+      primaryModelId: seedModelId,
+      fallbackModelId: null,
+    });
+
+    const newModel = await reqJson<any>(app, adminToken, 'POST', '/admin/models', {
+      displayName: 'Mock Test Endpoint',
+      capabilityType: 'CHAT',
+      baseUrl: 'mock://copilot-test',
+      apiKey: 'sk-test-secret-12345',
+      modelName: 'foliover-mock-v2',
+    });
+    expect(newModel.status).toBe(200);
+    expect(newModel.json.data.apiKeyMask).not.toContain('secret-12345');
+
+    const probeRes = await reqJson<{ status: string }>(
+      app,
+      adminToken,
+      'POST',
+      `/admin/models/${newModel.json.data.id}/test`,
+      {},
+    );
+    expect(probeRes.status).toBe(200);
+    expect(probeRes.json.data.status).toBe('OK');
+  });
+
+  test('3. Ordered Stages, Skeleton Activities, Branching Executions, Return/Replace, Complete, Revoke, Export & Blindness', async () => {
+    const { token: adminToken } = await loginAs(app, 'admin', 'Foliover@2026');
+    const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
+    const { token: expFinToken, user: expFin } = await loginAs(app, 'zhang_arch', 'Foliover@2026');
+    const { token: expEngToken, user: expEng } = await loginAs(app, 'li_sec', 'Foliover@2026');
+    const { token: expGovToken, user: expGov } = await loginAs(app, 'wang_qa', 'Foliover@2026');
+    const { user: expMfg } = await loginAs(app, 'zhao_mfg', 'Foliover@2026');
+
+    // List ordered stages and perform safe update (append 1 optional stage)
+    const stagesRes = await reqJson<{ revision: number; stages: any[] }>(app, pmoToken, 'GET', '/stages');
+    expect(stagesRes.status).toBe(200);
+    const updatedStagesRes = await reqJson<{ revision: number; stages: any[] }>(app, pmoToken, 'PUT', '/stages', {
+      stages: [
+        ...stagesRes.json.data.stages.map((s) => ({
+          stageCode: s.stageCode,
+          name: s.name,
+          sortOrder: s.sortOrder,
+          isActive: s.isActive,
+        })),
+        { stageCode: 'POST_AUDIT', name: '后评价', sortOrder: 6, isActive: true },
+      ],
+    });
+    expect(updatedStagesRes.status).toBe(200);
+    expect(updatedStagesRes.json.data.stages.length).toBe(6);
+
+    // Create a manufacturing project (industry IND_MFG)
+    const projRes = await reqJson<any>(app, pmoToken, 'POST', '/projects', {
+      projectCode: 'PRJ-V5-INT-01',
+      name: '全链路分支评审验证项目',
+      deptCode: 'DEPT_RD',
+      industryCode: 'IND_MFG',
+      visibilityScope: 'PUBLIC_INTERNAL',
+    });
+    expect(projRes.status).toBe(200);
+    const projectId = projRes.json.data.id;
+
+    // Published hybrid rubric ID from seed
+    const rubricsRes = await reqJson<{ items: any[] }>(app, pmoToken, 'GET', '/rubrics?status=PUBLISHED');
+    const hybridRubric = rubricsRes.json.data.items.find((r) => r.code === 'RUBRIC_DESIGN_HYBRID');
+    expect(hybridRubric).toBeTruthy();
+
+    // Create Activity A in INITIATION with offline materials (isOnline: false)
+    const actARes = await reqJson<any>(app, pmoToken, 'POST', `/projects/${projectId}/activities`, {
+      title: 'A 阶段架构设计评审',
+      stageCode: 'INITIATION',
+      rubricId: hybridRubric.id,
+      materials: [
+        {
+          id: 'mat_offline_1',
+          title: '纸质版技术方案合订本',
+          description: '线下面对面发给评审专家，见档案柜 #402',
+          isOnline: false,
+        },
+      ],
+    });
+    expect(actARes.status).toBe(200);
+    const actAId = actARes.json.data.id;
+
+    // Create Activity B depending on Activity A (soft dependency)
+    const actBRes = await reqJson<any>(app, pmoToken, 'POST', `/projects/${projectId}/activities`, {
+      title: 'B 阶段研发准出评审',
+      stageCode: 'DEVELOPMENT',
+      rubricId: hybridRubric.id,
+      dependsOnActivityId: actAId,
+    });
+    expect(actBRes.status).toBe(200);
+    const actBId = actBRes.json.data.id;
+
+    // Attempting to start execution on Activity B before A passes fails with 409 DEPENDENCY_NOT_SATISFIED
+    const blockedStartB = await reqJson(app, pmoToken, 'POST', `/activities/${actBId}/executions`, {
+      expertUserIds: [expFin.id],
+      startImmediately: true,
+    });
+    expect(blockedStartB.status).toBe(409);
+    expect(blockedStartB.json.code).toBe('DEPENDENCY_NOT_SATISFIED');
+
+    // Preparing Execution #1 on Activity A -> assign zhao_mfg (IND_MFG) fails avoidance 422!
+    const exec1Prep = await reqJson<{ execution: any }>(app, pmoToken, 'POST', `/activities/${actAId}/executions`, {
+      startImmediately: false,
+    });
+    expect(exec1Prep.status).toBe(200);
+    const exec1Id = exec1Prep.json.data.execution.id;
+    expect(exec1Prep.json.data.execution.lifecycleStatus).toBe('PREPARING');
+
+    const avoidanceErr = await reqJson(app, pmoToken, 'PATCH', `/executions/${exec1Id}`, {
+      expertUserIds: [expMfg.id, expFin.id],
+    });
+    expect(avoidanceErr.status).toBe(422);
+    expect(avoidanceErr.json.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
+
+    // Assign non-conflicting experts (expFin, expEng) and start Execution #1
+    const prepOk = await reqJson(app, pmoToken, 'PATCH', `/executions/${exec1Id}`, {
+      expertUserIds: [expFin.id, expEng.id],
+    });
+    expect(prepOk.status).toBe(200);
+
+    const start1 = await reqJson<any>(app, pmoToken, 'POST', `/executions/${exec1Id}/start`, {});
+    expect(start1.status).toBe(200);
+    expect(start1.json.data.lifecycleStatus).toBe('SCORING');
+
+    // Blindness check during SCORING: PMO gets 403 SCORING_IN_PROGRESS on /result; /progress has NO scores
+    const pmoBlockedRes = await reqJson(app, pmoToken, 'GET', `/executions/${exec1Id}/result`);
+    expect(pmoBlockedRes.status).toBe(403);
+    expect(pmoBlockedRes.json.code).toBe('SCORING_IN_PROGRESS');
+
+    const progressRes = await reqJson<{ experts: any[] }>(app, pmoToken, 'GET', `/executions/${exec1Id}/progress`);
+    expect(progressRes.status).toBe(200);
+    expect(JSON.stringify(progressRes.json.data)).not.toContain('computedTotalScore');
+
+    // expFin submits a VETO-failing review (sec_veto_01 = false), while overall numerical score is high (92)
+    const expFinSubmit = await reqJson<any>(app, expFinToken, 'POST', `/executions/${exec1Id}/submissions/me/submit`, {
+      overallComment: '存在高危未授权接口，触发一票否决。',
+      responses: {
+        items: [
+          { itemId: 'arch_01', scoreValue: 28, comment: '' },
+          { itemId: 'data_01', scoreValue: 28, comment: '' },
+          { itemId: 'sec_veto_01', passedValue: false, comment: '接口 /debug/dump 未鉴权' },
+          { itemId: 'perf_p99_01', metricValue: 120, comment: '' },
+          { itemId: 'del_score_01', scoreValue: 36, comment: '' },
+          { itemId: 'design_risk_text', comment: '必须立即移除未鉴权调试接口。' },
+        ],
+      },
+    });
+    expect(expFinSubmit.status).toBe(200);
+
+    // Replace unsubmitted expEng with expGov
+    const replaceRes = await reqJson(app, pmoToken, 'POST', `/executions/${exec1Id}/experts/${expEng.id}/replace`, {
+      newUserId: expGov.id,
+      reason: '李雪梅临时出差，替换为王海涛专家',
+    });
+    expect(replaceRes.status).toBe(200);
+
+    // expGov saves draft and submits
+    const expGovDraft = await reqJson(app, expGovToken, 'PUT', `/executions/${exec1Id}/submissions/me/draft`, {
+      overallComment: '草稿阶段',
+      responses: {
+        items: [{ itemId: 'arch_01', scoreValue: 27, comment: '' }],
+      },
+    });
+    expect(expGovDraft.status).toBe(200);
+
+    const expGovSubmit = await reqJson<any>(app, expGovToken, 'POST', `/executions/${exec1Id}/submissions/me/submit`, {
+      overallComment: '架构规范良好。',
+      responses: {
+        items: [
+          { itemId: 'arch_01', scoreValue: 27, comment: '' },
+          { itemId: 'data_01', scoreValue: 27, comment: '' },
+          { itemId: 'sec_veto_01', passedValue: true, comment: '' },
+          { itemId: 'perf_p99_01', metricValue: 140, comment: '' },
+          { itemId: 'del_score_01', scoreValue: 36, comment: '' },
+          { itemId: 'design_risk_text', comment: '监控面板待完善。' },
+        ],
+      },
+    });
+    expect(expGovSubmit.status).toBe(200);
+
+    // PMO returns expGov's submission for minor revision, then expGov re-submits
+    const retRes = await reqJson(
+      app,
+      pmoToken,
+      'POST',
+      `/executions/${exec1Id}/submissions/${expGovSubmit.json.data.id}/return`,
+      { reason: '请补充风险整改建议细节' },
+    );
+    expect(retRes.status).toBe(200);
+    const reSubmitGov = await reqJson(app, expGovToken, 'POST', `/executions/${exec1Id}/submissions/me/submit`, {
+      overallComment: '已补充整改时限要求。',
+      responses: {
+        items: [
+          { itemId: 'arch_01', scoreValue: 27, comment: '' },
+          { itemId: 'data_01', scoreValue: 27, comment: '' },
+          { itemId: 'sec_veto_01', passedValue: true, comment: '' },
+          { itemId: 'perf_p99_01', metricValue: 140, comment: '' },
+          { itemId: 'del_score_01', scoreValue: 36, comment: '' },
+          { itemId: 'design_risk_text', comment: '需在上线前 7 天补全监控面板。' },
+        ],
+      },
+    });
+    expect(reSubmitGov.status).toBe(200);
+
+    // Complete Execution #1 -> HYBRID fails due to veto -> FAILED_RETRYABLE
+    const comp1 = await reqJson<{ execution: any; verdict: any; activityStatus: string }>(
+      app,
+      pmoToken,
+      'POST',
+      `/executions/${exec1Id}/complete`,
+      {},
+    );
+    expect(comp1.status).toBe(200);
+    expect(comp1.json.data.verdict.passed).toBe(false);
+    expect(comp1.json.data.verdict.gatePassed).toBe(false);
+    expect(comp1.json.data.execution.outcome).toBe('FAILED_RETRYABLE');
+    expect(comp1.json.data.activityStatus).toBe('FAILED_RETRYABLE');
+
+    // Create & start Execution #2 (branch child with depth 2, scoreCap = 90), then abort/revoke in SCORING!
+    const exec2Res = await reqJson<{ execution: any }>(app, pmoToken, 'POST', `/activities/${actAId}/executions`, {
+      expertUserIds: [expFin.id, expGov.id],
+      startImmediately: true,
+    });
+    expect(exec2Res.status).toBe(200);
+    const exec2Id = exec2Res.json.data.execution.id;
+    expect(exec2Res.json.data.execution.parentExecutionId).toBe(exec1Id);
+    expect(exec2Res.json.data.execution.depth).toBe(2);
+    expect(exec2Res.json.data.execution.scoreCap).toBe(90);
+
+    // Revoking non-leaf exec1 while exec2 is active must return 409 NOT_LEAF_EXECUTION
+    const revokeNonLeaf = await reqJson(app, pmoToken, 'POST', `/executions/${exec1Id}/revoke`, {
+      reason: '尝试撤回非末端节点',
+    });
+    expect(revokeNonLeaf.status).toBe(409);
+    expect(revokeNonLeaf.json.code).toBe('NOT_LEAF_EXECUTION');
+
+    // Abort & revoke leaf exec2 while in SCORING -> Activity returns to FAILED_RETRYABLE & depth resets on next child
+    const abort2 = await reqJson<{ mode: string; projectedActivityState: any }>(
+      app,
+      pmoToken,
+      'POST',
+      `/executions/${exec2Id}/revoke`,
+      { reason: '评审材料版本有误，作废重来' },
+    );
+    expect(abort2.status).toBe(200);
+    expect(abort2.json.data.mode).toBe('ABORT_AND_REVOKE');
+    expect(abort2.json.data.projectedActivityState.status).toBe('FAILED_RETRYABLE');
+
+    // Create Execution #3 off active main-chain tail exec1 -> depth=2, sequenceNo=3, scoreCap=90!
+    const exec3Res = await reqJson<{ execution: any }>(app, pmoToken, 'POST', `/activities/${actAId}/executions`, {
+      expertUserIds: [expFin.id, expGov.id],
+      startImmediately: true,
+    });
+    expect(exec3Res.status).toBe(200);
+    const exec3Id = exec3Res.json.data.execution.id;
+    expect(exec3Res.json.data.execution.parentExecutionId).toBe(exec1Id);
+    expect(exec3Res.json.data.execution.depth).toBe(2);
+    expect(exec3Res.json.data.execution.sequenceNo).toBe(3);
+
+    // Both experts submit passing responses (raw ~95 -> capped at 90!)
+    for (const tk of [expFinToken, expGovToken]) {
+      const subRes = await reqJson(app, tk, 'POST', `/executions/${exec3Id}/submissions/me/submit`, {
+        overallComment: '问题已整改完成，同意通过。',
+        responses: {
+          items: [
+            { itemId: 'arch_01', scoreValue: 29, comment: '' },
+            { itemId: 'data_01', scoreValue: 28, comment: '' },
+            { itemId: 'sec_veto_01', passedValue: true, comment: '' },
+            { itemId: 'perf_p99_01', metricValue: 110, comment: '' },
+            { itemId: 'del_score_01', scoreValue: 38, comment: '' },
+            { itemId: 'design_risk_text', comment: '持续跟踪压测告警即可。' },
+          ],
+        },
+      });
+      expect(subRes.status).toBe(200);
+    }
+
+    const comp3 = await reqJson<{ execution: any; verdict: any; activityStatus: string }>(
+      app,
+      pmoToken,
+      'POST',
+      `/executions/${exec3Id}/complete`,
+      {},
+    );
+    expect(comp3.status).toBe(200);
+    expect(comp3.json.data.verdict.normalizedScore).toBe(95);
+    expect(comp3.json.data.verdict.finalScore).toBe(90);
+    expect(comp3.json.data.verdict.capped).toBe(true);
+    expect(comp3.json.data.execution.avgScore).toBe(95);
+    expect(comp3.json.data.execution.isCapped).toBe(true);
+    expect(comp3.json.data.execution.outcome).toBe('PASSED');
+    expect(comp3.json.data.activityStatus).toBe('PASSED');
+
+    // SYS_ADMIN must be blocked from viewing result & exporting xlsx, and audit logs must mask scores!
+    const adminResultForbidden = await reqJson(app, adminToken, 'GET', `/executions/${exec3Id}/result`);
+    expect(adminResultForbidden.status).toBe(403);
+    const adminExportForbidden = await reqJson(app, adminToken, 'GET', `/executions/${exec3Id}/export`);
+    expect(adminExportForbidden.status).toBe(403);
+
+    const auditRes = await reqJson<{ items: any[] }>(
+      app,
+      adminToken,
+      'GET',
+      `/admin/audit-logs?targetId=${exec3Id}`,
+    );
+    expect(auditRes.status).toBe(200);
+    const compAudit = auditRes.json.data.items.find((a) => a.action === 'EXECUTION_COMPLETED');
+    expect(compAudit).toBeTruthy();
+    expect(compAudit.diffSnapshot.finalScore).toBe('[MASKED_FOR_SYS_ADMIN]');
+
+    // PMO exports .xlsx workbook and verifies readable Excel content
+    const exportHttp = await app.request(`http://localhost:3000/api/v1/executions/${exec3Id}/export`, {
+      headers: { Authorization: `Bearer ${pmoToken}` },
+    });
+    expect(exportHttp.status).toBe(200);
+    expect(exportHttp.headers.get('content-type')).toContain('spreadsheetml');
+    const xlsxBytes = Buffer.from(await exportHttp.arrayBuffer());
+    const parsedWb = new ExcelJS.Workbook();
+    await parsedWb.xlsx.load(xlsxBytes);
+    expect(parsedWb.worksheets.length).toBeGreaterThanOrEqual(1);
+
+    // Dependency satisfied: now Activity B can start!
+    const startBRes = await reqJson(app, pmoToken, 'POST', `/activities/${actBId}/executions`, {
+      expertUserIds: [expFin.id],
+      startImmediately: true,
+    });
+    expect(startBRes.status).toBe(200);
+  });
+});

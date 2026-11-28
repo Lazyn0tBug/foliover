@@ -347,10 +347,20 @@ export interface AdminRepository {
   listUsers(filter: {
     keyword?: string;
     deptCode?: string;
+    industryCode?: string;
+    platformRole?: string;
+    isExpert?: boolean;
     status?: string;
     page: number;
     pageSize: number;
   }): Promise<{ items: UserRecord[]; total: number }>;
+  countUsersByRole?: () => Promise<Record<PlatformRole, number>>;
+  listExperts?: (filter: {
+    includeNonExperts?: boolean;
+    industryCode?: string;
+    keyword?: string;
+  }) => Promise<ExpertListItem[]>;
+  updateExpertStatus?: (userId: string, isExpert: boolean) => Promise<void>;
   findUserById(userId: string): Promise<UserRecord | undefined>;
   findUserIdByUsername(username: string): Promise<string | undefined>;
   createUser(input: {

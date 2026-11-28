@@ -1,5 +1,5 @@
--- foliover V1 PostgreSQL 16/17 Initial Migration (DOC-04-DB, 26 V1 tables)
--- Note: V3 tables (capability_asset, entity_link) are intentionally deferred per DOC-04 §3.5.
+-- foliover v5.3 PostgreSQL 17 Initial Migration (DOC-04-DB, 19 tables)
+-- Note: Future capability/ontology tables (capability_asset, entity_link) remain deferred.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -69,8 +69,9 @@ CREATE TABLE IF NOT EXISTS sys_notification (
     recipient_id            UUID NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
     category                VARCHAR(32) NOT NULL
                             CHECK (category IN (
-                              'TODO_START_ROUND', 'TODO_SCORE', 'SUBMISSION_RETURNED', 'EXPERT_REPLACED',
-                              'TODO_COMPLETE', 'ROUND_COMPLETED', 'ROUND_VOIDED', 'NODE_COMPLETED',
+                              'TODO_START_EXECUTION', 'TODO_SCORE', 'SUBMISSION_RETURNED', 'EXPERT_REPLACED',
+                              'TODO_COMPLETE', 'EXECUTION_COMPLETED', 'EXECUTION_REVOKED',
+                              'TODO_START_ROUND', 'ROUND_COMPLETED', 'ROUND_VOIDED', 'NODE_COMPLETED',
                               'PROJECT_SUSPENDED', 'PROJECT_RESUMED', 'SYSTEM'
                             )),
     title                   VARCHAR(255) NOT NULL,
@@ -150,31 +151,8 @@ CREATE TABLE IF NOT EXISTS ai_agent_route (
 );
 
 -- ============================================================
--- Domain B: 流程模块 + 评审模块 (15 tables)
+-- Domain B: 极简业务骨架 (4 tables)
 -- ============================================================
-
-CREATE TABLE IF NOT EXISTS skill_package (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    package_code            VARCHAR(64) NOT NULL,
-    package_type            VARCHAR(32) NOT NULL
-                            CHECK (package_type IN ('SCORING_RUBRIC', 'AUDIT_POLICY')),
-    name                    VARCHAR(128) NOT NULL,
-    version                 VARCHAR(32) NOT NULL,
-    status                  VARCHAR(16) NOT NULL DEFAULT 'DRAFT'
-                            CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')),
-    revision                INT NOT NULL DEFAULT 1,
-    schema_json             JSONB NOT NULL,
-    sop_markdown            TEXT NOT NULL DEFAULT '',
-    change_summary          TEXT,
-    created_by              UUID NOT NULL REFERENCES sys_user(id),
-    published_by            UUID REFERENCES sys_user(id),
-    published_at            TIMESTAMPTZ,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (package_code, version)
-);
-
-CREATE INDEX IF NOT EXISTS idx_skill_active ON skill_package (package_type, package_code, status);
 
 CREATE TABLE IF NOT EXISTS stage_definition (
     stage_code              VARCHAR(32) PRIMARY KEY,
@@ -188,13 +166,6 @@ CREATE TABLE IF NOT EXISTS stage_definition (
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_stage_def_order ON stage_definition (sort_order) WHERE is_active;
 
-CREATE TABLE IF NOT EXISTS stage_review_binding (
-    stage_code              VARCHAR(32) NOT NULL REFERENCES stage_definition(stage_code),
-    package_code            VARCHAR(64) NOT NULL,
-    sort_order              SMALLINT NOT NULL DEFAULT 1,
-    PRIMARY KEY (stage_code, package_code)
-);
-
 CREATE TABLE IF NOT EXISTS project (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_code            VARCHAR(64) NOT NULL UNIQUE,
@@ -203,12 +174,11 @@ CREATE TABLE IF NOT EXISTS project (
     dept_code               VARCHAR(64) NOT NULL,
     industry_code           VARCHAR(64) NOT NULL,
     owner_id                UUID NOT NULL REFERENCES sys_user(id),
-    current_node_id         UUID,
-    status                  VARCHAR(16) NOT NULL DEFAULT 'IN_PROGRESS'
-                            CHECK (status IN ('IN_PROGRESS', 'COMPLETED', 'SUSPENDED')),
+    current_stage_code      VARCHAR(32) REFERENCES stage_definition(stage_code),
+    status                  VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+                            CHECK (status IN ('ACTIVE', 'COMPLETED', 'ARCHIVED')),
     visibility_scope        VARCHAR(24) NOT NULL DEFAULT 'PUBLIC_INTERNAL'
                             CHECK (visibility_scope IN ('PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED')),
-    meta_json               JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -217,7 +187,7 @@ CREATE INDEX IF NOT EXISTS idx_project_dept_status ON project (dept_code, status
 
 CREATE TABLE IF NOT EXISTS project_member (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id              UUID NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
+    project_id              UUID NOT NULL REFERENCES project(id) ON DELETE CASCADE,
     user_id                 UUID NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
     project_role            VARCHAR(32) NOT NULL DEFAULT 'MEMBER'
                             CHECK (project_role IN ('OWNER', 'MEMBER')),
@@ -227,215 +197,162 @@ CREATE TABLE IF NOT EXISTS project_member (
 
 CREATE INDEX IF NOT EXISTS idx_project_member_user ON project_member (user_id);
 
-CREATE TABLE IF NOT EXISTS project_node (
+CREATE TABLE IF NOT EXISTS activity (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id              UUID NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
+    activity_type           VARCHAR(24) NOT NULL DEFAULT 'REVIEW'
+                            CHECK (activity_type IN ('REVIEW', 'MONTHLY_AUDIT', 'CHECKPOINT')),
     stage_code              VARCHAR(32) NOT NULL REFERENCES stage_definition(stage_code),
     stage_name              VARCHAR(64) NOT NULL,
-    stage_order             SMALLINT NOT NULL CHECK (stage_order >= 1),
-    node_status             VARCHAR(16) NOT NULL DEFAULT 'NOT_STARTED'
-                            CHECK (node_status IN ('NOT_STARTED', 'IN_PROGRESS', 'IN_REVIEW', 'COMPLETED')),
-    submitted_by            UUID REFERENCES sys_user(id),
-    submitted_at            TIMESTAMPTZ,
-    completed_at            TIMESTAMPTZ,
+    stage_order             SMALLINT NOT NULL,
+    title                   VARCHAR(255) NOT NULL,
+    description             TEXT,
+    sort_order              INT NOT NULL DEFAULT 1,
+    depends_on_activity_id  UUID REFERENCES activity(id),
+    materials_json          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status                  VARCHAR(24) NOT NULL DEFAULT 'PENDING'
+                            CHECK (status IN ('PENDING', 'IN_PROGRESS', 'PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL', 'CLOSED')),
+    current_execution_id    UUID,
+    created_by              UUID NOT NULL REFERENCES sys_user(id),
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (project_id, stage_code),
-    UNIQUE (project_id, stage_order)
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_project_current_node') THEN
-    ALTER TABLE project
-      ADD CONSTRAINT fk_project_current_node
-      FOREIGN KEY (current_node_id) REFERENCES project_node(id);
-  END IF;
-END $$;
+CREATE INDEX IF NOT EXISTS idx_activity_project_stage ON activity (project_id, stage_order, sort_order);
 
-CREATE TABLE IF NOT EXISTS review_task (
+-- ============================================================
+-- Domain C: 评分体系、分支链表执行与 AI 编译追踪 (7 tables)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS rubric (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id              UUID NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
-    node_id                 UUID NOT NULL REFERENCES project_node(id) ON DELETE RESTRICT,
-    package_code            VARCHAR(64) NOT NULL,
-    display_name            VARCHAR(128) NOT NULL,
-    sort_order              SMALLINT NOT NULL DEFAULT 1,
-    rubric_package_id       UUID REFERENCES skill_package(id),
-    status                  VARCHAR(16) NOT NULL DEFAULT 'NOT_STARTED'
-                            CHECK (status IN ('NOT_STARTED', 'WAITING', 'IN_REVIEW', 'FAILED', 'PASSED', 'TERMINATED')),
-    current_round_id        UUID,
+    code                    VARCHAR(64) NOT NULL,
+    name                    VARCHAR(128) NOT NULL,
+    version                 VARCHAR(32) NOT NULL DEFAULT '1.0',
+    status                  VARCHAR(16) NOT NULL DEFAULT 'DRAFT'
+                            CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')),
+    source_type             VARCHAR(24) NOT NULL DEFAULT 'MANUAL'
+                            CHECK (source_type IN ('MANUAL', 'EXCEL_AI_COMPILED', 'CLONE')),
+    source_meta_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    revision                INT NOT NULL DEFAULT 1,
+    schema_json             JSONB NOT NULL,
+    sop_markdown            TEXT NOT NULL DEFAULT '',
+    created_by              UUID NOT NULL REFERENCES sys_user(id),
+    published_by            UUID REFERENCES sys_user(id),
+    published_at            TIMESTAMPTZ,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (node_id, package_code)
+    UNIQUE (code, version)
 );
 
-CREATE INDEX IF NOT EXISTS idx_review_task_project ON review_task (project_id, status);
+CREATE INDEX IF NOT EXISTS idx_rubric_status ON rubric (status, updated_at DESC);
 
-CREATE TABLE IF NOT EXISTS review_round (
+CREATE TABLE IF NOT EXISTS review_activity_spec (
+    activity_id             UUID PRIMARY KEY REFERENCES activity(id) ON DELETE CASCADE,
+    rubric_id               UUID REFERENCES rubric(id),
+    allow_retry             BOOLEAN NOT NULL DEFAULT TRUE,
+    max_attempts            INT,
+    retry_score_caps_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS review_execution (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    task_id                 UUID NOT NULL REFERENCES review_task(id) ON DELETE RESTRICT,
-    round_no                INT NOT NULL CHECK (round_no >= 1),
-    rubric_package_id       UUID NOT NULL REFERENCES skill_package(id),
-    score_cap               NUMERIC(5, 2) NOT NULL CHECK (score_cap > 0 AND score_cap <= 100),
-    pass_score              NUMERIC(5, 2) NOT NULL CHECK (pass_score > 0 AND pass_score <= 100),
-    status                  VARCHAR(16) NOT NULL DEFAULT 'SCORING'
-                            CHECK (status IN ('SCORING', 'COMPLETED', 'VOIDED')),
+    activity_id             UUID NOT NULL REFERENCES activity(id) ON DELETE RESTRICT,
+    parent_execution_id     UUID REFERENCES review_execution(id),
+    depth                   INT NOT NULL CHECK (depth >= 1),
+    sequence_no             INT NOT NULL CHECK (sequence_no >= 1),
+    lifecycle_status        VARCHAR(16) NOT NULL DEFAULT 'PREPARING'
+                            CHECK (lifecycle_status IN ('PREPARING', 'SCORING', 'COMPLETED')),
+    outcome                 VARCHAR(24)
+                            CHECK (outcome IS NULL OR outcome IN ('PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL')),
+    is_revoked              BOOLEAN NOT NULL DEFAULT FALSE,
+    revoke_reason           TEXT,
+    revoked_by              UUID REFERENCES sys_user(id),
+    revoked_at              TIMESTAMPTZ,
+    rubric_id               UUID REFERENCES rubric(id),
+    rubric_snapshot_json    JSONB NOT NULL,
+    sop_snapshot            TEXT NOT NULL DEFAULT '',
+    materials_snapshot_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    score_cap               NUMERIC(6, 2),
     submitted_expert_count  INT,
-    avg_score               NUMERIC(5, 2),
-    final_score             NUMERIC(5, 2),
+    avg_score               NUMERIC(6, 2),
+    final_score             NUMERIC(6, 2),
     is_capped               BOOLEAN,
-    is_passed               BOOLEAN,
+    result_summary_json     JSONB,
     summary_comment         TEXT,
     completed_by            UUID REFERENCES sys_user(id),
     completed_at            TIMESTAMPTZ,
-    void_reason             TEXT,
-    voided_by               UUID REFERENCES sys_user(id),
-    voided_at               TIMESTAMPTZ,
     created_by              UUID NOT NULL REFERENCES sys_user(id),
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CHECK (status <> 'VOIDED' OR void_reason IS NOT NULL)
+    CHECK ((NOT is_revoked) OR (lifecycle_status = 'COMPLETED' AND revoke_reason IS NOT NULL)),
+    CHECK (lifecycle_status <> 'COMPLETED' OR outcome IS NOT NULL)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_round_no_active ON review_round (task_id, round_no) WHERE status <> 'VOIDED';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_round_one_scoring ON review_round (task_id) WHERE status = 'SCORING';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exec_active_root
+    ON review_execution (activity_id)
+    WHERE parent_execution_id IS NULL AND is_revoked = FALSE;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_review_task_current_round') THEN
-    ALTER TABLE review_task
-      ADD CONSTRAINT fk_review_task_current_round
-      FOREIGN KEY (current_round_id) REFERENCES review_round(id);
-  END IF;
-END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exec_active_child
+    ON review_execution (activity_id, parent_execution_id)
+    WHERE parent_execution_id IS NOT NULL AND is_revoked = FALSE;
 
-CREATE TABLE IF NOT EXISTS review_round_expert (
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exec_in_flight
+    ON review_execution (activity_id)
+    WHERE lifecycle_status IN ('PREPARING', 'SCORING');
+
+CREATE TABLE IF NOT EXISTS review_execution_expert (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    round_id                UUID NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
+    execution_id            UUID NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
     user_id                 UUID NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
-    assign_mode             VARCHAR(16) NOT NULL CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'REPLACEMENT')),
+    assign_mode             VARCHAR(16) NOT NULL
+                            CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'CARRY_OVER', 'REPLACEMENT')),
     status                  VARCHAR(16) NOT NULL DEFAULT 'ASSIGNED'
                             CHECK (status IN ('ASSIGNED', 'REPLACED')),
     replaced_by_user_id     UUID REFERENCES sys_user(id),
     replace_reason          TEXT,
     assigned_by             UUID NOT NULL REFERENCES sys_user(id),
     assigned_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (round_id, user_id)
+    UNIQUE (execution_id, user_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_round_expert_user ON review_round_expert (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_exec_expert_user ON review_execution_expert (user_id, status);
 
 CREATE TABLE IF NOT EXISTS review_submission (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    round_id                UUID NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
-    reviewer_type           VARCHAR(16) NOT NULL DEFAULT 'HUMAN'
-                            CHECK (reviewer_type IN ('HUMAN', 'AI_AGENT')),
-    reviewer_id             UUID REFERENCES sys_user(id),
-    agent_trace_id          UUID,
+    execution_id            UUID NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
+    expert_id               UUID NOT NULL REFERENCES sys_user(id),
     status                  VARCHAR(16) NOT NULL DEFAULT 'DRAFT'
                             CHECK (status IN ('DRAFT', 'SUBMITTED', 'DISCARDED')),
-    scores_json             JSONB NOT NULL DEFAULT '{"dimensions":[]}'::jsonb,
-    total_score             NUMERIC(5, 2),
+    responses_json          JSONB NOT NULL DEFAULT '{"items":[]}'::jsonb,
+    computed_total_score    NUMERIC(6, 2),
     overall_comment         TEXT NOT NULL DEFAULT '',
-    evidence_refs           JSONB NOT NULL DEFAULT '[]'::jsonb,
     return_count            INT NOT NULL DEFAULT 0,
     last_return_reason      TEXT,
     submitted_at            TIMESTAMPTZ,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CHECK (reviewer_type <> 'HUMAN' OR reviewer_id IS NOT NULL)
+    UNIQUE (execution_id, expert_id)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_active_submission
-    ON review_submission (round_id, reviewer_type, COALESCE(reviewer_id, '00000000-0000-0000-0000-000000000000'::uuid))
-    WHERE status <> 'DISCARDED';
-CREATE INDEX IF NOT EXISTS idx_submission_round_status ON review_submission (round_id, status);
+CREATE INDEX IF NOT EXISTS idx_exec_submission_status ON review_submission (execution_id, status);
 
-CREATE TABLE IF NOT EXISTS review_score_item (
-    id                      BIGSERIAL PRIMARY KEY,
-    submission_id           UUID NOT NULL REFERENCES review_submission(id) ON DELETE CASCADE,
-    round_id                UUID NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
-    project_id              UUID NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
-    rubric_package_id       UUID NOT NULL REFERENCES skill_package(id),
-    reviewer_type           VARCHAR(16) NOT NULL,
-    dimension_id            VARCHAR(64) NOT NULL,
-    item_id                 VARCHAR(64) NOT NULL,
-    category_tag            VARCHAR(64),
-    score                   NUMERIC(5, 2) NOT NULL,
-    max_score               NUMERIC(5, 2) NOT NULL,
-    item_comment            TEXT,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_score_item_analytics ON review_score_item (category_tag, project_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_score_item_round ON review_score_item (round_id, reviewer_type);
-
-CREATE TABLE IF NOT EXISTS artifact (
+CREATE TABLE IF NOT EXISTS review_submission_item (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id              UUID NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
-    file_name               VARCHAR(255) NOT NULL,
-    file_ext                VARCHAR(16) NOT NULL,
-    mime_type               VARCHAR(128) NOT NULL,
-    file_size_bytes         BIGINT NOT NULL,
-    file_hash               CHAR(64) NOT NULL,
-    storage_uri             TEXT NOT NULL,
-    preview_pdf_uri         TEXT,
-    parsed_markdown_uri     TEXT,
-    parse_status            VARCHAR(16) NOT NULL DEFAULT 'NOT_REQUIRED'
-                            CHECK (parse_status IN ('NOT_REQUIRED', 'PENDING', 'PARSED', 'FAILED')),
-    uploaded_by             UUID NOT NULL REFERENCES sys_user(id),
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    submission_id           UUID NOT NULL REFERENCES review_submission(id) ON DELETE CASCADE,
+    execution_id            UUID NOT NULL REFERENCES review_execution(id) ON DELETE CASCADE,
+    item_id                 VARCHAR(64) NOT NULL,
+    item_type               VARCHAR(16) NOT NULL CHECK (item_type IN ('SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT')),
+    category_tag            VARCHAR(64),
+    score_value             NUMERIC(6, 2),
+    bool_value              BOOLEAN,
+    metric_value            NUMERIC(12, 4),
+    comment                 TEXT NOT NULL DEFAULT '',
+    UNIQUE (submission_id, item_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_artifact_project ON artifact (project_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_artifact_hash ON artifact (file_hash);
-
-CREATE TABLE IF NOT EXISTS review_round_artifact (
-    round_id                UUID NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
-    artifact_id             UUID NOT NULL REFERENCES artifact(id) ON DELETE RESTRICT,
-    PRIMARY KEY (round_id, artifact_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_round_artifact_artifact ON review_round_artifact (artifact_id);
-
-CREATE TABLE IF NOT EXISTS async_job (
-    id                      BIGSERIAL PRIMARY KEY,
-    job_type                VARCHAR(64) NOT NULL,
-    payload_json            JSONB NOT NULL,
-    status                  VARCHAR(16) NOT NULL DEFAULT 'PENDING'
-                            CHECK (status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED')),
-    attempts                INT NOT NULL DEFAULT 0,
-    max_attempts            INT NOT NULL DEFAULT 3,
-    run_after               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    locked_at               TIMESTAMPTZ,
-    locked_by               VARCHAR(64),
-    heartbeat_at            TIMESTAMPTZ,
-    result_json             JSONB,
-    last_error              TEXT,
-    created_by              UUID REFERENCES sys_user(id) ON DELETE SET NULL,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_async_job_dequeue ON async_job (status, run_after, id) WHERE status = 'PENDING';
-
-CREATE TABLE IF NOT EXISTS domain_event_outbox (
-    id                      BIGSERIAL PRIMARY KEY,
-    event_type              VARCHAR(64) NOT NULL,
-    aggregate_type          VARCHAR(64) NOT NULL,
-    aggregate_id            UUID NOT NULL,
-    payload_json            JSONB NOT NULL,
-    processed_at            TIMESTAMPTZ,
-    attempts                INT NOT NULL DEFAULT 0,
-    last_error              TEXT,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_outbox_unprocessed ON domain_event_outbox (id) WHERE processed_at IS NULL;
-
--- ============================================================
--- Domain C: Agent Harness 工程底座 (3 tables)
--- ============================================================
+CREATE INDEX IF NOT EXISTS idx_exec_sub_item_exec ON review_submission_item (execution_id, item_type);
 
 CREATE TABLE IF NOT EXISTS agent_run_trace (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -445,7 +362,7 @@ CREATE TABLE IF NOT EXISTS agent_run_trace (
     triggered_by            UUID REFERENCES sys_user(id),
     model_config_id         UUID REFERENCES ai_model_config(id) ON DELETE SET NULL,
     model_name              VARCHAR(128) NOT NULL,
-    skill_package_id        UUID REFERENCES skill_package(id),
+    skill_package_id        UUID,
     ontology_version        VARCHAR(32),
     status                  VARCHAR(24) NOT NULL
                             CHECK (status IN ('RUNNING', 'SUCCEEDED', 'DEGRADED', 'FAILED')),
@@ -460,30 +377,3 @@ CREATE TABLE IF NOT EXISTS agent_run_trace (
 );
 
 CREATE INDEX IF NOT EXISTS idx_agent_trace_lookup ON agent_run_trace (agent_type, business_ref_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS agent_eval_case (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    agent_type              VARCHAR(64) NOT NULL,
-    case_name               VARCHAR(255) NOT NULL,
-    source_trace_id         UUID REFERENCES agent_run_trace(id) ON DELETE SET NULL,
-    input_payload           JSONB NOT NULL,
-    expected_output         JSONB NOT NULL,
-    eval_criteria_json      JSONB NOT NULL DEFAULT '{}'::jsonb,
-    is_active               BOOLEAN NOT NULL DEFAULT TRUE,
-    created_by              UUID NOT NULL REFERENCES sys_user(id),
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS agent_eval_run (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    agent_type              VARCHAR(64) NOT NULL,
-    target_model_config_id  UUID REFERENCES ai_model_config(id) ON DELETE SET NULL,
-    target_model_name       VARCHAR(128) NOT NULL,
-    target_skill_id         UUID REFERENCES skill_package(id),
-    total_cases             INT NOT NULL,
-    passed_cases            INT NOT NULL,
-    metrics_json            JSONB NOT NULL,
-    case_results_json       JSONB NOT NULL DEFAULT '[]'::jsonb,
-    triggered_by            UUID NOT NULL REFERENCES sys_user(id),
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);

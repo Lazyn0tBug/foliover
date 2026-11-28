@@ -1,11 +1,11 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { CapabilityType } from '../../domain/src/common/types.ts';
-import type { RepositoryContext } from '../../domain/src/ports/repositories.ts';
+import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
 import { decryptSecret } from '../../infrastructure/src/security.ts';
 import type { CoreMessage, ResolvedModelEndpoint } from './contracts.ts';
 
 export async function resolveAgentEndpoints(
-  repos: RepositoryContext,
+  repos: Pick<V5RepositoryContext, 'admin'>,
   agentType: string,
   requiredCapability: CapabilityType,
 ): Promise<{ primary?: ResolvedModelEndpoint; fallback?: ResolvedModelEndpoint }> {
@@ -41,6 +41,23 @@ export async function resolveAgentEndpoints(
   }
 
   return { primary, fallback };
+}
+
+export async function hasActiveAgentEndpoint(
+  repos: Pick<V5RepositoryContext, 'admin'>,
+  agentType: string,
+  requiredCapability: CapabilityType,
+): Promise<boolean> {
+  const route = await repos.admin.findAgentRoute(agentType);
+  if (!route) return false;
+  for (const id of [route.primaryModelId, route.fallbackModelId]) {
+    if (!id) continue;
+    const row = await repos.admin.findModelById(id);
+    if (row && row.isActive && row.capabilityType === requiredCapability) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function testModelEndpointConnectivity(params: {

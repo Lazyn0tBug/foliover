@@ -3,9 +3,9 @@ import { runPgMigrations } from '../../../db/src/pg/migrate.ts';
 import { seedPgDatabase } from '../../../db/src/pg/seed.ts';
 import { openDatabase, runMigrations } from '../../../db/src/schema.ts';
 import { seedDatabase } from '../../../db/src/seed.ts';
-import type { RepositoryContext } from '../../../domain/src/ports/repositories.ts';
-import { createPgRepositoryContext } from './pg/pg-repositories.ts';
-import { createSqliteRepositoryContext } from './sqlite/sqlite-repositories.ts';
+import type { V5RepositoryContext } from '../../../domain/src/ports/v5-repositories.ts';
+import { createPgV5RepositoryContext } from './pg/pg-repositories.ts';
+import { createSqliteV5RepositoryContext } from './sqlite/sqlite-repositories.ts';
 
 export type DbDriver = 'sqlite' | 'postgres';
 
@@ -13,14 +13,14 @@ export async function createRepositoryContext(opts?: {
   driver?: string;
   dbPath?: string;
   databaseUrl?: string;
-}): Promise<RepositoryContext> {
+}): Promise<V5RepositoryContext> {
   const driverRaw = (opts?.driver ?? process.env.DB_DRIVER ?? 'sqlite').trim().toLowerCase();
 
   if (driverRaw === 'sqlite') {
     const db = openDatabase(opts?.dbPath);
     runMigrations(db);
     await seedDatabase(db);
-    return createSqliteRepositoryContext(db);
+    return createSqliteV5RepositoryContext(db);
   }
 
   if (driverRaw === 'postgres') {
@@ -34,7 +34,7 @@ export async function createRepositoryContext(opts?: {
       await runPgMigrations(sql);
       await seedPgDatabase(sql);
     }
-    return createPgRepositoryContext(sql, databaseUrl);
+    return createPgV5RepositoryContext(sql, databaseUrl);
   }
 
   throw new Error(`不支持的 DB_DRIVER="${driverRaw}"，允许值为 sqlite 或 postgres`);

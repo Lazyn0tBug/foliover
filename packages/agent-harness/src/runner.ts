@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import type { RepositoryContext } from '../../domain/src/ports/repositories.ts';
+import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
 import type {
   AgentTaskSpec,
   CoreMessage,
@@ -31,7 +31,7 @@ export interface HarnessRunResult<TOutput> {
 }
 
 export async function executeHarnessTask<TInput, TOutput>(params: {
-  repos: RepositoryContext;
+  repos: Pick<V5RepositoryContext, 'admin' | 'traces'>;
   spec: AgentTaskSpec<TInput, TOutput>;
   input: TInput;
   ctx: HarnessContext;

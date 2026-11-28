@@ -2,26 +2,23 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
+import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { maybeEnqueueDailyMaintenance, runWorkerTick } from '../../worker/src/worker.ts';
 import { createApiApp } from '../src/app.ts';
 
-describe('Phase 3 Hono gateway & standalone Worker cron', () => {
+describe('v5.3 Hono gateway & standalone Worker cron', () => {
   let tmpDir: string;
-  let prevStorage: string | undefined;
   let prevBackup: string | undefined;
   let prevCronHour: string | undefined;
-  let repos: RepositoryContext;
+  let repos: V5RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-hono-test-'));
-    prevStorage = process.env.STORAGE_ROOT;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-hono-v5-test-'));
     prevBackup = process.env.BACKUP_DIR;
     prevCronHour = process.env.MAINTENANCE_CRON_HOUR;
 
-    process.env.STORAGE_ROOT = path.join(tmpDir, 'artifacts');
     process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
     process.env.MAINTENANCE_CRON_HOUR = '2';
 
@@ -32,8 +29,6 @@ describe('Phase 3 Hono gateway & standalone Worker cron', () => {
 
   afterAll(async () => {
     await repos.maintenance.close();
-    if (prevStorage === undefined) delete process.env.STORAGE_ROOT;
-    else process.env.STORAGE_ROOT = prevStorage;
     if (prevBackup === undefined) delete process.env.BACKUP_DIR;
     else process.env.BACKUP_DIR = prevBackup;
     if (prevCronHour === undefined) delete process.env.MAINTENANCE_CRON_HOUR;
@@ -79,7 +74,7 @@ describe('Phase 3 Hono gateway & standalone Worker cron', () => {
     const token = loginJson.data.sessionToken;
     expect(token.length).toBeGreaterThan(20);
 
-    // Cookie header works on /admin/health
+    // Cookie header works on /admin/health for SYS_ADMIN
     const cookieValue = setCookieHeader.split(';')[0];
     const adminHealth = await app.request('http://localhost:3000/api/v1/admin/health', {
       headers: { Cookie: cookieValue },
@@ -106,7 +101,7 @@ describe('Phase 3 Hono gateway & standalone Worker cron', () => {
     expect(afterLogout.status).toBe(401);
   });
 
-  test('Hono multipart artifact upload/download and copilot SSE chat stream properly', async () => {
+  test('Hono hybrid rubric draft creation and copilot SSE chat stream properly', async () => {
     const loginRes = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -116,78 +111,49 @@ describe('Phase 3 Hono gateway & standalone Worker cron', () => {
     const { data: authData } = (await loginRes.json()) as { data: { sessionToken: string } };
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
-    // Fetch a project & a draft or cloned skill
-    const projRes = await app.request('http://localhost:3000/api/v1/projects', { headers: authHeader });
-    const projJson = (await projRes.json()) as { data: { items: Array<{ id: string }> } };
-    const projectId = projJson.data.items[0].id;
-
-    // Upload a valid PDF file with Chinese filename
-    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'ascii');
-    const form = new FormData();
-    form.set('projectId', projectId);
-    form.set('file', new File([pdfBytes], '技术方案说明书_V1.pdf', { type: 'application/pdf' }));
-
-    const uploadRes = await app.request('http://localhost:3000/api/v1/artifacts/upload', {
-      method: 'POST',
-      headers: authHeader,
-      body: form,
-    });
-    expect(uploadRes.status).toBe(200);
-    const upJson = (await uploadRes.json()) as { data: { artifactId: string; fileName: string } };
-    expect(upJson.data.fileName).toBe('技术方案说明书_V1.pdf');
-
-    const dlRes = await app.request(`http://localhost:3000/api/v1/artifacts/${upJson.data.artifactId}/download`, {
-      headers: authHeader,
-    });
-    expect(dlRes.status).toBe(200);
-    const dlBuf = Buffer.from(await dlRes.arrayBuffer());
-    expect(dlBuf.equals(pdfBytes)).toBe(true);
-
-    // Create a draft skill and verify SSE copilot stream
-    const createSkillRes = await app.request('http://localhost:3000/api/v1/skills', {
+    // Create a draft hybrid rubric and verify SSE copilot stream
+    const createRubricRes = await app.request('http://localhost:3000/api/v1/rubrics', {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        packageCode: 'HONO_SSE_TEST',
-        name: 'SSE 测试模板',
-        version: 'v1.0',
+        code: 'HONO_SSE_RUBRIC',
+        name: 'SSE 混合评分体系测试',
+        version: '1.0',
       }),
     });
-    expect(createSkillRes.status).toBe(200);
-    const skillJson = (await createSkillRes.json()) as { data: { id: string } };
+    expect(createRubricRes.status).toBe(200);
+    const rubricJson = (await createRubricRes.json()) as { data: { id: string } };
 
-    const sseRes = await app.request(`http://localhost:3000/api/v1/skills/${skillJson.data.id}/copilot/chat`, {
+    const sseRes = await app.request(`http://localhost:3000/api/v1/rubrics/${rubricJson.data.id}/copilot/chat`, {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: '把合格线调整为 80 分' }),
+      body: JSON.stringify({ message: '把合格线调整为 85 分，最多允许 3 次评审' }),
     });
     expect(sseRes.status).toBe(200);
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     const sseText = await sseRes.text();
-    expect(sseText).toContain('event: stage');
+    expect(sseText).toContain('event: progress');
     expect(sseText).toContain('event: done');
   });
 
-  test('worker daily maintenance cron enqueues BACKUP_RUN and ARTIFACT_GC idempotently per day', async () => {
+  test('worker daily maintenance cron executes backup snapshot idempotently per day', async () => {
     const beforeHour = new Date(2026, 10, 27, 1, 30, 0);
     const earlyRes = await maybeEnqueueDailyMaintenance(repos, beforeHour);
     expect(earlyRes.backupEnqueued).toBe(false);
-    expect(earlyRes.gcEnqueued).toBe(false);
+    expect(earlyRes.backupRan).toBe(false);
 
     const afterHour = new Date(2026, 10, 27, 2, 15, 0);
     const firstRun = await maybeEnqueueDailyMaintenance(repos, afterHour);
     expect(firstRun.backupEnqueued).toBe(true);
-    expect(firstRun.gcEnqueued).toBe(true);
+    expect(firstRun.backupRan).toBe(true);
     expect(firstRun.scheduledDate).toBe('2026-11-27');
 
-    // Second tick same day must NOT duplicate jobs
+    // Second tick same day must NOT duplicate backup
     const laterSameDay = new Date(2026, 10, 27, 11, 0, 0);
     const secondRun = await maybeEnqueueDailyMaintenance(repos, laterSameDay);
     expect(secondRun.backupEnqueued).toBe(false);
-    expect(secondRun.gcEnqueued).toBe(false);
+    expect(secondRun.backupRan).toBe(false);
 
-    // Execute both enqueued jobs via worker tick
-    await runWorkerTick(repos);
     await runWorkerTick(repos);
 
     const backupDbDir = path.join(tmpDir, 'backups', 'db');

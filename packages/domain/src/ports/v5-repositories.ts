@@ -1,0 +1,360 @@
+import type {
+  HybridRubricSchemaDTO,
+  HybridVerdictResultDTO,
+  RetryPolicyDTO,
+  SubmissionResponsesDTO,
+} from '../../../rubric-core/src/hybrid-types.ts';
+import type { VisibilityScope } from '../common/types.ts';
+import type {
+  Activity,
+  ActivityStatus,
+  ActivityType,
+  MaterialRef,
+  SkeletonProject,
+  SkeletonProjectStatus,
+  SkeletonStageDefinition,
+} from '../skeleton/types.ts';
+import type {
+  AbortedExecutionSummary,
+  ExecutionAssignMode,
+  ExecutionExpertAssignment,
+  ExecutionLifecycleStatus,
+  ExecutionSubmission,
+  ReviewActivitySpec,
+  ReviewExecution,
+  RubricRecord,
+  RubricSourceType,
+  RubricStatus,
+} from '../activities/review/types.ts';
+import type {
+  AdminRepository,
+  AgentTraceRepository,
+  AuditRepository,
+  AuthRepository,
+  DatabaseMaintenancePort,
+  ExpertCandidateItem,
+  NotificationRecord,
+  ProjectMemberDetail,
+} from './repositories.ts';
+
+export interface StageCatalogRepository {
+  listStageDefinitions(includeInactive: boolean): Promise<SkeletonStageDefinition[]>;
+  listUsedStageCodes(): Promise<string[]>;
+  replaceStageDefinitions(params: {
+    stages: Array<Omit<SkeletonStageDefinition, 'revision'>>;
+    nextRevision: number;
+    actorId: string;
+  }): Promise<void>;
+}
+
+export interface SkeletonProjectListItem {
+  project: SkeletonProject;
+  ownerName?: string | null;
+  currentStageName?: string | null;
+  activityCount: number;
+  passedCount: number;
+}
+
+export interface SkeletonProjectRepository {
+  listProjects(filter?: { status?: SkeletonProjectStatus }): Promise<SkeletonProjectListItem[]>;
+  listMemberProjectIds(userId: string): Promise<string[]>;
+  listExpertAssignedProjectIds(userId: string): Promise<string[]>;
+  findProjectById(projectId: string): Promise<SkeletonProject | undefined>;
+  findProjectByCode(projectCode: string): Promise<SkeletonProject | undefined>;
+  listProjectMembersWithUsers(projectId: string): Promise<ProjectMemberDetail[]>;
+  getProjectMemberRole(projectId: string, userId: string): Promise<string | undefined>;
+  getProjectMemberIds(projectId: string): Promise<string[]>;
+  isExpertAssignedOnProject(projectId: string, userId: string): Promise<boolean>;
+  listActiveBizAdminIds(): Promise<string[]>;
+  createProject(input: {
+    id: string;
+    projectCode: string;
+    name: string;
+    description?: string | null;
+    deptCode: string;
+    industryCode: string;
+    ownerId: string;
+    currentStageCode?: string | null;
+    visibilityScope: VisibilityScope;
+    memberIds: string[];
+  }): Promise<void>;
+  updateProject(
+    projectId: string,
+    patch: {
+      name?: string;
+      description?: string | null;
+      currentStageCode?: string | null;
+      status?: SkeletonProjectStatus;
+      visibilityScope?: VisibilityScope;
+    },
+  ): Promise<void>;
+  replaceProjectMembers(
+    projectId: string,
+    members: Array<{ userId: string; role: 'OWNER' | 'MEMBER' }>,
+    primaryOwnerId: string,
+  ): Promise<void>;
+}
+
+export interface ActivityRepository {
+  listActivitiesByProject(projectId: string): Promise<Activity[]>;
+  findActivityById(activityId: string): Promise<Activity | undefined>;
+  findActivityByIdForUpdate(activityId: string): Promise<Activity | undefined>;
+  createActivity(input: {
+    id: string;
+    projectId: string;
+    activityType: ActivityType;
+    stageCode: string;
+    stageName: string;
+    stageOrder: number;
+    title: string;
+    description?: string | null;
+    sortOrder: number;
+    dependsOnActivityId?: string | null;
+    materials: MaterialRef[];
+    createdBy: string;
+  }): Promise<void>;
+  updateActivity(
+    activityId: string,
+    patch: {
+      title?: string;
+      description?: string | null;
+      stageCode?: string;
+      stageName?: string;
+      stageOrder?: number;
+      sortOrder?: number;
+      dependsOnActivityId?: string | null;
+      materials?: MaterialRef[];
+    },
+  ): Promise<void>;
+  updateActivityProjection(
+    activityId: string,
+    status: ActivityStatus,
+    currentExecutionId: string | null,
+  ): Promise<void>;
+}
+
+export interface RubricRepository {
+  listRubrics(filter: {
+    status?: RubricStatus;
+    keyword?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: RubricRecord[]; total: number }>;
+  findRubricById(rubricId: string): Promise<RubricRecord | undefined>;
+  findRubricByCodeAndVersion(code: string, version: string): Promise<RubricRecord | undefined>;
+  createRubricDraft(input: {
+    id: string;
+    code: string;
+    name: string;
+    version: string;
+    sourceType: RubricSourceType;
+    sourceMetaJson: Record<string, unknown>;
+    schemaJson: HybridRubricSchemaDTO;
+    sopMarkdown: string;
+    createdBy: string;
+  }): Promise<void>;
+  updateRubricDraft(
+    rubricId: string,
+    expectedRevision: number,
+    patch: {
+      name: string;
+      schemaJson: HybridRubricSchemaDTO;
+      sopMarkdown: string;
+      sourceMetaJson?: Record<string, unknown>;
+    },
+  ): Promise<void>;
+  publishRubric(rubricId: string, actorId: string): Promise<void>;
+  archiveRubric(rubricId: string): Promise<void>;
+}
+
+export interface ExecutionAssignmentWithUser extends ExecutionExpertAssignment {
+  username: string;
+  displayName: string;
+  deptCode: string;
+  industryCode: string;
+}
+
+export interface ExecutionSubmissionWithUser extends ExecutionSubmission {
+  displayName: string;
+  username: string;
+  deptCode: string;
+  industryCode: string;
+}
+
+export interface MyScoringExecutionTodo {
+  executionId: string;
+  activityId: string;
+  activityTitle: string;
+  projectId: string;
+  projectName: string;
+  projectCode: string;
+  stageName: string;
+  depth: number;
+  scoreCap: number | null;
+  submissionStatus: string;
+  lastReturnReason: string | null;
+}
+
+export interface AdminExecutionTodo {
+  executionId: string;
+  activityId: string;
+  activityTitle: string;
+  projectId: string;
+  projectName: string;
+  stageName: string;
+  depth: number;
+  lifecycleStatus: ExecutionLifecycleStatus;
+  expertTotal: number;
+  expertSubmitted: number;
+}
+
+export interface ReviewExecutionRepository {
+  listExpertCandidates(projectIndustryCode: string): Promise<ExpertCandidateItem[]>;
+  findReviewSpec(activityId: string): Promise<ReviewActivitySpec | undefined>;
+  upsertReviewSpec(spec: {
+    activityId: string;
+    rubricId?: string | null;
+    retryPolicy: RetryPolicyDTO;
+  }): Promise<void>;
+  listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
+  findExecutionById(executionId: string): Promise<ReviewExecution | undefined>;
+  findExecutionByIdForUpdate(executionId: string): Promise<ReviewExecution | undefined>;
+  createExecutionWithExperts(input: {
+    execution: Omit<ReviewExecution, 'createdAt' | 'updatedAt'>;
+    experts: Array<{
+      id: string;
+      userId: string;
+      assignMode: ExecutionAssignMode;
+      assignedBy: string;
+    }>;
+  }): Promise<void>;
+  updatePreparingExecution(
+    executionId: string,
+    patch: {
+      rubricId?: string | null;
+      rubricSnapshot?: HybridRubricSchemaDTO;
+      sopSnapshot?: string;
+      materialsSnapshot?: MaterialRef[];
+      scoreCap?: number | null;
+      experts?: Array<{
+        id: string;
+        userId: string;
+        assignMode: ExecutionAssignMode;
+        assignedBy: string;
+      }>;
+    },
+  ): Promise<void>;
+  startExecution(
+    executionId: string,
+    snapshot: {
+      rubricSnapshot: HybridRubricSchemaDTO;
+      sopSnapshot: string;
+      materialsSnapshot: MaterialRef[];
+    },
+  ): Promise<void>;
+  listExecutionAssignments(executionId: string): Promise<ExecutionExpertAssignment[]>;
+  listExecutionAssignmentsWithUsers(executionId: string): Promise<ExecutionAssignmentWithUser[]>;
+  findActiveExecutionAssignment(executionId: string, userId: string): Promise<ExecutionExpertAssignment | undefined>;
+  replaceExecutionExpert(params: {
+    oldAssignmentId: string;
+    executionId: string;
+    newAssignmentId: string;
+    newUserId: string;
+    reason: string;
+    actorId: string;
+    discardSubmissionId?: string;
+  }): Promise<void>;
+  listExecutionSubmissions(executionId: string): Promise<ExecutionSubmission[]>;
+  listSubmittedExecutionSubmissionsWithUsers(executionId: string): Promise<ExecutionSubmissionWithUser[]>;
+  findExecutionSubmissionById(submissionId: string, executionId: string): Promise<ExecutionSubmission | undefined>;
+  findActiveExecutionSubmission(executionId: string, expertId: string): Promise<ExecutionSubmission | undefined>;
+  saveDraftSubmission(input: {
+    id: string;
+    executionId: string;
+    expertId: string;
+    responses: SubmissionResponsesDTO;
+    computedTotalScore: number | null;
+    overallComment: string;
+  }): Promise<void>;
+  submitExecutionSubmission(params: {
+    submissionId: string;
+    executionId: string;
+    expertId: string;
+    responses: SubmissionResponsesDTO;
+    computedTotalScore: number | null;
+    overallComment: string;
+    expandedItems: Array<{
+      id: string;
+      itemId: string;
+      itemType: 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
+      categoryTag?: string | null;
+      scoreValue?: number | null;
+      boolValue?: boolean | null;
+      metricValue?: number | null;
+      comment: string;
+    }>;
+  }): Promise<void>;
+  returnSubmissionToDraft(submissionId: string, reason: string): Promise<void>;
+  completeExecution(
+    executionId: string,
+    params: {
+      submittedExpertCount: number;
+      verdict: HybridVerdictResultDTO;
+      summaryComment: string | null;
+      completedBy: string;
+    },
+  ): Promise<void>;
+  revokeOrAbortExecution(
+    executionId: string,
+    params: {
+      lifecycleStatus: ExecutionLifecycleStatus;
+      outcome: 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL';
+      revokedBy: string;
+      reason: string;
+      submittedExpertCount?: number;
+      resultSummary?: AbortedExecutionSummary;
+    },
+  ): Promise<void>;
+  listMyScoringExecutions(userId: string): Promise<MyScoringExecutionTodo[]>;
+  listInFlightExecutionsForAdmin(): Promise<AdminExecutionTodo[]>;
+}
+
+export interface V5NotificationRepository {
+  insertNotification(input: {
+    id: string;
+    recipientId: string;
+    category: string;
+    title: string;
+    content: string;
+    targetUrl: string;
+    refEntityId?: string | null;
+  }): Promise<void>;
+  listNotifications(
+    recipientId: string,
+    isReadFilter: boolean | undefined,
+    page: number,
+    pageSize: number,
+  ): Promise<{ items: NotificationRecord[]; total: number }>;
+  countUnreadNotifications(recipientId: string): Promise<number>;
+  findNotificationRecipient(notificationId: string): Promise<string | undefined>;
+  markNotificationRead(notificationId: string, recipientId: string): Promise<void>;
+  markAllNotificationsRead(recipientId: string): Promise<void>;
+}
+
+export interface V5RepositoryBundle {
+  auth: AuthRepository;
+  admin: AdminRepository;
+  stages: StageCatalogRepository;
+  projects: SkeletonProjectRepository;
+  activities: ActivityRepository;
+  rubrics: RubricRepository;
+  executions: ReviewExecutionRepository;
+  notifications: V5NotificationRepository;
+  audit: AuditRepository;
+  traces: AgentTraceRepository;
+}
+
+export interface V5RepositoryContext extends V5RepositoryBundle {
+  maintenance: DatabaseMaintenancePort;
+  runInTx<T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T>;
+}

@@ -49,7 +49,7 @@ async function bootstrap() {
     startWorkerLoop(repos);
   }
 
-  const port = Number(process.env.PORT ?? 3000);
+  const port = process.env.NODE_ENV !== 'production' ? 3000 : Number(process.env.PORT ?? 3000);
   httpServer.listen(port, '0.0.0.0', () => {
     logger.info({ port, driver: repos.maintenance.driver, embeddedWorker }, 'foliover server listening');
     console.log(`foliover server listening on http://0.0.0.0:${port}`);

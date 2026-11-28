@@ -33,6 +33,25 @@ export function withTransaction<T>(db: DbClient, fn: () => T): T {
 }
 
 export function runMigrations(db: DbClient): void {
+  const existingSubTbl = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='review_submission'")
+    .get() as { name?: string } | undefined;
+  if (existingSubTbl?.name) {
+    const cols = db.prepare('PRAGMA table_info(review_submission)').all() as Array<{ name: string }>;
+    const hasExecutionId = cols.some((c) => c.name === 'execution_id');
+    if (!hasExecutionId) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+      const tables = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        .all() as Array<{ name: string }>;
+      for (const tbl of tables) {
+        const safeName = `"${String(tbl.name).replace(/"/g, '""')}"`;
+        db.exec(`DROP TABLE IF EXISTS ${safeName};`);
+      }
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
+
   db.exec(`
     -- Domain A: 基础支撑、模型管理与双层权限 (8 tables)
     CREATE TABLE IF NOT EXISTS sys_user (
@@ -91,8 +110,9 @@ export function runMigrations(db: DbClient): void {
       id                    TEXT PRIMARY KEY,
       recipient_id          TEXT NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
       category              TEXT NOT NULL CHECK (category IN (
-        'TODO_START_ROUND', 'TODO_SCORE', 'SUBMISSION_RETURNED', 'EXPERT_REPLACED',
-        'TODO_COMPLETE', 'ROUND_COMPLETED', 'ROUND_VOIDED', 'NODE_COMPLETED',
+        'TODO_START_EXECUTION', 'TODO_SCORE', 'SUBMISSION_RETURNED', 'EXPERT_REPLACED',
+        'TODO_COMPLETE', 'EXECUTION_COMPLETED', 'EXECUTION_REVOKED',
+        'TODO_START_ROUND', 'ROUND_COMPLETED', 'ROUND_VOIDED', 'NODE_COMPLETED',
         'PROJECT_SUSPENDED', 'PROJECT_RESUMED', 'SYSTEM'
       )),
       title                 TEXT NOT NULL,
@@ -162,27 +182,7 @@ export function runMigrations(db: DbClient): void {
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    -- Domain B: 流程模块 + 评审模块 (15 tables)
-    CREATE TABLE IF NOT EXISTS skill_package (
-      id                    TEXT PRIMARY KEY,
-      package_code          TEXT NOT NULL,
-      package_type          TEXT NOT NULL CHECK (package_type IN ('SCORING_RUBRIC', 'AUDIT_POLICY')),
-      name                  TEXT NOT NULL,
-      version               TEXT NOT NULL,
-      status                TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')),
-      revision              INTEGER NOT NULL DEFAULT 1,
-      schema_json           TEXT NOT NULL,
-      sop_markdown          TEXT NOT NULL DEFAULT '',
-      change_summary        TEXT,
-      created_by            TEXT NOT NULL REFERENCES sys_user(id),
-      published_by          TEXT REFERENCES sys_user(id),
-      published_at          TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE (package_code, version)
-    );
-    CREATE INDEX IF NOT EXISTS idx_skill_active ON skill_package (package_type, package_code, status);
-
+    -- Domain B: 极简业务骨架 (4 tables)
     CREATE TABLE IF NOT EXISTS stage_definition (
       stage_code            TEXT PRIMARY KEY,
       name                  TEXT NOT NULL,
@@ -194,13 +194,6 @@ export function runMigrations(db: DbClient): void {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_stage_def_order ON stage_definition (sort_order) WHERE is_active = 1;
 
-    CREATE TABLE IF NOT EXISTS stage_review_binding (
-      stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
-      package_code          TEXT NOT NULL,
-      sort_order            INTEGER NOT NULL DEFAULT 1,
-      PRIMARY KEY (stage_code, package_code)
-    );
-
     CREATE TABLE IF NOT EXISTS project (
       id                    TEXT PRIMARY KEY,
       project_code          TEXT NOT NULL UNIQUE,
@@ -209,10 +202,9 @@ export function runMigrations(db: DbClient): void {
       dept_code             TEXT NOT NULL,
       industry_code         TEXT NOT NULL,
       owner_id              TEXT NOT NULL REFERENCES sys_user(id),
-      current_node_id       TEXT,
-      status                TEXT NOT NULL DEFAULT 'IN_PROGRESS' CHECK (status IN ('IN_PROGRESS', 'COMPLETED', 'SUSPENDED')),
+      current_stage_code    TEXT REFERENCES stage_definition(stage_code),
+      status                TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'COMPLETED', 'ARCHIVED')),
       visibility_scope      TEXT NOT NULL DEFAULT 'PUBLIC_INTERNAL' CHECK (visibility_scope IN ('PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED')),
-      meta_json             TEXT NOT NULL DEFAULT '{}',
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -220,7 +212,7 @@ export function runMigrations(db: DbClient): void {
 
     CREATE TABLE IF NOT EXISTS project_member (
       id                    TEXT PRIMARY KEY,
-      project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
+      project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
       user_id               TEXT NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
       project_role          TEXT NOT NULL DEFAULT 'MEMBER' CHECK (project_role IN ('OWNER', 'MEMBER')),
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
@@ -228,178 +220,143 @@ export function runMigrations(db: DbClient): void {
     );
     CREATE INDEX IF NOT EXISTS idx_project_member_user ON project_member (user_id);
 
-    CREATE TABLE IF NOT EXISTS project_node (
+    CREATE TABLE IF NOT EXISTS activity (
       id                    TEXT PRIMARY KEY,
       project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
+      activity_type         TEXT NOT NULL DEFAULT 'REVIEW' CHECK (activity_type IN ('REVIEW', 'MONTHLY_AUDIT', 'CHECKPOINT')),
       stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
       stage_name            TEXT NOT NULL,
-      stage_order           INTEGER NOT NULL CHECK (stage_order >= 1),
-      node_status           TEXT NOT NULL DEFAULT 'NOT_STARTED' CHECK (node_status IN ('NOT_STARTED', 'IN_PROGRESS', 'IN_REVIEW', 'COMPLETED')),
-      submitted_by          TEXT REFERENCES sys_user(id),
-      submitted_at          TEXT,
-      completed_at          TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE (project_id, stage_code),
-      UNIQUE (project_id, stage_order)
-    );
-
-    CREATE TABLE IF NOT EXISTS review_task (
-      id                    TEXT PRIMARY KEY,
-      project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
-      node_id               TEXT NOT NULL REFERENCES project_node(id) ON DELETE RESTRICT,
-      package_code          TEXT NOT NULL,
-      display_name          TEXT NOT NULL,
+      stage_order           INTEGER NOT NULL,
+      title                 TEXT NOT NULL,
+      description           TEXT,
       sort_order            INTEGER NOT NULL DEFAULT 1,
-      rubric_package_id     TEXT REFERENCES skill_package(id),
-      status                TEXT NOT NULL DEFAULT 'NOT_STARTED' CHECK (status IN ('NOT_STARTED', 'WAITING', 'IN_REVIEW', 'FAILED', 'PASSED', 'TERMINATED')),
-      current_round_id      TEXT,
+      depends_on_activity_id TEXT REFERENCES activity(id),
+      materials_json        TEXT NOT NULL DEFAULT '[]',
+      status                TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'IN_PROGRESS', 'PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL', 'CLOSED')),
+      current_execution_id  TEXT,
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_project_stage ON activity (project_id, stage_order, sort_order);
+
+    -- Domain C: 评分体系、分支链表执行与 AI 编译追踪 (7 tables)
+    CREATE TABLE IF NOT EXISTS rubric (
+      id                    TEXT PRIMARY KEY,
+      code                  TEXT NOT NULL,
+      name                  TEXT NOT NULL,
+      version               TEXT NOT NULL DEFAULT '1.0',
+      status                TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')),
+      source_type           TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MANUAL', 'EXCEL_AI_COMPILED', 'CLONE')),
+      source_meta_json      TEXT NOT NULL DEFAULT '{}',
+      revision              INTEGER NOT NULL DEFAULT 1,
+      schema_json           TEXT NOT NULL,
+      sop_markdown          TEXT NOT NULL DEFAULT '',
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      published_by          TEXT REFERENCES sys_user(id),
+      published_at          TEXT,
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE (node_id, package_code)
+      UNIQUE (code, version)
     );
-    CREATE INDEX IF NOT EXISTS idx_review_task_project ON review_task (project_id, status);
+    CREATE INDEX IF NOT EXISTS idx_rubric_status ON rubric (status, updated_at DESC);
 
-    CREATE TABLE IF NOT EXISTS review_round (
-      id                     TEXT PRIMARY KEY,
-      task_id                TEXT NOT NULL REFERENCES review_task(id) ON DELETE RESTRICT,
-      round_no               INTEGER NOT NULL CHECK (round_no >= 1),
-      rubric_package_id      TEXT NOT NULL REFERENCES skill_package(id),
-      score_cap              REAL NOT NULL CHECK (score_cap > 0 AND score_cap <= 100),
-      pass_score             REAL NOT NULL CHECK (pass_score > 0 AND pass_score <= 100),
-      status                 TEXT NOT NULL DEFAULT 'SCORING' CHECK (status IN ('SCORING', 'COMPLETED', 'VOIDED')),
-      submitted_expert_count INTEGER,
-      avg_score              REAL,
-      final_score            REAL,
-      is_capped              INTEGER,
-      is_passed              INTEGER,
-      summary_comment        TEXT,
-      completed_by           TEXT REFERENCES sys_user(id),
-      completed_at           TEXT,
-      void_reason            TEXT,
-      voided_by              TEXT REFERENCES sys_user(id),
-      voided_at              TEXT,
-      created_by             TEXT NOT NULL REFERENCES sys_user(id),
-      created_at             TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at             TEXT NOT NULL DEFAULT (datetime('now')),
-      CHECK (status <> 'VOIDED' OR void_reason IS NOT NULL)
+    CREATE TABLE IF NOT EXISTS review_activity_spec (
+      activity_id           TEXT PRIMARY KEY REFERENCES activity(id) ON DELETE CASCADE,
+      rubric_id             TEXT REFERENCES rubric(id),
+      allow_retry           INTEGER NOT NULL DEFAULT 1,
+      max_attempts          INTEGER,
+      retry_score_caps_json TEXT NOT NULL DEFAULT '[]',
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_round_no_active ON review_round (task_id, round_no) WHERE status <> 'VOIDED';
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_round_one_scoring ON review_round (task_id) WHERE status = 'SCORING';
 
-    CREATE TABLE IF NOT EXISTS review_round_expert (
+    CREATE TABLE IF NOT EXISTS review_execution (
       id                    TEXT PRIMARY KEY,
-      round_id              TEXT NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
+      activity_id           TEXT NOT NULL REFERENCES activity(id) ON DELETE RESTRICT,
+      parent_execution_id   TEXT REFERENCES review_execution(id),
+      depth                 INTEGER NOT NULL CHECK (depth >= 1),
+      sequence_no           INTEGER NOT NULL CHECK (sequence_no >= 1),
+      lifecycle_status      TEXT NOT NULL DEFAULT 'PREPARING' CHECK (lifecycle_status IN ('PREPARING', 'SCORING', 'COMPLETED')),
+      outcome               TEXT CHECK (outcome IS NULL OR outcome IN ('PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL')),
+      is_revoked            INTEGER NOT NULL DEFAULT 0 CHECK (is_revoked IN (0, 1)),
+      revoke_reason         TEXT,
+      revoked_by            TEXT REFERENCES sys_user(id),
+      revoked_at            TEXT,
+      rubric_id             TEXT REFERENCES rubric(id),
+      rubric_snapshot_json  TEXT NOT NULL,
+      sop_snapshot          TEXT NOT NULL DEFAULT '',
+      materials_snapshot_json TEXT NOT NULL DEFAULT '[]',
+      score_cap             REAL,
+      submitted_expert_count INTEGER,
+      avg_score             REAL,
+      final_score           REAL,
+      is_capped             INTEGER,
+      result_summary_json   TEXT,
+      summary_comment       TEXT,
+      completed_by          TEXT REFERENCES sys_user(id),
+      completed_at          TEXT,
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      CHECK (is_revoked = 0 OR (lifecycle_status = 'COMPLETED' AND revoke_reason IS NOT NULL)),
+      CHECK (lifecycle_status <> 'COMPLETED' OR outcome IS NOT NULL)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_exec_active_root
+      ON review_execution (activity_id)
+      WHERE parent_execution_id IS NULL AND is_revoked = 0;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_exec_active_child
+      ON review_execution (activity_id, parent_execution_id)
+      WHERE parent_execution_id IS NOT NULL AND is_revoked = 0;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_exec_in_flight
+      ON review_execution (activity_id)
+      WHERE lifecycle_status IN ('PREPARING', 'SCORING');
+
+    CREATE TABLE IF NOT EXISTS review_execution_expert (
+      id                    TEXT PRIMARY KEY,
+      execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
       user_id               TEXT NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
-      assign_mode           TEXT NOT NULL CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'REPLACEMENT')),
+      assign_mode           TEXT NOT NULL CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'CARRY_OVER', 'REPLACEMENT')),
       status                TEXT NOT NULL DEFAULT 'ASSIGNED' CHECK (status IN ('ASSIGNED', 'REPLACED')),
       replaced_by_user_id   TEXT REFERENCES sys_user(id),
       replace_reason        TEXT,
       assigned_by           TEXT NOT NULL REFERENCES sys_user(id),
       assigned_at           TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE (round_id, user_id)
+      UNIQUE (execution_id, user_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_round_expert_user ON review_round_expert (user_id, status);
+    CREATE INDEX IF NOT EXISTS idx_exec_expert_user ON review_execution_expert (user_id, status);
 
     CREATE TABLE IF NOT EXISTS review_submission (
       id                    TEXT PRIMARY KEY,
-      round_id              TEXT NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
-      reviewer_type         TEXT NOT NULL DEFAULT 'HUMAN' CHECK (reviewer_type IN ('HUMAN', 'AI_AGENT')),
-      reviewer_id           TEXT REFERENCES sys_user(id),
-      agent_trace_id        TEXT,
+      execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
+      expert_id             TEXT NOT NULL REFERENCES sys_user(id),
       status                TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'DISCARDED')),
-      scores_json           TEXT NOT NULL DEFAULT '{"dimensions":[]}',
-      total_score           REAL,
+      responses_json        TEXT NOT NULL DEFAULT '{"items":[]}',
+      computed_total_score  REAL,
       overall_comment       TEXT NOT NULL DEFAULT '',
-      evidence_refs         TEXT NOT NULL DEFAULT '[]',
       return_count          INTEGER NOT NULL DEFAULT 0,
       last_return_reason    TEXT,
       submitted_at          TEXT,
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      CHECK (reviewer_type <> 'HUMAN' OR reviewer_id IS NOT NULL)
+      UNIQUE (execution_id, expert_id)
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_active_submission
-      ON review_submission (round_id, reviewer_type, COALESCE(reviewer_id, '00000000-0000-0000-0000-000000000000'))
-      WHERE status <> 'DISCARDED';
-    CREATE INDEX IF NOT EXISTS idx_submission_round_status ON review_submission (round_id, status);
+    CREATE INDEX IF NOT EXISTS idx_exec_submission_status ON review_submission (execution_id, status);
 
-    CREATE TABLE IF NOT EXISTS review_score_item (
-      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-      submission_id         TEXT NOT NULL REFERENCES review_submission(id) ON DELETE CASCADE,
-      round_id              TEXT NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
-      project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
-      rubric_package_id     TEXT NOT NULL REFERENCES skill_package(id),
-      reviewer_type         TEXT NOT NULL,
-      dimension_id          TEXT NOT NULL,
-      item_id               TEXT NOT NULL,
-      category_tag          TEXT,
-      score                 REAL NOT NULL,
-      max_score             REAL NOT NULL,
-      item_comment          TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_score_item_analytics ON review_score_item (category_tag, project_id, created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_score_item_round ON review_score_item (round_id, reviewer_type);
-
-    CREATE TABLE IF NOT EXISTS artifact (
+    CREATE TABLE IF NOT EXISTS review_submission_item (
       id                    TEXT PRIMARY KEY,
-      project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
-      file_name             TEXT NOT NULL,
-      file_ext              TEXT NOT NULL,
-      mime_type             TEXT NOT NULL,
-      file_size_bytes       INTEGER NOT NULL,
-      file_hash             TEXT NOT NULL,
-      storage_uri           TEXT NOT NULL,
-      preview_pdf_uri       TEXT,
-      parsed_markdown_uri   TEXT,
-      parse_status          TEXT NOT NULL DEFAULT 'NOT_REQUIRED' CHECK (parse_status IN ('NOT_REQUIRED', 'PENDING', 'PARSED', 'FAILED')),
-      uploaded_by           TEXT NOT NULL REFERENCES sys_user(id),
-      created_at            TEXT NOT NULL DEFAULT (datetime('now'))
+      submission_id         TEXT NOT NULL REFERENCES review_submission(id) ON DELETE CASCADE,
+      execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE CASCADE,
+      item_id               TEXT NOT NULL,
+      item_type             TEXT NOT NULL CHECK (item_type IN ('SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT')),
+      category_tag          TEXT,
+      score_value           REAL,
+      bool_value            INTEGER,
+      metric_value          REAL,
+      comment               TEXT NOT NULL DEFAULT '',
+      UNIQUE (submission_id, item_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_artifact_project ON artifact (project_id, created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_artifact_hash ON artifact (file_hash);
+    CREATE INDEX IF NOT EXISTS idx_exec_sub_item_exec ON review_submission_item (execution_id, item_type);
 
-    CREATE TABLE IF NOT EXISTS review_round_artifact (
-      round_id              TEXT NOT NULL REFERENCES review_round(id) ON DELETE RESTRICT,
-      artifact_id           TEXT NOT NULL REFERENCES artifact(id) ON DELETE RESTRICT,
-      PRIMARY KEY (round_id, artifact_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_round_artifact_artifact ON review_round_artifact (artifact_id);
-
-    CREATE TABLE IF NOT EXISTS async_job (
-      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-      job_type              TEXT NOT NULL,
-      payload_json          TEXT NOT NULL,
-      status                TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED')),
-      attempts              INTEGER NOT NULL DEFAULT 0,
-      max_attempts          INTEGER NOT NULL DEFAULT 3,
-      run_after             TEXT NOT NULL DEFAULT (datetime('now')),
-      locked_at             TEXT,
-      locked_by             TEXT,
-      heartbeat_at          TEXT,
-      result_json           TEXT,
-      last_error            TEXT,
-      created_by            TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_async_job_dequeue ON async_job (status, run_after, id) WHERE status = 'PENDING';
-
-    CREATE TABLE IF NOT EXISTS domain_event_outbox (
-      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-      event_type            TEXT NOT NULL,
-      aggregate_type        TEXT NOT NULL,
-      aggregate_id          TEXT NOT NULL,
-      payload_json          TEXT NOT NULL,
-      processed_at          TEXT,
-      attempts              INTEGER NOT NULL DEFAULT 0,
-      last_error            TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_outbox_unprocessed ON domain_event_outbox (id) WHERE processed_at IS NULL;
-
-    -- Domain C: Agent Harness 工程底座 (3 tables)
     CREATE TABLE IF NOT EXISTS agent_run_trace (
       id                    TEXT PRIMARY KEY,
       trace_id              TEXT NOT NULL,
@@ -408,7 +365,7 @@ export function runMigrations(db: DbClient): void {
       triggered_by          TEXT REFERENCES sys_user(id),
       model_config_id       TEXT REFERENCES ai_model_config(id) ON DELETE SET NULL,
       model_name            TEXT NOT NULL,
-      skill_package_id      TEXT REFERENCES skill_package(id),
+      skill_package_id      TEXT,
       ontology_version      TEXT,
       status                TEXT NOT NULL CHECK (status IN ('RUNNING', 'SUCCEEDED', 'DEGRADED', 'FAILED')),
       input_snapshot        TEXT NOT NULL,
@@ -421,32 +378,5 @@ export function runMigrations(db: DbClient): void {
       created_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_agent_trace_lookup ON agent_run_trace (agent_type, business_ref_id, created_at DESC);
-
-    CREATE TABLE IF NOT EXISTS agent_eval_case (
-      id                    TEXT PRIMARY KEY,
-      agent_type            TEXT NOT NULL,
-      case_name             TEXT NOT NULL,
-      source_trace_id       TEXT REFERENCES agent_run_trace(id) ON DELETE SET NULL,
-      input_payload         TEXT NOT NULL,
-      expected_output       TEXT NOT NULL,
-      eval_criteria_json    TEXT NOT NULL DEFAULT '{}',
-      is_active             INTEGER NOT NULL DEFAULT 1,
-      created_by            TEXT NOT NULL REFERENCES sys_user(id),
-      created_at            TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS agent_eval_run (
-      id                    TEXT PRIMARY KEY,
-      agent_type            TEXT NOT NULL,
-      target_model_config_id TEXT REFERENCES ai_model_config(id) ON DELETE SET NULL,
-      target_model_name     TEXT NOT NULL,
-      target_skill_id       TEXT REFERENCES skill_package(id),
-      total_cases           INTEGER NOT NULL,
-      passed_cases          INTEGER NOT NULL,
-      metrics_json          TEXT NOT NULL,
-      case_results_json     TEXT NOT NULL DEFAULT '[]',
-      triggered_by          TEXT NOT NULL REFERENCES sys_user(id),
-      created_at            TEXT NOT NULL DEFAULT (datetime('now'))
-    );
   `);
 }

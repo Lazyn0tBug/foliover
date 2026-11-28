@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import type { Hono } from 'hono';
 import { testModelEndpointConnectivity } from '../../../packages/agent-harness/src/model-router.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
-import type { ModelConfigRecord, RepositoryContext } from '../../../packages/domain/src/ports/repositories.ts';
+import type { PlatformRole } from '../../../packages/domain/src/common/types.ts';
+import type { ModelConfigRecord } from '../../../packages/domain/src/ports/repositories.ts';
+import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
 import { parseUserImportFile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
   decryptSecret,
@@ -14,6 +17,7 @@ import {
   verifyPassword,
 } from '../../../packages/infrastructure/src/security.ts';
 import { getBackupRoot, getStorageRoot } from '../../../packages/infrastructure/src/storage.ts';
+import { performBackup } from '../../worker/src/worker.ts';
 import {
   type AppEnv,
   authSessionMiddleware,
@@ -27,7 +31,7 @@ import {
   setSessionCookie,
 } from './middleware.ts';
 
-export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
+export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
   const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
 
@@ -111,7 +115,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   app.get('/auth/me', requireAuthAllowPwdChange, async (c) => {
     try {
       const user = c.get('currentUser')!;
-      const unreadCount = await repos.jobs.countUnreadNotifications(user.id);
+      const unreadCount = await repos.notifications.countUnreadNotifications(user.id);
       return sendOk(c, { user, unreadCount });
     } catch (err) {
       return sendError(c, err);
@@ -140,7 +144,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  // ==================== 3.2 Dicts & Admin ====================
+  // ==================== 3.2 Dicts, Roles, Users, Experts & Audit ====================
   app.get('/dicts/:dictType', requireAuth, async (c) => {
     try {
       const dictType = String(c.req.param('dictType')).toUpperCase();
@@ -188,15 +192,89 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
+  app.get('/admin/roles', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
+    try {
+      const counts: Record<PlatformRole, number> = repos.admin.countUsersByRole
+        ? await repos.admin.countUsersByRole()
+        : { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
+
+      return sendOk(c, [
+        {
+          role: 'SYS_ADMIN',
+          label: '系统管理员',
+          description: '负责用户账号、角色与组织字典、AI 模型端点与路由、全局参数及安全审计（严格执行评审分数盲视隔离）。',
+          scoreBlind: true,
+          userCount: counts.SYS_ADMIN,
+          capabilities: [
+            'USER_MANAGE',
+            'USER_IMPORT',
+            'ROLE_VIEW',
+            'DICT_MANAGE',
+            'MODEL_MANAGE',
+            'AGENT_ROUTE_MANAGE',
+            'SYSTEM_CONFIG',
+            'BACKUP_TRIGGER',
+            'AUDIT_VIEW_MASKED',
+          ],
+        },
+        {
+          role: 'BIZ_ADMIN',
+          label: '业务管理员（PMO）',
+          description: '负责有序阶段维护、评分体系工坊与 Excel AI 编译、项目立项、专家库维护及分支链表评审统筹。',
+          scoreBlind: false,
+          userCount: counts.BIZ_ADMIN,
+          capabilities: [
+            'STAGE_MANAGE',
+            'RUBRIC_MANAGE',
+            'RUBRIC_COMPILE_EXCEL',
+            'PROJECT_MANAGE',
+            'ACTIVITY_MANAGE',
+            'EXPERT_POOL_MANAGE',
+            'EXECUTION_ORCHESTRATE',
+            'AUDIT_VIEW',
+          ],
+        },
+        {
+          role: 'USER',
+          label: '普通用户 / 评审专家',
+          description: '项目团队成员按可见范围查看项目进展与已出分结果；具备专家资格时受邀对获派评审活动独立盲评打分。',
+          scoreBlind: false,
+          userCount: counts.USER,
+          capabilities: [
+            'PROJECT_VIEW_VISIBLE',
+            'ACTIVITY_VIEW_VISIBLE',
+            'EXPERT_SCORE_WHEN_ASSIGNED',
+            'EXECUTION_RESULT_VIEW',
+          ],
+        },
+      ]);
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
   app.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
       const keyword = String(c.req.query('keyword') ?? '').trim();
       const deptCode = String(c.req.query('deptCode') ?? '').trim();
+      const industryCode = String(c.req.query('industryCode') ?? '').trim();
+      const platformRole = String(c.req.query('platformRole') ?? '').trim();
+      const isExpertRaw = c.req.query('isExpert');
+      const isExpert = isExpertRaw === 'true' ? true : isExpertRaw === 'false' ? false : undefined;
       const status = String(c.req.query('status') ?? '').trim();
       const page = Math.max(1, Number(c.req.query('page') ?? 1));
       const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
 
-      const result = await repos.admin.listUsers({ keyword, deptCode, status, page, pageSize });
+      const result = await repos.admin.listUsers({
+        keyword,
+        deptCode,
+        industryCode,
+        platformRole: platformRole || undefined,
+        isExpert,
+        status,
+        page,
+        pageSize,
+      });
       return sendOk(c, {
         items: result.items,
         total: result.total,
@@ -226,7 +304,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       }
 
       const userId = crypto.randomUUID();
-      const role = platformRole === 'SYS_ADMIN' || platformRole === 'BIZ_ADMIN' ? platformRole : 'USER';
+      const role: PlatformRole = platformRole === 'SYS_ADMIN' || platformRole === 'BIZ_ADMIN' ? platformRole : 'USER';
       const pwdHash = await hashPassword(String(initPassword));
 
       await repos.runInTx(async (tx) => {
@@ -248,7 +326,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
           action: 'USER_CREATED',
           targetType: 'SYS_USER',
           targetId: userId,
-          diffSnapshot: { username, displayName, deptCode, industryCode, platformRole: role },
+          diffSnapshot: { username, displayName, deptCode, industryCode, platformRole: role, isExpert: Boolean(isExpert) },
           clientIp: c.get('clientIp'),
         });
       });
@@ -304,7 +382,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
             action: 'USER_CREATED',
             targetType: 'SYS_USER',
             targetId: uid,
-            diffSnapshot: { source: 'BULK_IMPORT', username: r.username },
+            diffSnapshot: { source: 'BULK_IMPORT', username: r.username, platformRole: r.platformRole },
             clientIp: c.get('clientIp'),
           });
         });
@@ -335,8 +413,12 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         throw new DomainError('FORBIDDEN_ROLE', '不能禁用当前登录的管理员账号');
       }
 
+      if (platformRole && !['SYS_ADMIN', 'BIZ_ADMIN', 'USER'].includes(String(platformRole))) {
+        throw new DomainError('VALIDATION_ERROR', '无效的平台角色');
+      }
+
       const nextStatus = status === 'DISABLED' ? 'DISABLED' : status === 'ACTIVE' ? 'ACTIVE' : target.status;
-      const nextRole = platformRole ?? target.platformRole;
+      const nextRole = (platformRole ?? target.platformRole) as PlatformRole;
 
       await repos.runInTx(async (tx) => {
         await tx.admin.updateUser(targetId, {
@@ -360,8 +442,20 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
           targetType: 'SYS_USER',
           targetId,
           diffSnapshot: {
-            before: { deptCode: target.deptCode, industryCode: target.industryCode, platformRole: target.platformRole, status: target.status },
-            after: { deptCode: deptCode ?? target.deptCode, industryCode: industryCode ?? target.industryCode, platformRole: nextRole, status: nextStatus },
+            before: {
+              deptCode: target.deptCode,
+              industryCode: target.industryCode,
+              platformRole: target.platformRole,
+              status: target.status,
+              isExpert: target.isExpert,
+            },
+            after: {
+              deptCode: deptCode ?? target.deptCode,
+              industryCode: industryCode ?? target.industryCode,
+              platformRole: nextRole,
+              status: nextStatus,
+              isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
+            },
           },
           clientIp: c.get('clientIp'),
         });
@@ -405,6 +499,62 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       });
 
       return sendOk(c, { reset: true });
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  // Expert Pool Management
+  app.get('/experts', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
+    try {
+      const includeNonExperts = c.req.query('includeNonExperts') === 'true';
+      const industryCode = String(c.req.query('industryCode') ?? '').trim();
+      const keyword = String(c.req.query('keyword') ?? '').trim();
+      const items = repos.admin.listExperts
+        ? await repos.admin.listExperts({
+            includeNonExperts,
+            industryCode: industryCode || undefined,
+            keyword: keyword || undefined,
+          })
+        : [];
+      return sendOk(c, items);
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.put('/experts/:userId', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
+    try {
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const userId = String(c.req.param('userId'));
+      const { isExpert } = await readJsonBody(c);
+      if (typeof isExpert !== 'boolean') {
+        throw new DomainError('VALIDATION_ERROR', '缺少布尔字段 isExpert');
+      }
+      const target = await repos.admin.findUserById(userId);
+      if (!target) {
+        throw new DomainError('NOT_FOUND', '未找到指定用户');
+      }
+
+      await repos.runInTx(async (tx) => {
+        if (tx.admin.updateExpertStatus) {
+          await tx.admin.updateExpertStatus(userId, isExpert);
+        }
+        await tx.audit.recordAuditLog({
+          traceId,
+          actorId: actor.id,
+          actorRole: actor.platformRole,
+          action: 'EXPERT_POOL_CHANGED',
+          targetType: 'SYS_USER',
+          targetId: userId,
+          diffSnapshot: { before: target.isExpert, after: isExpert, username: target.username },
+          clientIp: c.get('clientIp'),
+        });
+      });
+
+      const updated = await repos.admin.findUserById(userId);
+      return sendOk(c, updated!);
     } catch (err) {
       return sendError(c, err);
     }
@@ -461,8 +611,14 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
       const result = await repos.admin.listAuditLogs({ action, targetType, targetId, page, pageSize });
       const items = result.items.map((item) => {
-        // Strictly mask any review score fields from SYS_ADMIN per DOC-03-API §3.2
-        if (actor.platformRole === 'SYS_ADMIN' && (item.targetType.startsWith('REVIEW_') || item.action.startsWith('ROUND_'))) {
+        // Strictly mask any review score/verdict/comment fields from SYS_ADMIN per DOC-03-API §3.1
+        if (
+          actor.platformRole === 'SYS_ADMIN' &&
+          (item.targetType.startsWith('REVIEW_') ||
+            item.action.startsWith('ROUND_') ||
+            item.action.startsWith('EXECUTION_') ||
+            item.action.startsWith('SUBMISSION_'))
+        ) {
           return { ...item, diffSnapshot: maskScoresRecursively(item.diffSnapshot) };
         }
         return item;
@@ -474,11 +630,26 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.get('/admin/health', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.get('/admin/health', requireAuth, async (c) => {
     try {
+      const actor = c.get('currentUser')!;
       const dbLatencyMs = await repos.admin.pingDbLatency();
-      const pendingJobs = await repos.admin.countJobsByStatus(['PENDING', 'RUNNING']);
-      const failedJobs = await repos.admin.countJobsByStatus(['FAILED']);
+      const modelEndpoints = await repos.admin.listModels();
+
+      if (actor.platformRole !== 'SYS_ADMIN') {
+        return sendOk(c, {
+          dbStatus: 'OK',
+          dbLatencyMs,
+          activeModelsCount: modelEndpoints.filter((m) => m.isActive).length,
+          modelEndpoints: modelEndpoints.map((m) => ({
+            id: m.id,
+            displayName: m.displayName,
+            capabilityType: m.capabilityType,
+            isActive: m.isActive,
+            lastTestStatus: m.lastTestStatus ?? null,
+          })),
+        });
+      }
 
       const backupDir = `${getBackupRoot()}/db`;
       const backupExt = repos.maintenance.backupFileExtension;
@@ -498,10 +669,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         diskFreePct = 85;
       }
 
-      const [modelEndpoints, backupClientAligned] = await Promise.all([
-        repos.admin.listModels(),
-        repos.maintenance.isBackupClientAligned(),
-      ]);
+      const backupClientAligned = await repos.maintenance.isBackupClientAligned();
 
       return sendOk(c, {
         dbStatus: 'OK',
@@ -509,8 +677,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         backupClientAligned,
         storageEngine: repos.maintenance.storageEngineLabel,
         diskFreePct,
-        pendingJobs,
-        failedJobs,
+        pendingJobs: 0,
+        failedJobs: 0,
         lastBackupAt,
         modelEndpoints: modelEndpoints.map((m) => ({
           id: m.id,
@@ -531,8 +699,21 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const jobId = await repos.jobs.enqueueJob('BACKUP_RUN', { traceId }, actor.id);
-      return sendOk(c, { jobId }, 202);
+      const result = await performBackup(repos);
+      const fileName = path.basename(result.backupFile);
+
+      await repos.audit.recordAuditLog({
+        traceId,
+        actorId: actor.id,
+        actorRole: actor.platformRole,
+        action: 'BACKUP_RUN',
+        targetType: 'SYS_BACKUP',
+        targetId: fileName,
+        diffSnapshot: { source: 'MANUAL_TRIGGER', createdAt: result.createdAt },
+        clientIp: c.get('clientIp'),
+      });
+
+      return sendOk(c, { backupFile: fileName, createdAt: result.createdAt });
     } catch (err) {
       return sendError(c, err);
     }
@@ -752,7 +933,7 @@ function maskScoresRecursively(obj: unknown): any {
   if (!obj || typeof obj !== 'object') return obj;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (/score|avg|final|pass|comment/i.test(k)) {
+    if (/score|avg|final|pass|comment|verdict|metric/i.test(k)) {
       out[k] = '[MASKED_FOR_SYS_ADMIN]';
     } else {
       out[k] = maskScoresRecursively(v);

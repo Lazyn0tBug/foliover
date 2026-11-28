@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run server.ts",
+    "dev": "PORT=3000 bun run server.ts",
     "build": "bun --bun vite build",
     "start": "bun run server.ts",
     "api:bun": "bun run apps/api/src/index.ts",

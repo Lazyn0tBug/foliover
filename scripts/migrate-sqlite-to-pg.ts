@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import postgres from 'postgres';
 import {
   SERIAL_IDENTITY_TABLES,
-  V1_TABLE_TOPOLOGY,
+  V5_TABLE_TOPOLOGY,
   parseJsonSafe,
   sqliteIntToBoolean,
   sqliteTextToPgTimestamp,
@@ -37,7 +37,6 @@ async function main(): Promise<void> {
   let sql: ReturnType<typeof postgres> | null = null;
 
   try {
-    // 1. Pre-flight SQLite integrity & FK check
     const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as { integrity_check: string };
     if (integrity.integrity_check !== 'ok') {
       throw new Error(`源 SQLite 完整性校验失败: ${integrity.integrity_check}`);
@@ -47,7 +46,6 @@ async function main(): Promise<void> {
       throw new Error(`源 SQLite 外键校验存在 ${fkIssues.length} 条异常`);
     }
 
-    // Check APP_MASTER_KEY presence if non-mock encrypted model credentials exist
     const nonMockModels = sqliteDb
       .prepare(`SELECT COUNT(*) AS c FROM ai_model_config WHERE base_url NOT LIKE 'mock://%'`)
       .get() as { c: number };
@@ -55,25 +53,24 @@ async function main(): Promise<void> {
       throw new Error('检测到已配置的真实模型密文，请确认目标环境也设置了相同的 APP_MASTER_KEY');
     }
 
-    // Collect source counts
     const sourceCounts = new Map<string, number>();
-    for (const tbl of V1_TABLE_TOPOLOGY) {
+    for (const tbl of V5_TABLE_TOPOLOGY) {
       const row = sqliteDb.prepare(`SELECT COUNT(*) AS c FROM ${tbl}`).get() as { c: number };
       sourceCounts.set(tbl, row.c);
     }
     const sqliteSumRow = sqliteDb
-      .prepare(`SELECT COALESCE(SUM(final_score), 0) AS total_score FROM review_round WHERE status = 'COMPLETED'`)
+      .prepare(`SELECT COALESCE(SUM(final_score), 0) AS total_score FROM review_execution WHERE lifecycle_status = 'COMPLETED' AND is_revoked = 0`)
       .get() as { total_score: number };
-    const sqliteInReviewRow = sqliteDb
-      .prepare(`SELECT COUNT(*) AS c FROM review_task WHERE status = 'IN_REVIEW'`)
+    const sqliteInProgressRow = sqliteDb
+      .prepare(`SELECT COUNT(*) AS c FROM activity WHERE status = 'IN_PROGRESS'`)
       .get() as { c: number };
 
     if (dryRun) {
       console.log('Dry-run pre-flight passed. Source SQLite table counts:');
-      for (const tbl of V1_TABLE_TOPOLOGY) {
+      for (const tbl of V5_TABLE_TOPOLOGY) {
         console.log(`  - ${tbl}: ${sourceCounts.get(tbl)}`);
       }
-      console.log(`  COMPLETED final_score sum: ${sqliteSumRow.total_score}, IN_REVIEW tasks: ${sqliteInReviewRow.c}`);
+      console.log(`  COMPLETED active final_score sum: ${sqliteSumRow.total_score}, IN_PROGRESS activities: ${sqliteInProgressRow.c}`);
       return;
     }
 
@@ -82,8 +79,7 @@ async function main(): Promise<void> {
       await runPgMigrations(sql);
     }
 
-    // Ensure target PG V1 tables are empty before import
-    for (const tbl of V1_TABLE_TOPOLOGY) {
+    for (const tbl of V5_TABLE_TOPOLOGY) {
       const rows = await sql.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
       if ((rows[0]?.c ?? 0) > 0) {
         throw new Error(`目标 PostgreSQL 表 ${tbl} 非空（已有 ${rows[0].c} 行），为防误覆盖已中止迁移`);
@@ -93,7 +89,6 @@ async function main(): Promise<void> {
     const allRows = (tbl: string) => sqliteDb.prepare(`SELECT * FROM ${tbl}`).all() as Array<Record<string, any>>;
 
     await sql.begin(async (tx) => {
-      // Domain A
       for (const r of allRows('sys_user')) {
         await tx`
           INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
@@ -151,13 +146,6 @@ async function main(): Promise<void> {
       }
 
       // Domain B
-      for (const r of allRows('skill_package')) {
-        await tx`
-          INSERT INTO skill_package (id, package_code, package_type, name, version, status, revision, schema_json, sop_markdown, change_summary, created_by, published_by, published_at, created_at, updated_at)
-          VALUES (${r.id}, ${r.package_code}, ${r.package_type}, ${r.name}, ${r.version}, ${r.status}, ${r.revision ?? 1}, ${tx.json(parseJsonSafe(r.schema_json, {}) as any)}, ${r.sop_markdown ?? ''}, ${r.change_summary}, ${r.created_by}, ${r.published_by}, ${sqliteTextToPgTimestamp(r.published_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
-        `;
-      }
-
       for (const r of allRows('stage_definition')) {
         await tx`
           INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
@@ -165,19 +153,10 @@ async function main(): Promise<void> {
         `;
       }
 
-      for (const r of allRows('stage_review_binding')) {
+      for (const r of allRows('project')) {
         await tx`
-          INSERT INTO stage_review_binding (stage_code, package_code, sort_order)
-          VALUES (${r.stage_code}, ${r.package_code}, ${r.sort_order})
-        `;
-      }
-
-      // Two-phase insert for project.current_node_id circular FK
-      const projectRows = allRows('project');
-      for (const r of projectRows) {
-        await tx`
-          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_node_id, status, visibility_scope, meta_json, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, NULL, ${r.status}, ${r.visibility_scope}, ${tx.json(parseJsonSafe(r.meta_json, {}) as any)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.current_stage_code}, ${r.status}, ${r.visibility_scope}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -188,91 +167,65 @@ async function main(): Promise<void> {
         `;
       }
 
-      for (const r of allRows('project_node')) {
+      // Activity depends_on_activity_id self-FK safe insert (null first then patch)
+      const activityRows = allRows('activity');
+      for (const r of activityRows) {
         await tx`
-          INSERT INTO project_node (id, project_id, stage_code, stage_name, stage_order, node_status, submitted_by, submitted_at, completed_at, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_id}, ${r.stage_code}, ${r.stage_name}, ${r.stage_order}, ${r.node_status}, ${r.submitted_by}, ${sqliteTextToPgTimestamp(r.submitted_at)}, ${sqliteTextToPgTimestamp(r.completed_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_id}, ${r.activity_type}, ${r.stage_code}, ${r.stage_name}, ${r.stage_order}, ${r.title}, ${r.description}, ${r.sort_order}, NULL, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.current_execution_id}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
-
-      for (const r of projectRows) {
-        if (r.current_node_id) {
-          await tx`UPDATE project SET current_node_id = ${r.current_node_id} WHERE id = ${r.id}`;
+      for (const r of activityRows) {
+        if (r.depends_on_activity_id) {
+          await tx`UPDATE activity SET depends_on_activity_id = ${r.depends_on_activity_id} WHERE id = ${r.id}`;
         }
       }
 
-      // Two-phase insert for review_task.current_round_id circular FK
-      const taskRows = allRows('review_task');
-      for (const r of taskRows) {
+      // Domain C
+      for (const r of allRows('rubric')) {
         await tx`
-          INSERT INTO review_task (id, project_id, node_id, package_code, display_name, sort_order, rubric_package_id, status, current_round_id, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_id}, ${r.node_id}, ${r.package_code}, ${r.display_name}, ${r.sort_order}, ${r.rubric_package_id}, ${r.status}, NULL, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO rubric (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by, published_by, published_at, created_at, updated_at)
+          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, ${r.status}, ${r.source_type}, ${tx.json(parseJsonSafe(r.source_meta_json, {}) as any)}, ${r.revision ?? 1}, ${tx.json(parseJsonSafe(r.schema_json, {}) as any)}, ${r.sop_markdown ?? ''}, ${r.created_by}, ${r.published_by}, ${sqliteTextToPgTimestamp(r.published_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
-      for (const r of allRows('review_round')) {
+      for (const r of allRows('review_activity_spec')) {
         await tx`
-          INSERT INTO review_round (id, task_id, round_no, rubric_package_id, score_cap, pass_score, status, submitted_expert_count, avg_score, final_score, is_capped, is_passed, summary_comment, completed_by, completed_at, void_reason, voided_by, voided_at, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.task_id}, ${r.round_no}, ${r.rubric_package_id}, ${r.score_cap}, ${r.pass_score}, ${r.status}, ${r.submitted_expert_count}, ${r.avg_score}, ${r.final_score}, ${r.is_capped === null ? null : sqliteIntToBoolean(r.is_capped)}, ${r.is_passed === null ? null : sqliteIntToBoolean(r.is_passed)}, ${r.summary_comment}, ${r.completed_by}, ${sqliteTextToPgTimestamp(r.completed_at)}, ${r.void_reason}, ${r.voided_by}, ${sqliteTextToPgTimestamp(r.voided_at)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
+          VALUES (${r.activity_id}, ${r.rubric_id}, ${sqliteIntToBoolean(r.allow_retry)}, ${r.max_attempts}, ${tx.json(parseJsonSafe(r.retry_score_caps_json, []) as any)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
-      for (const r of taskRows) {
-        if (r.current_round_id) {
-          await tx`UPDATE review_task SET current_round_id = ${r.current_round_id} WHERE id = ${r.id}`;
-        }
+      // review_execution ordered by depth ASC so parent_execution_id exists before child insert
+      const execRows = allRows('review_execution').sort((a, b) => Number(a.depth) - Number(b.depth));
+      for (const r of execRows) {
+        await tx`
+          INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, avg_score, final_score, is_capped, result_summary_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.activity_id}, ${r.parent_execution_id}, ${r.depth}, ${r.sequence_no}, ${r.lifecycle_status}, ${r.outcome}, ${sqliteIntToBoolean(r.is_revoked)}, ${r.revoke_reason}, ${r.revoked_by}, ${sqliteTextToPgTimestamp(r.revoked_at)}, ${r.rubric_id}, ${tx.json(parseJsonSafe(r.rubric_snapshot_json, {}) as any)}, ${r.sop_snapshot ?? ''}, ${tx.json(parseJsonSafe(r.materials_snapshot_json, []) as any)}, ${r.score_cap}, ${r.submitted_expert_count}, ${r.avg_score}, ${r.final_score}, ${r.is_capped === null ? null : sqliteIntToBoolean(r.is_capped)}, ${r.result_summary_json === null ? null : tx.json(parseJsonSafe(r.result_summary_json, null) as any)}, ${r.summary_comment}, ${r.completed_by}, ${sqliteTextToPgTimestamp(r.completed_at)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
       }
 
-      for (const r of allRows('review_round_expert')) {
+      for (const r of allRows('review_execution_expert')) {
         await tx`
-          INSERT INTO review_round_expert (id, round_id, user_id, assign_mode, status, replaced_by_user_id, replace_reason, assigned_by, assigned_at)
-          VALUES (${r.id}, ${r.round_id}, ${r.user_id}, ${r.assign_mode}, ${r.status}, ${r.replaced_by_user_id}, ${r.replace_reason}, ${r.assigned_by}, ${sqliteTextToPgTimestamp(r.assigned_at)})
+          INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, replaced_by_user_id, replace_reason, assigned_by, assigned_at)
+          VALUES (${r.id}, ${r.execution_id}, ${r.user_id}, ${r.assign_mode}, ${r.status}, ${r.replaced_by_user_id}, ${r.replace_reason}, ${r.assigned_by}, ${sqliteTextToPgTimestamp(r.assigned_at)})
         `;
       }
 
       for (const r of allRows('review_submission')) {
         await tx`
-          INSERT INTO review_submission (id, round_id, reviewer_type, reviewer_id, agent_trace_id, status, scores_json, total_score, overall_comment, evidence_refs, return_count, last_return_reason, submitted_at, created_at, updated_at)
-          VALUES (${r.id}, ${r.round_id}, ${r.reviewer_type}, ${r.reviewer_id}, ${r.agent_trace_id}, ${r.status}, ${tx.json(parseJsonSafe(r.scores_json, { dimensions: [] }) as any)}, ${r.total_score}, ${r.overall_comment ?? ''}, ${tx.json(parseJsonSafe(r.evidence_refs, []) as any)}, ${r.return_count ?? 0}, ${r.last_return_reason}, ${sqliteTextToPgTimestamp(r.submitted_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_submission (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, return_count, last_return_reason, submitted_at, created_at, updated_at)
+          VALUES (${r.id}, ${r.execution_id}, ${r.expert_id}, ${r.status}, ${tx.json(parseJsonSafe(r.responses_json, { items: [] }) as any)}, ${r.computed_total_score}, ${r.overall_comment ?? ''}, ${r.return_count ?? 0}, ${r.last_return_reason}, ${sqliteTextToPgTimestamp(r.submitted_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
-      for (const r of allRows('review_score_item')) {
+      for (const r of allRows('review_submission_item')) {
         await tx`
-          INSERT INTO review_score_item (id, submission_id, round_id, project_id, rubric_package_id, reviewer_type, dimension_id, item_id, category_tag, score, max_score, item_comment, created_at)
-          VALUES (${r.id}, ${r.submission_id}, ${r.round_id}, ${r.project_id}, ${r.rubric_package_id}, ${r.reviewer_type}, ${r.dimension_id}, ${r.item_id}, ${r.category_tag}, ${r.score}, ${r.max_score}, ${r.item_comment}, ${sqliteTextToPgTimestamp(r.created_at)})
+          INSERT INTO review_submission_item (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
+          VALUES (${r.id}, ${r.submission_id}, ${r.execution_id}, ${r.item_id}, ${r.item_type}, ${r.category_tag}, ${r.score_value}, ${r.bool_value === null ? null : sqliteIntToBoolean(r.bool_value)}, ${r.metric_value}, ${r.comment ?? ''})
         `;
       }
 
-      for (const r of allRows('artifact')) {
-        await tx`
-          INSERT INTO artifact (id, project_id, file_name, file_ext, mime_type, file_size_bytes, file_hash, storage_uri, preview_pdf_uri, parsed_markdown_uri, parse_status, uploaded_by, created_at)
-          VALUES (${r.id}, ${r.project_id}, ${r.file_name}, ${r.file_ext}, ${r.mime_type}, ${r.file_size_bytes}, ${r.file_hash}, ${r.storage_uri}, ${r.preview_pdf_uri}, ${r.parsed_markdown_uri}, ${r.parse_status}, ${r.uploaded_by}, ${sqliteTextToPgTimestamp(r.created_at)})
-        `;
-      }
-
-      for (const r of allRows('review_round_artifact')) {
-        await tx`
-          INSERT INTO review_round_artifact (round_id, artifact_id)
-          VALUES (${r.round_id}, ${r.artifact_id})
-        `;
-      }
-
-      for (const r of allRows('async_job')) {
-        await tx`
-          INSERT INTO async_job (id, job_type, payload_json, status, attempts, max_attempts, run_after, locked_at, locked_by, heartbeat_at, result_json, last_error, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.job_type}, ${tx.json(parseJsonSafe(r.payload_json, {}) as any)}, ${r.status}, ${r.attempts}, ${r.max_attempts}, ${sqliteTextToPgTimestamp(r.run_after)}, ${sqliteTextToPgTimestamp(r.locked_at)}, ${r.locked_by}, ${sqliteTextToPgTimestamp(r.heartbeat_at)}, ${r.result_json === null ? null : tx.json(parseJsonSafe(r.result_json, null) as any)}, ${r.last_error}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
-        `;
-      }
-
-      for (const r of allRows('domain_event_outbox')) {
-        await tx`
-          INSERT INTO domain_event_outbox (id, event_type, aggregate_type, aggregate_id, payload_json, processed_at, attempts, last_error, created_at)
-          VALUES (${r.id}, ${r.event_type}, ${r.aggregate_type}, ${r.aggregate_id}, ${tx.json(parseJsonSafe(r.payload_json, {}) as any)}, ${sqliteTextToPgTimestamp(r.processed_at)}, ${r.attempts}, ${r.last_error}, ${sqliteTextToPgTimestamp(r.created_at)})
-        `;
-      }
-
-      // Domain C
       for (const r of allRows('agent_run_trace')) {
         await tx`
           INSERT INTO agent_run_trace (id, trace_id, agent_type, business_ref_id, triggered_by, model_config_id, model_name, skill_package_id, ontology_version, status, input_snapshot, steps_json, output_json, retry_count, prompt_tokens, completion_tokens, latency_ms, created_at)
@@ -280,29 +233,13 @@ async function main(): Promise<void> {
         `;
       }
 
-      for (const r of allRows('agent_eval_case')) {
-        await tx`
-          INSERT INTO agent_eval_case (id, agent_type, case_name, source_trace_id, input_payload, expected_output, eval_criteria_json, is_active, created_by, created_at)
-          VALUES (${r.id}, ${r.agent_type}, ${r.case_name}, ${r.source_trace_id}, ${tx.json(parseJsonSafe(r.input_payload, {}) as any)}, ${tx.json(parseJsonSafe(r.expected_output, {}) as any)}, ${tx.json(parseJsonSafe(r.eval_criteria_json, {}) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)})
-        `;
-      }
-
-      for (const r of allRows('agent_eval_run')) {
-        await tx`
-          INSERT INTO agent_eval_run (id, agent_type, target_model_config_id, target_model_name, target_skill_id, total_cases, passed_cases, metrics_json, case_results_json, triggered_by, created_at)
-          VALUES (${r.id}, ${r.agent_type}, ${r.target_model_config_id}, ${r.target_model_name}, ${r.target_skill_id}, ${r.total_cases}, ${r.passed_cases}, ${tx.json(parseJsonSafe(r.metrics_json, {}) as any)}, ${tx.json(parseJsonSafe(r.case_results_json, []) as any)}, ${r.triggered_by}, ${sqliteTextToPgTimestamp(r.created_at)})
-        `;
-      }
-
-      // Recalibrate BIGSERIAL sequences
       for (const seqTbl of SERIAL_IDENTITY_TABLES) {
         await tx.unsafe(
           `SELECT setval(pg_get_serial_sequence('${seqTbl}', 'id'), COALESCE((SELECT MAX(id) FROM ${seqTbl}), 1), (SELECT COUNT(*) > 0 FROM ${seqTbl}))`,
         );
       }
 
-      // Parity verification inside transaction
-      for (const tbl of V1_TABLE_TOPOLOGY) {
+      for (const tbl of V5_TABLE_TOPOLOGY) {
         const pgRow = await tx.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
         const pgCount = Number(pgRow[0]?.c ?? 0);
         const sqCount = sourceCounts.get(tbl) ?? 0;
@@ -312,7 +249,7 @@ async function main(): Promise<void> {
       }
 
       const pgSumRows = await tx<{ total_score: string }[]>`
-        SELECT COALESCE(SUM(final_score), 0)::text AS total_score FROM review_round WHERE status = 'COMPLETED'
+        SELECT COALESCE(SUM(final_score), 0)::text AS total_score FROM review_execution WHERE lifecycle_status = 'COMPLETED' AND is_revoked = FALSE
       `;
       if (Math.abs(Number(pgSumRows[0].total_score) - Number(sqliteSumRow.total_score)) > 0.01) {
         throw new Error(
@@ -320,13 +257,13 @@ async function main(): Promise<void> {
         );
       }
 
-      const pgInReviewRows = await tx<{ c: number }[]>`SELECT COUNT(*)::int AS c FROM review_task WHERE status = 'IN_REVIEW'`;
-      if (Number(pgInReviewRows[0].c) !== sqliteInReviewRow.c) {
-        throw new Error(`迁移核对失败: IN_REVIEW 任务数不一致 (SQLite=${sqliteInReviewRow.c}, PG=${pgInReviewRows[0].c})`);
+      const pgInProgRows = await tx<{ c: number }[]>`SELECT COUNT(*)::int AS c FROM activity WHERE status = 'IN_PROGRESS'`;
+      if (Number(pgInProgRows[0].c) !== sqliteInProgressRow.c) {
+        throw new Error(`迁移核对失败: IN_PROGRESS 活动数不一致 (SQLite=${sqliteInProgressRow.c}, PG=${pgInProgRows[0].c})`);
       }
     });
 
-    console.log('SQLite -> PostgreSQL 17 migration completed and verified (26 tables, score sum, and sequences aligned).');
+    console.log(`SQLite -> PostgreSQL 17 migration completed and verified (${V5_TABLE_TOPOLOGY.length} tables, score sum, and sequences aligned).`);
   } finally {
     sqliteDb.close();
     if (sql) {

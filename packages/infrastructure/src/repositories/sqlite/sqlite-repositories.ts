@@ -1,66 +1,82 @@
 import crypto from 'node:crypto';
 import type { DbClient } from '../../../../db/src/schema.ts';
 import type {
+  ExecutionAssignMode,
+  ExecutionExpertAssignment,
+  ExecutionLifecycleStatus,
+  ExecutionResultSummary,
+  ExecutionSubmission,
+  ReviewActivitySpec,
+  ReviewExecution,
+  RubricRecord,
+  RubricSourceType,
+  RubricStatus,
+} from '../../../../domain/src/activities/review/types.ts';
+import { DomainError } from '../../../../domain/src/common/errors.ts';
+import type {
+  CapabilityType,
+  PlatformRole,
+  SubmissionStatus,
+  UserRecord,
+  UserStatus,
+  VisibilityScope,
+} from '../../../../domain/src/common/types.ts';
+import type {
+  AdminRepository,
   AgentRouteRecord,
   AgentTraceRepository,
-  ArtifactRecord,
-  ArtifactRepository,
-  AsyncJobRecord,
   AuditLogItemRecord,
   AuditRepository,
   AuthRepository,
-  AdminRepository,
   ConfigItemRecord,
   DatabaseMaintenancePort,
   DictItemRecord,
   ExpertCandidateItem,
   ExpertListItem,
-  JobOutboxRepository,
   ModelConfigRecord,
-  MyScoringRoundTodo,
   NotificationRecord,
-  OutboxEventRow,
-  ProcessRepository,
-  ProjectArtifactSummary,
-  ProjectListRow,
   ProjectMemberDetail,
-  RepositoryBundle,
-  RepositoryContext,
-  ReviewRepository,
-  ReviewTaskWithRoundMeta,
-  RoundArtifactItem,
-  RoundAssignmentProgressRow,
-  RoundWithContext,
-  ScoringRoundAdminTodo,
-  SkillRepository,
-  StageBindingWithName,
-  StageDefinitionRow,
-  SubmittedHumanExpertRow,
-  TaskWithContext,
-  WaitingTaskTodo,
 } from '../../../../domain/src/ports/repositories.ts';
 import type {
-  CapabilityType,
-  ExpertAssignmentRecord,
-  NodeStatus,
-  PlatformRole,
-  ProjectNodeRecord,
-  ProjectRecord,
-  ProjectStatus,
-  ReviewRoundRecord,
-  ReviewSubmissionRecord,
-  ReviewTaskRecord,
-  ReviewTaskStatus,
-  SkillPackageRecord,
-  SkillPackageStatus,
-  SkillPackageType,
-  UserRecord,
-  UserStatus,
-  VisibilityScope,
-} from '../../../../domain/src/common/types.ts';
-import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../../../rubric-core/src/types.ts';
-import { DomainError } from '../../../../domain/src/common/errors.ts';
-import { enqueueOutboxEvent, recordAuditLog } from '../../audit.ts';
+  ActivityRepository,
+  AdminExecutionTodo,
+  ExecutionAssignmentWithUser,
+  ExecutionSubmissionWithUser,
+  MyScoringExecutionTodo,
+  ReviewExecutionRepository,
+  RubricRepository,
+  SkeletonProjectListItem,
+  SkeletonProjectRepository,
+  StageCatalogRepository,
+  V5NotificationRepository,
+  V5RepositoryBundle,
+  V5RepositoryContext,
+} from '../../../../domain/src/ports/v5-repositories.ts';
+import type {
+  Activity,
+  ActivityStatus,
+  ActivityType,
+  MaterialRef,
+  SkeletonProject,
+  SkeletonProjectStatus,
+  SkeletonStageDefinition,
+} from '../../../../domain/src/skeleton/types.ts';
+import type {
+  ExecutionOutcome,
+  HybridRubricSchemaDTO,
+  SubmissionResponsesDTO,
+} from '../../../../rubric-core/src/hybrid-types.ts';
+import { recordAuditLog } from '../../audit.ts';
+
+function parseJsonSafe<T>(raw: unknown, fallback: T): T {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw !== 'string') return raw as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 function mapUserRow(r: Record<string, any>): UserRecord {
   return {
@@ -73,10 +89,10 @@ function mapUserRow(r: Record<string, any>): UserRecord {
     isExpert: Boolean(r.is_expert),
     platformRole: r.platform_role as PlatformRole,
     status: r.status as UserStatus,
-    failedLoginAttempts: r.failed_login_attempts,
-    lockedUntil: r.locked_until,
+    failedLoginAttempts: Number(r.failed_login_attempts ?? 0),
+    lockedUntil: r.locked_until ?? null,
     mustChangePwd: Boolean(r.must_change_pwd),
-    lastLoginAt: r.last_login_at,
+    lastLoginAt: r.last_login_at ?? null,
     createdAt: r.created_at,
   };
 }
@@ -91,160 +107,163 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     apiKeyEncrypted: m.api_key_encrypted,
     apiKeyMask: m.api_key_mask,
     modelName: m.model_name,
-    defaultParams: JSON.parse(m.default_params_json || '{}') as Record<string, unknown>,
-    timeoutMs: m.timeout_ms,
+    defaultParams: parseJsonSafe<Record<string, unknown>>(m.default_params_json, {}),
+    timeoutMs: Number(m.timeout_ms),
     isActive: Boolean(m.is_active),
-    lastTestedAt: m.last_tested_at,
-    lastTestStatus: m.last_test_status,
-    lastTestLatencyMs: m.last_test_latency_ms,
+    lastTestedAt: m.last_tested_at ?? null,
+    lastTestStatus: m.last_test_status ?? null,
+    lastTestLatencyMs:
+      m.last_test_latency_ms === null || m.last_test_latency_ms === undefined
+        ? null
+        : Number(m.last_test_latency_ms),
     createdAt: m.created_at,
   };
 }
 
-function mapSkillRow(r: Record<string, any>): SkillPackageRecord {
+function mapStageRow(r: Record<string, any>): SkeletonStageDefinition {
   return {
-    id: r.id,
-    packageCode: r.package_code,
-    packageType: r.package_type as SkillPackageType,
+    stageCode: r.stage_code,
     name: r.name,
-    version: r.version,
-    status: r.status as SkillPackageStatus,
-    revision: r.revision,
-    schemaJson: JSON.parse(r.schema_json) as ScoringRubricSchemaDTO,
-    sopMarkdown: r.sop_markdown,
-    changeSummary: r.change_summary,
-    createdBy: r.created_by,
-    publishedBy: r.published_by,
-    publishedAt: r.published_at,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    sortOrder: Number(r.sort_order),
+    isActive: Boolean(r.is_active),
+    revision: Number(r.revision ?? 1),
   };
 }
 
-function mapProjectRow(r: Record<string, any>): ProjectRecord {
+function mapProjectRow(r: Record<string, any>): SkeletonProject {
   return {
     id: r.id,
     projectCode: r.project_code,
     name: r.name,
-    description: r.description,
+    description: r.description ?? null,
     deptCode: r.dept_code,
     industryCode: r.industry_code,
     ownerId: r.owner_id,
-    currentNodeId: r.current_node_id,
-    status: r.status as ProjectStatus,
+    currentStageCode: r.current_stage_code ?? null,
+    status: r.status as SkeletonProjectStatus,
     visibilityScope: r.visibility_scope as VisibilityScope,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
 }
 
-function mapNodeRow(r: Record<string, any>): ProjectNodeRecord {
+function mapActivityRow(r: Record<string, any>): Activity {
   return {
     id: r.id,
     projectId: r.project_id,
+    activityType: r.activity_type as ActivityType,
     stageCode: r.stage_code,
     stageName: r.stage_name,
-    stageOrder: r.stage_order,
-    nodeStatus: r.node_status as NodeStatus,
-    submittedBy: r.submitted_by,
-    submittedAt: r.submitted_at,
-    completedAt: r.completed_at,
-  };
-}
-
-function mapTaskRow(r: Record<string, any>): ReviewTaskRecord {
-  return {
-    id: r.id,
-    projectId: r.project_id,
-    nodeId: r.node_id,
-    packageCode: r.package_code,
-    displayName: r.display_name,
-    sortOrder: r.sort_order,
-    rubricPackageId: r.rubric_package_id,
-    status: r.status as ReviewTaskStatus,
-    currentRoundId: r.current_round_id,
-  };
-}
-
-function mapRoundRow(r: Record<string, any>): ReviewRoundRecord {
-  return {
-    id: r.id,
-    taskId: r.task_id,
-    roundNo: r.round_no,
-    rubricPackageId: r.rubric_package_id,
-    scoreCap: r.score_cap,
-    passScore: r.pass_score,
-    status: r.status,
-    submittedExpertCount: r.submitted_expert_count,
-    avgScore: r.avg_score,
-    finalScore: r.final_score,
-    isCapped: r.is_capped === null ? null : Boolean(r.is_capped),
-    isPassed: r.is_passed === null ? null : Boolean(r.is_passed),
-    summaryComment: r.summary_comment,
-    completedBy: r.completed_by,
-    completedAt: r.completed_at,
-    voidReason: r.void_reason,
-    voidedBy: r.voided_by,
-    voidedAt: r.voided_at,
+    stageOrder: Number(r.stage_order),
+    title: r.title,
+    description: r.description ?? null,
+    sortOrder: Number(r.sort_order),
+    dependsOnActivityId: r.depends_on_activity_id ?? null,
+    materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
+    status: r.status as ActivityStatus,
+    currentExecutionId: r.current_execution_id ?? null,
     createdBy: r.created_by,
     createdAt: r.created_at,
+    updatedAt: r.updated_at,
   };
 }
 
-function mapAssignmentRow(r: Record<string, any>): ExpertAssignmentRecord {
+function mapRubricRow(r: Record<string, any>): RubricRecord {
   return {
     id: r.id,
-    roundId: r.round_id,
+    code: r.code,
+    name: r.name,
+    version: r.version,
+    status: r.status as RubricStatus,
+    sourceType: r.source_type as RubricSourceType,
+    sourceMetaJson: parseJsonSafe<Record<string, unknown>>(r.source_meta_json, {}),
+    revision: Number(r.revision ?? 1),
+    schemaJson: parseJsonSafe<HybridRubricSchemaDTO>(r.schema_json, {} as HybridRubricSchemaDTO),
+    sopMarkdown: r.sop_markdown ?? '',
+    createdBy: r.created_by,
+    publishedBy: r.published_by ?? null,
+    publishedAt: r.published_at ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function mapExecutionRow(r: Record<string, any>): ReviewExecution {
+  return {
+    id: r.id,
+    activityId: r.activity_id,
+    parentExecutionId: r.parent_execution_id ?? null,
+    depth: Number(r.depth),
+    sequenceNo: Number(r.sequence_no),
+    lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
+    outcome: (r.outcome ?? null) as ExecutionOutcome | null,
+    isRevoked: Boolean(r.is_revoked),
+    revokeReason: r.revoke_reason ?? null,
+    revokedBy: r.revoked_by ?? null,
+    revokedAt: r.revoked_at ?? null,
+    rubricId: r.rubric_id ?? null,
+    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(r.rubric_snapshot_json, {} as HybridRubricSchemaDTO),
+    sopSnapshot: r.sop_snapshot ?? '',
+    materialsSnapshot: parseJsonSafe<MaterialRef[]>(r.materials_snapshot_json, []),
+    scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
+    submittedExpertCount:
+      r.submitted_expert_count === null || r.submitted_expert_count === undefined
+        ? null
+        : Number(r.submitted_expert_count),
+    avgScore: r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
+    finalScore: r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
+    isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
+    resultSummary: r.result_summary_json
+      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, { abortedBeforeCompletion: true, items: [] })
+      : null,
+    summaryComment: r.summary_comment ?? null,
+    completedBy: r.completed_by ?? null,
+    completedAt: r.completed_at ?? null,
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function mapAssignmentRow(r: Record<string, any>): ExecutionExpertAssignment {
+  return {
+    id: r.id,
+    executionId: r.execution_id,
     userId: r.user_id,
-    assignMode: r.assign_mode,
-    status: r.status,
-    replacedByUserId: r.replaced_by_user_id,
-    replaceReason: r.replace_reason,
+    assignMode: r.assign_mode as ExecutionAssignMode,
+    status: r.status as 'ASSIGNED' | 'REPLACED',
+    replacedByUserId: r.replaced_by_user_id ?? null,
+    replaceReason: r.replace_reason ?? null,
     assignedBy: r.assigned_by,
     assignedAt: r.assigned_at,
   };
 }
 
-function mapSubmissionRow(r: Record<string, any>): ReviewSubmissionRecord {
+function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
   return {
     id: r.id,
-    roundId: r.round_id,
-    reviewerType: r.reviewer_type,
-    reviewerId: r.reviewer_id,
-    agentTraceId: r.agent_trace_id,
-    status: r.status,
-    scoresJson: JSON.parse(r.scores_json || '{"dimensions":[]}') as SubmissionScoresDTO,
-    totalScore: r.total_score,
+    executionId: r.execution_id,
+    expertId: r.expert_id,
+    status: r.status as SubmissionStatus,
+    responses: parseJsonSafe<SubmissionResponsesDTO>(r.responses_json, { items: [] }),
+    computedTotalScore:
+      r.computed_total_score === null || r.computed_total_score === undefined
+        ? null
+        : Number(r.computed_total_score),
     overallComment: r.overall_comment ?? '',
-    evidenceRefs: JSON.parse(r.evidence_refs || '[]') as unknown[],
-    returnCount: r.return_count ?? 0,
-    lastReturnReason: r.last_return_reason,
-    submittedAt: r.submitted_at,
-    updatedAt: r.updated_at,
-  };
-}
-
-function mapJobRow(r: Record<string, any>): AsyncJobRecord {
-  return {
-    id: r.id,
-    jobType: r.job_type,
-    payloadJson: r.payload_json,
-    status: r.status,
-    attempts: r.attempts,
-    maxAttempts: r.max_attempts,
-    resultJson: r.result_json,
-    lastError: r.last_error,
-    createdBy: r.created_by,
+    returnCount: Number(r.return_count ?? 0),
+    lastReturnReason: r.last_return_reason ?? null,
+    submittedAt: r.submitted_at ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
 }
 
-export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
+export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryContext {
   // Serialize explicit BEGIN IMMEDIATE transactions across async microtasks on single DatabaseSync handle
   let txLock: Promise<void> = Promise.resolve();
 
-  const runInTx = async <T>(fn: (txRepos: RepositoryBundle) => Promise<T>): Promise<T> => {
+  const runInTx = async <T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T> => {
     let release!: () => void;
     const prev = txLock;
     txLock = new Promise<void>((resolve) => {
@@ -261,7 +280,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       try {
         db.exec('ROLLBACK;');
       } catch {
-        // ignore rollback error if SQLite already aborted the transaction
+        // ignore rollback error if already rolled back
       }
       throw err;
     } finally {
@@ -273,10 +292,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async findSessionWithUserByTokenHash(tokenHash) {
       const row = db
         .prepare(
-          `SELECT s.id AS session_id, s.expires_at, s.revoked_at,
-                  u.id, u.username, u.display_name, u.emp_no, u.dept_code, u.industry_code,
-                  u.is_expert, u.platform_role, u.status, u.failed_login_attempts, u.locked_until,
-                  u.must_change_pwd, u.last_login_at, u.created_at
+          `SELECT s.id AS session_id, s.expires_at, s.revoked_at, u.*
            FROM sys_session s
            JOIN sys_user u ON u.id = s.user_id
            WHERE s.token_hash = ?`,
@@ -292,9 +308,14 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async findUserAuthByUsername(username) {
-      const row = db.prepare(`SELECT * FROM sys_user WHERE username = ?`).get(username) as Record<string, any> | undefined;
+      const row = db.prepare(`SELECT * FROM sys_user WHERE username = ?`).get(username) as
+        | Record<string, any>
+        | undefined;
       if (!row) return undefined;
-      return { user: mapUserRow(row), passwordHash: row.password_hash };
+      return {
+        user: mapUserRow(row),
+        passwordHash: String(row.password_hash),
+      };
     },
 
     async findUserPasswordHash(userId) {
@@ -305,20 +326,16 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async recordFailedLogin(userId, nextFailed, lockedUntil) {
-      if (lockedUntil) {
-        db.prepare(
-          `UPDATE sys_user SET failed_login_attempts = ?, locked_until = ?, updated_at = datetime('now') WHERE id = ?`,
-        ).run(nextFailed, lockedUntil, userId);
-      } else {
-        db.prepare(`UPDATE sys_user SET failed_login_attempts = ?, updated_at = datetime('now') WHERE id = ?`).run(
-          nextFailed,
-          userId,
-        );
-      }
+      db.prepare(
+        `UPDATE sys_user SET failed_login_attempts = ?, locked_until = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(nextFailed, lockedUntil ?? null, userId);
     },
 
     async upgradePasswordHash(userId, passwordHash) {
-      db.prepare(`UPDATE sys_user SET password_hash = ? WHERE id = ?`).run(passwordHash, userId);
+      db.prepare(`UPDATE sys_user SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
+        passwordHash,
+        userId,
+      );
     },
 
     async recordLoginSuccessAndCreateSession(userId, session) {
@@ -336,14 +353,15 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async revokeActiveSessionsForUser(userId) {
-      db.prepare(`UPDATE sys_session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`).run(userId);
+      db.prepare(
+        `UPDATE sys_session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
+      ).run(userId);
     },
 
     async updatePasswordAndClearMustChange(userId, passwordHash) {
-      db.prepare(`UPDATE sys_user SET password_hash = ?, must_change_pwd = 0, updated_at = datetime('now') WHERE id = ?`).run(
-        passwordHash,
-        userId,
-      );
+      db.prepare(
+        `UPDATE sys_user SET password_hash = ?, must_change_pwd = 0, updated_at = datetime('now') WHERE id = ?`,
+      ).run(passwordHash, userId);
     },
   };
 
@@ -360,14 +378,18 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       }
     },
 
-    async listConfigs(): Promise<ConfigItemRecord[]> {
-      const rows = db.prepare(`SELECT * FROM sys_config ORDER BY config_key ASC`).all() as Array<Record<string, any>>;
-      return rows.map((r) => ({
-        configKey: r.config_key,
-        value: JSON.parse(r.config_value),
-        description: r.description,
-        updatedAt: r.updated_at,
-      }));
+    async listConfigs() {
+      const rows = db
+        .prepare(`SELECT config_key, config_value, description, updated_at FROM sys_config ORDER BY config_key ASC`)
+        .all() as Array<Record<string, any>>;
+      return rows.map(
+        (r): ConfigItemRecord => ({
+          configKey: r.config_key,
+          value: parseJsonSafe(r.config_value, r.config_value),
+          description: r.description ?? null,
+          updatedAt: r.updated_at,
+        }),
+      );
     },
 
     async upsertConfig(configKey, value, actorId) {
@@ -381,7 +403,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       ).run(configKey, JSON.stringify(value), actorId);
     },
 
-    async listDicts(dictType, includeInactive): Promise<DictItemRecord[]> {
+    async listDicts(dictType, includeInactive) {
       const rows = db
         .prepare(
           `SELECT id, dict_type, dict_code, dict_label, sort_order, extra_json, is_active
@@ -390,15 +412,17 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
            ORDER BY sort_order ASC, dict_code ASC`,
         )
         .all(dictType) as Array<Record<string, any>>;
-      return rows.map((r) => ({
-        id: r.id,
-        dictType: r.dict_type,
-        code: r.dict_code,
-        label: r.dict_label,
-        sortOrder: r.sort_order,
-        extra: JSON.parse(r.extra_json || '{}'),
-        isActive: Boolean(r.is_active),
-      }));
+      return rows.map(
+        (r): DictItemRecord => ({
+          id: r.id,
+          dictType: r.dict_type,
+          code: r.dict_code,
+          label: r.dict_label,
+          sortOrder: Number(r.sort_order),
+          extra: parseJsonSafe<Record<string, unknown>>(r.extra_json, {}),
+          isActive: Boolean(r.is_active),
+        }),
+      );
     },
 
     async upsertDict(input) {
@@ -422,29 +446,103 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async listUsers(filter) {
-      const conditions: string[] = ['1=1'];
+      const conditions: string[] = [];
       const args: any[] = [];
       if (filter.keyword) {
-        conditions.push('(username LIKE ? OR display_name LIKE ? OR emp_no LIKE ?)');
-        const pat = `%${filter.keyword}%`;
-        args.push(pat, pat, pat);
+        conditions.push(`(username LIKE ? OR display_name LIKE ? OR emp_no LIKE ?)`);
+        args.push(`%${filter.keyword}%`, `%${filter.keyword}%`, `%${filter.keyword}%`);
       }
       if (filter.deptCode) {
-        conditions.push('dept_code = ?');
+        conditions.push(`dept_code = ?`);
         args.push(filter.deptCode);
       }
+      if (filter.industryCode) {
+        conditions.push(`industry_code = ?`);
+        args.push(filter.industryCode);
+      }
+      if (filter.platformRole) {
+        conditions.push(`platform_role = ?`);
+        args.push(filter.platformRole);
+      }
+      if (typeof filter.isExpert === 'boolean') {
+        conditions.push(`is_expert = ?`);
+        args.push(filter.isExpert ? 1 : 0);
+      }
       if (filter.status) {
-        conditions.push('status = ?');
+        conditions.push(`status = ?`);
         args.push(filter.status);
       }
 
-      const whereSql = conditions.join(' AND ');
-      const countRow = db.prepare(`SELECT COUNT(*) AS total FROM sys_user WHERE ${whereSql}`).get(...args) as { total: number };
+      const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+      const total = (db.prepare(`SELECT COUNT(*) AS c FROM sys_user ${whereSql}`).get(...args) as { c: number }).c;
       const rows = db
-        .prepare(`SELECT * FROM sys_user WHERE ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+        .prepare(`SELECT * FROM sys_user ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
         .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
 
-      return { items: rows.map(mapUserRow), total: countRow.total };
+      return { items: rows.map(mapUserRow), total };
+    },
+
+    async countUsersByRole() {
+      const rows = db
+        .prepare(`SELECT platform_role, COUNT(*) AS c FROM sys_user GROUP BY platform_role`)
+        .all() as Array<{ platform_role: PlatformRole; c: number }>;
+      const counts: Record<PlatformRole, number> = { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
+      for (const r of rows) {
+        if (r.platform_role in counts) {
+          counts[r.platform_role] = Number(r.c);
+        }
+      }
+      return counts;
+    },
+
+    async listExperts(filter) {
+      const conditions: string[] = [];
+      const args: any[] = [];
+      if (!filter.includeNonExperts) {
+        conditions.push(`u.is_expert = 1`);
+      }
+      if (filter.industryCode) {
+        conditions.push(`u.industry_code = ?`);
+        args.push(filter.industryCode);
+      }
+      if (filter.keyword) {
+        conditions.push(`(u.username LIKE ? OR u.display_name LIKE ?)`);
+        args.push(`%${filter.keyword}%`, `%${filter.keyword}%`);
+      }
+      const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = db
+        .prepare(
+          `SELECT u.id, u.username, u.display_name, u.dept_code, u.industry_code, u.is_expert,
+             (
+               SELECT COUNT(*)
+               FROM review_execution_expert ee
+               JOIN review_execution e ON e.id = ee.execution_id
+               WHERE ee.user_id = u.id AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = 0
+             ) AS pending_count
+           FROM sys_user u
+           ${whereSql}
+           ORDER BY u.is_expert DESC, u.display_name ASC`,
+        )
+        .all(...args) as Array<Record<string, any>>;
+
+      return rows.map(
+        (r): ExpertListItem => ({
+          userId: r.id,
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+          isExpert: Boolean(r.is_expert),
+          pendingCount: Number(r.pending_count ?? 0),
+        }),
+      );
+    },
+
+    async updateExpertStatus(userId, isExpert) {
+      db.prepare(`UPDATE sys_user SET is_expert = ?, updated_at = datetime('now') WHERE id = ?`).run(
+        isExpert ? 1 : 0,
+        userId,
+      );
     },
 
     async findUserById(userId) {
@@ -499,80 +597,84 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async listAuditLogs(filter) {
-      const conditions = ['1=1'];
+      const conditions: string[] = [];
       const args: any[] = [];
       if (filter.action) {
-        conditions.push('l.action = ?');
+        conditions.push(`a.action = ?`);
         args.push(filter.action);
       }
       if (filter.targetType) {
-        conditions.push('l.target_type = ?');
+        conditions.push(`a.target_type = ?`);
         args.push(filter.targetType);
       }
       if (filter.targetId) {
-        conditions.push('l.target_id = ?');
+        conditions.push(`a.target_id = ?`);
         args.push(filter.targetId);
       }
-      const whereSql = conditions.join(' AND ');
-      const countRow = db.prepare(`SELECT COUNT(*) AS total FROM business_audit_log l WHERE ${whereSql}`).get(...args) as { total: number };
+      const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+      const total = (db.prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`).get(...args) as { c: number }).c;
       const rows = db
         .prepare(
-          `SELECT l.*, u.display_name AS actor_name
-           FROM business_audit_log l
-           LEFT JOIN sys_user u ON u.id = l.actor_id
-           WHERE ${whereSql}
-           ORDER BY l.id DESC LIMIT ? OFFSET ?`,
+          `SELECT a.*, u.display_name AS actor_name
+           FROM business_audit_log a
+           LEFT JOIN sys_user u ON u.id = a.actor_id
+           ${whereSql}
+           ORDER BY a.id DESC LIMIT ? OFFSET ?`,
         )
         .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
 
-      const items: AuditLogItemRecord[] = rows.map((r) => ({
-        id: r.id,
-        traceId: r.trace_id,
-        actorId: r.actor_id,
-        actorName: r.actor_name ?? '系统任务',
-        actorRole: r.actor_role,
-        action: r.action,
-        targetType: r.target_type,
-        targetId: r.target_id,
-        reason: r.reason,
-        diffSnapshot: JSON.parse(r.diff_snapshot || '{}'),
-        clientIp: r.client_ip,
-        createdAt: r.created_at,
-      }));
-      return { items, total: countRow.total };
+      return {
+        items: rows.map(
+          (r): AuditLogItemRecord => ({
+            id: Number(r.id),
+            traceId: r.trace_id,
+            actorId: r.actor_id ?? null,
+            actorName: r.actor_name ?? 'SYSTEM',
+            actorRole: r.actor_role,
+            action: r.action,
+            targetType: r.target_type,
+            targetId: r.target_id,
+            reason: r.reason ?? null,
+            diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
+            clientIp: r.client_ip ?? null,
+            createdAt: r.created_at,
+          }),
+        ),
+        total,
+      };
     },
 
     async pingDbLatency() {
       const start = Date.now();
-      db.prepare('SELECT 1').get();
+      db.prepare(`SELECT 1 AS ok`).get();
       return Date.now() - start;
     },
 
-    async countJobsByStatus(statuses) {
-      const placeholders = statuses.map(() => '?').join(', ');
-      const row = db
-        .prepare(`SELECT COUNT(*) AS c FROM async_job WHERE status IN (${placeholders})`)
-        .get(...statuses) as { c: number };
-      return row.c;
+    async countJobsByStatus() {
+      return 0;
     },
 
     async listModels(capabilityType) {
-      const rows = db
-        .prepare(`SELECT * FROM ai_model_config ${capabilityType ? 'WHERE capability_type = ?' : ''} ORDER BY created_at DESC`)
-        .all(...(capabilityType ? [capabilityType] : [])) as Array<Record<string, any>>;
+      const rows = (
+        capabilityType
+          ? db.prepare(`SELECT * FROM ai_model_config WHERE capability_type = ? ORDER BY created_at DESC`).all(capabilityType)
+          : db.prepare(`SELECT * FROM ai_model_config ORDER BY created_at DESC`).all()
+      ) as Array<Record<string, any>>;
       return rows.map(mapModelRow);
     },
 
     async findModelById(modelId) {
-      const row = db.prepare(`SELECT * FROM ai_model_config WHERE id = ?`).get(modelId) as Record<string, any> | undefined;
+      const row = db.prepare(`SELECT * FROM ai_model_config WHERE id = ?`).get(modelId) as
+        | Record<string, any>
+        | undefined;
       return row ? mapModelRow(row) : undefined;
     },
 
     async createModel(input) {
       db.prepare(
         `INSERT INTO ai_model_config
-          (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, created_by)
-         VALUES (?, ?, 'OPENAI_COMPATIBLE', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, created_by)
+         VALUES (?, ?, 'OPENAI_COMPATIBLE', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       ).run(
         input.id,
         input.displayName,
@@ -590,7 +692,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async updateModel(modelId, patch) {
       db.prepare(
         `UPDATE ai_model_config
-         SET display_name = ?, base_url = ?, api_key_encrypted = ?, api_key_mask = ?, model_name = ?, default_params_json = ?, timeout_ms = ?, is_active = ?, updated_by = ?, updated_at = datetime('now')
+         SET display_name = ?, base_url = ?, api_key_encrypted = ?, api_key_mask = ?, model_name = ?,
+             default_params_json = ?, timeout_ms = ?, is_active = ?, updated_by = ?, updated_at = datetime('now')
          WHERE id = ?`,
       ).run(
         patch.displayName,
@@ -614,251 +717,134 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       ).run(status, latencyMs, modelId);
     },
 
-    async listAgentRoutes(): Promise<AgentRouteRecord[]> {
-      const rows = db.prepare(`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`).all() as Array<Record<string, any>>;
-      return rows.map((r) => ({
-        agentType: r.agent_type,
-        description: r.description,
-        primaryModelId: r.primary_model_id,
-        fallbackModelId: r.fallback_model_id,
-        updatedAt: r.updated_at,
-      }));
+    async listAgentRoutes() {
+      const rows = db.prepare(`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`).all() as Array<
+        Record<string, any>
+      >;
+      return rows.map(
+        (r): AgentRouteRecord => ({
+          agentType: r.agent_type,
+          description: r.description,
+          primaryModelId: r.primary_model_id ?? null,
+          fallbackModelId: r.fallback_model_id ?? null,
+          updatedAt: r.updated_at,
+        }),
+      );
     },
 
     async findAgentRoute(agentType) {
-      const r = db.prepare(`SELECT * FROM ai_agent_route WHERE agent_type = ?`).get(agentType) as Record<string, any> | undefined;
-      if (!r) return undefined;
+      const row = db.prepare(`SELECT * FROM ai_agent_route WHERE agent_type = ?`).get(agentType) as
+        | Record<string, any>
+        | undefined;
+      if (!row) return undefined;
       return {
-        agentType: r.agent_type,
-        description: r.description,
-        primaryModelId: r.primary_model_id,
-        fallbackModelId: r.fallback_model_id,
-        updatedAt: r.updated_at,
+        agentType: row.agent_type,
+        description: row.description,
+        primaryModelId: row.primary_model_id ?? null,
+        fallbackModelId: row.fallback_model_id ?? null,
+        updatedAt: row.updated_at,
       };
     },
 
     async updateAgentRoute(agentType, primaryModelId, fallbackModelId, actorId) {
       db.prepare(
-        `UPDATE ai_agent_route
-         SET primary_model_id = ?, fallback_model_id = ?, updated_by = ?, updated_at = datetime('now')
-         WHERE agent_type = ?`,
+        `UPDATE ai_agent_route SET primary_model_id = ?, fallback_model_id = ?, updated_by = ?, updated_at = datetime('now') WHERE agent_type = ?`,
       ).run(primaryModelId, fallbackModelId, actorId, agentType);
     },
   };
 
-  const skills: SkillRepository = {
-    async listSkills(filter) {
-      const conditions = ['1=1'];
-      const args: any[] = [];
-      if (filter.packageType) {
-        conditions.push('package_type = ?');
-        args.push(filter.packageType);
-      }
-      if (filter.packageCode) {
-        conditions.push('package_code = ?');
-        args.push(filter.packageCode);
-      }
-      if (filter.status) {
-        conditions.push('status = ?');
-        args.push(filter.status);
-      }
-      const whereSql = conditions.join(' AND ');
-      const total = (db.prepare(`SELECT COUNT(*) AS c FROM skill_package WHERE ${whereSql}`).get(...args) as { c: number }).c;
-      const rows = db
-        .prepare(`SELECT * FROM skill_package WHERE ${whereSql} ORDER BY package_code ASC, created_at DESC LIMIT ? OFFSET ?`)
-        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
-      return { items: rows.map(mapSkillRow), total };
-    },
-
-    async findSkillById(skillId) {
-      const row = db.prepare(`SELECT * FROM skill_package WHERE id = ?`).get(skillId) as Record<string, any> | undefined;
-      return row ? mapSkillRow(row) : undefined;
-    },
-
-    async findSkillByCodeAndVersion(packageCode, version) {
-      const row = db
-        .prepare(`SELECT * FROM skill_package WHERE package_code = ? AND version = ?`)
-        .get(packageCode, version) as Record<string, any> | undefined;
-      return row ? mapSkillRow(row) : undefined;
-    },
-
-    async findLatestPublishedByCode(packageCode) {
-      const row = db
-        .prepare(`SELECT * FROM skill_package WHERE package_code = ? AND status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 1`)
-        .get(packageCode) as Record<string, any> | undefined;
-      return row ? mapSkillRow(row) : undefined;
-    },
-
-    async listPublishedByCode(packageCode) {
-      const rows = db
-        .prepare(`SELECT * FROM skill_package WHERE package_code = ? AND status = 'PUBLISHED' ORDER BY published_at DESC`)
-        .all(packageCode) as Array<Record<string, any>>;
-      return rows.map(mapSkillRow);
-    },
-
-    async listPublishedRubricPackageCodes() {
-      const rows = db
-        .prepare(`SELECT DISTINCT package_code FROM skill_package WHERE status = 'PUBLISHED' AND package_type = 'SCORING_RUBRIC'`)
-        .all() as Array<{ package_code: string }>;
-      return rows.map((r) => r.package_code);
-    },
-
-    async createSkill(input) {
-      db.prepare(
-        `INSERT INTO skill_package (id, package_code, package_type, name, version, status, revision, schema_json, sop_markdown, created_by)
-         VALUES (?, ?, ?, ?, ?, 'DRAFT', 1, ?, ?, ?)`,
-      ).run(
-        input.id,
-        input.packageCode,
-        input.packageType,
-        input.name,
-        input.version,
-        JSON.stringify(input.schemaJson),
-        input.sopMarkdown,
-        input.createdBy,
-      );
-    },
-
-    async updateDraftSkill(skillId, expectedRevision, patch) {
-      db.prepare(
-        `UPDATE skill_package
-         SET name = ?, schema_json = ?, sop_markdown = ?, change_summary = ?, revision = revision + 1, updated_at = datetime('now')
-         WHERE id = ? AND revision = ?`,
-      ).run(
-        patch.name,
-        JSON.stringify(patch.schemaJson),
-        patch.sopMarkdown,
-        patch.changeSummary ?? null,
-        skillId,
-        expectedRevision,
-      );
-    },
-
-    async publishSkill(skillId, actorId, changeSummary) {
-      db.prepare(
-        `UPDATE skill_package
-         SET status = 'PUBLISHED', change_summary = ?, published_by = ?, published_at = datetime('now'), updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(changeSummary, actorId, skillId);
-    },
-
-    async archiveSkill(skillId) {
-      db.prepare(`UPDATE skill_package SET status = 'ARCHIVED', updated_at = datetime('now') WHERE id = ?`).run(skillId);
-    },
-  };
-
-  const processRepo: ProcessRepository = {
-    async listStageDefinitions(includeInactive): Promise<StageDefinitionRow[]> {
+  const stages: StageCatalogRepository = {
+    async listStageDefinitions(includeInactive) {
       const rows = db
         .prepare(
-          `SELECT * FROM stage_definition ${includeInactive ? '' : 'WHERE is_active = 1'} ORDER BY is_active DESC, sort_order ASC`,
+          `SELECT stage_code, name, sort_order, is_active, revision
+           FROM stage_definition
+           ${includeInactive ? '' : 'WHERE is_active = 1'}
+           ORDER BY sort_order ASC, stage_code ASC`,
         )
         .all() as Array<Record<string, any>>;
-      return rows.map((s) => ({
-        stageCode: s.stage_code,
-        name: s.name,
-        sortOrder: s.sort_order,
-        isActive: Boolean(s.is_active),
-        revision: s.revision ?? 1,
-      }));
-    },
-
-    async listStageBindingsWithDisplayNames(): Promise<StageBindingWithName[]> {
-      const rows = db
-        .prepare(
-          `SELECT b.stage_code, b.package_code, b.sort_order,
-                  (SELECT name FROM skill_package sp WHERE sp.package_code = b.package_code AND sp.status = 'PUBLISHED' ORDER BY sp.published_at DESC LIMIT 1) AS display_name
-           FROM stage_review_binding b
-           ORDER BY b.sort_order ASC`,
-        )
-        .all() as Array<Record<string, any>>;
-      return rows.map((b) => ({
-        stageCode: b.stage_code,
-        packageCode: b.package_code,
-        sortOrder: b.sort_order,
-        displayName: b.display_name,
-      }));
+      return rows.map(mapStageRow);
     },
 
     async listUsedStageCodes() {
-      const rows = db.prepare(`SELECT DISTINCT stage_code FROM project_node`).all() as Array<{ stage_code: string }>;
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT stage_code FROM activity
+           UNION
+           SELECT DISTINCT current_stage_code AS stage_code FROM project WHERE current_stage_code IS NOT NULL`,
+        )
+        .all() as Array<{ stage_code: string }>;
       return rows.map((r) => r.stage_code);
     },
 
     async replaceStageDefinitions(params) {
-      db.prepare(`DELETE FROM stage_review_binding`).run();
-      db.prepare(`UPDATE stage_definition SET sort_order = sort_order + 10000 WHERE is_active = 1`).run();
+      // Clear active sort_order index slots first so arbitrary reordering never violates uq_stage_def_order
+      db.prepare(`UPDATE stage_definition SET is_active = 0`).run();
 
-      const incomingCodes = new Set(params.validated.map((v) => v.stageCode));
-      for (const code of params.existingStageCodes) {
-        if (!incomingCodes.has(code) && !params.usedStageCodes.has(code)) {
-          db.prepare(`DELETE FROM stage_definition WHERE stage_code = ?`).run(code);
-        }
-      }
+      const upsert = db.prepare(
+        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT (stage_code) DO UPDATE SET
+           name = excluded.name,
+           sort_order = excluded.sort_order,
+           is_active = excluded.is_active,
+           revision = excluded.revision,
+           updated_by = excluded.updated_by,
+           updated_at = datetime('now')`,
+      );
 
-      for (const st of params.validated) {
-        db.prepare(
-          `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-           ON CONFLICT (stage_code) DO UPDATE SET
-             name = excluded.name,
-             sort_order = excluded.sort_order,
-             is_active = excluded.is_active,
-             revision = excluded.revision,
-             updated_by = excluded.updated_by,
-             updated_at = datetime('now')`,
-        ).run(st.stageCode, st.name, st.sortOrder, st.isActive ? 1 : 0, params.nextRevision, params.actorId);
-
-        st.reviewPackageCodes.forEach((pkgCode, idx) => {
-          db.prepare(`INSERT INTO stage_review_binding (stage_code, package_code, sort_order) VALUES (?, ?, ?)`).run(
-            st.stageCode,
-            pkgCode,
-            idx + 1,
-          );
-        });
+      for (const s of params.stages) {
+        upsert.run(s.stageCode, s.name, s.sortOrder, s.isActive ? 1 : 0, params.nextRevision, params.actorId);
       }
     },
+  };
 
-    async listProjectsWithMeta(): Promise<ProjectListRow[]> {
+  const projects: SkeletonProjectRepository = {
+    async listProjects(filter) {
+      const whereSql = filter?.status ? `WHERE p.status = ?` : '';
+      const args = filter?.status ? [filter.status] : [];
       const rows = db
         .prepare(
-          `SELECT p.*, pn.stage_name AS current_stage_name, pn.node_status AS current_node_status,
-                  u.display_name AS owner_name
+          `SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name,
+             (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id) AS activity_count,
+             (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
            FROM project p
-           LEFT JOIN project_node pn ON pn.id = p.current_node_id
            LEFT JOIN sys_user u ON u.id = p.owner_id
-           ORDER BY p.created_at DESC`,
+           LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
+           ${whereSql}
+           ORDER BY p.updated_at DESC, p.created_at DESC`,
         )
-        .all() as Array<Record<string, any>>;
-      return rows.map((p) => ({
-        project: mapProjectRow(p),
-        ownerName: p.owner_name,
-        currentStageName: p.current_stage_name,
-        currentNodeStatus: p.current_node_status,
-      }));
+        .all(...args) as Array<Record<string, any>>;
+
+      return rows.map(
+        (r): SkeletonProjectListItem => ({
+          project: mapProjectRow(r),
+          ownerName: r.owner_name ?? null,
+          currentStageName: r.current_stage_name ?? null,
+          activityCount: Number(r.activity_count ?? 0),
+          passedCount: Number(r.passed_count ?? 0),
+        }),
+      );
     },
 
     async listMemberProjectIds(userId) {
-      const rows = db.prepare(`SELECT project_id FROM project_member WHERE user_id = ?`).all(userId) as Array<{ project_id: string }>;
+      const rows = db.prepare(`SELECT project_id FROM project_member WHERE user_id = ?`).all(userId) as Array<{
+        project_id: string;
+      }>;
       return rows.map((r) => r.project_id);
     },
 
     async listExpertAssignedProjectIds(userId) {
       const rows = db
         .prepare(
-          `SELECT DISTINCT rt.project_id
-           FROM review_round_expert rre
-           JOIN review_round rr ON rr.id = rre.round_id
-           JOIN review_task rt ON rt.id = rr.task_id
-           WHERE rre.user_id = ? AND rre.status = 'ASSIGNED'`,
+          `SELECT DISTINCT a.project_id
+           FROM review_execution_expert ee
+           JOIN review_execution e ON e.id = ee.execution_id
+           JOIN activity a ON a.id = e.activity_id
+           WHERE ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.is_revoked = 0`,
         )
         .all(userId) as Array<{ project_id: string }>;
       return rows.map((r) => r.project_id);
-    },
-
-    async findProjectByCode(projectCode) {
-      const row = db.prepare(`SELECT * FROM project WHERE project_code = ?`).get(projectCode) as Record<string, any> | undefined;
-      return row ? mapProjectRow(row) : undefined;
     },
 
     async findProjectById(projectId) {
@@ -866,221 +852,61 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return row ? mapProjectRow(row) : undefined;
     },
 
-    async createProjectWithNodesAndTasks(input) {
-      db.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, status, visibility_scope)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'IN_PROGRESS', ?)`,
-      ).run(
-        input.projectId,
-        input.projectCode,
-        input.name,
-        input.description ?? null,
-        input.deptCode,
-        input.industryCode,
-        input.ownerId,
-        input.visibilityScope,
-      );
-
-      const uniqueMembers = new Set<string>(input.memberIds);
-      uniqueMembers.delete(input.ownerId);
-      db.prepare(`INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`).run(
-        crypto.randomUUID(),
-        input.projectId,
-        input.ownerId,
-      );
-      for (const mid of uniqueMembers) {
-        db.prepare(`INSERT OR IGNORE INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'MEMBER')`).run(
-          crypto.randomUUID(),
-          input.projectId,
-          mid,
-        );
-      }
-
-      let firstNodeId: string | null = null;
-      input.stages.forEach((st, idx) => {
-        const nodeId = crypto.randomUUID();
-        if (idx === 0) firstNodeId = nodeId;
-        db.prepare(
-          `INSERT INTO project_node (id, project_id, stage_code, stage_name, stage_order, node_status)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run(nodeId, input.projectId, st.stageCode, st.name, idx + 1, idx === 0 ? 'IN_PROGRESS' : 'NOT_STARTED');
-
-        const stageBindings = input.bindings.filter((b) => b.stageCode === st.stageCode);
-        for (const b of stageBindings) {
-          db.prepare(
-            `INSERT INTO review_task (id, project_id, node_id, package_code, display_name, sort_order, status)
-             VALUES (?, ?, ?, ?, ?, ?, 'NOT_STARTED')`,
-          ).run(crypto.randomUUID(), input.projectId, nodeId, b.packageCode, b.displayName ?? b.packageCode, b.sortOrder);
-        }
-      });
-
-      db.prepare(`UPDATE project SET current_node_id = ? WHERE id = ?`).run(firstNodeId, input.projectId);
-      return { firstNodeId };
-    },
-
-    async getProjectMemberRole(projectId, userId) {
-      const row = db.prepare(`SELECT project_role FROM project_member WHERE project_id = ? AND user_id = ?`).get(projectId, userId) as
-        | { project_role: string }
+    async findProjectByCode(projectCode) {
+      const row = db.prepare(`SELECT * FROM project WHERE project_code = ?`).get(projectCode) as
+        | Record<string, any>
         | undefined;
-      return row?.project_role;
+      return row ? mapProjectRow(row) : undefined;
     },
 
-    async isExpertAssignedOnProject(projectId, userId) {
-      return Boolean(
-        db
-          .prepare(
-            `SELECT 1 FROM review_round_expert rre
-             JOIN review_round rr ON rr.id = rre.round_id
-             JOIN review_task rt ON rt.id = rr.task_id
-             WHERE rt.project_id = ? AND rre.user_id = ? AND rre.status = 'ASSIGNED' LIMIT 1`,
-          )
-          .get(projectId, userId),
-      );
-    },
-
-    async listProjectMembersWithUsers(projectId): Promise<ProjectMemberDetail[]> {
+    async listProjectMembersWithUsers(projectId) {
       const rows = db
         .prepare(
           `SELECT pm.user_id, pm.project_role, u.username, u.display_name, u.dept_code, u.industry_code
            FROM project_member pm
            JOIN sys_user u ON u.id = pm.user_id
-           WHERE pm.project_id = ? ORDER BY pm.project_role DESC, u.display_name ASC`,
+           WHERE pm.project_id = ?
+           ORDER BY CASE WHEN pm.project_role = 'OWNER' THEN 0 ELSE 1 END, u.display_name ASC`,
         )
         .all(projectId) as Array<Record<string, any>>;
-      return rows.map((m) => ({
-        userId: m.user_id,
-        role: m.project_role,
-        username: m.username,
-        displayName: m.display_name,
-        deptCode: m.dept_code,
-        industryCode: m.industry_code,
-      }));
-    },
-
-    async replaceProjectMembersAndOwner(projectId, members, primaryOwnerId) {
-      db.prepare(`DELETE FROM project_member WHERE project_id = ?`).run(projectId);
-      for (const m of members) {
-        db.prepare(`INSERT OR IGNORE INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, ?)`).run(
-          crypto.randomUUID(),
-          projectId,
-          m.userId,
-          m.role,
-        );
-      }
-      db.prepare(`UPDATE project SET owner_id = ?, updated_at = datetime('now') WHERE id = ?`).run(primaryOwnerId, projectId);
-    },
-
-    async listProjectNodes(projectId) {
-      const rows = db.prepare(`SELECT * FROM project_node WHERE project_id = ? ORDER BY stage_order ASC`).all(projectId) as Array<
-        Record<string, any>
-      >;
-      return rows.map(mapNodeRow);
-    },
-
-    async findNodeById(nodeId) {
-      const row = db.prepare(`SELECT * FROM project_node WHERE id = ?`).get(nodeId) as Record<string, any> | undefined;
-      return row ? mapNodeRow(row) : undefined;
-    },
-
-    async countTasksByNode(nodeId) {
-      return (db.prepare(`SELECT COUNT(*) AS c FROM review_task WHERE node_id = ?`).get(nodeId) as { c: number }).c;
-    },
-
-    async markNodeInReviewAndTasksWaiting(nodeId, actorId) {
-      db.prepare(
-        `UPDATE project_node SET node_status = 'IN_REVIEW', submitted_by = ?, submitted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
-      ).run(actorId, nodeId);
-      db.prepare(`UPDATE review_task SET status = 'WAITING', updated_at = datetime('now') WHERE node_id = ? AND status = 'NOT_STARTED'`).run(
-        nodeId,
+      return rows.map(
+        (r): ProjectMemberDetail => ({
+          userId: r.user_id,
+          role: r.project_role as 'OWNER' | 'MEMBER',
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+        }),
       );
     },
 
-    async markNodeCompletedAndAdvance(params) {
-      db.prepare(
-        `UPDATE project_node SET node_status = 'COMPLETED', submitted_by = ?, submitted_at = datetime('now'), completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
-      ).run(params.actorId, params.nodeId);
-
-      if (params.nextNodeId) {
-        db.prepare(`UPDATE project_node SET node_status = 'IN_PROGRESS', updated_at = datetime('now') WHERE id = ?`).run(
-          params.nextNodeId,
-        );
-        db.prepare(`UPDATE project SET current_node_id = ?, updated_at = datetime('now') WHERE id = ?`).run(
-          params.nextNodeId,
-          params.projectId,
-        );
-      } else {
-        db.prepare(`UPDATE project SET status = 'COMPLETED', updated_at = datetime('now') WHERE id = ?`).run(params.projectId);
-      }
-    },
-
-    async listTasksWithRoundMetaByProject(projectId): Promise<ReviewTaskWithRoundMeta[]> {
-      const rows = db
-        .prepare(
-          `SELECT rt.*, sp.schema_json AS locked_schema_json, sp.version AS locked_version,
-                  rr.final_score AS latest_final_score, rr.is_passed AS latest_is_passed, rr.round_no AS latest_round_no,
-                  (SELECT COUNT(*) FROM review_round r2 WHERE r2.task_id = rt.id AND r2.status = 'COMPLETED') AS used_rounds,
-                  (SELECT r3.id FROM review_round r3 WHERE r3.task_id = rt.id AND r3.status = 'SCORING' LIMIT 1) AS active_round_id
-           FROM review_task rt
-           LEFT JOIN skill_package sp ON sp.id = rt.rubric_package_id
-           LEFT JOIN review_round rr ON rr.id = rt.current_round_id
-           WHERE rt.project_id = ?
-           ORDER BY rt.sort_order ASC`,
-        )
-        .all(projectId) as Array<Record<string, any>>;
-
-      return rows.map((t) => ({
-        ...mapTaskRow(t),
-        lockedSchemaJson: t.locked_schema_json ? (JSON.parse(t.locked_schema_json) as ScoringRubricSchemaDTO) : null,
-        lockedVersion: t.locked_version,
-        latestFinalScore: t.latest_final_score,
-        latestIsPassed: t.latest_is_passed === null ? null : Boolean(t.latest_is_passed),
-        latestRoundNo: t.latest_round_no,
-        usedRounds: t.used_rounds,
-        activeRoundId: t.active_round_id,
-      }));
-    },
-
-    async listTaskStatusesByNode(nodeId) {
-      const rows = db.prepare(`SELECT status FROM review_task WHERE node_id = ?`).all(nodeId) as Array<{ status: ReviewTaskStatus }>;
-      return rows.map((r) => r.status);
-    },
-
-    async listTaskStatusesByProject(projectId) {
-      const rows = db.prepare(`SELECT status FROM review_task WHERE project_id = ?`).all(projectId) as Array<{ status: ReviewTaskStatus }>;
-      return rows.map((r) => r.status);
-    },
-
-    async applyNodeReaction(params) {
-      db.prepare(
-        `UPDATE project_node
-         SET node_status = ?, completed_at = CASE WHEN ? = 'COMPLETED' THEN datetime('now') ELSE NULL END, updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(params.newNodeStatus, params.newNodeStatus, params.nodeId);
-
-      if (params.nextNodePatch) {
-        db.prepare(`UPDATE project_node SET node_status = ?, updated_at = datetime('now') WHERE id = ?`).run(
-          params.nextNodePatch.newStatus,
-          params.nextNodePatch.nodeId,
-        );
-      }
-
-      db.prepare(`UPDATE project SET status = ?, current_node_id = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        params.newProjectStatus,
-        params.newCurrentNodeId,
-        params.projectId,
-      );
-    },
-
-    async getNodeStageName(nodeId) {
-      const row = db.prepare(`SELECT stage_name FROM project_node WHERE id = ?`).get(nodeId) as
-        | { stage_name: string }
-        | undefined;
-      return row?.stage_name ?? '';
+    async getProjectMemberRole(projectId, userId) {
+      const row = db
+        .prepare(`SELECT project_role FROM project_member WHERE project_id = ? AND user_id = ?`)
+        .get(projectId, userId) as { project_role: string } | undefined;
+      return row?.project_role;
     },
 
     async getProjectMemberIds(projectId) {
-      const rows = db.prepare(`SELECT user_id FROM project_member WHERE project_id = ?`).all(projectId) as Array<{ user_id: string }>;
+      const rows = db.prepare(`SELECT user_id FROM project_member WHERE project_id = ?`).all(projectId) as Array<{
+        user_id: string;
+      }>;
       return rows.map((r) => r.user_id);
+    },
+
+    async isExpertAssignedOnProject(projectId, userId) {
+      const row = db
+        .prepare(
+          `SELECT 1 AS ok
+           FROM review_execution_expert ee
+           JOIN review_execution e ON e.id = ee.execution_id
+           JOIN activity a ON a.id = e.activity_id
+           WHERE a.project_id = ? AND ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.is_revoked = 0
+           LIMIT 1`,
+        )
+        .get(projectId, userId);
+      return Boolean(row);
     },
 
     async listActiveBizAdminIds() {
@@ -1089,360 +915,609 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         .all() as Array<{ id: string }>;
       return rows.map((r) => r.id);
     },
+
+    async createProject(input) {
+      db.prepare(
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
+      ).run(
+        input.id,
+        input.projectCode,
+        input.name,
+        input.description ?? null,
+        input.deptCode,
+        input.industryCode,
+        input.ownerId,
+        input.currentStageCode ?? null,
+        input.visibilityScope,
+      );
+
+      const insMem = db.prepare(
+        `INSERT OR IGNORE INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, ?)`,
+      );
+      insMem.run(crypto.randomUUID(), input.id, input.ownerId, 'OWNER');
+      for (const uid of input.memberIds) {
+        if (uid && uid !== input.ownerId) {
+          insMem.run(crypto.randomUUID(), input.id, uid, 'MEMBER');
+        }
+      }
+    },
+
+    async updateProject(projectId, patch) {
+      const sets: string[] = [];
+      const args: any[] = [];
+      if (patch.name !== undefined) {
+        sets.push('name = ?');
+        args.push(patch.name);
+      }
+      if (patch.description !== undefined) {
+        sets.push('description = ?');
+        args.push(patch.description);
+      }
+      if (patch.currentStageCode !== undefined) {
+        sets.push('current_stage_code = ?');
+        args.push(patch.currentStageCode);
+      }
+      if (patch.status !== undefined) {
+        sets.push('status = ?');
+        args.push(patch.status);
+      }
+      if (patch.visibilityScope !== undefined) {
+        sets.push('visibility_scope = ?');
+        args.push(patch.visibilityScope);
+      }
+      if (sets.length === 0) return;
+      sets.push(`updated_at = datetime('now')`);
+      args.push(projectId);
+      db.prepare(`UPDATE project SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    },
+
+    async replaceProjectMembers(projectId, members, primaryOwnerId) {
+      db.prepare(`DELETE FROM project_member WHERE project_id = ?`).run(projectId);
+      const ins = db.prepare(
+        `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, ?)`,
+      );
+      for (const m of members) {
+        ins.run(crypto.randomUUID(), projectId, m.userId, m.role);
+      }
+      db.prepare(`UPDATE project SET owner_id = ?, updated_at = datetime('now') WHERE id = ?`).run(
+        primaryOwnerId,
+        projectId,
+      );
+    },
   };
 
-  const review: ReviewRepository = {
-    async listExperts(includeNonExperts): Promise<ExpertListItem[]> {
+  const activities: ActivityRepository = {
+    async listActivitiesByProject(projectId) {
       const rows = db
         .prepare(
-          `SELECT u.*,
-                  (SELECT COUNT(*) FROM review_round_expert rre
-                   JOIN review_round rr ON rr.id = rre.round_id
-                   WHERE rre.user_id = u.id AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING') AS pending_count
-           FROM sys_user u
-           WHERE u.status = 'ACTIVE' ${includeNonExperts ? '' : 'AND u.is_expert = 1'}
-           ORDER BY u.is_expert DESC, u.display_name ASC`,
+          `SELECT * FROM activity
+           WHERE project_id = ?
+           ORDER BY stage_order ASC, sort_order ASC, created_at ASC`,
         )
-        .all() as Array<Record<string, any>>;
-      return rows.map((u) => ({
-        userId: u.id,
-        username: u.username,
-        displayName: u.display_name,
-        deptCode: u.dept_code,
-        industryCode: u.industry_code,
-        isExpert: Boolean(u.is_expert),
-        pendingCount: u.pending_count,
-      }));
+        .all(projectId) as Array<Record<string, any>>;
+      return rows.map(mapActivityRow);
     },
 
-    async updateExpertStatus(userId, isExpert) {
-      db.prepare(`UPDATE sys_user SET is_expert = ?, updated_at = datetime('now') WHERE id = ?`).run(isExpert ? 1 : 0, userId);
+    async findActivityById(activityId) {
+      const row = db.prepare(`SELECT * FROM activity WHERE id = ?`).get(activityId) as Record<string, any> | undefined;
+      return row ? mapActivityRow(row) : undefined;
     },
 
-    async listExpertCandidates(projectIndustryCode): Promise<ExpertCandidateItem[]> {
+    async findActivityByIdForUpdate(activityId) {
+      return activities.findActivityById(activityId);
+    },
+
+    async createActivity(input) {
+      db.prepare(
+        `INSERT INTO activity
+          (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+      ).run(
+        input.id,
+        input.projectId,
+        input.activityType,
+        input.stageCode,
+        input.stageName,
+        input.stageOrder,
+        input.title,
+        input.description ?? null,
+        input.sortOrder,
+        input.dependsOnActivityId ?? null,
+        JSON.stringify(input.materials ?? []),
+        input.createdBy,
+      );
+    },
+
+    async updateActivity(activityId, patch) {
+      const sets: string[] = [];
+      const args: any[] = [];
+      if (patch.title !== undefined) {
+        sets.push('title = ?');
+        args.push(patch.title);
+      }
+      if (patch.description !== undefined) {
+        sets.push('description = ?');
+        args.push(patch.description);
+      }
+      if (patch.stageCode !== undefined) {
+        sets.push('stage_code = ?');
+        args.push(patch.stageCode);
+      }
+      if (patch.stageName !== undefined) {
+        sets.push('stage_name = ?');
+        args.push(patch.stageName);
+      }
+      if (patch.stageOrder !== undefined) {
+        sets.push('stage_order = ?');
+        args.push(patch.stageOrder);
+      }
+      if (patch.sortOrder !== undefined) {
+        sets.push('sort_order = ?');
+        args.push(patch.sortOrder);
+      }
+      if (patch.dependsOnActivityId !== undefined) {
+        sets.push('depends_on_activity_id = ?');
+        args.push(patch.dependsOnActivityId);
+      }
+      if (patch.materials !== undefined) {
+        sets.push('materials_json = ?');
+        args.push(JSON.stringify(patch.materials));
+      }
+      if (sets.length === 0) return;
+      sets.push(`updated_at = datetime('now')`);
+      args.push(activityId);
+      db.prepare(`UPDATE activity SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    },
+
+    async updateActivityProjection(activityId, status, currentExecutionId) {
+      db.prepare(
+        `UPDATE activity SET status = ?, current_execution_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(status, currentExecutionId, activityId);
+    },
+  };
+
+  const rubrics: RubricRepository = {
+    async listRubrics(filter) {
+      const conditions: string[] = [];
+      const args: any[] = [];
+      if (filter.status) {
+        conditions.push(`status = ?`);
+        args.push(filter.status);
+      }
+      if (filter.keyword) {
+        conditions.push(`(name LIKE ? OR code LIKE ?)`);
+        args.push(`%${filter.keyword}%`, `%${filter.keyword}%`);
+      }
+      const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+      const total = (db.prepare(`SELECT COUNT(*) AS c FROM rubric ${whereSql}`).get(...args) as { c: number }).c;
+      const rows = db
+        .prepare(`SELECT * FROM rubric ${whereSql} ORDER BY updated_at DESC, created_at DESC LIMIT ? OFFSET ?`)
+        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
+      return { items: rows.map(mapRubricRow), total };
+    },
+
+    async findRubricById(rubricId) {
+      const row = db.prepare(`SELECT * FROM rubric WHERE id = ?`).get(rubricId) as Record<string, any> | undefined;
+      return row ? mapRubricRow(row) : undefined;
+    },
+
+    async findRubricByCodeAndVersion(code, version) {
+      const row = db
+        .prepare(`SELECT * FROM rubric WHERE code = ? AND version = ?`)
+        .get(code, version) as Record<string, any> | undefined;
+      return row ? mapRubricRow(row) : undefined;
+    },
+
+    async createRubricDraft(input) {
+      db.prepare(
+        `INSERT INTO rubric
+          (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
+         VALUES (?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`,
+      ).run(
+        input.id,
+        input.code,
+        input.name,
+        input.version,
+        input.sourceType,
+        JSON.stringify(input.sourceMetaJson ?? {}),
+        JSON.stringify(input.schemaJson),
+        input.sopMarkdown ?? '',
+        input.createdBy,
+      );
+    },
+
+    async updateRubricDraft(rubricId, expectedRevision, patch) {
+      const res = db
+        .prepare(
+          `UPDATE rubric
+           SET name = ?, schema_json = ?, sop_markdown = ?,
+               source_meta_json = COALESCE(?, source_meta_json),
+               revision = revision + 1,
+               updated_at = datetime('now')
+           WHERE id = ? AND status = 'DRAFT' AND revision = ?`,
+        )
+        .run(
+          patch.name,
+          JSON.stringify(patch.schemaJson),
+          patch.sopMarkdown,
+          patch.sourceMetaJson ? JSON.stringify(patch.sourceMetaJson) : null,
+          rubricId,
+          expectedRevision,
+        );
+      if (Number(res.changes ?? 0) === 0) {
+        throw new DomainError('VERSION_CONFLICT', '评分体系草稿已被其他操作更新或已发布，请刷新后重试', 409);
+      }
+    },
+
+    async publishRubric(rubricId, actorId) {
+      db.prepare(
+        `UPDATE rubric
+         SET status = 'PUBLISHED', published_by = ?, published_at = datetime('now'), updated_at = datetime('now')
+         WHERE id = ? AND status = 'DRAFT'`,
+      ).run(actorId, rubricId);
+    },
+
+    async archiveRubric(rubricId) {
+      db.prepare(`UPDATE rubric SET status = 'ARCHIVED', updated_at = datetime('now') WHERE id = ?`).run(rubricId);
+    },
+  };
+
+  const executions: ReviewExecutionRepository = {
+    async listExpertCandidates(projectIndustryCode) {
       const rows = db
         .prepare(
           `SELECT u.id, u.display_name, u.dept_code, u.industry_code,
-                  (SELECT COUNT(*) FROM review_round_expert rre
-                   JOIN review_round rr ON rr.id = rre.round_id
-                   WHERE rre.user_id = u.id AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING') AS pending_count
+             (
+               SELECT COUNT(*)
+               FROM review_execution_expert ee
+               JOIN review_execution e ON e.id = ee.execution_id
+               WHERE ee.user_id = u.id AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = 0
+             ) AS pending_count
            FROM sys_user u
-           WHERE u.is_expert = 1 AND u.status = 'ACTIVE' AND u.industry_code <> ?
+           WHERE u.is_expert = 1 AND u.status = 'ACTIVE' AND u.industry_code != ?
            ORDER BY pending_count ASC, u.display_name ASC`,
         )
         .all(projectIndustryCode) as Array<Record<string, any>>;
-      return rows.map((r) => ({
-        userId: r.id,
-        displayName: r.display_name,
-        deptCode: r.dept_code,
-        industryCode: r.industry_code,
-        pendingCount: r.pending_count,
-      }));
-    },
 
-    async findTaskById(taskId) {
-      const row = db.prepare(`SELECT * FROM review_task WHERE id = ?`).get(taskId) as Record<string, any> | undefined;
-      return row ? mapTaskRow(row) : undefined;
-    },
-
-    async findTaskWithContext(taskId): Promise<TaskWithContext | undefined> {
-      const row = db
-        .prepare(
-          `SELECT rt.*, p.name AS project_name, p.project_code, p.industry_code AS project_industry_code,
-                  pn.stage_name, pn.node_status
-           FROM review_task rt
-           JOIN project p ON p.id = rt.project_id
-           JOIN project_node pn ON pn.id = rt.node_id
-           WHERE rt.id = ?`,
-        )
-        .get(taskId) as Record<string, any> | undefined;
-      if (!row) return undefined;
-      return {
-        ...mapTaskRow(row),
-        projectCode: row.project_code,
-        projectName: row.project_name,
-        projectIndustryCode: row.project_industry_code,
-        stageName: row.stage_name,
-        nodeStatus: row.node_status,
-      };
-    },
-
-    async updateTaskStatus(taskId, status, currentRoundId) {
-      if (currentRoundId === undefined) {
-        db.prepare(`UPDATE review_task SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(status, taskId);
-      } else {
-        db.prepare(`UPDATE review_task SET status = ?, current_round_id = ?, updated_at = datetime('now') WHERE id = ?`).run(
-          status,
-          currentRoundId,
-          taskId,
-        );
-      }
-    },
-
-    async lockTaskRubricIfUnset(taskId, rubricPackageId) {
-      db.prepare(`UPDATE review_task SET rubric_package_id = ? WHERE id = ? AND rubric_package_id IS NULL`).run(
-        rubricPackageId,
-        taskId,
+      return rows.map(
+        (r): ExpertCandidateItem => ({
+          userId: r.id,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+          pendingCount: Number(r.pending_count ?? 0),
+        }),
       );
     },
 
-    async listRoundsByTask(taskId) {
-      const rows = db
-        .prepare(`SELECT * FROM review_round WHERE task_id = ? ORDER BY round_no ASC, created_at ASC`)
-        .all(taskId) as Array<Record<string, any>>;
-      return rows.map(mapRoundRow);
-    },
-
-    async findRoundById(roundId) {
-      const row = db.prepare(`SELECT * FROM review_round WHERE id = ?`).get(roundId) as Record<string, any> | undefined;
-      return row ? mapRoundRow(row) : undefined;
-    },
-
-    async findRoundByIdForUpdate(roundId) {
-      // runInTx already serializes SQLite write transactions under BEGIN IMMEDIATE + txLock
-      const row = db.prepare(`SELECT * FROM review_round WHERE id = ?`).get(roundId) as Record<string, any> | undefined;
-      return row ? mapRoundRow(row) : undefined;
-    },
-
-    async findRoundWithContext(roundId): Promise<RoundWithContext | undefined> {
+    async findReviewSpec(activityId) {
       const row = db
-        .prepare(
-          `SELECT rr.*, rt.project_id, rt.node_id, rt.display_name AS task_title,
-                  p.project_code, p.name AS project_name, p.industry_code AS project_industry_code,
-                  pn.stage_name, sp.name AS rubric_name, sp.version AS rubric_version
-           FROM review_round rr
-           JOIN review_task rt ON rt.id = rr.task_id
-           JOIN project p ON p.id = rt.project_id
-           JOIN project_node pn ON pn.id = rt.node_id
-           JOIN skill_package sp ON sp.id = rr.rubric_package_id
-           WHERE rr.id = ?`,
-        )
-        .get(roundId) as Record<string, any> | undefined;
+        .prepare(`SELECT * FROM review_activity_spec WHERE activity_id = ?`)
+        .get(activityId) as Record<string, any> | undefined;
       if (!row) return undefined;
       return {
-        ...mapRoundRow(row),
-        projectId: row.project_id,
-        nodeId: row.node_id,
-        taskTitle: row.task_title,
-        projectCode: row.project_code,
-        projectName: row.project_name,
-        projectIndustryCode: row.project_industry_code,
-        stageName: row.stage_name,
-        rubricName: row.rubric_name,
-        rubricVersion: row.rubric_version,
-      };
+        activityId: row.activity_id,
+        rubricId: row.rubric_id ?? null,
+        retryPolicy: {
+          allowRetry: Boolean(row.allow_retry),
+          maxAttempts:
+            row.max_attempts === null || row.max_attempts === undefined ? null : Number(row.max_attempts),
+          attemptScoreCaps: parseJsonSafe<number[]>(row.retry_score_caps_json, []),
+        },
+        updatedAt: row.updated_at,
+      } satisfies ReviewActivitySpec;
     },
 
-    async findLatestOtherCompletedRound(taskId, excludeRoundId) {
-      const row = db
-        .prepare(
-          `SELECT id FROM review_round WHERE task_id = ? AND status = 'COMPLETED' AND id <> ? ORDER BY round_no DESC LIMIT 1`,
-        )
-        .get(taskId, excludeRoundId) as { id: string } | undefined;
-      return row?.id;
-    },
-
-    async createRoundWithExpertsAndArtifacts(input) {
+    async upsertReviewSpec(spec) {
       db.prepare(
-        `INSERT INTO review_round (id, task_id, round_no, rubric_package_id, score_cap, pass_score, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, 'SCORING', ?)`,
-      ).run(input.roundId, input.taskId, input.roundNo, input.rubricPackageId, input.scoreCap, input.passScore, input.createdBy);
-
-      for (const eid of input.expertIds) {
-        db.prepare(
-          `INSERT INTO review_round_expert (id, round_id, user_id, assign_mode, status, assigned_by)
-           VALUES (?, ?, ?, ?, 'ASSIGNED', ?)`,
-        ).run(crypto.randomUUID(), input.roundId, eid, input.assignMode, input.createdBy);
-      }
-
-      for (const aid of input.artifactIds) {
-        db.prepare(`INSERT INTO review_round_artifact (round_id, artifact_id) VALUES (?, ?)`).run(input.roundId, aid);
-      }
-
-      db.prepare(`UPDATE review_task SET status = 'IN_REVIEW', updated_at = datetime('now') WHERE id = ?`).run(input.taskId);
+        `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT (activity_id) DO UPDATE SET
+           rubric_id = excluded.rubric_id,
+           allow_retry = excluded.allow_retry,
+           max_attempts = excluded.max_attempts,
+           retry_score_caps_json = excluded.retry_score_caps_json,
+           updated_at = datetime('now')`,
+      ).run(
+        spec.activityId,
+        spec.rubricId ?? null,
+        spec.retryPolicy.allowRetry ? 1 : 0,
+        spec.retryPolicy.maxAttempts ?? null,
+        JSON.stringify(spec.retryPolicy.attemptScoreCaps ?? []),
+      );
     },
 
-    async listRoundArtifacts(roundId): Promise<RoundArtifactItem[]> {
-      return db
+    async listExecutionsByActivity(activityId) {
+      const rows = db
         .prepare(
-          `SELECT a.id AS artifactId, a.file_name AS fileName, a.file_ext AS fileExt, a.file_size_bytes AS fileSizeBytes, a.created_at AS createdAt
-           FROM review_round_artifact ra
-           JOIN artifact a ON a.id = ra.artifact_id
-           WHERE ra.round_id = ? ORDER BY a.created_at ASC`,
+          `SELECT * FROM review_execution
+           WHERE activity_id = ?
+           ORDER BY sequence_no ASC, depth ASC, created_at ASC`,
         )
-        .all(roundId) as unknown as RoundArtifactItem[];
+        .all(activityId) as Array<Record<string, any>>;
+      return rows.map(mapExecutionRow);
     },
 
-    async listRoundAssignments(roundId) {
-      const rows = db.prepare(`SELECT * FROM review_round_expert WHERE round_id = ?`).all(roundId) as Array<Record<string, any>>;
+    async findExecutionById(executionId) {
+      const row = db.prepare(`SELECT * FROM review_execution WHERE id = ?`).get(executionId) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapExecutionRow(row) : undefined;
+    },
+
+    async findExecutionByIdForUpdate(executionId) {
+      return executions.findExecutionById(executionId);
+    },
+
+    async createExecutionWithExperts(input) {
+      const e = input.execution;
+      db.prepare(
+        `INSERT INTO review_execution
+          (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
+           rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        e.id,
+        e.activityId,
+        e.parentExecutionId,
+        e.depth,
+        e.sequenceNo,
+        e.lifecycleStatus,
+        e.outcome ?? null,
+        e.isRevoked ? 1 : 0,
+        e.rubricId ?? null,
+        JSON.stringify(e.rubricSnapshot),
+        e.sopSnapshot ?? '',
+        JSON.stringify(e.materialsSnapshot ?? []),
+        e.scoreCap ?? null,
+        e.createdBy,
+      );
+
+      const insExp = db.prepare(
+        `INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
+         VALUES (?, ?, ?, ?, 'ASSIGNED', ?)`,
+      );
+      for (const exp of input.experts) {
+        insExp.run(exp.id, e.id, exp.userId, exp.assignMode, exp.assignedBy);
+      }
+    },
+
+    async updatePreparingExecution(executionId, patch) {
+      const sets: string[] = [];
+      const args: any[] = [];
+      if (patch.rubricId !== undefined) {
+        sets.push('rubric_id = ?');
+        args.push(patch.rubricId);
+      }
+      if (patch.rubricSnapshot !== undefined) {
+        sets.push('rubric_snapshot_json = ?');
+        args.push(JSON.stringify(patch.rubricSnapshot));
+      }
+      if (patch.sopSnapshot !== undefined) {
+        sets.push('sop_snapshot = ?');
+        args.push(patch.sopSnapshot);
+      }
+      if (patch.materialsSnapshot !== undefined) {
+        sets.push('materials_snapshot_json = ?');
+        args.push(JSON.stringify(patch.materialsSnapshot));
+      }
+      if (patch.scoreCap !== undefined) {
+        sets.push('score_cap = ?');
+        args.push(patch.scoreCap);
+      }
+      if (sets.length > 0) {
+        sets.push(`updated_at = datetime('now')`);
+        args.push(executionId);
+        db.prepare(`UPDATE review_execution SET ${sets.join(', ')} WHERE id = ? AND lifecycle_status = 'PREPARING'`).run(
+          ...args,
+        );
+      }
+
+      if (patch.experts !== undefined) {
+        db.prepare(`DELETE FROM review_execution_expert WHERE execution_id = ?`).run(executionId);
+        const insExp = db.prepare(
+          `INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
+           VALUES (?, ?, ?, ?, 'ASSIGNED', ?)`,
+        );
+        for (const exp of patch.experts) {
+          insExp.run(exp.id, executionId, exp.userId, exp.assignMode, exp.assignedBy);
+        }
+      }
+    },
+
+    async startExecution(executionId, snapshot) {
+      db.prepare(
+        `UPDATE review_execution
+         SET lifecycle_status = 'SCORING',
+             rubric_snapshot_json = ?,
+             sop_snapshot = ?,
+             materials_snapshot_json = ?,
+             updated_at = datetime('now')
+         WHERE id = ? AND lifecycle_status = 'PREPARING'`,
+      ).run(
+        JSON.stringify(snapshot.rubricSnapshot),
+        snapshot.sopSnapshot,
+        JSON.stringify(snapshot.materialsSnapshot),
+        executionId,
+      );
+    },
+
+    async listExecutionAssignments(executionId) {
+      const rows = db
+        .prepare(`SELECT * FROM review_execution_expert WHERE execution_id = ? ORDER BY assigned_at ASC`)
+        .all(executionId) as Array<Record<string, any>>;
       return rows.map(mapAssignmentRow);
     },
 
-    async listRoundAssignmentsWithProgress(roundId): Promise<RoundAssignmentProgressRow[]> {
+    async listExecutionAssignmentsWithUsers(executionId) {
       const rows = db
         .prepare(
-          `SELECT rre.*, u.display_name, u.username, u.dept_code, u.industry_code,
-                  rs.id AS submission_id, rs.status AS submission_status, rs.return_count, rs.last_return_reason, rs.submitted_at
-           FROM review_round_expert rre
-           JOIN sys_user u ON u.id = rre.user_id
-           LEFT JOIN review_submission rs
-             ON rs.round_id = rre.round_id AND rs.reviewer_type = 'HUMAN' AND rs.reviewer_id = rre.user_id AND rs.status <> 'DISCARDED'
-           WHERE rre.round_id = ?
-           ORDER BY rre.status ASC, rre.assigned_at ASC`,
+          `SELECT ee.*, u.username, u.display_name, u.dept_code, u.industry_code
+           FROM review_execution_expert ee
+           JOIN sys_user u ON u.id = ee.user_id
+           WHERE ee.execution_id = ?
+           ORDER BY ee.assigned_at ASC`,
         )
-        .all(roundId) as Array<Record<string, any>>;
-      return rows.map((a) => ({
-        assignmentId: a.id,
-        userId: a.user_id,
-        username: a.username,
-        displayName: a.display_name,
-        deptCode: a.dept_code,
-        industryCode: a.industry_code,
-        assignMode: a.assign_mode,
-        assignStatus: a.status,
-        replaceReason: a.replace_reason,
-        submissionId: a.submission_id,
-        submissionStatus: a.submission_status,
-        returnCount: a.return_count ?? 0,
-        lastReturnReason: a.last_return_reason,
-        submittedAt: a.submitted_at,
-      }));
+        .all(executionId) as Array<Record<string, any>>;
+      return rows.map(
+        (r): ExecutionAssignmentWithUser => ({
+          ...mapAssignmentRow(r),
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+        }),
+      );
     },
 
-    async findActiveAssignment(roundId, userId) {
+    async findActiveExecutionAssignment(executionId, userId) {
       const row = db
-        .prepare(`SELECT * FROM review_round_expert WHERE round_id = ? AND user_id = ? AND status = 'ASSIGNED'`)
-        .get(roundId, userId) as Record<string, any> | undefined;
+        .prepare(
+          `SELECT * FROM review_execution_expert
+           WHERE execution_id = ? AND user_id = ? AND status = 'ASSIGNED'`,
+        )
+        .get(executionId, userId) as Record<string, any> | undefined;
       return row ? mapAssignmentRow(row) : undefined;
     },
 
-    async listRoundExpertUserIds(roundId) {
-      const rows = db.prepare(`SELECT user_id FROM review_round_expert WHERE round_id = ?`).all(roundId) as Array<{ user_id: string }>;
-      return rows.map((r) => r.user_id);
-    },
-
-    async listActiveRoundExpertUserIds(roundId) {
-      const rows = db
-        .prepare(`SELECT user_id FROM review_round_expert WHERE round_id = ? AND status = 'ASSIGNED'`)
-        .all(roundId) as Array<{ user_id: string }>;
-      return rows.map((r) => r.user_id);
-    },
-
-    async markExpertReplacedAndAssignReplacement(params) {
-      db.prepare(`UPDATE review_round_expert SET status = 'REPLACED', replaced_by_user_id = ?, replace_reason = ? WHERE id = ?`).run(
-        params.newUserId,
-        params.reason,
-        params.oldAssignmentId,
-      );
-      if (params.discardSubmissionId) {
-        db.prepare(`UPDATE review_submission SET status = 'DISCARDED', updated_at = datetime('now') WHERE id = ?`).run(
-          params.discardSubmissionId,
-        );
-      }
+    async replaceExecutionExpert(params) {
       db.prepare(
-        `INSERT INTO review_round_expert (id, round_id, user_id, assign_mode, status, assigned_by)
-         VALUES (?, ?, ?, 'REPLACEMENT', 'ASSIGNED', ?)`,
-      ).run(crypto.randomUUID(), params.roundId, params.newUserId, params.actorId);
+        `UPDATE review_execution_expert
+         SET status = 'REPLACED', replaced_by_user_id = ?, replace_reason = ?
+         WHERE id = ?`,
+      ).run(params.newUserId, params.reason, params.oldAssignmentId);
+
+      db.prepare(
+        `INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
+         VALUES (?, ?, ?, 'REPLACEMENT', 'ASSIGNED', ?)
+         ON CONFLICT (execution_id, user_id) DO UPDATE SET
+           assign_mode = 'REPLACEMENT',
+           status = 'ASSIGNED',
+           replaced_by_user_id = NULL,
+           replace_reason = NULL,
+           assigned_by = excluded.assigned_by,
+           assigned_at = datetime('now')`,
+      ).run(params.newAssignmentId, params.executionId, params.newUserId, params.actorId);
+
+      if (params.discardSubmissionId) {
+        db.prepare(
+          `UPDATE review_submission SET status = 'DISCARDED', updated_at = datetime('now') WHERE id = ?`,
+        ).run(params.discardSubmissionId);
+      }
     },
 
-    async listRoundSubmissions(roundId) {
-      const rows = db.prepare(`SELECT * FROM review_submission WHERE round_id = ?`).all(roundId) as Array<Record<string, any>>;
+    async listExecutionSubmissions(executionId) {
+      const rows = db
+        .prepare(`SELECT * FROM review_submission WHERE execution_id = ? ORDER BY created_at ASC`)
+        .all(executionId) as Array<Record<string, any>>;
       return rows.map(mapSubmissionRow);
     },
 
-    async listSubmittedHumanSubmissionsWithUsers(roundId): Promise<SubmittedHumanExpertRow[]> {
+    async listSubmittedExecutionSubmissionsWithUsers(executionId) {
       const rows = db
         .prepare(
-          `SELECT rs.*, u.display_name, u.dept_code, u.industry_code
-           FROM review_submission rs
-           JOIN sys_user u ON u.id = rs.reviewer_id
-           WHERE rs.round_id = ? AND rs.reviewer_type = 'HUMAN' AND rs.status = 'SUBMITTED'
-           ORDER BY rs.submitted_at ASC`,
+          `SELECT s.*, u.username, u.display_name, u.dept_code, u.industry_code
+           FROM review_submission s
+           JOIN sys_user u ON u.id = s.expert_id
+           WHERE s.execution_id = ? AND s.status = 'SUBMITTED'
+           ORDER BY s.submitted_at ASC`,
         )
-        .all(roundId) as Array<Record<string, any>>;
-      return rows.map((s) => ({
-        submissionId: s.id,
-        userId: s.reviewer_id,
-        displayName: s.display_name,
-        deptCode: s.dept_code,
-        industryCode: s.industry_code,
-        totalScore: s.total_score as number,
-        overallComment: s.overall_comment as string,
-        scores: JSON.parse(s.scores_json) as SubmissionScoresDTO,
-        submittedAt: s.submitted_at as string,
-      }));
+        .all(executionId) as Array<Record<string, any>>;
+      return rows.map(
+        (r): ExecutionSubmissionWithUser => ({
+          ...mapSubmissionRow(r),
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+        }),
+      );
     },
 
-    async findSubmissionByIdAndRound(submissionId, roundId) {
+    async findExecutionSubmissionById(submissionId, executionId) {
       const row = db
-        .prepare(`SELECT * FROM review_submission WHERE id = ? AND round_id = ?`)
-        .get(submissionId, roundId) as Record<string, any> | undefined;
+        .prepare(`SELECT * FROM review_submission WHERE id = ? AND execution_id = ?`)
+        .get(submissionId, executionId) as Record<string, any> | undefined;
       return row ? mapSubmissionRow(row) : undefined;
     },
 
-    async findActiveHumanSubmission(roundId, userId) {
+    async findActiveExecutionSubmission(executionId, expertId) {
       const row = db
         .prepare(
           `SELECT * FROM review_submission
-           WHERE round_id = ? AND reviewer_type = 'HUMAN' AND reviewer_id = ? AND status <> 'DISCARDED'`,
+           WHERE execution_id = ? AND expert_id = ? AND status != 'DISCARDED'`,
         )
-        .get(roundId, userId) as Record<string, any> | undefined;
+        .get(executionId, expertId) as Record<string, any> | undefined;
       return row ? mapSubmissionRow(row) : undefined;
     },
 
-    async createDraftSubmission(input) {
+    async saveDraftSubmission(input) {
       db.prepare(
-        `INSERT INTO review_submission (id, round_id, reviewer_type, reviewer_id, status, scores_json, overall_comment)
-         VALUES (?, ?, 'HUMAN', ?, 'DRAFT', ?, '')`,
-      ).run(input.id, input.roundId, input.reviewerId, JSON.stringify(input.scoresJson));
-    },
-
-    async updateDraftSubmission(submissionId, scoresJson, totalScore, overallComment) {
-      db.prepare(
-        `UPDATE review_submission
-         SET scores_json = ?, total_score = ?, overall_comment = ?, updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(JSON.stringify(scoresJson), totalScore, overallComment, submissionId);
-    },
-
-    async upsertSubmittedSubmissionAndItems(params) {
-      if (params.isUpdate) {
-        db.prepare(
-          `UPDATE review_submission
-           SET status = 'SUBMITTED', scores_json = ?, total_score = ?, overall_comment = ?, submitted_at = datetime('now'), updated_at = datetime('now')
-           WHERE id = ?`,
-        ).run(JSON.stringify(params.scoresJson), params.totalScore, params.overallComment, params.submissionId);
-      } else {
-        db.prepare(
-          `INSERT INTO review_submission (id, round_id, reviewer_type, reviewer_id, status, scores_json, total_score, overall_comment, submitted_at)
-           VALUES (?, ?, 'HUMAN', ?, 'SUBMITTED', ?, ?, ?, datetime('now'))`,
-        ).run(
-          params.submissionId,
-          params.roundId,
-          params.reviewerId,
-          JSON.stringify(params.scoresJson),
-          params.totalScore,
-          params.overallComment,
-        );
-      }
-
-      db.prepare(`DELETE FROM review_score_item WHERE submission_id = ?`).run(params.submissionId);
-      const insItem = db.prepare(
-        `INSERT INTO review_score_item (submission_id, round_id, project_id, rubric_package_id, reviewer_type, dimension_id, item_id, category_tag, score, max_score, item_comment)
-         VALUES (?, ?, ?, ?, 'HUMAN', ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review_submission
+          (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, updated_at)
+         VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, datetime('now'))
+         ON CONFLICT (execution_id, expert_id) DO UPDATE SET
+           status = 'DRAFT',
+           responses_json = excluded.responses_json,
+           computed_total_score = excluded.computed_total_score,
+           overall_comment = excluded.overall_comment,
+           updated_at = datetime('now')`,
+      ).run(
+        input.id,
+        input.executionId,
+        input.expertId,
+        JSON.stringify(input.responses),
+        input.computedTotalScore ?? null,
+        input.overallComment ?? '',
       );
-      for (const it of params.items) {
+    },
+
+    async submitExecutionSubmission(params) {
+      db.prepare(
+        `INSERT INTO review_submission
+          (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at, updated_at)
+         VALUES (?, ?, ?, 'SUBMITTED', ?, ?, ?, datetime('now'), datetime('now'))
+         ON CONFLICT (execution_id, expert_id) DO UPDATE SET
+           status = 'SUBMITTED',
+           responses_json = excluded.responses_json,
+           computed_total_score = excluded.computed_total_score,
+           overall_comment = excluded.overall_comment,
+           submitted_at = datetime('now'),
+           updated_at = datetime('now')`,
+      ).run(
+        params.submissionId,
+        params.executionId,
+        params.expertId,
+        JSON.stringify(params.responses),
+        params.computedTotalScore ?? null,
+        params.overallComment ?? '',
+      );
+
+      // Re-fetch real submissionId in case of conflict update on existing row
+      const actualRow = db
+        .prepare(`SELECT id FROM review_submission WHERE execution_id = ? AND expert_id = ?`)
+        .get(params.executionId, params.expertId) as { id: string };
+      const actualSubId = actualRow.id;
+
+      db.prepare(`DELETE FROM review_submission_item WHERE submission_id = ?`).run(actualSubId);
+      const insItem = db.prepare(
+        `INSERT INTO review_submission_item
+          (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const it of params.expandedItems) {
         insItem.run(
-          params.submissionId,
-          params.roundId,
-          params.projectId,
-          params.rubricPackageId,
-          it.dimensionId,
+          it.id,
+          actualSubId,
+          params.executionId,
           it.itemId,
+          it.itemType,
           it.categoryTag ?? null,
-          it.score,
-          it.maxScore,
-          it.itemComment,
+          it.scoreValue ?? null,
+          typeof it.boolValue === 'boolean' ? (it.boolValue ? 1 : 0) : null,
+          it.metricValue ?? null,
+          it.comment ?? '',
         );
       }
     },
@@ -1450,327 +1525,150 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async returnSubmissionToDraft(submissionId, reason) {
       db.prepare(
         `UPDATE review_submission
-         SET status = 'DRAFT', submitted_at = NULL, return_count = return_count + 1, last_return_reason = ?, updated_at = datetime('now')
+         SET status = 'DRAFT',
+             return_count = return_count + 1,
+             last_return_reason = ?,
+             submitted_at = NULL,
+             updated_at = datetime('now')
          WHERE id = ?`,
       ).run(reason, submissionId);
-      db.prepare(`DELETE FROM review_score_item WHERE submission_id = ?`).run(submissionId);
     },
 
-    async countAssignedExperts(roundId) {
-      return (
-        db.prepare(`SELECT COUNT(*) AS c FROM review_round_expert WHERE round_id = ? AND status = 'ASSIGNED'`).get(roundId) as {
-          c: number;
-        }
-      ).c;
+    async completeExecution(executionId, params) {
+      db.prepare(
+        `UPDATE review_execution
+         SET lifecycle_status = 'COMPLETED',
+             outcome = ?,
+             submitted_expert_count = ?,
+             avg_score = ?,
+             final_score = ?,
+             is_capped = ?,
+             result_summary_json = ?,
+             summary_comment = ?,
+             completed_by = ?,
+             completed_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(
+        params.verdict.outcome,
+        params.submittedExpertCount,
+        params.verdict.normalizedScore ?? null,
+        params.verdict.finalScore ?? null,
+        params.verdict.capped ? 1 : 0,
+        JSON.stringify(params.verdict),
+        params.summaryComment ?? null,
+        params.completedBy,
+        executionId,
+      );
     },
 
-    async countSubmittedHumanSubmissions(roundId) {
-      return (
-        db
-          .prepare(`SELECT COUNT(*) AS c FROM review_submission WHERE round_id = ? AND reviewer_type = 'HUMAN' AND status = 'SUBMITTED'`)
-          .get(roundId) as { c: number }
-      ).c;
+    async revokeOrAbortExecution(executionId, params) {
+      const abortedJson = params.resultSummary ? JSON.stringify(params.resultSummary) : null;
+      db.prepare(
+        `UPDATE review_execution
+         SET lifecycle_status = ?,
+             outcome = ?,
+             is_revoked = 1,
+             revoke_reason = ?,
+             revoked_by = ?,
+             revoked_at = datetime('now'),
+             submitted_expert_count = COALESCE(?, submitted_expert_count),
+             result_summary_json = COALESCE(?, result_summary_json),
+             updated_at = datetime('now')
+         WHERE id = ?`,
+      ).run(
+        params.lifecycleStatus,
+        params.outcome,
+        params.reason,
+        params.revokedBy,
+        params.submittedExpertCount ?? null,
+        abortedJson,
+        executionId,
+      );
     },
 
-    async completeRound(roundId, params) {
-      const res = db
-        .prepare(
-          `UPDATE review_round
-           SET status = 'COMPLETED', submitted_expert_count = ?, avg_score = ?, final_score = ?, is_capped = ?, is_passed = ?,
-               summary_comment = ?, completed_by = ?, completed_at = datetime('now'), updated_at = datetime('now')
-           WHERE id = ? AND status = 'SCORING'`,
-        )
-        .run(
-          params.submittedExpertCount,
-          params.avgScore,
-          params.finalScore,
-          params.isCapped ? 1 : 0,
-          params.isPassed ? 1 : 0,
-          params.summaryComment,
-          params.completedBy,
-          roundId,
-        );
-      if (res.changes === 0) {
-        throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能执行出分');
-      }
-    },
-
-    async voidRound(roundId, actorId, reason) {
-      const res = db
-        .prepare(
-          `UPDATE review_round
-           SET status = 'VOIDED', void_reason = ?, voided_by = ?, voided_at = datetime('now'), updated_at = datetime('now')
-           WHERE id = ? AND status = 'COMPLETED'`,
-        )
-        .run(reason, actorId, roundId);
-      if (res.changes === 0) {
-        throw new DomainError('INVALID_STATE_TRANSITION', '只能撤回处于「已出分」状态的评审');
-      }
-    },
-
-    async listMyScoringRounds(userId): Promise<MyScoringRoundTodo[]> {
-      return db
-        .prepare(
-          `SELECT rr.id AS roundId, rr.round_no AS roundNo, rr.score_cap AS scoreCap,
-                  rt.display_name AS taskTitle, p.id AS projectId, p.name AS projectName, p.project_code AS projectCode,
-                  pn.stage_name AS stageName,
-                  COALESCE(rs.status, 'NOT_STARTED') AS submissionStatus, rs.last_return_reason AS lastReturnReason
-           FROM review_round_expert rre
-           JOIN review_round rr ON rr.id = rre.round_id
-           JOIN review_task rt ON rt.id = rr.task_id
-           JOIN project p ON p.id = rt.project_id
-           JOIN project_node pn ON pn.id = rt.node_id
-           LEFT JOIN review_submission rs
-             ON rs.round_id = rr.id AND rs.reviewer_type = 'HUMAN' AND rs.reviewer_id = rre.user_id AND rs.status <> 'DISCARDED'
-           WHERE rre.user_id = ? AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING'
-           ORDER BY rr.created_at DESC`,
-        )
-        .all(userId) as unknown as MyScoringRoundTodo[];
-    },
-
-    async listWaitingTasksForAdmin(): Promise<WaitingTaskTodo[]> {
-      return db
-        .prepare(
-          `SELECT rt.id AS taskId, rt.display_name AS taskTitle, p.id AS projectId, p.name AS projectName, p.project_code AS projectCode, pn.stage_name AS stageName
-           FROM review_task rt
-           JOIN project p ON p.id = rt.project_id
-           JOIN project_node pn ON pn.id = rt.node_id
-           WHERE rt.status = 'WAITING' AND p.status = 'IN_PROGRESS'
-           ORDER BY rt.updated_at DESC`,
-        )
-        .all() as unknown as WaitingTaskTodo[];
-    },
-
-    async listScoringRoundsWithCounts(): Promise<ScoringRoundAdminTodo[]> {
+    async listMyScoringExecutions(userId) {
       const rows = db
         .prepare(
-          `SELECT rr.id AS roundId, rr.round_no AS roundNo, rt.display_name AS taskTitle, p.id AS projectId, p.name AS projectName, pn.stage_name AS stageName,
-                  (SELECT COUNT(*) FROM review_round_expert rre WHERE rre.round_id = rr.id AND rre.status = 'ASSIGNED') AS expert_total,
-                  (SELECT COUNT(*) FROM review_submission rs WHERE rs.round_id = rr.id AND rs.reviewer_type = 'HUMAN' AND rs.status = 'SUBMITTED') AS expert_submitted
-           FROM review_round rr
-           JOIN review_task rt ON rt.id = rr.task_id
-           JOIN project p ON p.id = rt.project_id
-           JOIN project_node pn ON pn.id = rt.node_id
-           WHERE rr.status = 'SCORING'`,
+          `SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
+                  p.id AS project_id, p.name AS project_name, p.project_code,
+                  a.stage_name, e.depth, e.score_cap,
+                  COALESCE(s.status, 'NOT_STARTED') AS submission_status,
+                  s.last_return_reason
+           FROM review_execution_expert ee
+           JOIN review_execution e ON e.id = ee.execution_id
+           JOIN activity a ON a.id = e.activity_id
+           JOIN project p ON p.id = a.project_id
+           LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ? AND s.status != 'DISCARDED'
+           WHERE ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = 0
+           ORDER BY e.created_at DESC`,
+        )
+        .all(userId, userId) as Array<Record<string, any>>;
+
+      return rows.map(
+        (r): MyScoringExecutionTodo => ({
+          executionId: r.execution_id,
+          activityId: r.activity_id,
+          activityTitle: r.activity_title,
+          projectId: r.project_id,
+          projectName: r.project_name,
+          projectCode: r.project_code,
+          stageName: r.stage_name,
+          depth: Number(r.depth),
+          scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
+          submissionStatus: r.submission_status,
+          lastReturnReason: r.last_return_reason ?? null,
+        }),
+      );
+    },
+
+    async listInFlightExecutionsForAdmin() {
+      const rows = db
+        .prepare(
+          `SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
+                  p.id AS project_id, p.name AS project_name, a.stage_name,
+                  e.depth, e.lifecycle_status,
+                  (SELECT COUNT(*) FROM review_execution_expert ee WHERE ee.execution_id = e.id AND ee.status = 'ASSIGNED') AS expert_total,
+                  (SELECT COUNT(*) FROM review_submission s WHERE s.execution_id = e.id AND s.status = 'SUBMITTED') AS expert_submitted
+           FROM review_execution e
+           JOIN activity a ON a.id = e.activity_id
+           JOIN project p ON p.id = a.project_id
+           WHERE e.lifecycle_status IN ('PREPARING', 'SCORING') AND e.is_revoked = 0
+           ORDER BY e.created_at DESC`,
         )
         .all() as Array<Record<string, any>>;
 
-      return rows.map((r) => ({
-        roundId: r.roundId,
-        roundNo: r.roundNo,
-        taskTitle: r.taskTitle,
-        projectId: r.projectId,
-        projectName: r.projectName,
-        stageName: r.stageName,
-        expertTotal: r.expert_total,
-        expertSubmitted: r.expert_submitted,
-      }));
+      return rows.map(
+        (r): AdminExecutionTodo => ({
+          executionId: r.execution_id,
+          activityId: r.activity_id,
+          activityTitle: r.activity_title,
+          projectId: r.project_id,
+          projectName: r.project_name,
+          stageName: r.stage_name,
+          depth: Number(r.depth),
+          lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
+          expertTotal: Number(r.expert_total ?? 0),
+          expertSubmitted: Number(r.expert_submitted ?? 0),
+        }),
+      );
     },
   };
 
-  const artifacts: ArtifactRepository = {
-    async countArtifactsByProject(projectId) {
-      return (db.prepare(`SELECT COUNT(*) AS c FROM artifact WHERE project_id = ?`).get(projectId) as { c: number }).c;
-    },
-
-    async listProjectArtifactIds(projectId) {
-      const rows = db.prepare(`SELECT id FROM artifact WHERE project_id = ?`).all(projectId) as Array<{ id: string }>;
-      return rows.map((r) => r.id);
-    },
-
-    async listArtifactsByProjectWithUsage(projectId): Promise<ProjectArtifactSummary[]> {
-      const rows = db
-        .prepare(
-          `SELECT a.*, u.display_name AS uploader_name,
-                  EXISTS (SELECT 1 FROM review_round_artifact ra WHERE ra.artifact_id = a.id) AS is_used_in_round
-           FROM artifact a
-           JOIN sys_user u ON u.id = a.uploaded_by
-           WHERE a.project_id = ?
-           ORDER BY a.created_at DESC`,
-        )
-        .all(projectId) as Array<Record<string, any>>;
-      return rows.map((a) => ({
-        artifactId: a.id,
-        fileName: a.file_name,
-        fileExt: a.file_ext,
-        fileSizeBytes: a.file_size_bytes,
-        uploadedBy: a.uploaded_by,
-        uploaderName: a.uploader_name,
-        isUsedInRound: Boolean(a.is_used_in_round),
-        createdAt: a.created_at,
-      }));
-    },
-
-    async createArtifact(input) {
-      db.prepare(
-        `INSERT INTO artifact (id, project_id, file_name, file_ext, mime_type, file_size_bytes, file_hash, storage_uri, uploaded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        input.id,
-        input.projectId,
-        input.fileName,
-        input.fileExt,
-        input.mimeType,
-        input.fileSizeBytes,
-        input.fileHash,
-        input.storageUri,
-        input.uploadedBy,
-      );
-    },
-
-    async findArtifactById(artifactId): Promise<ArtifactRecord | undefined> {
-      const row = db.prepare(`SELECT * FROM artifact WHERE id = ?`).get(artifactId) as Record<string, any> | undefined;
-      if (!row) return undefined;
-      return {
-        id: row.id,
-        projectId: row.project_id,
-        fileName: row.file_name,
-        fileExt: row.file_ext,
-        mimeType: row.mime_type,
-        fileSizeBytes: row.file_size_bytes,
-        fileHash: row.file_hash,
-        storageUri: row.storage_uri,
-        uploadedBy: row.uploaded_by,
-        createdAt: row.created_at,
-      };
-    },
-
-    async isExpertAssignedOnArtifact(artifactId, userId) {
-      return Boolean(
-        db
-          .prepare(
-            `SELECT 1 FROM review_round_artifact ra
-             JOIN review_round_expert rre ON rre.round_id = ra.round_id
-             WHERE ra.artifact_id = ? AND rre.user_id = ? AND rre.status = 'ASSIGNED' LIMIT 1`,
-          )
-          .get(artifactId, userId),
-      );
-    },
-
-    async listOrphanArtifactsOlderThanDays(days) {
-      const modifier = `-${Math.max(1, Math.floor(days))} days`;
-      const rows = db
-        .prepare(
-          `SELECT a.id, a.file_hash, a.storage_uri, a.file_name
-           FROM artifact a
-           WHERE datetime(a.created_at) < datetime('now', ?)
-             AND NOT EXISTS (SELECT 1 FROM review_round_artifact ra WHERE ra.artifact_id = a.id)`,
-        )
-        .all(modifier) as Array<{ id: string; file_hash: string; storage_uri: string; file_name: string }>;
-      return rows.map((r) => ({
-        id: r.id,
-        fileHash: r.file_hash,
-        storageUri: r.storage_uri,
-        fileName: r.file_name,
-      }));
-    },
-
-    async deleteArtifactById(artifactId) {
-      db.prepare(`DELETE FROM artifact WHERE id = ?`).run(artifactId);
-    },
-
-    async countArtifactsByFileHash(fileHash) {
-      const row = db.prepare(`SELECT COUNT(*) AS cnt FROM artifact WHERE file_hash = ?`).get(fileHash) as { cnt: number };
-      return row.cnt;
-    },
-  };
-
-  const jobs: JobOutboxRepository = {
-    async enqueueJob(jobType, payload, createdBy) {
-      const res = db
-        .prepare(`INSERT INTO async_job (job_type, payload_json, created_by) VALUES (?, ?, ?)`)
-        .run(jobType, JSON.stringify(payload), createdBy);
-      return Number(res.lastInsertRowid);
-    },
-
-    async findJobById(jobId) {
-      const row = db.prepare(`SELECT * FROM async_job WHERE id = ?`).get(jobId) as Record<string, any> | undefined;
-      return row ? mapJobRow(row) : undefined;
-    },
-
-    async recoverZombieJobs(timeoutMinutes) {
-      const modifier = `-${Math.max(1, Math.floor(timeoutMinutes))} minutes`;
-      db.prepare(
-        `UPDATE async_job
-         SET status = 'PENDING', locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, updated_at = datetime('now')
-         WHERE status = 'RUNNING'
-           AND heartbeat_at IS NOT NULL
-           AND datetime(heartbeat_at) < datetime('now', ?)
-           AND attempts < max_attempts`,
-      ).run(modifier);
-
-      db.prepare(
-        `UPDATE async_job
-         SET status = 'FAILED', last_error = '任务心跳超时被回收', updated_at = datetime('now')
-         WHERE status = 'RUNNING'
-           AND heartbeat_at IS NOT NULL
-           AND datetime(heartbeat_at) < datetime('now', ?)
-           AND attempts >= max_attempts`,
-      ).run(modifier);
-    },
-
-    async claimNextPendingJob(workerId) {
-      return runInTx(async () => {
-        const next = db
-          .prepare(
-            `SELECT * FROM async_job
-             WHERE status = 'PENDING' AND datetime(run_after) <= datetime('now')
-             ORDER BY id ASC LIMIT 1`,
-          )
-          .get() as Record<string, any> | undefined;
-        if (!next) return undefined;
-
-        db.prepare(
-          `UPDATE async_job
-           SET status = 'RUNNING', attempts = attempts + 1, locked_at = datetime('now'), locked_by = ?, heartbeat_at = datetime('now'), updated_at = datetime('now')
-           WHERE id = ?`,
-        ).run(workerId, next.id);
-
-        return mapJobRow(next);
-      });
-    },
-
-    async markJobSucceeded(jobId, result) {
-      db.prepare(`UPDATE async_job SET status = 'SUCCEEDED', result_json = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        JSON.stringify(result),
-        jobId,
-      );
-    },
-
-    async markJobFailedOrRetry(jobId, retryable, errorMsg) {
-      db.prepare(
-        `UPDATE async_job
-         SET status = ?, last_error = ?, locked_at = NULL, locked_by = NULL, updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(retryable ? 'PENDING' : 'FAILED', errorMsg, jobId);
-    },
-
-    async fetchUnprocessedOutboxEvents(limit): Promise<OutboxEventRow[]> {
-      const rows = db
-        .prepare(`SELECT * FROM domain_event_outbox WHERE processed_at IS NULL ORDER BY id ASC LIMIT ?`)
-        .all(limit) as Array<Record<string, any>>;
-      return rows.map((r) => ({
-        id: r.id,
-        eventType: r.event_type,
-        aggregateType: r.aggregate_type,
-        aggregateId: r.aggregate_id,
-        payloadJson: r.payload_json,
-      }));
-    },
-
-    async markOutboxProcessed(eventId) {
-      db.prepare(`UPDATE domain_event_outbox SET processed_at = datetime('now') WHERE id = ?`).run(eventId);
-    },
-
-    async markOutboxAttemptFailed(eventId, errorMsg) {
-      db.prepare(`UPDATE domain_event_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?`).run(errorMsg, eventId);
-    },
-
+  const notifications: V5NotificationRepository = {
     async insertNotification(input) {
       db.prepare(
         `INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(input.id, input.recipientId, input.category, input.title, input.content, input.targetUrl, input.refEntityId ?? null);
+      ).run(
+        input.id,
+        input.recipientId,
+        input.category,
+        input.title,
+        input.content,
+        input.targetUrl,
+        input.refEntityId ?? null,
+      );
     },
 
     async listNotifications(recipientId, isReadFilter, page, pageSize) {
@@ -1785,24 +1683,28 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         .prepare(`SELECT * FROM sys_notification WHERE ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
         .all(...args, pageSize, (page - 1) * pageSize) as Array<Record<string, any>>;
 
-      const items: NotificationRecord[] = rows.map((n) => ({
-        id: n.id,
-        category: n.category,
-        title: n.title,
-        content: n.content,
-        targetUrl: n.target_url,
-        refEntityId: n.ref_entity_id,
-        isRead: Boolean(n.is_read),
-        createdAt: n.created_at,
-      }));
-      return { items, total };
+      return {
+        items: rows.map(
+          (n): NotificationRecord => ({
+            id: n.id,
+            category: n.category,
+            title: n.title,
+            content: n.content ?? null,
+            targetUrl: n.target_url ?? null,
+            refEntityId: n.ref_entity_id ?? null,
+            isRead: Boolean(n.is_read),
+            createdAt: n.created_at,
+          }),
+        ),
+        total,
+      };
     },
 
     async countUnreadNotifications(recipientId) {
       const row = db
         .prepare(`SELECT COUNT(*) AS cnt FROM sys_notification WHERE recipient_id = ? AND is_read = 0`)
         .get(recipientId) as { cnt: number };
-      return row.cnt;
+      return Number(row.cnt ?? 0);
     },
 
     async findNotificationRecipient(notificationId) {
@@ -1812,8 +1714,11 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return row?.recipient_id;
     },
 
-    async markNotificationRead(notificationId) {
-      db.prepare(`UPDATE sys_notification SET is_read = 1 WHERE id = ?`).run(notificationId);
+    async markNotificationRead(notificationId, recipientId) {
+      db.prepare(`UPDATE sys_notification SET is_read = 1 WHERE id = ? AND recipient_id = ?`).run(
+        notificationId,
+        recipientId,
+      );
     },
 
     async markAllNotificationsRead(recipientId) {
@@ -1825,8 +1730,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async recordAuditLog(entry) {
       recordAuditLog(db, entry);
     },
-    async enqueueOutboxEvent(input) {
-      enqueueOutboxEvent(db, input);
+    async enqueueOutboxEvent() {
+      // v5.3 dispatches notifications synchronously via V5NotificationRepository inside transactions
     },
   };
 
@@ -1870,7 +1775,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
   const maintenance: DatabaseMaintenancePort = {
     driver: 'sqlite',
-    storageEngineLabel: 'SQLite (WAL) · Local Content-Addressed Storage',
+    storageEngineLabel: 'SQLite (WAL) · v5.3 Single-Node',
     backupFileExtension: '.sqlite',
     async backupDatabaseSnapshot(backupFilePath) {
       db.exec(`VACUUM INTO '${backupFilePath.replace(/'/g, "''")}'`);
@@ -1883,14 +1788,15 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
   };
 
-  const bundle: RepositoryBundle = {
+  const bundle: V5RepositoryBundle = {
     auth,
     admin,
-    skills,
-    process: processRepo,
-    review,
-    artifacts,
-    jobs,
+    stages,
+    projects,
+    activities,
+    rubrics,
+    executions,
+    notifications,
     audit,
     traces,
   };

@@ -3,7 +3,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Sql } from 'postgres';
 import {
-  jsonValueToSqliteText,
   parseJsonSafe,
   parsePgDumpMajorVersion,
   parseServerMajorVersionNum,
@@ -11,20 +10,22 @@ import {
   toIsoStringRequired,
 } from '../../../../db/src/pg/converters.ts';
 import type {
+  ExecutionAssignMode,
+  ExecutionExpertAssignment,
+  ExecutionLifecycleStatus,
+  ExecutionResultSummary,
+  ExecutionSubmission,
+  ReviewActivitySpec,
+  ReviewExecution,
+  RubricRecord,
+  RubricSourceType,
+  RubricStatus,
+} from '../../../../domain/src/activities/review/types.ts';
+import { DomainError } from '../../../../domain/src/common/errors.ts';
+import type {
   CapabilityType,
-  ExpertAssignmentRecord,
-  NodeStatus,
   PlatformRole,
-  ProjectNodeRecord,
-  ProjectRecord,
-  ProjectStatus,
-  ReviewRoundRecord,
-  ReviewSubmissionRecord,
-  ReviewTaskRecord,
-  ReviewTaskStatus,
-  SkillPackageRecord,
-  SkillPackageStatus,
-  SkillPackageType,
+  SubmissionStatus,
   UserRecord,
   UserStatus,
   VisibilityScope,
@@ -33,9 +34,6 @@ import type {
   AdminRepository,
   AgentRouteRecord,
   AgentTraceRepository,
-  ArtifactRecord,
-  ArtifactRepository,
-  AsyncJobRecord,
   AuditLogItemRecord,
   AuditRepository,
   AuthRepository,
@@ -44,34 +42,41 @@ import type {
   DictItemRecord,
   ExpertCandidateItem,
   ExpertListItem,
-  JobOutboxRepository,
   ModelConfigRecord,
-  MyScoringRoundTodo,
   NotificationRecord,
-  OutboxEventRow,
-  ProcessRepository,
-  ProjectArtifactSummary,
-  ProjectListRow,
   ProjectMemberDetail,
-  RepositoryBundle,
-  RepositoryContext,
-  ReviewRepository,
-  ReviewTaskWithRoundMeta,
-  RoundArtifactItem,
-  RoundAssignmentProgressRow,
-  RoundWithContext,
-  ScoringRoundAdminTodo,
   SessionWithUserRecord,
-  SkillRepository,
-  StageBindingWithName,
-  StageDefinitionRow,
-  SubmittedHumanExpertRow,
-  TaskWithContext,
   UserAuthRecord,
-  WaitingTaskTodo,
 } from '../../../../domain/src/ports/repositories.ts';
-import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../../../rubric-core/src/types.ts';
-import { DomainError } from '../../../../domain/src/common/errors.ts';
+import type {
+  ActivityRepository,
+  AdminExecutionTodo,
+  ExecutionAssignmentWithUser,
+  ExecutionSubmissionWithUser,
+  MyScoringExecutionTodo,
+  ReviewExecutionRepository,
+  RubricRepository,
+  SkeletonProjectListItem,
+  SkeletonProjectRepository,
+  StageCatalogRepository,
+  V5NotificationRepository,
+  V5RepositoryBundle,
+  V5RepositoryContext,
+} from '../../../../domain/src/ports/v5-repositories.ts';
+import type {
+  Activity,
+  ActivityStatus,
+  ActivityType,
+  MaterialRef,
+  SkeletonProject,
+  SkeletonProjectStatus,
+  SkeletonStageDefinition,
+} from '../../../../domain/src/skeleton/types.ts';
+import type {
+  ExecutionOutcome,
+  HybridRubricSchemaDTO,
+  SubmissionResponsesDTO,
+} from '../../../../rubric-core/src/hybrid-types.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -109,32 +114,25 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     isActive: Boolean(m.is_active),
     lastTestedAt: toIsoString(m.last_tested_at),
     lastTestStatus: m.last_test_status ?? null,
-    lastTestLatencyMs: m.last_test_latency_ms === null || m.last_test_latency_ms === undefined ? null : Number(m.last_test_latency_ms),
+    lastTestLatencyMs:
+      m.last_test_latency_ms === null || m.last_test_latency_ms === undefined
+        ? null
+        : Number(m.last_test_latency_ms),
     createdAt: toIsoStringRequired(m.created_at),
   };
 }
 
-function mapSkillRow(r: Record<string, any>): SkillPackageRecord {
+function mapStageRow(r: Record<string, any>): SkeletonStageDefinition {
   return {
-    id: r.id,
-    packageCode: r.package_code,
-    packageType: r.package_type as SkillPackageType,
+    stageCode: r.stage_code,
     name: r.name,
-    version: r.version,
-    status: r.status as SkillPackageStatus,
+    sortOrder: Number(r.sort_order),
+    isActive: Boolean(r.is_active),
     revision: Number(r.revision ?? 1),
-    schemaJson: parseJsonSafe<ScoringRubricSchemaDTO>(r.schema_json, {} as ScoringRubricSchemaDTO),
-    sopMarkdown: r.sop_markdown ?? '',
-    changeSummary: r.change_summary ?? null,
-    createdBy: r.created_by,
-    publishedBy: r.published_by ?? null,
-    publishedAt: toIsoString(r.published_at),
-    createdAt: toIsoStringRequired(r.created_at),
-    updatedAt: toIsoStringRequired(r.updated_at),
   };
 }
 
-function mapProjectRow(r: Record<string, any>): ProjectRecord {
+function mapProjectRow(r: Record<string, any>): SkeletonProject {
   return {
     id: r.id,
     projectCode: r.project_code,
@@ -143,75 +141,99 @@ function mapProjectRow(r: Record<string, any>): ProjectRecord {
     deptCode: r.dept_code,
     industryCode: r.industry_code,
     ownerId: r.owner_id,
-    currentNodeId: r.current_node_id ?? null,
-    status: r.status as ProjectStatus,
+    currentStageCode: r.current_stage_code ?? null,
+    status: r.status as SkeletonProjectStatus,
     visibilityScope: r.visibility_scope as VisibilityScope,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
   };
 }
 
-function mapNodeRow(r: Record<string, any>): ProjectNodeRecord {
+function mapActivityRow(r: Record<string, any>): Activity {
   return {
     id: r.id,
     projectId: r.project_id,
+    activityType: r.activity_type as ActivityType,
     stageCode: r.stage_code,
     stageName: r.stage_name,
     stageOrder: Number(r.stage_order),
-    nodeStatus: r.node_status as NodeStatus,
-    submittedBy: r.submitted_by ?? null,
-    submittedAt: toIsoString(r.submitted_at),
-    completedAt: toIsoString(r.completed_at),
-  };
-}
-
-function mapTaskRow(r: Record<string, any>): ReviewTaskRecord {
-  return {
-    id: r.id,
-    projectId: r.project_id,
-    nodeId: r.node_id,
-    packageCode: r.package_code,
-    displayName: r.display_name,
+    title: r.title,
+    description: r.description ?? null,
     sortOrder: Number(r.sort_order),
-    rubricPackageId: r.rubric_package_id ?? null,
-    status: r.status as ReviewTaskStatus,
-    currentRoundId: r.current_round_id ?? null,
+    dependsOnActivityId: r.depends_on_activity_id ?? null,
+    materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
+    status: r.status as ActivityStatus,
+    currentExecutionId: r.current_execution_id ?? null,
+    createdBy: r.created_by,
+    createdAt: toIsoStringRequired(r.created_at),
+    updatedAt: toIsoStringRequired(r.updated_at),
   };
 }
 
-function mapRoundRow(r: Record<string, any>): ReviewRoundRecord {
+function mapRubricRow(r: Record<string, any>): RubricRecord {
   return {
     id: r.id,
-    taskId: r.task_id,
-    roundNo: Number(r.round_no),
-    rubricPackageId: r.rubric_package_id,
-    scoreCap: Number(r.score_cap),
-    passScore: Number(r.pass_score),
-    status: r.status,
+    code: r.code,
+    name: r.name,
+    version: r.version,
+    status: r.status as RubricStatus,
+    sourceType: r.source_type as RubricSourceType,
+    sourceMetaJson: parseJsonSafe<Record<string, unknown>>(r.source_meta_json, {}),
+    revision: Number(r.revision ?? 1),
+    schemaJson: parseJsonSafe<HybridRubricSchemaDTO>(r.schema_json, {} as HybridRubricSchemaDTO),
+    sopMarkdown: r.sop_markdown ?? '',
+    createdBy: r.created_by,
+    publishedBy: r.published_by ?? null,
+    publishedAt: toIsoString(r.published_at),
+    createdAt: toIsoStringRequired(r.created_at),
+    updatedAt: toIsoStringRequired(r.updated_at),
+  };
+}
+
+function mapExecutionRow(r: Record<string, any>): ReviewExecution {
+  return {
+    id: r.id,
+    activityId: r.activity_id,
+    parentExecutionId: r.parent_execution_id ?? null,
+    depth: Number(r.depth),
+    sequenceNo: Number(r.sequence_no),
+    lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
+    outcome: (r.outcome ?? null) as ExecutionOutcome | null,
+    isRevoked: Boolean(r.is_revoked),
+    revokeReason: r.revoke_reason ?? null,
+    revokedBy: r.revoked_by ?? null,
+    revokedAt: toIsoString(r.revoked_at),
+    rubricId: r.rubric_id ?? null,
+    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(r.rubric_snapshot_json, {} as HybridRubricSchemaDTO),
+    sopSnapshot: r.sop_snapshot ?? '',
+    materialsSnapshot: parseJsonSafe<MaterialRef[]>(r.materials_snapshot_json, []),
+    scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
     submittedExpertCount:
-      r.submitted_expert_count === null || r.submitted_expert_count === undefined ? null : Number(r.submitted_expert_count),
+      r.submitted_expert_count === null || r.submitted_expert_count === undefined
+        ? null
+        : Number(r.submitted_expert_count),
     avgScore: r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
     finalScore: r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
-    isPassed: r.is_passed === null || r.is_passed === undefined ? null : Boolean(r.is_passed),
+    resultSummary: r.result_summary_json
+      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, { abortedBeforeCompletion: true, items: [] })
+      : null,
     summaryComment: r.summary_comment ?? null,
     completedBy: r.completed_by ?? null,
     completedAt: toIsoString(r.completed_at),
-    voidReason: r.void_reason ?? null,
-    voidedBy: r.voided_by ?? null,
-    voidedAt: toIsoString(r.voided_at),
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
+    updatedAt: toIsoStringRequired(r.updated_at),
   };
 }
 
-function mapAssignmentRow(r: Record<string, any>): ExpertAssignmentRecord {
+function mapAssignmentRow(r: Record<string, any>): ExecutionExpertAssignment {
   return {
     id: r.id,
-    roundId: r.round_id,
+    executionId: r.execution_id,
     userId: r.user_id,
-    assignMode: r.assign_mode,
-    status: r.status,
+    assignMode: r.assign_mode as ExecutionAssignMode,
+    status: r.status as 'ASSIGNED' | 'REPLACED',
     replacedByUserId: r.replaced_by_user_id ?? null,
     replaceReason: r.replace_reason ?? null,
     assignedBy: r.assigned_by,
@@ -219,43 +241,28 @@ function mapAssignmentRow(r: Record<string, any>): ExpertAssignmentRecord {
   };
 }
 
-function mapSubmissionRow(r: Record<string, any>): ReviewSubmissionRecord {
+function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
   return {
     id: r.id,
-    roundId: r.round_id,
-    reviewerType: r.reviewer_type,
-    reviewerId: r.reviewer_id ?? null,
-    agentTraceId: r.agent_trace_id ?? null,
-    status: r.status,
-    scoresJson: parseJsonSafe<SubmissionScoresDTO>(r.scores_json, { dimensions: [] }),
-    totalScore: r.total_score === null || r.total_score === undefined ? null : Number(r.total_score),
+    executionId: r.execution_id,
+    expertId: r.expert_id,
+    status: r.status as SubmissionStatus,
+    responses: parseJsonSafe<SubmissionResponsesDTO>(r.responses_json, { items: [] }),
+    computedTotalScore:
+      r.computed_total_score === null || r.computed_total_score === undefined
+        ? null
+        : Number(r.computed_total_score),
     overallComment: r.overall_comment ?? '',
-    evidenceRefs: parseJsonSafe<unknown[]>(r.evidence_refs, []),
     returnCount: Number(r.return_count ?? 0),
     lastReturnReason: r.last_return_reason ?? null,
     submittedAt: toIsoString(r.submitted_at),
-    updatedAt: toIsoStringRequired(r.updated_at),
-  };
-}
-
-function mapJobRow(r: Record<string, any>): AsyncJobRecord {
-  return {
-    id: Number(r.id),
-    jobType: r.job_type,
-    payloadJson: jsonValueToSqliteText(r.payload_json, '{}'),
-    status: r.status,
-    attempts: Number(r.attempts),
-    maxAttempts: Number(r.max_attempts),
-    resultJson: r.result_json === null || r.result_json === undefined ? null : jsonValueToSqliteText(r.result_json, 'null'),
-    lastError: r.last_error ?? null,
-    createdBy: r.created_by ?? null,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
   };
 }
 
-export function createPgRepositoryContext(sql: Sql, databaseUrl: string): RepositoryContext {
-  const buildBundle = (q: Sql): RepositoryBundle => {
+export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5RepositoryContext {
+  const buildBundle = (q: Sql): V5RepositoryBundle => {
     const auth: AuthRepository = {
       async findSessionWithUserByTokenHash(tokenHash): Promise<SessionWithUserRecord | undefined> {
         const rows = await q<Record<string, any>[]>`
@@ -306,7 +313,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async upgradePasswordHash(userId, passwordHash) {
-        await q`UPDATE sys_user SET password_hash = ${passwordHash} WHERE id = ${userId}`;
+        await q`UPDATE sys_user SET password_hash = ${passwordHash}, updated_at = NOW() WHERE id = ${userId}`;
       },
 
       async recordLoginSuccessAndCreateSession(userId, session) {
@@ -415,12 +422,27 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           args.push(filter.deptCode);
           conditions.push(`dept_code = $${args.length}`);
         }
+        if (filter.industryCode) {
+          args.push(filter.industryCode);
+          conditions.push(`industry_code = $${args.length}`);
+        }
+        if (filter.platformRole) {
+          args.push(filter.platformRole);
+          conditions.push(`platform_role = $${args.length}`);
+        }
+        if (typeof filter.isExpert === 'boolean') {
+          args.push(filter.isExpert);
+          conditions.push(`is_expert = $${args.length}`);
+        }
         if (filter.status) {
           args.push(filter.status);
           conditions.push(`status = $${args.length}`);
         }
         const whereSql = conditions.join(' AND ');
-        const countRows = await q.unsafe<{ total: number }[]>(`SELECT COUNT(*)::int AS total FROM sys_user WHERE ${whereSql}`, args);
+        const countRows = await q.unsafe<{ total: number }[]>(
+          `SELECT COUNT(*)::int AS total FROM sys_user WHERE ${whereSql}`,
+          args,
+        );
         const limitIdx = args.length + 1;
         const offsetIdx = args.length + 2;
         const rows = await q.unsafe<Record<string, any>[]>(
@@ -428,6 +450,64 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           [...args, filter.pageSize, (filter.page - 1) * filter.pageSize],
         );
         return { items: rows.map(mapUserRow), total: Number(countRows[0]?.total ?? 0) };
+      },
+
+      async countUsersByRole() {
+        const rows = await q<{ platform_role: PlatformRole; c: number }[]>`
+          SELECT platform_role, COUNT(*)::int AS c FROM sys_user GROUP BY platform_role
+        `;
+        const counts: Record<PlatformRole, number> = { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
+        for (const r of rows) {
+          if (r.platform_role in counts) {
+            counts[r.platform_role] = Number(r.c);
+          }
+        }
+        return counts;
+      },
+
+      async listExperts(filter) {
+        const conditions: string[] = ['1=1'];
+        const args: any[] = [];
+        if (!filter.includeNonExperts) {
+          conditions.push(`u.is_expert = true`);
+        }
+        if (filter.industryCode) {
+          args.push(filter.industryCode);
+          conditions.push(`u.industry_code = $${args.length}`);
+        }
+        if (filter.keyword) {
+          args.push(`%${filter.keyword}%`);
+          conditions.push(`(u.username ILIKE $${args.length} OR u.display_name ILIKE $${args.length})`);
+        }
+        const whereSql = conditions.join(' AND ');
+        const rows = await q.unsafe<Record<string, any>[]>(
+          `SELECT u.id, u.username, u.display_name, u.dept_code, u.industry_code, u.is_expert,
+             (
+               SELECT COUNT(*)::int
+               FROM review_execution_expert ee
+               JOIN review_execution e ON e.id = ee.execution_id
+               WHERE ee.user_id = u.id AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
+             ) AS pending_count
+           FROM sys_user u
+           WHERE ${whereSql}
+           ORDER BY u.is_expert DESC, u.display_name ASC`,
+          args,
+        );
+        return rows.map(
+          (r): ExpertListItem => ({
+            userId: r.id,
+            username: r.username,
+            displayName: r.display_name,
+            deptCode: r.dept_code,
+            industryCode: r.industry_code,
+            isExpert: Boolean(r.is_expert),
+            pendingCount: Number(r.pending_count ?? 0),
+          }),
+        );
+      },
+
+      async updateExpertStatus(userId, isExpert) {
+        await q`UPDATE sys_user SET is_expert = ${isExpert}, updated_at = NOW() WHERE id = ${userId}`;
       },
 
       async findUserById(userId) {
@@ -478,59 +558,61 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         const args: any[] = [];
         if (filter.action) {
           args.push(filter.action);
-          conditions.push(`l.action = $${args.length}`);
+          conditions.push(`a.action = $${args.length}`);
         }
         if (filter.targetType) {
           args.push(filter.targetType);
-          conditions.push(`l.target_type = $${args.length}`);
+          conditions.push(`a.target_type = $${args.length}`);
         }
         if (filter.targetId) {
           args.push(filter.targetId);
-          conditions.push(`l.target_id = $${args.length}`);
+          conditions.push(`a.target_id = $${args.length}`);
         }
         const whereSql = conditions.join(' AND ');
-        const countRows = await q.unsafe<{ total: number }[]>(
-          `SELECT COUNT(*)::int AS total FROM business_audit_log l WHERE ${whereSql}`,
+        const countRows = await q.unsafe<{ c: number }[]>(
+          `SELECT COUNT(*)::int AS c FROM business_audit_log a WHERE ${whereSql}`,
           args,
         );
         const limitIdx = args.length + 1;
         const offsetIdx = args.length + 2;
         const rows = await q.unsafe<Record<string, any>[]>(
-          `SELECT l.*, u.display_name AS actor_name
-           FROM business_audit_log l
-           LEFT JOIN sys_user u ON u.id = l.actor_id
+          `SELECT a.*, u.display_name AS actor_name
+           FROM business_audit_log a
+           LEFT JOIN sys_user u ON u.id = a.actor_id
            WHERE ${whereSql}
-           ORDER BY l.id DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+           ORDER BY a.id DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
           [...args, filter.pageSize, (filter.page - 1) * filter.pageSize],
         );
 
-        const items: AuditLogItemRecord[] = rows.map((r) => ({
-          id: Number(r.id),
-          traceId: r.trace_id,
-          actorId: r.actor_id ?? null,
-          actorName: r.actor_name ?? '系统任务',
-          actorRole: r.actor_role,
-          action: r.action,
-          targetType: r.target_type,
-          targetId: r.target_id,
-          reason: r.reason ?? null,
-          diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
-          clientIp: r.client_ip ?? null,
-          createdAt: toIsoStringRequired(r.created_at),
-        }));
-        return { items, total: Number(countRows[0]?.total ?? 0) };
+        return {
+          items: rows.map(
+            (r): AuditLogItemRecord => ({
+              id: Number(r.id),
+              traceId: r.trace_id,
+              actorId: r.actor_id ?? null,
+              actorName: r.actor_name ?? 'SYSTEM',
+              actorRole: r.actor_role,
+              action: r.action,
+              targetType: r.target_type,
+              targetId: r.target_id,
+              reason: r.reason ?? null,
+              diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
+              clientIp: r.client_ip ?? null,
+              createdAt: toIsoStringRequired(r.created_at),
+            }),
+          ),
+          total: Number(countRows[0]?.c ?? 0),
+        };
       },
 
       async pingDbLatency() {
         const start = Date.now();
-        await q`SELECT 1`;
+        await q`SELECT 1 AS ok`;
         return Date.now() - start;
       },
 
-      async countJobsByStatus(statuses) {
-        if (statuses.length === 0) return 0;
-        const rows = await q<{ c: number }[]>`SELECT COUNT(*)::int AS c FROM async_job WHERE status = ANY(${q.array(statuses)})`;
-        return Number(rows[0]?.c ?? 0);
+      async countJobsByStatus() {
+        return 0;
       },
 
       async listModels(capabilityType) {
@@ -548,8 +630,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       async createModel(input) {
         await q`
           INSERT INTO ai_model_config
-            (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, created_by)
-          VALUES (${input.id}, ${input.displayName}, 'OPENAI_COMPATIBLE', ${input.capabilityType}, ${input.baseUrl}, ${input.apiKeyEncrypted}, ${input.apiKeyMask}, ${input.modelName}, ${q.json(input.defaultParams as any)}, ${input.timeoutMs}, ${input.createdBy})
+            (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, created_by)
+          VALUES (${input.id}, ${input.displayName}, 'OPENAI_COMPATIBLE', ${input.capabilityType}, ${input.baseUrl}, ${input.apiKeyEncrypted}, ${input.apiKeyMask}, ${input.modelName}, ${q.json(input.defaultParams as any)}, ${input.timeoutMs}, true, ${input.createdBy})
         `;
       },
 
@@ -578,27 +660,29 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         `;
       },
 
-      async listAgentRoutes(): Promise<AgentRouteRecord[]> {
+      async listAgentRoutes() {
         const rows = await q<Record<string, any>[]>`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`;
-        return rows.map((r) => ({
-          agentType: r.agent_type,
-          description: r.description,
-          primaryModelId: r.primary_model_id ?? null,
-          fallbackModelId: r.fallback_model_id ?? null,
-          updatedAt: toIsoStringRequired(r.updated_at),
-        }));
+        return rows.map(
+          (r): AgentRouteRecord => ({
+            agentType: r.agent_type,
+            description: r.description,
+            primaryModelId: r.primary_model_id ?? null,
+            fallbackModelId: r.fallback_model_id ?? null,
+            updatedAt: toIsoStringRequired(r.updated_at),
+          }),
+        );
       },
 
       async findAgentRoute(agentType) {
         const rows = await q<Record<string, any>[]>`SELECT * FROM ai_agent_route WHERE agent_type = ${agentType}`;
-        const r = rows[0];
-        if (!r) return undefined;
+        const row = rows[0];
+        if (!row) return undefined;
         return {
-          agentType: r.agent_type,
-          description: r.description,
-          primaryModelId: r.primary_model_id ?? null,
-          fallbackModelId: r.fallback_model_id ?? null,
-          updatedAt: toIsoStringRequired(r.updated_at),
+          agentType: row.agent_type,
+          description: row.description,
+          primaryModelId: row.primary_model_id ?? null,
+          fallbackModelId: row.fallback_model_id ?? null,
+          updatedAt: toIsoStringRequired(row.updated_at),
         };
       },
 
@@ -611,151 +695,38 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
     };
 
-    const skills: SkillRepository = {
-      async listSkills(filter) {
-        const conditions: string[] = ['1=1'];
-        const args: any[] = [];
-        if (filter.packageType) {
-          args.push(filter.packageType);
-          conditions.push(`package_type = $${args.length}`);
-        }
-        if (filter.packageCode) {
-          args.push(filter.packageCode);
-          conditions.push(`package_code = $${args.length}`);
-        }
-        if (filter.status) {
-          args.push(filter.status);
-          conditions.push(`status = $${args.length}`);
-        }
-        const whereSql = conditions.join(' AND ');
-        const countRows = await q.unsafe<{ c: number }[]>(
-          `SELECT COUNT(*)::int AS c FROM skill_package WHERE ${whereSql}`,
-          args,
-        );
-        const limitIdx = args.length + 1;
-        const offsetIdx = args.length + 2;
-        const rows = await q.unsafe<Record<string, any>[]>(
-          `SELECT * FROM skill_package WHERE ${whereSql} ORDER BY package_code ASC, created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-          [...args, filter.pageSize, (filter.page - 1) * filter.pageSize],
-        );
-        return { items: rows.map(mapSkillRow), total: Number(countRows[0]?.c ?? 0) };
-      },
-
-      async findSkillById(skillId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM skill_package WHERE id = ${skillId}`;
-        return rows[0] ? mapSkillRow(rows[0]) : undefined;
-      },
-
-      async findSkillByCodeAndVersion(packageCode, version) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT * FROM skill_package WHERE package_code = ${packageCode} AND version = ${version}
-        `;
-        return rows[0] ? mapSkillRow(rows[0]) : undefined;
-      },
-
-      async findLatestPublishedByCode(packageCode) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT * FROM skill_package WHERE package_code = ${packageCode} AND status = 'PUBLISHED' ORDER BY published_at DESC NULLS LAST LIMIT 1
-        `;
-        return rows[0] ? mapSkillRow(rows[0]) : undefined;
-      },
-
-      async listPublishedByCode(packageCode) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT * FROM skill_package WHERE package_code = ${packageCode} AND status = 'PUBLISHED' ORDER BY published_at DESC NULLS LAST
-        `;
-        return rows.map(mapSkillRow);
-      },
-
-      async listPublishedRubricPackageCodes() {
-        const rows = await q<{ package_code: string }[]>`
-          SELECT DISTINCT package_code FROM skill_package WHERE status = 'PUBLISHED' AND package_type = 'SCORING_RUBRIC'
-        `;
-        return rows.map((r) => r.package_code);
-      },
-
-      async createSkill(input) {
-        await q`
-          INSERT INTO skill_package (id, package_code, package_type, name, version, status, revision, schema_json, sop_markdown, created_by)
-          VALUES (${input.id}, ${input.packageCode}, ${input.packageType}, ${input.name}, ${input.version}, 'DRAFT', 1, ${q.json(input.schemaJson as any)}, ${input.sopMarkdown}, ${input.createdBy})
-        `;
-      },
-
-      async updateDraftSkill(skillId, expectedRevision, patch) {
-        await q`
-          UPDATE skill_package
-          SET name = ${patch.name},
-              schema_json = ${q.json(patch.schemaJson as any)},
-              sop_markdown = ${patch.sopMarkdown},
-              change_summary = ${patch.changeSummary ?? null},
-              revision = revision + 1,
-              updated_at = NOW()
-          WHERE id = ${skillId} AND revision = ${expectedRevision}
-        `;
-      },
-
-      async publishSkill(skillId, actorId, changeSummary) {
-        await q`
-          UPDATE skill_package
-          SET status = 'PUBLISHED', change_summary = ${changeSummary}, published_by = ${actorId}, published_at = NOW(), updated_at = NOW()
-          WHERE id = ${skillId}
-        `;
-      },
-
-      async archiveSkill(skillId) {
-        await q`UPDATE skill_package SET status = 'ARCHIVED', updated_at = NOW() WHERE id = ${skillId}`;
-      },
-    };
-
-    const processRepo: ProcessRepository = {
-      async listStageDefinitions(includeInactive): Promise<StageDefinitionRow[]> {
+    const stages: StageCatalogRepository = {
+      async listStageDefinitions(includeInactive) {
         const rows = includeInactive
-          ? await q<Record<string, any>[]>`SELECT * FROM stage_definition ORDER BY is_active DESC, sort_order ASC`
-          : await q<Record<string, any>[]>`SELECT * FROM stage_definition WHERE is_active = true ORDER BY sort_order ASC`;
-        return rows.map((s) => ({
-          stageCode: s.stage_code,
-          name: s.name,
-          sortOrder: Number(s.sort_order),
-          isActive: Boolean(s.is_active),
-          revision: Number(s.revision ?? 1),
-        }));
-      },
-
-      async listStageBindingsWithDisplayNames(): Promise<StageBindingWithName[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT b.stage_code, b.package_code, b.sort_order,
-                 (SELECT name FROM skill_package sp WHERE sp.package_code = b.package_code AND sp.status = 'PUBLISHED' ORDER BY sp.published_at DESC NULLS LAST LIMIT 1) AS display_name
-          FROM stage_review_binding b
-          ORDER BY b.sort_order ASC
-        `;
-        return rows.map((b) => ({
-          stageCode: b.stage_code,
-          packageCode: b.package_code,
-          sortOrder: Number(b.sort_order),
-          displayName: b.display_name ?? null,
-        }));
+          ? await q<Record<string, any>[]>`
+              SELECT stage_code, name, sort_order, is_active, revision
+              FROM stage_definition
+              ORDER BY sort_order ASC, stage_code ASC
+            `
+          : await q<Record<string, any>[]>`
+              SELECT stage_code, name, sort_order, is_active, revision
+              FROM stage_definition
+              WHERE is_active = true
+              ORDER BY sort_order ASC, stage_code ASC
+            `;
+        return rows.map(mapStageRow);
       },
 
       async listUsedStageCodes() {
-        const rows = await q<{ stage_code: string }[]>`SELECT DISTINCT stage_code FROM project_node`;
+        const rows = await q<{ stage_code: string }[]>`
+          SELECT DISTINCT stage_code FROM activity
+          UNION
+          SELECT DISTINCT current_stage_code AS stage_code FROM project WHERE current_stage_code IS NOT NULL
+        `;
         return rows.map((r) => r.stage_code);
       },
 
       async replaceStageDefinitions(params) {
-        await q`DELETE FROM stage_review_binding`;
-        await q`UPDATE stage_definition SET sort_order = sort_order + 10000 WHERE is_active = true`;
-
-        const incomingCodes = new Set(params.validated.map((v) => v.stageCode));
-        for (const code of params.existingStageCodes) {
-          if (!incomingCodes.has(code) && !params.usedStageCodes.has(code)) {
-            await q`DELETE FROM stage_definition WHERE stage_code = ${code}`;
-          }
-        }
-
-        for (const st of params.validated) {
+        await q`UPDATE stage_definition SET is_active = false`;
+        for (const s of params.stages) {
           await q`
             INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
-            VALUES (${st.stageCode}, ${st.name}, ${st.sortOrder}, ${st.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
+            VALUES (${s.stageCode}, ${s.name}, ${s.sortOrder}, ${s.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
             ON CONFLICT (stage_code) DO UPDATE SET
               name = EXCLUDED.name,
               sort_order = EXCLUDED.sort_order,
@@ -764,30 +735,41 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
               updated_by = EXCLUDED.updated_by,
               updated_at = NOW()
           `;
-          for (let idx = 0; idx < st.reviewPackageCodes.length; idx++) {
-            await q`
-              INSERT INTO stage_review_binding (stage_code, package_code, sort_order)
-              VALUES (${st.stageCode}, ${st.reviewPackageCodes[idx]}, ${idx + 1})
-            `;
-          }
         }
       },
+    };
 
-      async listProjectsWithMeta(): Promise<ProjectListRow[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT p.*, pn.stage_name AS current_stage_name, pn.node_status AS current_node_status,
-                 u.display_name AS owner_name
-          FROM project p
-          LEFT JOIN project_node pn ON pn.id = p.current_node_id
-          LEFT JOIN sys_user u ON u.id = p.owner_id
-          ORDER BY p.created_at DESC
-        `;
-        return rows.map((p) => ({
-          project: mapProjectRow(p),
-          ownerName: p.owner_name ?? null,
-          currentStageName: p.current_stage_name ?? null,
-          currentNodeStatus: p.current_node_status ?? null,
-        }));
+    const projects: SkeletonProjectRepository = {
+      async listProjects(filter) {
+        const rows = filter?.status
+          ? await q<Record<string, any>[]>`
+              SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name,
+                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
+                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
+              FROM project p
+              LEFT JOIN sys_user u ON u.id = p.owner_id
+              LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
+              WHERE p.status = ${filter.status}
+              ORDER BY p.updated_at DESC, p.created_at DESC
+            `
+          : await q<Record<string, any>[]>`
+              SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name,
+                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
+                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
+              FROM project p
+              LEFT JOIN sys_user u ON u.id = p.owner_id
+              LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
+              ORDER BY p.updated_at DESC, p.created_at DESC
+            `;
+        return rows.map(
+          (r): SkeletonProjectListItem => ({
+            project: mapProjectRow(r),
+            ownerName: r.owner_name ?? null,
+            currentStageName: r.current_stage_name ?? null,
+            activityCount: Number(r.activity_count ?? 0),
+            passedCount: Number(r.passed_count ?? 0),
+          }),
+        );
       },
 
       async listMemberProjectIds(userId) {
@@ -797,18 +779,13 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async listExpertAssignedProjectIds(userId) {
         const rows = await q<{ project_id: string }[]>`
-          SELECT DISTINCT rt.project_id
-          FROM review_round_expert rre
-          JOIN review_round rr ON rr.id = rre.round_id
-          JOIN review_task rt ON rt.id = rr.task_id
-          WHERE rre.user_id = ${userId} AND rre.status = 'ASSIGNED'
+          SELECT DISTINCT a.project_id
+          FROM review_execution_expert ee
+          JOIN review_execution e ON e.id = ee.execution_id
+          JOIN activity a ON a.id = e.activity_id
+          WHERE ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.is_revoked = false
         `;
         return rows.map((r) => r.project_id);
-      },
-
-      async findProjectByCode(projectCode) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM project WHERE project_code = ${projectCode}`;
-        return rows[0] ? mapProjectRow(rows[0]) : undefined;
       },
 
       async findProjectById(projectId) {
@@ -816,47 +793,29 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0] ? mapProjectRow(rows[0]) : undefined;
       },
 
-      async createProjectWithNodesAndTasks(input) {
-        await q`
-          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, status, visibility_scope)
-          VALUES (${input.projectId}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, 'IN_PROGRESS', ${input.visibilityScope})
+      async findProjectByCode(projectCode) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM project WHERE project_code = ${projectCode}`;
+        return rows[0] ? mapProjectRow(rows[0]) : undefined;
+      },
+
+      async listProjectMembersWithUsers(projectId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT pm.user_id, pm.project_role, u.username, u.display_name, u.dept_code, u.industry_code
+          FROM project_member pm
+          JOIN sys_user u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}
+          ORDER BY CASE WHEN pm.project_role = 'OWNER' THEN 0 ELSE 1 END, u.display_name ASC
         `;
-
-        const uniqueMembers = new Set<string>(input.memberIds);
-        uniqueMembers.delete(input.ownerId);
-        await q`
-          INSERT INTO project_member (id, project_id, user_id, project_role)
-          VALUES (${crypto.randomUUID()}, ${input.projectId}, ${input.ownerId}, 'OWNER')
-        `;
-        for (const mid of uniqueMembers) {
-          await q`
-            INSERT INTO project_member (id, project_id, user_id, project_role)
-            VALUES (${crypto.randomUUID()}, ${input.projectId}, ${mid}, 'MEMBER')
-            ON CONFLICT (project_id, user_id) DO NOTHING
-          `;
-        }
-
-        let firstNodeId: string | null = null;
-        for (let idx = 0; idx < input.stages.length; idx++) {
-          const st = input.stages[idx];
-          const nodeId = crypto.randomUUID();
-          if (idx === 0) firstNodeId = nodeId;
-          await q`
-            INSERT INTO project_node (id, project_id, stage_code, stage_name, stage_order, node_status)
-            VALUES (${nodeId}, ${input.projectId}, ${st.stageCode}, ${st.name}, ${idx + 1}, ${idx === 0 ? 'IN_PROGRESS' : 'NOT_STARTED'})
-          `;
-
-          const stageBindings = input.bindings.filter((b) => b.stageCode === st.stageCode);
-          for (const b of stageBindings) {
-            await q`
-              INSERT INTO review_task (id, project_id, node_id, package_code, display_name, sort_order, status)
-              VALUES (${crypto.randomUUID()}, ${input.projectId}, ${nodeId}, ${b.packageCode}, ${b.displayName ?? b.packageCode}, ${b.sortOrder}, 'NOT_STARTED')
-            `;
-          }
-        }
-
-        await q`UPDATE project SET current_node_id = ${firstNodeId} WHERE id = ${input.projectId}`;
-        return { firstNodeId };
+        return rows.map(
+          (r): ProjectMemberDetail => ({
+            userId: r.user_id,
+            role: r.project_role as 'OWNER' | 'MEMBER',
+            username: r.username,
+            displayName: r.display_name,
+            deptCode: r.dept_code,
+            industryCode: r.industry_code,
+          }),
+        );
       },
 
       async getProjectMemberRole(projectId, userId) {
@@ -866,147 +825,21 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0]?.project_role;
       },
 
-      async isExpertAssignedOnProject(projectId, userId) {
-        const rows = await q`
-          SELECT 1 FROM review_round_expert rre
-          JOIN review_round rr ON rr.id = rre.round_id
-          JOIN review_task rt ON rt.id = rr.task_id
-          WHERE rt.project_id = ${projectId} AND rre.user_id = ${userId} AND rre.status = 'ASSIGNED' LIMIT 1
-        `;
-        return rows.length > 0;
-      },
-
-      async listProjectMembersWithUsers(projectId): Promise<ProjectMemberDetail[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT pm.user_id, pm.project_role, u.username, u.display_name, u.dept_code, u.industry_code
-          FROM project_member pm
-          JOIN sys_user u ON u.id = pm.user_id
-          WHERE pm.project_id = ${projectId}
-          ORDER BY pm.project_role DESC, u.display_name ASC
-        `;
-        return rows.map((m) => ({
-          userId: m.user_id,
-          role: m.project_role,
-          username: m.username,
-          displayName: m.display_name,
-          deptCode: m.dept_code,
-          industryCode: m.industry_code,
-        }));
-      },
-
-      async replaceProjectMembersAndOwner(projectId, members, primaryOwnerId) {
-        await q`DELETE FROM project_member WHERE project_id = ${projectId}`;
-        for (const m of members) {
-          await q`
-            INSERT INTO project_member (id, project_id, user_id, project_role)
-            VALUES (${crypto.randomUUID()}, ${projectId}, ${m.userId}, ${m.role})
-            ON CONFLICT (project_id, user_id) DO NOTHING
-          `;
-        }
-        await q`UPDATE project SET owner_id = ${primaryOwnerId}, updated_at = NOW() WHERE id = ${projectId}`;
-      },
-
-      async listProjectNodes(projectId) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT * FROM project_node WHERE project_id = ${projectId} ORDER BY stage_order ASC
-        `;
-        return rows.map(mapNodeRow);
-      },
-
-      async findNodeById(nodeId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM project_node WHERE id = ${nodeId}`;
-        return rows[0] ? mapNodeRow(rows[0]) : undefined;
-      },
-
-      async countTasksByNode(nodeId) {
-        const rows = await q<{ c: number }[]>`SELECT COUNT(*)::int AS c FROM review_task WHERE node_id = ${nodeId}`;
-        return Number(rows[0]?.c ?? 0);
-      },
-
-      async markNodeInReviewAndTasksWaiting(nodeId, actorId) {
-        await q`
-          UPDATE project_node SET node_status = 'IN_REVIEW', submitted_by = ${actorId}, submitted_at = NOW(), updated_at = NOW()
-          WHERE id = ${nodeId}
-        `;
-        await q`
-          UPDATE review_task SET status = 'WAITING', updated_at = NOW()
-          WHERE node_id = ${nodeId} AND status = 'NOT_STARTED'
-        `;
-      },
-
-      async markNodeCompletedAndAdvance(params) {
-        await q`
-          UPDATE project_node
-          SET node_status = 'COMPLETED', submitted_by = ${params.actorId}, submitted_at = NOW(), completed_at = NOW(), updated_at = NOW()
-          WHERE id = ${params.nodeId}
-        `;
-        if (params.nextNodeId) {
-          await q`UPDATE project_node SET node_status = 'IN_PROGRESS', updated_at = NOW() WHERE id = ${params.nextNodeId}`;
-          await q`UPDATE project SET current_node_id = ${params.nextNodeId}, updated_at = NOW() WHERE id = ${params.projectId}`;
-        } else {
-          await q`UPDATE project SET status = 'COMPLETED', updated_at = NOW() WHERE id = ${params.projectId}`;
-        }
-      },
-
-      async listTasksWithRoundMetaByProject(projectId): Promise<ReviewTaskWithRoundMeta[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT rt.*, sp.schema_json AS locked_schema_json, sp.version AS locked_version,
-                 rr.final_score AS latest_final_score, rr.is_passed AS latest_is_passed, rr.round_no AS latest_round_no,
-                 (SELECT COUNT(*)::int FROM review_round r2 WHERE r2.task_id = rt.id AND r2.status = 'COMPLETED') AS used_rounds,
-                 (SELECT r3.id FROM review_round r3 WHERE r3.task_id = rt.id AND r3.status = 'SCORING' LIMIT 1) AS active_round_id
-          FROM review_task rt
-          LEFT JOIN skill_package sp ON sp.id = rt.rubric_package_id
-          LEFT JOIN review_round rr ON rr.id = rt.current_round_id
-          WHERE rt.project_id = ${projectId}
-          ORDER BY rt.sort_order ASC
-        `;
-        return rows.map((t) => ({
-          ...mapTaskRow(t),
-          lockedSchemaJson: t.locked_schema_json ? parseJsonSafe<ScoringRubricSchemaDTO>(t.locked_schema_json, {} as ScoringRubricSchemaDTO) : null,
-          lockedVersion: t.locked_version ?? null,
-          latestFinalScore: t.latest_final_score === null || t.latest_final_score === undefined ? null : Number(t.latest_final_score),
-          latestIsPassed: t.latest_is_passed === null || t.latest_is_passed === undefined ? null : Boolean(t.latest_is_passed),
-          latestRoundNo: t.latest_round_no === null || t.latest_round_no === undefined ? null : Number(t.latest_round_no),
-          usedRounds: Number(t.used_rounds ?? 0),
-          activeRoundId: t.active_round_id ?? null,
-        }));
-      },
-
-      async listTaskStatusesByNode(nodeId) {
-        const rows = await q<{ status: ReviewTaskStatus }[]>`SELECT status FROM review_task WHERE node_id = ${nodeId}`;
-        return rows.map((r) => r.status);
-      },
-
-      async listTaskStatusesByProject(projectId) {
-        const rows = await q<{ status: ReviewTaskStatus }[]>`SELECT status FROM review_task WHERE project_id = ${projectId}`;
-        return rows.map((r) => r.status);
-      },
-
-      async applyNodeReaction(params) {
-        await q`
-          UPDATE project_node
-          SET node_status = ${params.newNodeStatus},
-              completed_at = CASE WHEN ${params.newNodeStatus} = 'COMPLETED' THEN NOW() ELSE NULL END,
-              updated_at = NOW()
-          WHERE id = ${params.nodeId}
-        `;
-        if (params.nextNodePatch) {
-          await q`UPDATE project_node SET node_status = ${params.nextNodePatch.newStatus}, updated_at = NOW() WHERE id = ${params.nextNodePatch.nodeId}`;
-        }
-        await q`
-          UPDATE project SET status = ${params.newProjectStatus}, current_node_id = ${params.newCurrentNodeId}, updated_at = NOW()
-          WHERE id = ${params.projectId}
-        `;
-      },
-
-      async getNodeStageName(nodeId) {
-        const rows = await q<{ stage_name: string }[]>`SELECT stage_name FROM project_node WHERE id = ${nodeId}`;
-        return rows[0]?.stage_name ?? '';
-      },
-
       async getProjectMemberIds(projectId) {
         const rows = await q<{ user_id: string }[]>`SELECT user_id FROM project_member WHERE project_id = ${projectId}`;
         return rows.map((r) => r.user_id);
+      },
+
+      async isExpertAssignedOnProject(projectId, userId) {
+        const rows = await q<{ ok: number }[]>`
+          SELECT 1 AS ok
+          FROM review_execution_expert ee
+          JOIN review_execution e ON e.id = ee.execution_id
+          JOIN activity a ON a.id = e.activity_id
+          WHERE a.project_id = ${projectId} AND ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.is_revoked = false
+          LIMIT 1
+        `;
+        return rows.length > 0;
       },
 
       async listActiveBizAdminIds() {
@@ -1015,335 +848,511 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         `;
         return rows.map((r) => r.id);
       },
+
+      async createProject(input) {
+        await q`
+          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
+          VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, 'ACTIVE', ${input.visibilityScope})
+        `;
+        await q`
+          INSERT INTO project_member (id, project_id, user_id, project_role)
+          VALUES (${crypto.randomUUID()}, ${input.id}, ${input.ownerId}, 'OWNER')
+          ON CONFLICT (project_id, user_id) DO NOTHING
+        `;
+        for (const uid of input.memberIds) {
+          if (uid && uid !== input.ownerId) {
+            await q`
+              INSERT INTO project_member (id, project_id, user_id, project_role)
+              VALUES (${crypto.randomUUID()}, ${input.id}, ${uid}, 'MEMBER')
+              ON CONFLICT (project_id, user_id) DO NOTHING
+            `;
+          }
+        }
+      },
+
+      async updateProject(projectId, patch) {
+        const sets: string[] = [];
+        const args: any[] = [];
+        if (patch.name !== undefined) {
+          args.push(patch.name);
+          sets.push(`name = $${args.length}`);
+        }
+        if (patch.description !== undefined) {
+          args.push(patch.description);
+          sets.push(`description = $${args.length}`);
+        }
+        if (patch.currentStageCode !== undefined) {
+          args.push(patch.currentStageCode);
+          sets.push(`current_stage_code = $${args.length}`);
+        }
+        if (patch.status !== undefined) {
+          args.push(patch.status);
+          sets.push(`status = $${args.length}`);
+        }
+        if (patch.visibilityScope !== undefined) {
+          args.push(patch.visibilityScope);
+          sets.push(`visibility_scope = $${args.length}`);
+        }
+        if (sets.length === 0) return;
+        sets.push('updated_at = NOW()');
+        args.push(projectId);
+        await q.unsafe(`UPDATE project SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+      },
+
+      async replaceProjectMembers(projectId, members, primaryOwnerId) {
+        await q`DELETE FROM project_member WHERE project_id = ${projectId}`;
+        for (const m of members) {
+          await q`
+            INSERT INTO project_member (id, project_id, user_id, project_role)
+            VALUES (${crypto.randomUUID()}, ${projectId}, ${m.userId}, ${m.role})
+          `;
+        }
+        await q`UPDATE project SET owner_id = ${primaryOwnerId}, updated_at = NOW() WHERE id = ${projectId}`;
+      },
     };
 
-    const review: ReviewRepository = {
-      async listExperts(includeNonExperts): Promise<ExpertListItem[]> {
-        const rows = includeNonExperts
-          ? await q<Record<string, any>[]>`
-              SELECT u.*,
-                     (SELECT COUNT(*)::int FROM review_round_expert rre
-                      JOIN review_round rr ON rr.id = rre.round_id
-                      WHERE rre.user_id = u.id AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING') AS pending_count
-              FROM sys_user u
-              WHERE u.status = 'ACTIVE'
-              ORDER BY u.is_expert DESC, u.display_name ASC
+    const activities: ActivityRepository = {
+      async listActivitiesByProject(projectId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM activity
+          WHERE project_id = ${projectId}
+          ORDER BY stage_order ASC, sort_order ASC, created_at ASC
+        `;
+        return rows.map(mapActivityRow);
+      },
+
+      async findActivityById(activityId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM activity WHERE id = ${activityId}`;
+        return rows[0] ? mapActivityRow(rows[0]) : undefined;
+      },
+
+      async findActivityByIdForUpdate(activityId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM activity WHERE id = ${activityId} FOR UPDATE`;
+        return rows[0] ? mapActivityRow(rows[0]) : undefined;
+      },
+
+      async createActivity(input) {
+        await q`
+          INSERT INTO activity
+            (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
+          VALUES (${input.id}, ${input.projectId}, ${input.activityType}, ${input.stageCode}, ${input.stageName}, ${input.stageOrder}, ${input.title}, ${input.description ?? null}, ${input.sortOrder}, ${input.dependsOnActivityId ?? null}, ${q.json((input.materials ?? []) as any)}, 'PENDING', ${input.createdBy})
+        `;
+      },
+
+      async updateActivity(activityId, patch) {
+        const sets: string[] = [];
+        const args: any[] = [];
+        if (patch.title !== undefined) {
+          args.push(patch.title);
+          sets.push(`title = $${args.length}`);
+        }
+        if (patch.description !== undefined) {
+          args.push(patch.description);
+          sets.push(`description = $${args.length}`);
+        }
+        if (patch.stageCode !== undefined) {
+          args.push(patch.stageCode);
+          sets.push(`stage_code = $${args.length}`);
+        }
+        if (patch.stageName !== undefined) {
+          args.push(patch.stageName);
+          sets.push(`stage_name = $${args.length}`);
+        }
+        if (patch.stageOrder !== undefined) {
+          args.push(patch.stageOrder);
+          sets.push(`stage_order = $${args.length}`);
+        }
+        if (patch.sortOrder !== undefined) {
+          args.push(patch.sortOrder);
+          sets.push(`sort_order = $${args.length}`);
+        }
+        if (patch.dependsOnActivityId !== undefined) {
+          args.push(patch.dependsOnActivityId);
+          sets.push(`depends_on_activity_id = $${args.length}`);
+        }
+        if (patch.materials !== undefined) {
+          args.push(JSON.stringify(patch.materials));
+          sets.push(`materials_json = $${args.length}::jsonb`);
+        }
+        if (sets.length === 0) return;
+        sets.push('updated_at = NOW()');
+        args.push(activityId);
+        await q.unsafe(`UPDATE activity SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+      },
+
+      async updateActivityProjection(activityId, status, currentExecutionId) {
+        await q`
+          UPDATE activity
+          SET status = ${status}, current_execution_id = ${currentExecutionId}, updated_at = NOW()
+          WHERE id = ${activityId}
+        `;
+      },
+    };
+
+    const rubrics: RubricRepository = {
+      async listRubrics(filter) {
+        const conditions: string[] = ['1=1'];
+        const args: any[] = [];
+        if (filter.status) {
+          args.push(filter.status);
+          conditions.push(`status = $${args.length}`);
+        }
+        if (filter.keyword) {
+          args.push(`%${filter.keyword}%`);
+          conditions.push(`(name ILIKE $${args.length} OR code ILIKE $${args.length})`);
+        }
+        const whereSql = conditions.join(' AND ');
+        const countRows = await q.unsafe<{ c: number }[]>(
+          `SELECT COUNT(*)::int AS c FROM rubric WHERE ${whereSql}`,
+          args,
+        );
+        const limitIdx = args.length + 1;
+        const offsetIdx = args.length + 2;
+        const rows = await q.unsafe<Record<string, any>[]>(
+          `SELECT * FROM rubric WHERE ${whereSql} ORDER BY updated_at DESC, created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+          [...args, filter.pageSize, (filter.page - 1) * filter.pageSize],
+        );
+        return { items: rows.map(mapRubricRow), total: Number(countRows[0]?.c ?? 0) };
+      },
+
+      async findRubricById(rubricId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM rubric WHERE id = ${rubricId}`;
+        return rows[0] ? mapRubricRow(rows[0]) : undefined;
+      },
+
+      async findRubricByCodeAndVersion(code, version) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM rubric WHERE code = ${code} AND version = ${version}`;
+        return rows[0] ? mapRubricRow(rows[0]) : undefined;
+      },
+
+      async createRubricDraft(input) {
+        await q`
+          INSERT INTO rubric
+            (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
+          VALUES (${input.id}, ${input.code}, ${input.name}, ${input.version}, 'DRAFT', ${input.sourceType}, ${q.json((input.sourceMetaJson ?? {}) as any)}, 1, ${q.json(input.schemaJson as any)}, ${input.sopMarkdown ?? ''}, ${input.createdBy})
+        `;
+      },
+
+      async updateRubricDraft(rubricId, expectedRevision, patch) {
+        const updated = patch.sourceMetaJson
+          ? await q<{ id: string }[]>`
+              UPDATE rubric
+              SET name = ${patch.name},
+                  schema_json = ${q.json(patch.schemaJson as any)},
+                  sop_markdown = ${patch.sopMarkdown},
+                  source_meta_json = ${q.json(patch.sourceMetaJson as any)},
+                  revision = revision + 1,
+                  updated_at = NOW()
+              WHERE id = ${rubricId} AND status = 'DRAFT' AND revision = ${expectedRevision}
+              RETURNING id
             `
-          : await q<Record<string, any>[]>`
-              SELECT u.*,
-                     (SELECT COUNT(*)::int FROM review_round_expert rre
-                      JOIN review_round rr ON rr.id = rre.round_id
-                      WHERE rre.user_id = u.id AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING') AS pending_count
-              FROM sys_user u
-              WHERE u.status = 'ACTIVE' AND u.is_expert = true
-              ORDER BY u.is_expert DESC, u.display_name ASC
+          : await q<{ id: string }[]>`
+              UPDATE rubric
+              SET name = ${patch.name},
+                  schema_json = ${q.json(patch.schemaJson as any)},
+                  sop_markdown = ${patch.sopMarkdown},
+                  revision = revision + 1,
+                  updated_at = NOW()
+              WHERE id = ${rubricId} AND status = 'DRAFT' AND revision = ${expectedRevision}
+              RETURNING id
             `;
-        return rows.map((u) => ({
-          userId: u.id,
-          username: u.username,
-          displayName: u.display_name,
-          deptCode: u.dept_code,
-          industryCode: u.industry_code,
-          isExpert: Boolean(u.is_expert),
-          pendingCount: Number(u.pending_count ?? 0),
-        }));
+        if (updated.length === 0) {
+          throw new DomainError('VERSION_CONFLICT', '评分体系草稿已被其他操作更新或已发布，请刷新后重试', 409);
+        }
       },
 
-      async updateExpertStatus(userId, isExpert) {
-        await q`UPDATE sys_user SET is_expert = ${isExpert}, updated_at = NOW() WHERE id = ${userId}`;
+      async publishRubric(rubricId, actorId) {
+        await q`
+          UPDATE rubric
+          SET status = 'PUBLISHED', published_by = ${actorId}, published_at = NOW(), updated_at = NOW()
+          WHERE id = ${rubricId} AND status = 'DRAFT'
+        `;
       },
 
-      async listExpertCandidates(projectIndustryCode): Promise<ExpertCandidateItem[]> {
+      async archiveRubric(rubricId) {
+        await q`UPDATE rubric SET status = 'ARCHIVED', updated_at = NOW() WHERE id = ${rubricId}`;
+      },
+    };
+
+    const executions: ReviewExecutionRepository = {
+      async listExpertCandidates(projectIndustryCode) {
         const rows = await q<Record<string, any>[]>`
           SELECT u.id, u.display_name, u.dept_code, u.industry_code,
-                 (SELECT COUNT(*)::int FROM review_round_expert rre
-                  JOIN review_round rr ON rr.id = rre.round_id
-                  WHERE rre.user_id = u.id AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING') AS pending_count
+            (
+              SELECT COUNT(*)::int
+              FROM review_execution_expert ee
+              JOIN review_execution e ON e.id = ee.execution_id
+              WHERE ee.user_id = u.id AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
+            ) AS pending_count
           FROM sys_user u
           WHERE u.is_expert = true AND u.status = 'ACTIVE' AND u.industry_code <> ${projectIndustryCode}
           ORDER BY pending_count ASC, u.display_name ASC
         `;
-        return rows.map((r) => ({
-          userId: r.id,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-          pendingCount: Number(r.pending_count ?? 0),
-        }));
+        return rows.map(
+          (r): ExpertCandidateItem => ({
+            userId: r.id,
+            displayName: r.display_name,
+            deptCode: r.dept_code,
+            industryCode: r.industry_code,
+            pendingCount: Number(r.pending_count ?? 0),
+          }),
+        );
       },
 
-      async findTaskById(taskId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_task WHERE id = ${taskId}`;
-        return rows[0] ? mapTaskRow(rows[0]) : undefined;
-      },
-
-      async findTaskWithContext(taskId): Promise<TaskWithContext | undefined> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT rt.*, p.name AS project_name, p.project_code, p.industry_code AS project_industry_code,
-                 pn.stage_name, pn.node_status
-          FROM review_task rt
-          JOIN project p ON p.id = rt.project_id
-          JOIN project_node pn ON pn.id = rt.node_id
-          WHERE rt.id = ${taskId}
-        `;
+      async findReviewSpec(activityId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM review_activity_spec WHERE activity_id = ${activityId}`;
         const row = rows[0];
         if (!row) return undefined;
         return {
-          ...mapTaskRow(row),
-          projectCode: row.project_code,
-          projectName: row.project_name,
-          projectIndustryCode: row.project_industry_code,
-          stageName: row.stage_name,
-          nodeStatus: row.node_status,
-        };
+          activityId: row.activity_id,
+          rubricId: row.rubric_id ?? null,
+          retryPolicy: {
+            allowRetry: Boolean(row.allow_retry),
+            maxAttempts:
+              row.max_attempts === null || row.max_attempts === undefined ? null : Number(row.max_attempts),
+            attemptScoreCaps: parseJsonSafe<number[]>(row.retry_score_caps_json, []),
+          },
+          updatedAt: toIsoStringRequired(row.updated_at),
+        } satisfies ReviewActivitySpec;
       },
 
-      async updateTaskStatus(taskId, status, currentRoundId) {
-        if (currentRoundId === undefined) {
-          await q`UPDATE review_task SET status = ${status}, updated_at = NOW() WHERE id = ${taskId}`;
-        } else {
-          await q`UPDATE review_task SET status = ${status}, current_round_id = ${currentRoundId}, updated_at = NOW() WHERE id = ${taskId}`;
-        }
-      },
-
-      async lockTaskRubricIfUnset(taskId, rubricPackageId) {
-        await q`UPDATE review_task SET rubric_package_id = ${rubricPackageId} WHERE id = ${taskId} AND rubric_package_id IS NULL`;
-      },
-
-      async listRoundsByTask(taskId) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_round WHERE task_id = ${taskId} ORDER BY round_no ASC, created_at ASC
-        `;
-        return rows.map(mapRoundRow);
-      },
-
-      async findRoundById(roundId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_round WHERE id = ${roundId}`;
-        return rows[0] ? mapRoundRow(rows[0]) : undefined;
-      },
-
-      async findRoundByIdForUpdate(roundId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_round WHERE id = ${roundId} FOR UPDATE`;
-        return rows[0] ? mapRoundRow(rows[0]) : undefined;
-      },
-
-      async findRoundWithContext(roundId): Promise<RoundWithContext | undefined> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT rr.*, rt.project_id, rt.node_id, rt.display_name AS task_title,
-                 p.project_code, p.name AS project_name, p.industry_code AS project_industry_code,
-                 pn.stage_name, sp.name AS rubric_name, sp.version AS rubric_version
-          FROM review_round rr
-          JOIN review_task rt ON rt.id = rr.task_id
-          JOIN project p ON p.id = rt.project_id
-          JOIN project_node pn ON pn.id = rt.node_id
-          JOIN skill_package sp ON sp.id = rr.rubric_package_id
-          WHERE rr.id = ${roundId}
-        `;
-        const row = rows[0];
-        if (!row) return undefined;
-        return {
-          ...mapRoundRow(row),
-          projectId: row.project_id,
-          nodeId: row.node_id,
-          taskTitle: row.task_title,
-          projectCode: row.project_code,
-          projectName: row.project_name,
-          projectIndustryCode: row.project_industry_code,
-          stageName: row.stage_name,
-          rubricName: row.rubric_name,
-          rubricVersion: row.rubric_version,
-        };
-      },
-
-      async findLatestOtherCompletedRound(taskId, excludeRoundId) {
-        const rows = await q<{ id: string }[]>`
-          SELECT id FROM review_round WHERE task_id = ${taskId} AND status = 'COMPLETED' AND id <> ${excludeRoundId}
-          ORDER BY round_no DESC LIMIT 1
-        `;
-        return rows[0]?.id;
-      },
-
-      async createRoundWithExpertsAndArtifacts(input) {
+      async upsertReviewSpec(spec) {
         await q`
-          INSERT INTO review_round (id, task_id, round_no, rubric_package_id, score_cap, pass_score, status, created_by)
-          VALUES (${input.roundId}, ${input.taskId}, ${input.roundNo}, ${input.rubricPackageId}, ${input.scoreCap}, ${input.passScore}, 'SCORING', ${input.createdBy})
+          INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
+          VALUES (${spec.activityId}, ${spec.rubricId ?? null}, ${spec.retryPolicy.allowRetry}, ${spec.retryPolicy.maxAttempts ?? null}, ${q.json((spec.retryPolicy.attemptScoreCaps ?? []) as any)}, NOW())
+          ON CONFLICT (activity_id) DO UPDATE SET
+            rubric_id = EXCLUDED.rubric_id,
+            allow_retry = EXCLUDED.allow_retry,
+            max_attempts = EXCLUDED.max_attempts,
+            retry_score_caps_json = EXCLUDED.retry_score_caps_json,
+            updated_at = NOW()
         `;
-        for (const eid of input.expertIds) {
-          await q`
-            INSERT INTO review_round_expert (id, round_id, user_id, assign_mode, status, assigned_by)
-            VALUES (${crypto.randomUUID()}, ${input.roundId}, ${eid}, ${input.assignMode}, 'ASSIGNED', ${input.createdBy})
-          `;
-        }
-        for (const aid of input.artifactIds) {
-          await q`
-            INSERT INTO review_round_artifact (round_id, artifact_id) VALUES (${input.roundId}, ${aid})
-          `;
-        }
-        await q`UPDATE review_task SET status = 'IN_REVIEW', updated_at = NOW() WHERE id = ${input.taskId}`;
       },
 
-      async listRoundArtifacts(roundId): Promise<RoundArtifactItem[]> {
+      async listExecutionsByActivity(activityId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT a.id AS "artifactId", a.file_name AS "fileName", a.file_ext AS "fileExt",
-                 a.file_size_bytes AS "fileSizeBytes", a.created_at AS "createdAt"
-          FROM review_round_artifact ra
-          JOIN artifact a ON a.id = ra.artifact_id
-          WHERE ra.round_id = ${roundId}
-          ORDER BY a.created_at ASC
+          SELECT * FROM review_execution
+          WHERE activity_id = ${activityId}
+          ORDER BY sequence_no ASC, depth ASC, created_at ASC
         `;
-        return rows.map((r) => ({
-          artifactId: r.artifactId,
-          fileName: r.fileName,
-          fileExt: r.fileExt,
-          fileSizeBytes: Number(r.fileSizeBytes),
-          createdAt: toIsoStringRequired(r.createdAt),
-        }));
+        return rows.map(mapExecutionRow);
       },
 
-      async listRoundAssignments(roundId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_round_expert WHERE round_id = ${roundId}`;
+      async findExecutionById(executionId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM review_execution WHERE id = ${executionId}`;
+        return rows[0] ? mapExecutionRow(rows[0]) : undefined;
+      },
+
+      async findExecutionByIdForUpdate(executionId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM review_execution WHERE id = ${executionId} FOR UPDATE`;
+        return rows[0] ? mapExecutionRow(rows[0]) : undefined;
+      },
+
+      async createExecutionWithExperts(input) {
+        const e = input.execution;
+        await q`
+          INSERT INTO review_execution
+            (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
+             rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+          VALUES (${e.id}, ${e.activityId}, ${e.parentExecutionId}, ${e.depth}, ${e.sequenceNo}, ${e.lifecycleStatus}, ${e.outcome ?? null}, ${e.isRevoked}, ${e.rubricId ?? null}, ${q.json(e.rubricSnapshot as any)}, ${e.sopSnapshot ?? ''}, ${q.json((e.materialsSnapshot ?? []) as any)}, ${e.scoreCap ?? null}, ${e.createdBy})
+        `;
+        for (const exp of input.experts) {
+          await q`
+            INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
+            VALUES (${exp.id}, ${e.id}, ${exp.userId}, ${exp.assignMode}, 'ASSIGNED', ${exp.assignedBy})
+          `;
+        }
+      },
+
+      async updatePreparingExecution(executionId, patch) {
+        const sets: string[] = [];
+        const args: any[] = [];
+        if (patch.rubricId !== undefined) {
+          args.push(patch.rubricId);
+          sets.push(`rubric_id = $${args.length}`);
+        }
+        if (patch.rubricSnapshot !== undefined) {
+          args.push(JSON.stringify(patch.rubricSnapshot));
+          sets.push(`rubric_snapshot_json = $${args.length}::jsonb`);
+        }
+        if (patch.sopSnapshot !== undefined) {
+          args.push(patch.sopSnapshot);
+          sets.push(`sop_snapshot = $${args.length}`);
+        }
+        if (patch.materialsSnapshot !== undefined) {
+          args.push(JSON.stringify(patch.materialsSnapshot));
+          sets.push(`materials_snapshot_json = $${args.length}::jsonb`);
+        }
+        if (patch.scoreCap !== undefined) {
+          args.push(patch.scoreCap);
+          sets.push(`score_cap = $${args.length}`);
+        }
+        if (sets.length > 0) {
+          sets.push('updated_at = NOW()');
+          args.push(executionId);
+          await q.unsafe(
+            `UPDATE review_execution SET ${sets.join(', ')} WHERE id = $${args.length} AND lifecycle_status = 'PREPARING'`,
+            args,
+          );
+        }
+
+        if (patch.experts !== undefined) {
+          await q`DELETE FROM review_execution_expert WHERE execution_id = ${executionId}`;
+          for (const exp of patch.experts) {
+            await q`
+              INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
+              VALUES (${exp.id}, ${executionId}, ${exp.userId}, ${exp.assignMode}, 'ASSIGNED', ${exp.assignedBy})
+            `;
+          }
+        }
+      },
+
+      async startExecution(executionId, snapshot) {
+        await q`
+          UPDATE review_execution
+          SET lifecycle_status = 'SCORING',
+              rubric_snapshot_json = ${q.json(snapshot.rubricSnapshot as any)},
+              sop_snapshot = ${snapshot.sopSnapshot},
+              materials_snapshot_json = ${q.json(snapshot.materialsSnapshot as any)},
+              updated_at = NOW()
+          WHERE id = ${executionId} AND lifecycle_status = 'PREPARING'
+        `;
+      },
+
+      async listExecutionAssignments(executionId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM review_execution_expert WHERE execution_id = ${executionId} ORDER BY assigned_at ASC
+        `;
         return rows.map(mapAssignmentRow);
       },
 
-      async listRoundAssignmentsWithProgress(roundId): Promise<RoundAssignmentProgressRow[]> {
+      async listExecutionAssignmentsWithUsers(executionId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT rre.*, u.display_name, u.username, u.dept_code, u.industry_code,
-                 rs.id AS submission_id, rs.status AS submission_status, rs.return_count, rs.last_return_reason, rs.submitted_at
-          FROM review_round_expert rre
-          JOIN sys_user u ON u.id = rre.user_id
-          LEFT JOIN review_submission rs
-            ON rs.round_id = rre.round_id AND rs.reviewer_type = 'HUMAN' AND rs.reviewer_id = rre.user_id AND rs.status <> 'DISCARDED'
-          WHERE rre.round_id = ${roundId}
-          ORDER BY rre.status ASC, rre.assigned_at ASC
+          SELECT ee.*, u.username, u.display_name, u.dept_code, u.industry_code
+          FROM review_execution_expert ee
+          JOIN sys_user u ON u.id = ee.user_id
+          WHERE ee.execution_id = ${executionId}
+          ORDER BY ee.assigned_at ASC
         `;
-        return rows.map((a) => ({
-          assignmentId: a.id,
-          userId: a.user_id,
-          username: a.username,
-          displayName: a.display_name,
-          deptCode: a.dept_code,
-          industryCode: a.industry_code,
-          assignMode: a.assign_mode,
-          assignStatus: a.status,
-          replaceReason: a.replace_reason ?? null,
-          submissionId: a.submission_id ?? null,
-          submissionStatus: a.submission_status ?? null,
-          returnCount: Number(a.return_count ?? 0),
-          lastReturnReason: a.last_return_reason ?? null,
-          submittedAt: toIsoString(a.submitted_at),
-        }));
+        return rows.map(
+          (r): ExecutionAssignmentWithUser => ({
+            ...mapAssignmentRow(r),
+            username: r.username,
+            displayName: r.display_name,
+            deptCode: r.dept_code,
+            industryCode: r.industry_code,
+          }),
+        );
       },
 
-      async findActiveAssignment(roundId, userId) {
+      async findActiveExecutionAssignment(executionId, userId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_round_expert WHERE round_id = ${roundId} AND user_id = ${userId} AND status = 'ASSIGNED'
+          SELECT * FROM review_execution_expert
+          WHERE execution_id = ${executionId} AND user_id = ${userId} AND status = 'ASSIGNED'
         `;
         return rows[0] ? mapAssignmentRow(rows[0]) : undefined;
       },
 
-      async listRoundExpertUserIds(roundId) {
-        const rows = await q<{ user_id: string }[]>`SELECT user_id FROM review_round_expert WHERE round_id = ${roundId}`;
-        return rows.map((r) => r.user_id);
-      },
-
-      async listActiveRoundExpertUserIds(roundId) {
-        const rows = await q<{ user_id: string }[]>`
-          SELECT user_id FROM review_round_expert WHERE round_id = ${roundId} AND status = 'ASSIGNED'
-        `;
-        return rows.map((r) => r.user_id);
-      },
-
-      async markExpertReplacedAndAssignReplacement(params) {
+      async replaceExecutionExpert(params) {
         await q`
-          UPDATE review_round_expert
+          UPDATE review_execution_expert
           SET status = 'REPLACED', replaced_by_user_id = ${params.newUserId}, replace_reason = ${params.reason}
           WHERE id = ${params.oldAssignmentId}
         `;
-        if (params.discardSubmissionId) {
-          await q`UPDATE review_submission SET status = 'DISCARDED', updated_at = NOW() WHERE id = ${params.discardSubmissionId}`;
-        }
         await q`
-          INSERT INTO review_round_expert (id, round_id, user_id, assign_mode, status, assigned_by)
-          VALUES (${crypto.randomUUID()}, ${params.roundId}, ${params.newUserId}, 'REPLACEMENT', 'ASSIGNED', ${params.actorId})
+          INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
+          VALUES (${params.newAssignmentId}, ${params.executionId}, ${params.newUserId}, 'REPLACEMENT', 'ASSIGNED', ${params.actorId})
+          ON CONFLICT (execution_id, user_id) DO UPDATE SET
+            assign_mode = 'REPLACEMENT',
+            status = 'ASSIGNED',
+            replaced_by_user_id = NULL,
+            replace_reason = NULL,
+            assigned_by = EXCLUDED.assigned_by,
+            assigned_at = NOW()
         `;
+        if (params.discardSubmissionId) {
+          await q`
+            UPDATE review_submission SET status = 'DISCARDED', updated_at = NOW() WHERE id = ${params.discardSubmissionId}
+          `;
+        }
       },
 
-      async listRoundSubmissions(roundId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_submission WHERE round_id = ${roundId}`;
+      async listExecutionSubmissions(executionId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM review_submission WHERE execution_id = ${executionId} ORDER BY created_at ASC
+        `;
         return rows.map(mapSubmissionRow);
       },
 
-      async listSubmittedHumanSubmissionsWithUsers(roundId): Promise<SubmittedHumanExpertRow[]> {
+      async listSubmittedExecutionSubmissionsWithUsers(executionId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT rs.*, u.display_name, u.dept_code, u.industry_code
-          FROM review_submission rs
-          JOIN sys_user u ON u.id = rs.reviewer_id
-          WHERE rs.round_id = ${roundId} AND rs.reviewer_type = 'HUMAN' AND rs.status = 'SUBMITTED'
-          ORDER BY rs.submitted_at ASC
+          SELECT s.*, u.username, u.display_name, u.dept_code, u.industry_code
+          FROM review_submission s
+          JOIN sys_user u ON u.id = s.expert_id
+          WHERE s.execution_id = ${executionId} AND s.status = 'SUBMITTED'
+          ORDER BY s.submitted_at ASC
         `;
-        return rows.map((s) => ({
-          submissionId: s.id,
-          userId: s.reviewer_id,
-          displayName: s.display_name,
-          deptCode: s.dept_code,
-          industryCode: s.industry_code,
-          totalScore: Number(s.total_score),
-          overallComment: s.overall_comment ?? '',
-          scores: parseJsonSafe<SubmissionScoresDTO>(s.scores_json, { dimensions: [] }),
-          submittedAt: toIsoStringRequired(s.submitted_at),
-        }));
+        return rows.map(
+          (r): ExecutionSubmissionWithUser => ({
+            ...mapSubmissionRow(r),
+            username: r.username,
+            displayName: r.display_name,
+            deptCode: r.dept_code,
+            industryCode: r.industry_code,
+          }),
+        );
       },
 
-      async findSubmissionByIdAndRound(submissionId, roundId) {
+      async findExecutionSubmissionById(submissionId, executionId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_submission WHERE id = ${submissionId} AND round_id = ${roundId}
+          SELECT * FROM review_submission WHERE id = ${submissionId} AND execution_id = ${executionId}
         `;
         return rows[0] ? mapSubmissionRow(rows[0]) : undefined;
       },
 
-      async findActiveHumanSubmission(roundId, userId) {
+      async findActiveExecutionSubmission(executionId, expertId) {
         const rows = await q<Record<string, any>[]>`
           SELECT * FROM review_submission
-          WHERE round_id = ${roundId} AND reviewer_type = 'HUMAN' AND reviewer_id = ${userId} AND status <> 'DISCARDED'
+          WHERE execution_id = ${executionId} AND expert_id = ${expertId} AND status <> 'DISCARDED'
         `;
         return rows[0] ? mapSubmissionRow(rows[0]) : undefined;
       },
 
-      async createDraftSubmission(input) {
+      async saveDraftSubmission(input) {
         await q`
-          INSERT INTO review_submission (id, round_id, reviewer_type, reviewer_id, status, scores_json, overall_comment)
-          VALUES (${input.id}, ${input.roundId}, 'HUMAN', ${input.reviewerId}, 'DRAFT', ${q.json(input.scoresJson as any)}, '')
+          INSERT INTO review_submission
+            (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, updated_at)
+          VALUES (${input.id}, ${input.executionId}, ${input.expertId}, 'DRAFT', ${q.json(input.responses as any)}, ${input.computedTotalScore ?? null}, ${input.overallComment ?? ''}, NOW())
+          ON CONFLICT (execution_id, expert_id) DO UPDATE SET
+            status = 'DRAFT',
+            responses_json = EXCLUDED.responses_json,
+            computed_total_score = EXCLUDED.computed_total_score,
+            overall_comment = EXCLUDED.overall_comment,
+            updated_at = NOW()
         `;
       },
 
-      async updateDraftSubmission(submissionId, scoresJson, totalScore, overallComment) {
-        await q`
-          UPDATE review_submission
-          SET scores_json = ${q.json(scoresJson as any)}, total_score = ${totalScore}, overall_comment = ${overallComment}, updated_at = NOW()
-          WHERE id = ${submissionId}
+      async submitExecutionSubmission(params) {
+        const rows = await q<{ id: string }[]>`
+          INSERT INTO review_submission
+            (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at, updated_at)
+          VALUES (${params.submissionId}, ${params.executionId}, ${params.expertId}, 'SUBMITTED', ${q.json(params.responses as any)}, ${params.computedTotalScore ?? null}, ${params.overallComment ?? ''}, NOW(), NOW())
+          ON CONFLICT (execution_id, expert_id) DO UPDATE SET
+            status = 'SUBMITTED',
+            responses_json = EXCLUDED.responses_json,
+            computed_total_score = EXCLUDED.computed_total_score,
+            overall_comment = EXCLUDED.overall_comment,
+            submitted_at = NOW(),
+            updated_at = NOW()
+          RETURNING id
         `;
-      },
-
-      async upsertSubmittedSubmissionAndItems(params) {
-        if (params.isUpdate) {
+        const actualSubId = rows[0].id;
+        await q`DELETE FROM review_submission_item WHERE submission_id = ${actualSubId}`;
+        for (const it of params.expandedItems) {
           await q`
-            UPDATE review_submission
-            SET status = 'SUBMITTED', scores_json = ${q.json(params.scoresJson as any)}, total_score = ${params.totalScore},
-                overall_comment = ${params.overallComment}, submitted_at = NOW(), updated_at = NOW()
-            WHERE id = ${params.submissionId}
-          `;
-        } else {
-          await q`
-            INSERT INTO review_submission (id, round_id, reviewer_type, reviewer_id, status, scores_json, total_score, overall_comment, submitted_at)
-            VALUES (${params.submissionId}, ${params.roundId}, 'HUMAN', ${params.reviewerId}, 'SUBMITTED', ${q.json(params.scoresJson as any)}, ${params.totalScore}, ${params.overallComment}, NOW())
-          `;
-        }
-
-        await q`DELETE FROM review_score_item WHERE submission_id = ${params.submissionId}`;
-        for (const it of params.items) {
-          await q`
-            INSERT INTO review_score_item (submission_id, round_id, project_id, rubric_package_id, reviewer_type, dimension_id, item_id, category_tag, score, max_score, item_comment)
-            VALUES (${params.submissionId}, ${params.roundId}, ${params.projectId}, ${params.rubricPackageId}, 'HUMAN', ${it.dimensionId}, ${it.itemId}, ${it.categoryTag ?? null}, ${it.score}, ${it.maxScore}, ${it.itemComment})
+            INSERT INTO review_submission_item
+              (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
+            VALUES (${it.id}, ${actualSubId}, ${params.executionId}, ${it.itemId}, ${it.itemType}, ${it.categoryTag ?? null}, ${it.scoreValue ?? null}, ${typeof it.boolValue === 'boolean' ? it.boolValue : null}, ${it.metricValue ?? null}, ${it.comment ?? ''})
           `;
         }
       },
@@ -1351,309 +1360,112 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       async returnSubmissionToDraft(submissionId, reason) {
         await q`
           UPDATE review_submission
-          SET status = 'DRAFT', submitted_at = NULL, return_count = return_count + 1, last_return_reason = ${reason}, updated_at = NOW()
+          SET status = 'DRAFT',
+              return_count = return_count + 1,
+              last_return_reason = ${reason},
+              submitted_at = NULL,
+              updated_at = NOW()
           WHERE id = ${submissionId}
         `;
-        await q`DELETE FROM review_score_item WHERE submission_id = ${submissionId}`;
       },
 
-      async countAssignedExperts(roundId) {
-        const rows = await q<{ c: number }[]>`
-          SELECT COUNT(*)::int AS c FROM review_round_expert WHERE round_id = ${roundId} AND status = 'ASSIGNED'
-        `;
-        return Number(rows[0]?.c ?? 0);
-      },
-
-      async countSubmittedHumanSubmissions(roundId) {
-        const rows = await q<{ c: number }[]>`
-          SELECT COUNT(*)::int AS c FROM review_submission WHERE round_id = ${roundId} AND reviewer_type = 'HUMAN' AND status = 'SUBMITTED'
-        `;
-        return Number(rows[0]?.c ?? 0);
-      },
-
-      async completeRound(roundId, params) {
-        const rows = await q<{ id: string }[]>`
-          UPDATE review_round
-          SET status = 'COMPLETED', submitted_expert_count = ${params.submittedExpertCount},
-              avg_score = ${params.avgScore}, final_score = ${params.finalScore},
-              is_capped = ${params.isCapped}, is_passed = ${params.isPassed},
-              summary_comment = ${params.summaryComment}, completed_by = ${params.completedBy},
-              completed_at = NOW(), updated_at = NOW()
-          WHERE id = ${roundId} AND status = 'SCORING'
-          RETURNING id
-        `;
-        if (rows.length === 0) {
-          throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能执行出分');
-        }
-      },
-
-      async voidRound(roundId, actorId, reason) {
-        const rows = await q<{ id: string }[]>`
-          UPDATE review_round
-          SET status = 'VOIDED', void_reason = ${reason}, voided_by = ${actorId}, voided_at = NOW(), updated_at = NOW()
-          WHERE id = ${roundId} AND status = 'COMPLETED'
-          RETURNING id
-        `;
-        if (rows.length === 0) {
-          throw new DomainError('INVALID_STATE_TRANSITION', '只能撤回处于「已出分」状态的评审');
-        }
-      },
-
-      async listMyScoringRounds(userId): Promise<MyScoringRoundTodo[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT rr.id AS "roundId", rr.round_no AS "roundNo", rr.score_cap AS "scoreCap",
-                 rt.display_name AS "taskTitle", p.id AS "projectId", p.name AS "projectName", p.project_code AS "projectCode",
-                 pn.stage_name AS "stageName",
-                 COALESCE(rs.status, 'NOT_STARTED') AS "submissionStatus", rs.last_return_reason AS "lastReturnReason"
-          FROM review_round_expert rre
-          JOIN review_round rr ON rr.id = rre.round_id
-          JOIN review_task rt ON rt.id = rr.task_id
-          JOIN project p ON p.id = rt.project_id
-          JOIN project_node pn ON pn.id = rt.node_id
-          LEFT JOIN review_submission rs
-            ON rs.round_id = rr.id AND rs.reviewer_type = 'HUMAN' AND rs.reviewer_id = rre.user_id AND rs.status <> 'DISCARDED'
-          WHERE rre.user_id = ${userId} AND rre.status = 'ASSIGNED' AND rr.status = 'SCORING'
-          ORDER BY rr.created_at DESC
-        `;
-        return rows.map((r) => ({
-          roundId: r.roundId,
-          roundNo: Number(r.roundNo),
-          scoreCap: Number(r.scoreCap),
-          taskTitle: r.taskTitle,
-          projectId: r.projectId,
-          projectName: r.projectName,
-          projectCode: r.projectCode,
-          stageName: r.stageName,
-          submissionStatus: r.submissionStatus,
-          lastReturnReason: r.lastReturnReason ?? null,
-        }));
-      },
-
-      async listWaitingTasksForAdmin(): Promise<WaitingTaskTodo[]> {
-        const rows = await q<WaitingTaskTodo[]>`
-          SELECT rt.id AS "taskId", rt.display_name AS "taskTitle", p.id AS "projectId",
-                 p.name AS "projectName", p.project_code AS "projectCode", pn.stage_name AS "stageName"
-          FROM review_task rt
-          JOIN project p ON p.id = rt.project_id
-          JOIN project_node pn ON pn.id = rt.node_id
-          WHERE rt.status = 'WAITING' AND p.status = 'IN_PROGRESS'
-          ORDER BY rt.updated_at DESC
-        `;
-        return rows;
-      },
-
-      async listScoringRoundsWithCounts(): Promise<ScoringRoundAdminTodo[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT rr.id AS "roundId", rr.round_no AS "roundNo", rt.display_name AS "taskTitle",
-                 p.id AS "projectId", p.name AS "projectName", pn.stage_name AS "stageName",
-                 (SELECT COUNT(*)::int FROM review_round_expert rre WHERE rre.round_id = rr.id AND rre.status = 'ASSIGNED') AS expert_total,
-                 (SELECT COUNT(*)::int FROM review_submission rs WHERE rs.round_id = rr.id AND rs.reviewer_type = 'HUMAN' AND rs.status = 'SUBMITTED') AS expert_submitted
-          FROM review_round rr
-          JOIN review_task rt ON rt.id = rr.task_id
-          JOIN project p ON p.id = rt.project_id
-          JOIN project_node pn ON pn.id = rt.node_id
-          WHERE rr.status = 'SCORING'
-        `;
-        return rows.map((r) => ({
-          roundId: r.roundId,
-          roundNo: Number(r.roundNo),
-          taskTitle: r.taskTitle,
-          projectId: r.projectId,
-          projectName: r.projectName,
-          stageName: r.stageName,
-          expertTotal: Number(r.expert_total ?? 0),
-          expertSubmitted: Number(r.expert_submitted ?? 0),
-        }));
-      },
-    };
-
-    const artifacts: ArtifactRepository = {
-      async countArtifactsByProject(projectId) {
-        const rows = await q<{ c: number }[]>`SELECT COUNT(*)::int AS c FROM artifact WHERE project_id = ${projectId}`;
-        return Number(rows[0]?.c ?? 0);
-      },
-
-      async listProjectArtifactIds(projectId) {
-        const rows = await q<{ id: string }[]>`SELECT id FROM artifact WHERE project_id = ${projectId}`;
-        return rows.map((r) => r.id);
-      },
-
-      async listArtifactsByProjectWithUsage(projectId): Promise<ProjectArtifactSummary[]> {
-        const rows = await q<Record<string, any>[]>`
-          SELECT a.*, u.display_name AS uploader_name,
-                 EXISTS (SELECT 1 FROM review_round_artifact ra WHERE ra.artifact_id = a.id) AS is_used_in_round
-          FROM artifact a
-          JOIN sys_user u ON u.id = a.uploaded_by
-          WHERE a.project_id = ${projectId}
-          ORDER BY a.created_at DESC
-        `;
-        return rows.map((a) => ({
-          artifactId: a.id,
-          fileName: a.file_name,
-          fileExt: a.file_ext,
-          fileSizeBytes: Number(a.file_size_bytes),
-          uploadedBy: a.uploaded_by,
-          uploaderName: a.uploader_name,
-          isUsedInRound: Boolean(a.is_used_in_round),
-          createdAt: toIsoStringRequired(a.created_at),
-        }));
-      },
-
-      async createArtifact(input) {
+      async completeExecution(executionId, params) {
         await q`
-          INSERT INTO artifact (id, project_id, file_name, file_ext, mime_type, file_size_bytes, file_hash, storage_uri, uploaded_by)
-          VALUES (${input.id}, ${input.projectId}, ${input.fileName}, ${input.fileExt}, ${input.mimeType}, ${input.fileSizeBytes}, ${input.fileHash}, ${input.storageUri}, ${input.uploadedBy})
-        `;
-      },
-
-      async findArtifactById(artifactId): Promise<ArtifactRecord | undefined> {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM artifact WHERE id = ${artifactId}`;
-        const row = rows[0];
-        if (!row) return undefined;
-        return {
-          id: row.id,
-          projectId: row.project_id,
-          fileName: row.file_name,
-          fileExt: row.file_ext,
-          mimeType: row.mime_type,
-          fileSizeBytes: Number(row.file_size_bytes),
-          fileHash: row.file_hash,
-          storageUri: row.storage_uri,
-          uploadedBy: row.uploaded_by,
-          createdAt: toIsoStringRequired(row.created_at),
-        };
-      },
-
-      async isExpertAssignedOnArtifact(artifactId, userId) {
-        const rows = await q`
-          SELECT 1 FROM review_round_artifact ra
-          JOIN review_round_expert rre ON rre.round_id = ra.round_id
-          WHERE ra.artifact_id = ${artifactId} AND rre.user_id = ${userId} AND rre.status = 'ASSIGNED' LIMIT 1
-        `;
-        return rows.length > 0;
-      },
-
-      async listOrphanArtifactsOlderThanDays(days) {
-        const safeDays = Math.max(1, Math.floor(days));
-        const rows = await q<Array<{ id: string; file_hash: string; storage_uri: string; file_name: string }>>`
-          SELECT a.id, a.file_hash, a.storage_uri, a.file_name
-          FROM artifact a
-          WHERE a.created_at < NOW() - (${safeDays} * INTERVAL '1 day')
-            AND NOT EXISTS (SELECT 1 FROM review_round_artifact ra WHERE ra.artifact_id = a.id)
-        `;
-        return rows.map((r) => ({
-          id: r.id,
-          fileHash: r.file_hash,
-          storageUri: r.storage_uri,
-          fileName: r.file_name,
-        }));
-      },
-
-      async deleteArtifactById(artifactId) {
-        await q`DELETE FROM artifact WHERE id = ${artifactId}`;
-      },
-
-      async countArtifactsByFileHash(fileHash) {
-        const rows = await q<{ cnt: number }[]>`SELECT COUNT(*)::int AS cnt FROM artifact WHERE file_hash = ${fileHash}`;
-        return Number(rows[0]?.cnt ?? 0);
-      },
-    };
-
-    const jobs: JobOutboxRepository = {
-      async enqueueJob(jobType, payload, createdBy) {
-        const rows = await q<{ id: number }[]>`
-          INSERT INTO async_job (job_type, payload_json, created_by)
-          VALUES (${jobType}, ${q.json(payload as any)}, ${createdBy})
-          RETURNING id
-        `;
-        return Number(rows[0].id);
-      },
-
-      async findJobById(jobId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM async_job WHERE id = ${jobId}`;
-        return rows[0] ? mapJobRow(rows[0]) : undefined;
-      },
-
-      async recoverZombieJobs(timeoutMinutes) {
-        const safeMins = Math.max(1, Math.floor(timeoutMinutes));
-        await q`
-          UPDATE async_job
-          SET status = 'PENDING', locked_at = NULL, locked_by = NULL, heartbeat_at = NULL, updated_at = NOW()
-          WHERE status = 'RUNNING'
-            AND heartbeat_at IS NOT NULL
-            AND heartbeat_at < NOW() - (${safeMins} * INTERVAL '1 minute')
-            AND attempts < max_attempts
-        `;
-        await q`
-          UPDATE async_job
-          SET status = 'FAILED', last_error = '任务心跳超时被回收', updated_at = NOW()
-          WHERE status = 'RUNNING'
-            AND heartbeat_at IS NOT NULL
-            AND heartbeat_at < NOW() - (${safeMins} * INTERVAL '1 minute')
-            AND attempts >= max_attempts
-        `;
-      },
-
-      async claimNextPendingJob(workerId) {
-        // DOC-04 §6.2 concurrency-safe dequeue with FOR UPDATE SKIP LOCKED
-        const rows = await q<Record<string, any>[]>`
-          WITH next_job AS (
-            SELECT id
-            FROM async_job
-            WHERE status = 'PENDING' AND run_after <= NOW()
-            ORDER BY id ASC
-            FOR UPDATE SKIP LOCKED
-            LIMIT 1
-          )
-          UPDATE async_job j
-          SET status = 'RUNNING',
-              attempts = j.attempts + 1,
-              locked_at = NOW(),
-              locked_by = ${workerId},
-              heartbeat_at = NOW(),
+          UPDATE review_execution
+          SET lifecycle_status = 'COMPLETED',
+              outcome = ${params.verdict.outcome},
+              submitted_expert_count = ${params.submittedExpertCount},
+              avg_score = ${params.verdict.normalizedScore ?? null},
+              final_score = ${params.verdict.finalScore ?? null},
+              is_capped = ${params.verdict.capped},
+              result_summary_json = ${q.json(params.verdict as any)},
+              summary_comment = ${params.summaryComment ?? null},
+              completed_by = ${params.completedBy},
+              completed_at = NOW(),
               updated_at = NOW()
-          FROM next_job
-          WHERE j.id = next_job.id
-          RETURNING j.*
+          WHERE id = ${executionId}
         `;
-        return rows[0] ? mapJobRow(rows[0]) : undefined;
       },
 
-      async markJobSucceeded(jobId, result) {
+      async revokeOrAbortExecution(executionId, params) {
         await q`
-          UPDATE async_job SET status = 'SUCCEEDED', result_json = ${q.json(result as any)}, updated_at = NOW() WHERE id = ${jobId}
+          UPDATE review_execution
+          SET lifecycle_status = ${params.lifecycleStatus},
+              outcome = ${params.outcome},
+              is_revoked = true,
+              revoke_reason = ${params.reason},
+              revoked_by = ${params.revokedBy},
+              revoked_at = NOW(),
+              submitted_expert_count = COALESCE(${params.submittedExpertCount ?? null}, submitted_expert_count),
+              result_summary_json = COALESCE(${params.resultSummary ? q.json(params.resultSummary as any) : null}, result_summary_json),
+              updated_at = NOW()
+          WHERE id = ${executionId}
         `;
       },
 
-      async markJobFailedOrRetry(jobId, retryable, errorMsg) {
-        await q`
-          UPDATE async_job
-          SET status = ${retryable ? 'PENDING' : 'FAILED'}, last_error = ${errorMsg}, locked_at = NULL, locked_by = NULL, updated_at = NOW()
-          WHERE id = ${jobId}
-        `;
-      },
-
-      async fetchUnprocessedOutboxEvents(limit): Promise<OutboxEventRow[]> {
+      async listMyScoringExecutions(userId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM domain_event_outbox WHERE processed_at IS NULL ORDER BY id ASC LIMIT ${limit}
+          SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
+                 p.id AS project_id, p.name AS project_name, p.project_code,
+                 a.stage_name, e.depth, e.score_cap,
+                 COALESCE(s.status, 'NOT_STARTED') AS submission_status,
+                 s.last_return_reason
+          FROM review_execution_expert ee
+          JOIN review_execution e ON e.id = ee.execution_id
+          JOIN activity a ON a.id = e.activity_id
+          JOIN project p ON p.id = a.project_id
+          LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ${userId} AND s.status <> 'DISCARDED'
+          WHERE ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
+          ORDER BY e.created_at DESC
         `;
-        return rows.map((r) => ({
-          id: Number(r.id),
-          eventType: r.event_type,
-          aggregateType: r.aggregate_type,
-          aggregateId: r.aggregate_id,
-          payloadJson: jsonValueToSqliteText(r.payload_json, '{}'),
-        }));
+        return rows.map(
+          (r): MyScoringExecutionTodo => ({
+            executionId: r.execution_id,
+            activityId: r.activity_id,
+            activityTitle: r.activity_title,
+            projectId: r.project_id,
+            projectName: r.project_name,
+            projectCode: r.project_code,
+            stageName: r.stage_name,
+            depth: Number(r.depth),
+            scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
+            submissionStatus: r.submission_status,
+            lastReturnReason: r.last_return_reason ?? null,
+          }),
+        );
       },
 
-      async markOutboxProcessed(eventId) {
-        await q`UPDATE domain_event_outbox SET processed_at = NOW() WHERE id = ${eventId}`;
+      async listInFlightExecutionsForAdmin() {
+        const rows = await q<Record<string, any>[]>`
+          SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
+                 p.id AS project_id, p.name AS project_name, a.stage_name,
+                 e.depth, e.lifecycle_status,
+                 (SELECT COUNT(*)::int FROM review_execution_expert ee WHERE ee.execution_id = e.id AND ee.status = 'ASSIGNED') AS expert_total,
+                 (SELECT COUNT(*)::int FROM review_submission s WHERE s.execution_id = e.id AND s.status = 'SUBMITTED') AS expert_submitted
+          FROM review_execution e
+          JOIN activity a ON a.id = e.activity_id
+          JOIN project p ON p.id = a.project_id
+          WHERE e.lifecycle_status IN ('PREPARING', 'SCORING') AND e.is_revoked = false
+          ORDER BY e.created_at DESC
+        `;
+        return rows.map(
+          (r): AdminExecutionTodo => ({
+            executionId: r.execution_id,
+            activityId: r.activity_id,
+            activityTitle: r.activity_title,
+            projectId: r.project_id,
+            projectName: r.project_name,
+            stageName: r.stage_name,
+            depth: Number(r.depth),
+            lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
+            expertTotal: Number(r.expert_total ?? 0),
+            expertSubmitted: Number(r.expert_submitted ?? 0),
+          }),
+        );
       },
+    };
 
-      async markOutboxAttemptFailed(eventId, errorMsg) {
-        await q`UPDATE domain_event_outbox SET attempts = attempts + 1, last_error = ${errorMsg} WHERE id = ${eventId}`;
-      },
-
+    const notifications: V5NotificationRepository = {
       async insertNotification(input) {
         await q`
           INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id)
@@ -1662,31 +1474,34 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async listNotifications(recipientId, isReadFilter, page, pageSize) {
-        const conditions: string[] = ['recipient_id = $1'];
+        const conditions = ['recipient_id = $1'];
         const args: any[] = [recipientId];
         if (isReadFilter === true) conditions.push('is_read = true');
         if (isReadFilter === false) conditions.push('is_read = false');
         const whereSql = conditions.join(' AND ');
-
         const countRows = await q.unsafe<{ c: number }[]>(
           `SELECT COUNT(*)::int AS c FROM sys_notification WHERE ${whereSql}`,
           args,
         );
         const rows = await q.unsafe<Record<string, any>[]>(
           `SELECT * FROM sys_notification WHERE ${whereSql} ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
-          [...args, pageSize, (page - 1) * pageSize],
+          [recipientId, pageSize, (page - 1) * pageSize],
         );
-        const items: NotificationRecord[] = rows.map((n) => ({
-          id: n.id,
-          category: n.category,
-          title: n.title,
-          content: n.content ?? null,
-          targetUrl: n.target_url ?? null,
-          refEntityId: n.ref_entity_id ?? null,
-          isRead: Boolean(n.is_read),
-          createdAt: toIsoStringRequired(n.created_at),
-        }));
-        return { items, total: Number(countRows[0]?.c ?? 0) };
+        return {
+          items: rows.map(
+            (n): NotificationRecord => ({
+              id: n.id,
+              category: n.category,
+              title: n.title,
+              content: n.content ?? null,
+              targetUrl: n.target_url ?? null,
+              refEntityId: n.ref_entity_id ?? null,
+              isRead: Boolean(n.is_read),
+              createdAt: toIsoStringRequired(n.created_at),
+            }),
+          ),
+          total: Number(countRows[0]?.c ?? 0),
+        };
       },
 
       async countUnreadNotifications(recipientId) {
@@ -1697,12 +1512,14 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async findNotificationRecipient(notificationId) {
-        const rows = await q<{ recipient_id: string }[]>`SELECT recipient_id FROM sys_notification WHERE id = ${notificationId}`;
+        const rows = await q<{ recipient_id: string }[]>`
+          SELECT recipient_id FROM sys_notification WHERE id = ${notificationId}
+        `;
         return rows[0]?.recipient_id;
       },
 
-      async markNotificationRead(notificationId) {
-        await q`UPDATE sys_notification SET is_read = true WHERE id = ${notificationId}`;
+      async markNotificationRead(notificationId, recipientId) {
+        await q`UPDATE sys_notification SET is_read = true WHERE id = ${notificationId} AND recipient_id = ${recipientId}`;
       },
 
       async markAllNotificationsRead(recipientId) {
@@ -1718,12 +1535,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           VALUES (${entry.traceId}, ${entry.actorId ?? null}, ${entry.actorRole}, ${entry.action}, ${entry.targetType}, ${entry.targetId}, ${entry.reason ?? null}, ${q.json((entry.diffSnapshot ?? {}) as any)}, ${entry.clientIp ?? null})
         `;
       },
-
-      async enqueueOutboxEvent(input) {
-        await q`
-          INSERT INTO domain_event_outbox (event_type, aggregate_type, aggregate_id, payload_json)
-          VALUES (${input.eventType}, ${input.aggregateType}, ${input.aggregateId}, ${q.json(input.payload as any)})
-        `;
+      async enqueueOutboxEvent() {
+        // v5.3 dispatches notifications synchronously via V5NotificationRepository inside transactions
       },
     };
 
@@ -1754,11 +1567,12 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     return {
       auth,
       admin,
-      skills,
-      process: processRepo,
-      review,
-      artifacts,
-      jobs,
+      stages,
+      projects,
+      activities,
+      rubrics,
+      executions,
+      notifications,
       audit,
       traces,
     };
@@ -1766,11 +1580,10 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
   const maintenance: DatabaseMaintenancePort = {
     driver: 'postgres',
-    storageEngineLabel: 'PostgreSQL 17 · Local Content-Addressed Storage',
+    storageEngineLabel: 'PostgreSQL 17 · v5.3 Dual-Engine',
     backupFileExtension: '.dump',
 
     async backupDatabaseSnapshot(backupFilePath) {
-      // Custom-format logical dump per DOC-04 §6.3 without shell interpolation
       await execFileAsync('pg_dump', ['-Fc', '-f', backupFilePath, databaseUrl], { timeout: 120_000 });
     },
 
@@ -1796,7 +1609,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
   const rootBundle = buildBundle(sql);
 
-  const runInTx = async <T>(fn: (txRepos: RepositoryBundle) => Promise<T>): Promise<T> => {
+  const runInTx = async <T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T> => {
     const res = await sql.begin(async (tx) => fn(buildBundle(tx as unknown as Sql)));
     return res as T;
   };

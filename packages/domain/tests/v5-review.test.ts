@@ -1,0 +1,469 @@
+import { describe, expect, test } from 'bun:test';
+import type { HybridRubricSchemaDTO, RetryPolicyDTO } from '../../rubric-core/src/index.ts';
+import {
+  DomainError,
+  assertActivityDependencySatisfied,
+  assertCanReplaceExecutionExpert,
+  assertCanStartExecution,
+  assertCanViewExecutionScores,
+  completeReviewExecution,
+  planRevokeOrAbortExecution,
+  prepareNewExecution,
+  projectReviewActivityState,
+  sortActivitiesByStageAndOrder,
+  validateMaterialRefs,
+  validateOrderedStages,
+  type Activity,
+  type ReviewExecution,
+  type SkeletonProject,
+  type UserRecord,
+} from '../src/index.ts';
+
+const baseRubric: HybridRubricSchemaDTO = {
+  schemaVersion: '2.0',
+  scoreStep: 0.5,
+  requireOverallComment: true,
+  verdictRule: {
+    evaluationMode: 'HYBRID',
+    requireAllGateItemsPass: true,
+    passScore: 80,
+  },
+  defaultRetryPolicy: {
+    allowRetry: true,
+    maxAttempts: 3,
+    attemptScoreCaps: [100, 90, 85],
+  },
+  dimensions: [
+    {
+      dimensionId: 'dim_main',
+      title: '核心评审',
+      maxScore: 100,
+      items: [
+        {
+          itemId: 'item_score',
+          title: '综合方案评分',
+          itemType: 'SCORE',
+          sopAnchor: 'item_score',
+          aggregationRule: 'MEAN',
+          maxScore: 100,
+          requireCommentBelowRatio: 0.8,
+        },
+        {
+          itemId: 'item_veto',
+          title: '安全一票否决',
+          itemType: 'PASS_FAIL',
+          sopAnchor: 'item_veto',
+          isVeto: true,
+          aggregationRule: 'UNANIMOUS_PASS',
+        },
+      ],
+    },
+  ],
+};
+
+const project: SkeletonProject = {
+  id: 'prj_1',
+  projectCode: 'PRJ-V5-01',
+  name: '研发治理平台重构',
+  deptCode: 'DEPT_RD',
+  industryCode: 'IND_FIN',
+  ownerId: 'u_owner',
+  currentStageCode: 'INITIATION',
+  status: 'ACTIVE',
+  visibilityScope: 'PUBLIC_INTERNAL',
+  createdAt: '2026-11-01T00:00:00Z',
+  updatedAt: '2026-11-01T00:00:00Z',
+};
+
+function makeExpert(id: string, industryCode = 'IND_TECH'): UserRecord {
+  return {
+    id,
+    username: id,
+    displayName: `专家_${id}`,
+    deptCode: 'DEPT_ARCH',
+    industryCode,
+    isExpert: true,
+    platformRole: 'USER',
+    status: 'ACTIVE',
+    failedLoginAttempts: 0,
+    mustChangePwd: false,
+    createdAt: '2026-11-01T00:00:00Z',
+  };
+}
+
+function makeActivity(overrides: Partial<Activity> = {}): Activity {
+  return {
+    id: 'act_1',
+    projectId: 'prj_1',
+    activityType: 'REVIEW',
+    stageCode: 'INITIATION',
+    stageName: '立项',
+    stageOrder: 1,
+    title: '立项技术评审',
+    sortOrder: 1,
+    materials: [{ id: 'm1', title: '会前可行性方案 V1.0', isOnline: false }],
+    status: 'PENDING',
+    currentExecutionId: null,
+    createdBy: 'biz_1',
+    createdAt: '2026-11-01T01:00:00Z',
+    updatedAt: '2026-11-01T01:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeExec(overrides: Partial<ReviewExecution>): ReviewExecution {
+  return {
+    id: 'exec_1',
+    activityId: 'act_1',
+    parentExecutionId: null,
+    depth: 1,
+    sequenceNo: 1,
+    lifecycleStatus: 'COMPLETED',
+    outcome: 'FAILED_RETRYABLE',
+    isRevoked: false,
+    rubricSnapshot: baseRubric,
+    sopSnapshot: '',
+    materialsSnapshot: [],
+    createdBy: 'biz_1',
+    createdAt: '2026-11-01T02:00:00Z',
+    updatedAt: '2026-11-01T02:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => {
+  test('skeleton enforces ordered stages, non-blocking advisory activities, explicit dependsOn, and isOnline materials', () => {
+    const stages = validateOrderedStages(
+      [
+        { stageCode: 'ACCEPTANCE', name: '初验', sortOrder: 3, isActive: true },
+        { stageCode: 'INITIATION', name: '立项', sortOrder: 1, isActive: true },
+        { stageCode: 'DESIGN', name: '架构设计', sortOrder: 2, isActive: true },
+      ],
+      new Set(['INITIATION']),
+    );
+    expect(stages.map((s) => s.stageCode)).toEqual(['INITIATION', 'DESIGN', 'ACCEPTANCE']);
+
+    expect(() =>
+      validateOrderedStages(
+        [
+          { stageCode: 'INITIATION', name: '立项', sortOrder: 1, isActive: true },
+          { stageCode: 'DESIGN', name: '设计', sortOrder: 1, isActive: true },
+        ],
+      ),
+    ).toThrow(DomainError);
+
+    const aInit = makeActivity({ id: 'act_init', stageCode: 'INITIATION', stageOrder: 1, status: 'PENDING' });
+    const aAccept = makeActivity({ id: 'act_acc', stageCode: 'ACCEPTANCE', stageOrder: 3, sortOrder: 1, status: 'PENDING' });
+    // Later stage activity with NO explicit dependsOnActivityId can start independently!
+    const sorted = sortActivitiesByStageAndOrder([aAccept, aInit]);
+    expect(sorted.map((a) => a.id)).toEqual(['act_init', 'act_acc']);
+    assertActivityDependencySatisfied(aAccept);
+
+    // Explicit dependsOnActivityId DOES enforce PASSED prerequisite
+    const aBlocked = makeActivity({ id: 'act_b', dependsOnActivityId: 'act_init' });
+    expect(() => assertActivityDependencySatisfied(aBlocked, aInit)).toThrow(DomainError);
+    assertActivityDependencySatisfied(aBlocked, { ...aInit, status: 'PASSED' });
+
+    // MaterialRef: empty materials allowed; isOnline=false strips online links; isOnline=true keeps preview metadata
+    expect(validateMaterialRefs([])).toEqual([]);
+    const mats = validateMaterialRefs([
+      { id: 'm1', title: '线下传阅材料', isOnline: false, onlineUrl: 'https://ignored.local' },
+      { id: 'm2', title: '线上架构图', isOnline: true, onlineUrl: 'https://wiki.internal/arch', artifactId: 'art_1' },
+    ]);
+    expect(mats[0].onlineUrl).toBeUndefined();
+    expect(mats[1].onlineUrl).toBe('https://wiki.internal/arch');
+    expect(mats[1].artifactId).toBe('art_1');
+  });
+
+  test('Topology 1: linear retries until maxAttempts=3 -> FAILED_FINAL blocks further executions', () => {
+    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] };
+    const e1 = makeExec({ id: 'e1', parentExecutionId: null, depth: 1, sequenceNo: 1, outcome: 'FAILED_RETRYABLE' });
+    const e2 = makeExec({ id: 'e2', parentExecutionId: 'e1', depth: 2, sequenceNo: 2, outcome: 'FAILED_RETRYABLE' });
+    const e3 = makeExec({ id: 'e3', parentExecutionId: 'e2', depth: 3, sequenceNo: 3, outcome: 'FAILED_FINAL' });
+
+    expect(projectReviewActivityState([e1, e2], policy)).toEqual({
+      status: 'FAILED_RETRYABLE',
+      currentExecutionId: 'e2',
+    });
+    expect(projectReviewActivityState([e1, e2, e3], policy)).toEqual({
+      status: 'FAILED_FINAL',
+      currentExecutionId: 'e3',
+    });
+
+    // Cannot create new execution once FAILED_FINAL
+    expect(() =>
+      prepareNewExecution({
+        project,
+        activity: makeActivity(),
+        retryPolicy: policy,
+        existingExecutions: [e1, e2, e3],
+        rubricSnapshot: baseRubric,
+        experts: [makeExpert('u1')],
+        startImmediately: true,
+      }),
+    ).toThrow(DomainError);
+  });
+
+  test('Topology 2: Leaf-only Revoke on tail E3a unlocks parent E2 without consuming retry quota, allowing E3b PASSED', () => {
+    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] };
+    const e1 = makeExec({ id: 'e1', parentExecutionId: null, depth: 1, sequenceNo: 1, outcome: 'FAILED_RETRYABLE' });
+    const e2 = makeExec({ id: 'e2', parentExecutionId: 'e1', depth: 2, sequenceNo: 2, outcome: 'FAILED_RETRYABLE' });
+    const e3a = makeExec({ id: 'e3a', parentExecutionId: 'e2', depth: 3, sequenceNo: 3, outcome: 'FAILED_FINAL' });
+
+    // Non-leaf revoke on E1 or E2 must fail with NOT_LEAF_EXECUTION (409)
+    try {
+      planRevokeOrAbortExecution({
+        target: e2,
+        allExecutions: [e1, e2, e3a],
+        retryPolicy: policy,
+        reason: '尝试越级撤回中间节点',
+      });
+      throw new Error('should have thrown');
+    } catch (err) {
+      expect(err).toBeInstanceOf(DomainError);
+      expect((err as DomainError).code).toBe('NOT_LEAF_EXECUTION');
+    }
+
+    // Revoke leaf E3a -> COMPLETED stays COMPLETED, isRevoked=true, activity rolls back to E2 FAILED_RETRYABLE
+    const revokePlan = planRevokeOrAbortExecution({
+      target: e3a,
+      allExecutions: [e1, e2, e3a],
+      retryPolicy: policy,
+      reason: 'E3a 错用旧版材料',
+    });
+    expect(revokePlan.mode).toBe('REVOKE_COMPLETED');
+    expect(revokePlan.lifecycleStatus).toBe('COMPLETED');
+    expect(revokePlan.outcome).toBe('FAILED_FINAL');
+    expect(revokePlan.isRevoked).toBe(true);
+    expect(revokePlan.projectedActivityState).toEqual({
+      status: 'FAILED_RETRYABLE',
+      currentExecutionId: 'e2',
+    });
+
+    const e3aRevoked = { ...e3a, isRevoked: true, revokeReason: 'E3a 错用旧版材料' };
+    // Create E3b under E2: inherits depth=3, sequenceNo=4, cap=85
+    const prep3b = prepareNewExecution({
+      project,
+      activity: makeActivity(),
+      retryPolicy: policy,
+      existingExecutions: [e1, e2, e3aRevoked],
+      rubricSnapshot: baseRubric,
+      experts: [makeExpert('exp1')],
+      startImmediately: true,
+    });
+    expect(prep3b.parentExecutionId).toBe('e2');
+    expect(prep3b.depth).toBe(3);
+    expect(prep3b.sequenceNo).toBe(4);
+    expect(prep3b.scoreCap).toBe(85);
+
+    const e3bScoring = makeExec({
+      id: 'e3b',
+      parentExecutionId: 'e2',
+      depth: 3,
+      sequenceNo: 4,
+      lifecycleStatus: 'SCORING',
+      outcome: null,
+      scoreCap: 85,
+    });
+    const completed3b = completeReviewExecution({
+      execution: e3bScoring,
+      allExecutions: [e1, e2, e3aRevoked, e3bScoring],
+      retryPolicy: policy,
+      assignments: [
+        {
+          id: 'as_1',
+          executionId: 'e3b',
+          userId: 'exp1',
+          assignMode: 'MANUAL',
+          status: 'ASSIGNED',
+          assignedBy: 'biz_1',
+          assignedAt: '',
+        },
+      ],
+      submissions: [
+        {
+          id: 'sub_1',
+          executionId: 'e3b',
+          expertId: 'exp1',
+          status: 'SUBMITTED',
+          responses: {
+            items: [
+              { itemId: 'item_score', scoreValue: 92, comment: '' },
+              { itemId: 'item_veto', passedValue: true, comment: '' },
+            ],
+          },
+          overallComment: '整改到位，通过',
+          returnCount: 0,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+    });
+    expect(completed3b.outcome).toBe('PASSED');
+    expect(completed3b.verdict.capped).toBe(true);
+    expect(completed3b.verdict.finalScore).toBe(85);
+    expect(completed3b.projectedActivityState).toEqual({
+      status: 'PASSED',
+      currentExecutionId: 'e3b',
+    });
+  });
+
+  test('Topology 3: multiple revoked siblings E2a/E2b alongside active E2c -> E3', () => {
+    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3 };
+    const e1 = makeExec({ id: 'e1', parentExecutionId: null, depth: 1, sequenceNo: 1, outcome: 'FAILED_RETRYABLE' });
+    const e2a = makeExec({ id: 'e2a', parentExecutionId: 'e1', depth: 2, sequenceNo: 2, outcome: 'FAILED_RETRYABLE', isRevoked: true, revokeReason: 'r1' });
+    const e2b = makeExec({ id: 'e2b', parentExecutionId: 'e1', depth: 2, sequenceNo: 3, outcome: 'FAILED_RETRYABLE', isRevoked: true, revokeReason: 'r2' });
+    const e2c = makeExec({ id: 'e2c', parentExecutionId: 'e1', depth: 2, sequenceNo: 4, outcome: 'FAILED_RETRYABLE', isRevoked: false });
+    const e3 = makeExec({ id: 'e3', parentExecutionId: 'e2c', depth: 3, sequenceNo: 5, outcome: 'FAILED_FINAL', isRevoked: false });
+
+    expect(projectReviewActivityState([e1, e2a, e2b, e2c], policy)).toEqual({
+      status: 'FAILED_RETRYABLE',
+      currentExecutionId: 'e2c',
+    });
+    expect(projectReviewActivityState([e1, e2a, e2b, e2c, e3], policy)).toEqual({
+      status: 'FAILED_FINAL',
+      currentExecutionId: 'e3',
+    });
+  });
+
+  test('AbortAndRevokeExecution settles in-flight SCORING cleanly and allows restart even when allowRetry=false', () => {
+    const strictPolicy: RetryPolicyDTO = { allowRetry: false, maxAttempts: 1 };
+    const e1Scoring = makeExec({
+      id: 'e1',
+      parentExecutionId: null,
+      depth: 1,
+      sequenceNo: 1,
+      lifecycleStatus: 'SCORING',
+      outcome: null,
+      isRevoked: false,
+    });
+
+    // While SCORING, SYS_ADMIN and normal score viewing are blocked
+    expect(() => assertCanViewExecutionScores('SYS_ADMIN', e1Scoring)).toThrow(DomainError);
+    expect(() => assertCanViewExecutionScores('BIZ_ADMIN', e1Scoring)).toThrow(DomainError);
+
+    const abortPlan = planRevokeOrAbortExecution({
+      target: e1Scoring,
+      allExecutions: [e1Scoring],
+      retryPolicy: strictPolicy,
+      reason: '打分中发现评分表维度配错，中止作废',
+    });
+    expect(abortPlan.mode).toBe('ABORT_AND_REVOKE');
+    if (abortPlan.mode === 'ABORT_AND_REVOKE') {
+      expect(abortPlan.lifecycleStatus).toBe('COMPLETED');
+      expect(abortPlan.outcome).toBe('FAILED_RETRYABLE');
+      expect(abortPlan.isRevoked).toBe(true);
+      expect(abortPlan.submittedExpertCount).toBe(0);
+      expect(abortPlan.resultSummary).toEqual({ abortedBeforeCompletion: true, items: [] });
+      expect(abortPlan.projectedActivityState).toEqual({ status: 'PENDING', currentExecutionId: null });
+    }
+
+    const e1Aborted = makeExec({
+      id: 'e1',
+      parentExecutionId: null,
+      depth: 1,
+      sequenceNo: 1,
+      lifecycleStatus: 'COMPLETED',
+      outcome: 'FAILED_RETRYABLE',
+      isRevoked: true,
+      resultSummary: { abortedBeforeCompletion: true, items: [] },
+    });
+
+    // Revoked execution is viewable read-only by BIZ_ADMIN (still blocked for SYS_ADMIN)
+    assertCanViewExecutionScores('BIZ_ADMIN', e1Aborted);
+    expect(() => assertCanViewExecutionScores('SYS_ADMIN', e1Aborted)).toThrow(DomainError);
+
+    // Even with allowRetry=false, restarting after abort creates a fresh root execution (depth=1, seq=2)
+    const restartPrep = prepareNewExecution({
+      project,
+      activity: makeActivity(),
+      retryPolicy: strictPolicy,
+      existingExecutions: [e1Aborted],
+      rubricSnapshot: baseRubric,
+      experts: [makeExpert('exp1')],
+      startImmediately: false,
+    });
+    expect(restartPrep.parentExecutionId).toBeNull();
+    expect(restartPrep.depth).toBe(1);
+    expect(restartPrep.sequenceNo).toBe(2);
+    expect(restartPrep.initialLifecycleStatus).toBe('PREPARING');
+  });
+
+  test('parallel preparation (start guard), industry avoidance, and expert replacement guards', () => {
+    const preparingExec = makeExec({
+      id: 'e_prep',
+      lifecycleStatus: 'PREPARING',
+      outcome: null,
+    });
+    // Cannot start with 0 experts
+    expect(() =>
+      assertCanStartExecution({
+        project,
+        activity: makeActivity(),
+        execution: preparingExec,
+        experts: [],
+      }),
+    ).toThrow(DomainError);
+
+    // Same-industry expert rejected by avoidance
+    expect(() =>
+      assertCanStartExecution({
+        project,
+        activity: makeActivity(),
+        execution: preparingExec,
+        experts: [makeExpert('e_same', 'IND_FIN')],
+      }),
+    ).toThrow(DomainError);
+
+    // Different-industry expert succeeds
+    assertCanStartExecution({
+      project,
+      activity: makeActivity(),
+      execution: preparingExec,
+      experts: [makeExpert('e_ok', 'IND_TECH')],
+    });
+
+    // Replace expert blocks replacing SUBMITTED expert, allows DRAFT replacement with non-same-industry expert
+    const scoringExec = makeExec({ id: 'e_sc', lifecycleStatus: 'SCORING', outcome: null });
+    const oldAssign = {
+      id: 'a1',
+      executionId: 'e_sc',
+      userId: 'e_ok',
+      assignMode: 'MANUAL' as const,
+      status: 'ASSIGNED' as const,
+      assignedBy: 'biz_1',
+      assignedAt: '',
+    };
+    expect(() =>
+      assertCanReplaceExecutionExpert({
+        execution: scoringExec,
+        oldAssignment: oldAssign,
+        oldSubmission: {
+          id: 's1',
+          executionId: 'e_sc',
+          expertId: 'e_ok',
+          status: 'SUBMITTED',
+          responses: { items: [] },
+          overallComment: '',
+          returnCount: 0,
+          createdAt: '',
+          updatedAt: '',
+        },
+        newExpert: makeExpert('e_new', 'IND_ENERGY'),
+        projectIndustryCode: 'IND_FIN',
+        activeExpertIds: new Set(['e_ok']),
+        reason: '更换测试',
+      }),
+    ).toThrow(DomainError);
+
+    assertCanReplaceExecutionExpert({
+      execution: scoringExec,
+      oldAssignment: oldAssign,
+      oldSubmission: undefined,
+      newExpert: makeExpert('e_new', 'IND_ENERGY'),
+      projectIndustryCode: 'IND_FIN',
+      activeExpertIds: new Set(['e_ok']),
+      reason: '原专家出差无法参评',
+    });
+  });
+});

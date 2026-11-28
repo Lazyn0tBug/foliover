@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getTableName } from 'drizzle-orm';
 import {
-  V1_TABLE_TOPOLOGY,
+  V5_TABLE_TOPOLOGY,
   booleanToSqliteInt,
   jsonValueToSqliteText,
   parseJsonSafe,
@@ -13,27 +13,39 @@ import {
   sqliteIntToBoolean,
   sqliteTextToPgTimestamp,
 } from '../src/pg/converters.ts';
-import { capabilityAsset, entityLink, v1PgTables } from '../src/pg/schema.ts';
+import { capabilityAsset, entityLink, v5PgTables } from '../src/pg/schema.ts';
 import { openDatabase, runMigrations } from '../src/schema.ts';
-import { createRepositoryContext } from '../../infrastructure/src/repositories/factory.ts';
+import { seedDatabase } from '../src/seed.ts';
+import {
+  SEED_ACT1_INIT_ID,
+  SEED_EXEC1_INIT_ID,
+  SEED_RUBRICS,
+  SEED_USERS,
+} from '../src/seed-data.ts';
 
-describe('@foliover/db PG17 schema parity & bidirectional converters', () => {
-  it('all 26 V1 tables exist in Drizzle PG schema, 0001_init_v1.sql DDL, and SQLite DDL', () => {
-    expect(V1_TABLE_TOPOLOGY).toHaveLength(26);
+describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & converters', () => {
+  it('all 19 v5.3 tables exist in Drizzle PG schema, 0001_init_v1.sql DDL, and SQLite DDL', () => {
+    expect(V5_TABLE_TOPOLOGY).toHaveLength(19);
 
-    const drizzleTableNames = new Set(Object.values(v1PgTables).map((t) => getTableName(t)));
-    expect(drizzleTableNames.size).toBe(26);
+    const drizzleTableNames = new Set(Object.values(v5PgTables).map((t) => getTableName(t)));
+    expect(drizzleTableNames.size).toBe(19);
 
     const pgSql = fs.readFileSync(path.resolve(process.cwd(), 'packages/db/src/pg/migrations/0001_init_v1.sql'), 'utf8');
     const sqliteSrc = fs.readFileSync(path.resolve(process.cwd(), 'packages/db/src/schema.ts'), 'utf8');
 
-    for (const tbl of V1_TABLE_TOPOLOGY) {
+    for (const tbl of V5_TABLE_TOPOLOGY) {
       expect(drizzleTableNames.has(tbl)).toBe(true);
       expect(pgSql).toContain(`CREATE TABLE IF NOT EXISTS ${tbl}`);
       expect(sqliteSrc).toContain(`CREATE TABLE IF NOT EXISTS ${tbl}`);
     }
 
-    // V3 tables stay defined in Drizzle PG schema but deferred from V1 SQL DDL
+    // Partial unique indexes for branching linked list must exist in both engines
+    for (const idxName of ['uq_exec_active_root', 'uq_exec_active_child', 'uq_exec_in_flight']) {
+      expect(pgSql).toContain(idxName);
+      expect(sqliteSrc).toContain(idxName);
+    }
+
+    // Future tables stay defined in Drizzle PG schema but deferred from SQL DDL
     expect(getTableName(capabilityAsset)).toBe('capability_asset');
     expect(getTableName(entityLink)).toBe('entity_link');
     expect(pgSql).not.toContain('CREATE TABLE IF NOT EXISTS capability_asset');
@@ -60,21 +72,53 @@ describe('@foliover/db PG17 schema parity & bidirectional converters', () => {
     expect(parseServerMajorVersionNum(160008)).toBe(16);
   });
 
-  it('SQLite migration & seed works end-to-end and postgres driver fails fast without DATABASE_URL', async () => {
+  it('SQLite migration, seed & branching linked-list partial unique indexes enforce structural integrity', async () => {
     const db = openDatabase(':memory:');
     runMigrations(db);
+    await seedDatabase(db);
+
     const tables = db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
       .all() as Array<{ name: string }>;
-    expect(tables.map((t) => t.name).sort()).toEqual([...V1_TABLE_TOPOLOGY].sort());
-    db.close();
+    expect(tables.map((t) => t.name).sort()).toEqual([...V5_TABLE_TOPOLOGY].sort());
 
-    const prevUrl = process.env.DATABASE_URL;
-    delete process.env.DATABASE_URL;
-    try {
-      await expect(createRepositoryContext({ driver: 'postgres' })).rejects.toThrow('DATABASE_URL');
-    } finally {
-      if (prevUrl !== undefined) process.env.DATABASE_URL = prevUrl;
-    }
+    const snapshotJson = JSON.stringify(SEED_RUBRICS[0].schemaJson);
+    const pmoId = SEED_USERS[1].id;
+
+    // 1. uq_exec_active_root prevents a second un-revoked root execution on same activity
+    expect(() => {
+      db.prepare(
+        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+         VALUES ('00000000-0000-4000-8000-000000000091', ?, NULL, 1, 2, 'COMPLETED', 'PASSED', 0, ?, ?)`,
+      ).run(SEED_ACT1_INIT_ID, snapshotJson, pmoId);
+    }).toThrow();
+
+    // 2. uq_exec_in_flight rejects two simultaneous PREPARING/SCORING executions on same activity
+    db.prepare(
+      `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+       VALUES ('00000000-0000-4000-8000-000000000092', ?, ?, 2, 2, 'PREPARING', NULL, 0, ?, ?)`,
+    ).run(SEED_ACT1_INIT_ID, SEED_EXEC1_INIT_ID, snapshotJson, pmoId);
+
+    // 3. uq_exec_active_child + uq_exec_in_flight reject second un-revoked child under same parent
+    expect(() => {
+      db.prepare(
+        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+         VALUES ('00000000-0000-4000-8000-000000000093', ?, ?, 2, 3, 'COMPLETED', 'PASSED', 0, ?, ?)`,
+      ).run(SEED_ACT1_INIT_ID, SEED_EXEC1_INIT_ID, snapshotJson, pmoId);
+    }).toThrow();
+
+    // 4. After revoking node ...92, a new non-revoked child under SEED_EXEC1_INIT_ID succeeds (branching!)
+    db.prepare(
+      `UPDATE review_execution
+       SET lifecycle_status = 'COMPLETED', outcome = 'FAILED_RETRYABLE', is_revoked = 1, revoke_reason = '重测'
+       WHERE id = '00000000-0000-4000-8000-000000000092'`,
+    ).run();
+
+    db.prepare(
+      `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+       VALUES ('00000000-0000-4000-8000-000000000094', ?, ?, 2, 4, 'SCORING', NULL, 0, ?, ?)`,
+    ).run(SEED_ACT1_INIT_ID, SEED_EXEC1_INIT_ID, snapshotJson, pmoId);
+
+    db.close();
   });
 });

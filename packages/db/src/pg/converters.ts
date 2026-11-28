@@ -3,8 +3,8 @@
  * Pure TypeScript so unit tests can verify bidirectional semantics without a live PG daemon.
  */
 
-export const V1_TABLE_TOPOLOGY = [
-  // Domain A
+export const V5_TABLE_TOPOLOGY = [
+  // Domain A: 基础支撑、模型管理与双层权限 (8 tables)
   'sys_user',
   'sys_session',
   'sys_config',
@@ -13,34 +13,22 @@ export const V1_TABLE_TOPOLOGY = [
   'business_audit_log',
   'ai_model_config',
   'ai_agent_route',
-  // Domain B (process & review)
-  'skill_package',
+  // Domain B: 极简业务骨架 (4 tables)
   'stage_definition',
-  'stage_review_binding',
   'project',
   'project_member',
-  'project_node',
-  'review_task',
-  'review_round',
-  'review_round_expert',
+  'activity',
+  // Domain C: 评审体系、分支链表执行与 AI 编译追踪 (7 tables)
+  'rubric',
+  'review_activity_spec',
+  'review_execution',
+  'review_execution_expert',
   'review_submission',
-  'review_score_item',
-  'artifact',
-  'review_round_artifact',
-  'async_job',
-  'domain_event_outbox',
-  // Domain C (Agent Harness)
+  'review_submission_item',
   'agent_run_trace',
-  'agent_eval_case',
-  'agent_eval_run',
 ] as const;
 
-export const SERIAL_IDENTITY_TABLES = [
-  'business_audit_log',
-  'review_score_item',
-  'async_job',
-  'domain_event_outbox',
-] as const;
+export const SERIAL_IDENTITY_TABLES = ['business_audit_log'] as const;
 
 export function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
@@ -60,7 +48,6 @@ export function sqliteTextToPgTimestamp(raw: string | null | undefined): string 
   if (raw === null || raw === undefined) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  // SQLite datetime('now') produces 'YYYY-MM-DD HH:MM:SS' in UTC
   if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed)) {
     return trimmed.replace(' ', 'T') + 'Z';
   }
@@ -77,7 +64,6 @@ export function pgTimestampToSqliteUtc(val: Date | string | null | undefined): s
   if (Number.isNaN(d.getTime())) {
     return typeof val === 'string' ? val : null;
   }
-  // Format as UTC 'YYYY-MM-DD HH:MM:SS' matching SQLite datetime('now')
   return d.toISOString().slice(0, 19).replace('T', ' ');
 }
 
@@ -106,7 +92,6 @@ export function jsonValueToSqliteText(val: unknown, fallbackText = '{}'): string
 }
 
 export function parsePgDumpMajorVersion(versionOutput: string): number | null {
-  // e.g. "pg_dump (PostgreSQL) 17.4" or "pg_dump (PostgreSQL) 16.8 (Debian ...)"
   const match = versionOutput.match(/pg_dump\s+\([^)]+\)\s+(\d+)(?:\.\d+)?/i);
   if (!match) return null;
   const major = Number(match[1]);

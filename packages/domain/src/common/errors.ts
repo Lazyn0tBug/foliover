@@ -8,6 +8,10 @@ export type ErrorCode =
   | 'INVALID_STATE_TRANSITION'
   | 'NODE_NOT_READY'
   | 'MAX_ROUNDS_REACHED'
+  | 'RETRY_NOT_ALLOWED'
+  | 'DEPENDENCY_NOT_SATISFIED'
+  | 'EXECUTION_NOT_READY'
+  | 'NOT_LEAF_EXECUTION'
   | 'NOT_ALL_SUBMITTED'
   | 'VERSION_CONFLICT'
   | 'EXPERT_AVOIDANCE_CONFLICT'
@@ -43,6 +47,10 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'INVALID_STATE_TRANSITION':
     case 'NODE_NOT_READY':
     case 'MAX_ROUNDS_REACHED':
+    case 'RETRY_NOT_ALLOWED':
+    case 'DEPENDENCY_NOT_SATISFIED':
+    case 'EXECUTION_NOT_READY':
+    case 'NOT_LEAF_EXECUTION':
     case 'NOT_ALL_SUBMITTED':
     case 'VERSION_CONFLICT':
       return 409;

@@ -23,13 +23,13 @@
 - [x] 依次更新业务与工程文档：`docs/01_prd.md`、`docs/02_arch.md`、`docs/03_api.md`、`docs/04_db.md`、`docs/05_ai_harness.md`、`docs/06_impl_plan.md`、`README.md`、`todo.md`
 
 ### P1：核心契约与领域内核重构
-- [ ] **升级 `@foliover/rubric-core`（异构评价模型与确定性裁决）**：支持 `SCORE` / `PASS_FAIL` / `THRESHOLD` / `TEXT` 4 类条目、一票否决（`isVeto`）、多专家聚合规则（`MEAN` / `UNANIMOUS_PASS` / `MAJORITY_PASS` / `AVG_THEN_COMPARE` / `COLLECT_COMMENTS`）及混合判定 `evaluateExecutionVerdict` + 单元测试
-- [ ] **重构 `@foliover/domain`（极简骨架 + `REVIEW` 活动插件）**：拆分 `skeleton/`（`Project`, `StageDefinition`, `Activity`, `MaterialRef`）与 `activities/review/`，实现分支链表投影 `projectReviewActivityState`、Leaf-only `RevokeExecution`、`AbortAndRevokeExecution`、行业回避与盲评隔离 + 单元测试
+- [x] **升级 `@foliover/rubric-core`（异构评价模型与确定性裁决）**：支持 `SCORE` / `PASS_FAIL` / `THRESHOLD` / `TEXT` 4 类条目、一票否决（`isVeto`）、多专家聚合规则（`MEAN` / `UNANIMOUS_PASS` / `MAJORITY_PASS` / `AVG_THEN_COMPARE` / `COLLECT_COMMENTS`）及混合判定 `evaluateExecutionVerdict` + 单元测试
+- [x] **重构 `@foliover/domain`（极简骨架 + `REVIEW` 活动插件）**：拆分 `skeleton/`（`Project`, `StageDefinition`, `Activity`, `MaterialRef`）与 `activities/review/`，实现分支链表投影 `projectReviewActivityState`、Leaf-only `RevokeExecution`、`AbortAndRevokeExecution`、行业回避与盲评隔离 + 单元测试
 
 ### P2：持久化、同步 Excel AI 编译与 Hono API 落地
-- [ ] **数据库与仓储重构（`packages/db` & `packages/infrastructure`）**：落地新版核心表与 `uq_exec_active_root` / `uq_exec_active_child` / `uq_exec_in_flight` 部分唯一索引，更新 `SqliteRepository` / `PgRepository` 及幂等 `seed` 数据
-- [ ] **Excel AI 编译与离线降级（`packages/agent-harness`）**：实现 `POST /api/v1/rubrics/compile-excel`（`exceljs` 预处理 + `RUBRIC_COPILOT` 结构化编译与有限自愈 + `aiInferences[]` 说明 + 无模型确定性降级）及交互微调原子工具
-- [ ] **Hono 接口与异构汇总导出（`apps/api`）**：实现 `/stages`、`/rubrics`、`/projects`、`/activities`（含 `isOnline` 材料说明）、`/executions`（筹备/发起/打分/退回/换人/汇总出分/撤回/结果/导出 `.xlsx`）全套接口
+- [x] **数据库与仓储重构（`packages/db` & `packages/infrastructure`）**：落地新版核心表与 `uq_exec_active_root` / `uq_exec_active_child` / `uq_exec_in_flight` 部分唯一索引，更新 `SqliteRepository` / `PgRepository` 及幂等 `seed` 数据
+- [x] **Excel AI 编译与离线降级（`packages/agent-harness`）**：实现 `POST /api/v1/rubrics/compile-excel`（`exceljs` 预处理 + `RUBRIC_COPILOT` 结构化编译与有限自愈 + `aiInferences[]` 说明 + 无模型确定性降级）及交互微调原子工具
+- [x] **Hono 接口与异构汇总导出（`apps/api`）**：实现 `/stages`、`/rubrics`、`/projects`、`/activities`（含 `isOnline` 材料说明）、`/executions`（筹备/发起/打分/退回/换人/汇总出分/撤回/结果/导出 `.xlsx`）及用户/角色/专家池/模型等全套接口
 
 ### P3：前端工作台与全链路回归验证
 - [ ] **动态异构评分表与评分体系工坊**：升级 `<RubricFormRenderer />` 支持 4 种条目填报，重构 `RubricsView` 聚焦“Excel 上传解析 $\rightarrow$ 人工调整项类型/聚合规则/阈值 $\rightarrow$ 即时生成评分表预览”

@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint,
   bigserial,
   boolean,
   char,
@@ -9,7 +8,6 @@ import {
   jsonb,
   numeric,
   pgTable,
-  primaryKey,
   smallint,
   text,
   timestamp,
@@ -165,35 +163,8 @@ export const aiAgentRoute = pgTable('ai_agent_route', {
 });
 
 // ============================================================
-// Domain B: 流程模块 + 评审模块 (15 tables)
+// Domain B: 极简业务骨架 (4 tables)
 // ============================================================
-
-export const skillPackage = pgTable(
-  'skill_package',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    packageCode: varchar('package_code', { length: 64 }).notNull(),
-    packageType: varchar('package_type', { length: 32 }).notNull(),
-    name: varchar('name', { length: 128 }).notNull(),
-    version: varchar('version', { length: 32 }).notNull(),
-    status: varchar('status', { length: 16 }).notNull().default('DRAFT'),
-    revision: integer('revision').notNull().default(1),
-    schemaJson: jsonb('schema_json').notNull(),
-    sopMarkdown: text('sop_markdown').notNull().default(''),
-    changeSummary: text('change_summary'),
-    createdBy: uuid('created_by')
-      .notNull()
-      .references(() => sysUser.id),
-    publishedBy: uuid('published_by').references(() => sysUser.id),
-    publishedAt: timestamp('published_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex('uq_skill_code_version').on(t.packageCode, t.version),
-    index('idx_skill_active').on(t.packageType, t.packageCode, t.status),
-  ],
-);
 
 export const stageDefinition = pgTable(
   'stage_definition',
@@ -213,18 +184,6 @@ export const stageDefinition = pgTable(
   ],
 );
 
-export const stageReviewBinding = pgTable(
-  'stage_review_binding',
-  {
-    stageCode: varchar('stage_code', { length: 32 })
-      .notNull()
-      .references(() => stageDefinition.stageCode),
-    packageCode: varchar('package_code', { length: 64 }).notNull(),
-    sortOrder: smallint('sort_order').notNull().default(1),
-  },
-  (t) => [primaryKey({ columns: [t.stageCode, t.packageCode] })],
-);
-
 export const project = pgTable(
   'project',
   {
@@ -237,10 +196,9 @@ export const project = pgTable(
     ownerId: uuid('owner_id')
       .notNull()
       .references(() => sysUser.id),
-    currentNodeId: uuid('current_node_id'),
-    status: varchar('status', { length: 16 }).notNull().default('IN_PROGRESS'),
+    currentStageCode: varchar('current_stage_code', { length: 32 }).references(() => stageDefinition.stageCode),
+    status: varchar('status', { length: 16 }).notNull().default('ACTIVE'),
     visibilityScope: varchar('visibility_scope', { length: 24 }).notNull().default('PUBLIC_INTERNAL'),
-    metaJson: jsonb('meta_json').notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -253,7 +211,7 @@ export const projectMember = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     projectId: uuid('project_id')
       .notNull()
-      .references(() => project.id, { onDelete: 'restrict' }),
+      .references(() => project.id, { onDelete: 'cascade' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => sysUser.id, { onDelete: 'restrict' }),
@@ -266,81 +224,106 @@ export const projectMember = pgTable(
   ],
 );
 
-export const projectNode = pgTable(
-  'project_node',
+export const activity = pgTable(
+  'activity',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     projectId: uuid('project_id')
       .notNull()
       .references(() => project.id, { onDelete: 'restrict' }),
+    activityType: varchar('activity_type', { length: 24 }).notNull().default('REVIEW'),
     stageCode: varchar('stage_code', { length: 32 })
       .notNull()
       .references(() => stageDefinition.stageCode),
     stageName: varchar('stage_name', { length: 64 }).notNull(),
     stageOrder: smallint('stage_order').notNull(),
-    nodeStatus: varchar('node_status', { length: 16 }).notNull().default('NOT_STARTED'),
-    submittedBy: uuid('submitted_by').references(() => sysUser.id),
-    submittedAt: timestamp('submitted_at', { withTimezone: true }),
-    completedAt: timestamp('completed_at', { withTimezone: true }),
+    title: varchar('title', { length: 255 }).notNull(),
+    description: text('description'),
+    sortOrder: integer('sort_order').notNull().default(1),
+    dependsOnActivityId: uuid('depends_on_activity_id'),
+    materialsJson: jsonb('materials_json').notNull().default([]),
+    status: varchar('status', { length: 24 }).notNull().default('PENDING'),
+    currentExecutionId: uuid('current_execution_id'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => sysUser.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_activity_project_stage').on(t.projectId, t.stageOrder, t.sortOrder)],
+);
+
+// ============================================================
+// Domain C: 评分体系、分支链表执行与 AI 编译追踪 (7 tables)
+// ============================================================
+
+export const rubric = pgTable(
+  'rubric',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: varchar('code', { length: 64 }).notNull(),
+    name: varchar('name', { length: 128 }).notNull(),
+    version: varchar('version', { length: 32 }).notNull().default('1.0'),
+    status: varchar('status', { length: 16 }).notNull().default('DRAFT'),
+    sourceType: varchar('source_type', { length: 24 }).notNull().default('MANUAL'),
+    sourceMetaJson: jsonb('source_meta_json').notNull().default({}),
+    revision: integer('revision').notNull().default(1),
+    schemaJson: jsonb('schema_json').notNull(),
+    sopMarkdown: text('sop_markdown').notNull().default(''),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => sysUser.id),
+    publishedBy: uuid('published_by').references(() => sysUser.id),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('uq_project_node_stage').on(t.projectId, t.stageCode),
-    uniqueIndex('uq_project_node_order').on(t.projectId, t.stageOrder),
+    uniqueIndex('uq_rubric_code_version').on(t.code, t.version),
+    index('idx_rubric_status').on(t.status, t.updatedAt),
   ],
 );
 
-export const reviewTask = pgTable(
-  'review_task',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => project.id, { onDelete: 'restrict' }),
-    nodeId: uuid('node_id')
-      .notNull()
-      .references(() => projectNode.id, { onDelete: 'restrict' }),
-    packageCode: varchar('package_code', { length: 64 }).notNull(),
-    displayName: varchar('display_name', { length: 128 }).notNull(),
-    sortOrder: smallint('sort_order').notNull().default(1),
-    rubricPackageId: uuid('rubric_package_id').references(() => skillPackage.id),
-    status: varchar('status', { length: 16 }).notNull().default('NOT_STARTED'),
-    currentRoundId: uuid('current_round_id'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex('uq_review_task_node_pkg').on(t.nodeId, t.packageCode),
-    index('idx_review_task_project').on(t.projectId, t.status),
-  ],
-);
+export const reviewActivitySpec = pgTable('review_activity_spec', {
+  activityId: uuid('activity_id')
+    .primaryKey()
+    .references(() => activity.id, { onDelete: 'cascade' }),
+  rubricId: uuid('rubric_id').references(() => rubric.id),
+  allowRetry: boolean('allow_retry').notNull().default(true),
+  maxAttempts: integer('max_attempts'),
+  retryScoreCapsJson: jsonb('retry_score_caps_json').notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
-export const reviewRound = pgTable(
-  'review_round',
+export const reviewExecution = pgTable(
+  'review_execution',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    taskId: uuid('task_id')
+    activityId: uuid('activity_id')
       .notNull()
-      .references(() => reviewTask.id, { onDelete: 'restrict' }),
-    roundNo: integer('round_no').notNull(),
-    rubricPackageId: uuid('rubric_package_id')
-      .notNull()
-      .references(() => skillPackage.id),
-    scoreCap: numeric('score_cap', { precision: 5, scale: 2, mode: 'number' }).notNull(),
-    passScore: numeric('pass_score', { precision: 5, scale: 2, mode: 'number' }).notNull(),
-    status: varchar('status', { length: 16 }).notNull().default('SCORING'),
+      .references(() => activity.id, { onDelete: 'restrict' }),
+    parentExecutionId: uuid('parent_execution_id'),
+    depth: integer('depth').notNull(),
+    sequenceNo: integer('sequence_no').notNull(),
+    lifecycleStatus: varchar('lifecycle_status', { length: 16 }).notNull().default('PREPARING'),
+    outcome: varchar('outcome', { length: 24 }),
+    isRevoked: boolean('is_revoked').notNull().default(false),
+    revokeReason: text('revoke_reason'),
+    revokedBy: uuid('revoked_by').references(() => sysUser.id),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    rubricId: uuid('rubric_id').references(() => rubric.id),
+    rubricSnapshotJson: jsonb('rubric_snapshot_json').notNull(),
+    sopSnapshot: text('sop_snapshot').notNull().default(''),
+    materialsSnapshotJson: jsonb('materials_snapshot_json').notNull().default([]),
+    scoreCap: numeric('score_cap', { precision: 6, scale: 2, mode: 'number' }),
     submittedExpertCount: integer('submitted_expert_count'),
-    avgScore: numeric('avg_score', { precision: 5, scale: 2, mode: 'number' }),
-    finalScore: numeric('final_score', { precision: 5, scale: 2, mode: 'number' }),
+    avgScore: numeric('avg_score', { precision: 6, scale: 2, mode: 'number' }),
+    finalScore: numeric('final_score', { precision: 6, scale: 2, mode: 'number' }),
     isCapped: boolean('is_capped'),
-    isPassed: boolean('is_passed'),
+    resultSummaryJson: jsonb('result_summary_json'),
     summaryComment: text('summary_comment'),
     completedBy: uuid('completed_by').references(() => sysUser.id),
     completedAt: timestamp('completed_at', { withTimezone: true }),
-    voidReason: text('void_reason'),
-    voidedBy: uuid('voided_by').references(() => sysUser.id),
-    voidedAt: timestamp('voided_at', { withTimezone: true }),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => sysUser.id),
@@ -348,22 +331,25 @@ export const reviewRound = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('uq_round_no_active')
-      .on(t.taskId, t.roundNo)
-      .where(sql`${t.status} <> 'VOIDED'`),
-    uniqueIndex('uq_round_one_scoring')
-      .on(t.taskId)
-      .where(sql`${t.status} = 'SCORING'`),
+    uniqueIndex('uq_exec_active_root')
+      .on(t.activityId)
+      .where(sql`${t.parentExecutionId} IS NULL AND ${t.isRevoked} = false`),
+    uniqueIndex('uq_exec_active_child')
+      .on(t.activityId, t.parentExecutionId)
+      .where(sql`${t.parentExecutionId} IS NOT NULL AND ${t.isRevoked} = false`),
+    uniqueIndex('uq_exec_in_flight')
+      .on(t.activityId)
+      .where(sql`${t.lifecycleStatus} IN ('PREPARING', 'SCORING')`),
   ],
 );
 
-export const reviewRoundExpert = pgTable(
-  'review_round_expert',
+export const reviewExecutionExpert = pgTable(
+  'review_execution_expert',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    roundId: uuid('round_id')
+    executionId: uuid('execution_id')
       .notNull()
-      .references(() => reviewRound.id, { onDelete: 'restrict' }),
+      .references(() => reviewExecution.id, { onDelete: 'restrict' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => sysUser.id, { onDelete: 'restrict' }),
@@ -377,8 +363,8 @@ export const reviewRoundExpert = pgTable(
     assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('uq_round_expert_user').on(t.roundId, t.userId),
-    index('idx_round_expert_user').on(t.userId, t.status),
+    uniqueIndex('uq_exec_expert_user').on(t.executionId, t.userId),
+    index('idx_exec_expert_user').on(t.userId, t.status),
   ],
 );
 
@@ -386,17 +372,16 @@ export const reviewSubmission = pgTable(
   'review_submission',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    roundId: uuid('round_id')
+    executionId: uuid('execution_id')
       .notNull()
-      .references(() => reviewRound.id, { onDelete: 'restrict' }),
-    reviewerType: varchar('reviewer_type', { length: 16 }).notNull().default('HUMAN'),
-    reviewerId: uuid('reviewer_id').references(() => sysUser.id),
-    agentTraceId: uuid('agent_trace_id'),
+      .references(() => reviewExecution.id, { onDelete: 'restrict' }),
+    expertId: uuid('expert_id')
+      .notNull()
+      .references(() => sysUser.id),
     status: varchar('status', { length: 16 }).notNull().default('DRAFT'),
-    scoresJson: jsonb('scores_json').notNull().default({ dimensions: [] }),
-    totalScore: numeric('total_score', { precision: 5, scale: 2, mode: 'number' }),
+    responsesJson: jsonb('responses_json').notNull().default({ items: [] }),
+    computedTotalScore: numeric('computed_total_score', { precision: 6, scale: 2, mode: 'number' }),
     overallComment: text('overall_comment').notNull().default(''),
-    evidenceRefs: jsonb('evidence_refs').notNull().default([]),
     returnCount: integer('return_count').notNull().default(0),
     lastReturnReason: text('last_return_reason'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
@@ -404,136 +389,34 @@ export const reviewSubmission = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('uq_active_submission')
-      .on(t.roundId, t.reviewerType, sql`COALESCE(${t.reviewerId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
-      .where(sql`${t.status} <> 'DISCARDED'`),
-    index('idx_submission_round_status').on(t.roundId, t.status),
+    uniqueIndex('uq_exec_submission_expert').on(t.executionId, t.expertId),
+    index('idx_exec_submission_status').on(t.executionId, t.status),
   ],
 );
 
-export const reviewScoreItem = pgTable(
-  'review_score_item',
+export const reviewSubmissionItem = pgTable(
+  'review_submission_item',
   {
-    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    id: uuid('id').primaryKey().defaultRandom(),
     submissionId: uuid('submission_id')
       .notNull()
       .references(() => reviewSubmission.id, { onDelete: 'cascade' }),
-    roundId: uuid('round_id')
+    executionId: uuid('execution_id')
       .notNull()
-      .references(() => reviewRound.id, { onDelete: 'restrict' }),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => project.id, { onDelete: 'restrict' }),
-    rubricPackageId: uuid('rubric_package_id')
-      .notNull()
-      .references(() => skillPackage.id),
-    reviewerType: varchar('reviewer_type', { length: 16 }).notNull(),
-    dimensionId: varchar('dimension_id', { length: 64 }).notNull(),
+      .references(() => reviewExecution.id, { onDelete: 'cascade' }),
     itemId: varchar('item_id', { length: 64 }).notNull(),
+    itemType: varchar('item_type', { length: 16 }).notNull(),
     categoryTag: varchar('category_tag', { length: 64 }),
-    score: numeric('score', { precision: 5, scale: 2, mode: 'number' }).notNull(),
-    maxScore: numeric('max_score', { precision: 5, scale: 2, mode: 'number' }).notNull(),
-    itemComment: text('item_comment'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    scoreValue: numeric('score_value', { precision: 6, scale: 2, mode: 'number' }),
+    boolValue: boolean('bool_value'),
+    metricValue: numeric('metric_value', { precision: 12, scale: 4, mode: 'number' }),
+    comment: text('comment').notNull().default(''),
   },
   (t) => [
-    index('idx_score_item_analytics').on(t.categoryTag, t.projectId, t.createdAt),
-    index('idx_score_item_round').on(t.roundId, t.reviewerType),
+    uniqueIndex('uq_sub_item_id').on(t.submissionId, t.itemId),
+    index('idx_exec_sub_item_exec').on(t.executionId, t.itemType),
   ],
 );
-
-export const artifact = pgTable(
-  'artifact',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => project.id, { onDelete: 'restrict' }),
-    fileName: varchar('file_name', { length: 255 }).notNull(),
-    fileExt: varchar('file_ext', { length: 16 }).notNull(),
-    mimeType: varchar('mime_type', { length: 128 }).notNull(),
-    fileSizeBytes: bigint('file_size_bytes', { mode: 'number' }).notNull(),
-    fileHash: char('file_hash', { length: 64 }).notNull(),
-    storageUri: text('storage_uri').notNull(),
-    previewPdfUri: text('preview_pdf_uri'),
-    parsedMarkdownUri: text('parsed_markdown_uri'),
-    parseStatus: varchar('parse_status', { length: 16 }).notNull().default('NOT_REQUIRED'),
-    uploadedBy: uuid('uploaded_by')
-      .notNull()
-      .references(() => sysUser.id),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('idx_artifact_project').on(t.projectId, t.createdAt),
-    index('idx_artifact_hash').on(t.fileHash),
-  ],
-);
-
-export const reviewRoundArtifact = pgTable(
-  'review_round_artifact',
-  {
-    roundId: uuid('round_id')
-      .notNull()
-      .references(() => reviewRound.id, { onDelete: 'restrict' }),
-    artifactId: uuid('artifact_id')
-      .notNull()
-      .references(() => artifact.id, { onDelete: 'restrict' }),
-  },
-  (t) => [
-    primaryKey({ columns: [t.roundId, t.artifactId] }),
-    index('idx_round_artifact_artifact').on(t.artifactId),
-  ],
-);
-
-export const asyncJob = pgTable(
-  'async_job',
-  {
-    id: bigserial('id', { mode: 'number' }).primaryKey(),
-    jobType: varchar('job_type', { length: 64 }).notNull(),
-    payloadJson: jsonb('payload_json').notNull(),
-    status: varchar('status', { length: 16 }).notNull().default('PENDING'),
-    attempts: integer('attempts').notNull().default(0),
-    maxAttempts: integer('max_attempts').notNull().default(3),
-    runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
-    lockedAt: timestamp('locked_at', { withTimezone: true }),
-    lockedBy: varchar('locked_by', { length: 64 }),
-    heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
-    resultJson: jsonb('result_json'),
-    lastError: text('last_error'),
-    createdBy: uuid('created_by').references(() => sysUser.id, { onDelete: 'set null' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('idx_async_job_dequeue')
-      .on(t.status, t.runAfter, t.id)
-      .where(sql`${t.status} = 'PENDING'`),
-  ],
-);
-
-export const domainEventOutbox = pgTable(
-  'domain_event_outbox',
-  {
-    id: bigserial('id', { mode: 'number' }).primaryKey(),
-    eventType: varchar('event_type', { length: 64 }).notNull(),
-    aggregateType: varchar('aggregate_type', { length: 64 }).notNull(),
-    aggregateId: uuid('aggregate_id').notNull(),
-    payloadJson: jsonb('payload_json').notNull(),
-    processedAt: timestamp('processed_at', { withTimezone: true }),
-    attempts: integer('attempts').notNull().default(0),
-    lastError: text('last_error'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('idx_outbox_unprocessed')
-      .on(t.id)
-      .where(sql`${t.processedAt} IS NULL`),
-  ],
-);
-
-// ============================================================
-// Domain C: Agent Harness 工程底座 (3 tables)
-// ============================================================
 
 export const agentRunTrace = pgTable(
   'agent_run_trace',
@@ -545,7 +428,7 @@ export const agentRunTrace = pgTable(
     triggeredBy: uuid('triggered_by').references(() => sysUser.id),
     modelConfigId: uuid('model_config_id').references(() => aiModelConfig.id, { onDelete: 'set null' }),
     modelName: varchar('model_name', { length: 128 }).notNull(),
-    skillPackageId: uuid('skill_package_id').references(() => skillPackage.id),
+    skillPackageId: uuid('skill_package_id'),
     ontologyVersion: varchar('ontology_version', { length: 32 }),
     status: varchar('status', { length: 24 }).notNull(),
     inputSnapshot: jsonb('input_snapshot').notNull(),
@@ -560,39 +443,8 @@ export const agentRunTrace = pgTable(
   (t) => [index('idx_agent_trace_lookup').on(t.agentType, t.businessRefId, t.createdAt)],
 );
 
-export const agentEvalCase = pgTable('agent_eval_case', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  agentType: varchar('agent_type', { length: 64 }).notNull(),
-  caseName: varchar('case_name', { length: 255 }).notNull(),
-  sourceTraceId: uuid('source_trace_id').references(() => agentRunTrace.id, { onDelete: 'set null' }),
-  inputPayload: jsonb('input_payload').notNull(),
-  expectedOutput: jsonb('expected_output').notNull(),
-  evalCriteriaJson: jsonb('eval_criteria_json').notNull().default({}),
-  isActive: boolean('is_active').notNull().default(true),
-  createdBy: uuid('created_by')
-    .notNull()
-    .references(() => sysUser.id),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const agentEvalRun = pgTable('agent_eval_run', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  agentType: varchar('agent_type', { length: 64 }).notNull(),
-  targetModelConfigId: uuid('target_model_config_id').references(() => aiModelConfig.id, { onDelete: 'set null' }),
-  targetModelName: varchar('target_model_name', { length: 128 }).notNull(),
-  targetSkillId: uuid('target_skill_id').references(() => skillPackage.id),
-  totalCases: integer('total_cases').notNull(),
-  passedCases: integer('passed_cases').notNull(),
-  metricsJson: jsonb('metrics_json').notNull(),
-  caseResultsJson: jsonb('case_results_json').notNull().default([]),
-  triggeredBy: uuid('triggered_by')
-    .notNull()
-    .references(() => sysUser.id),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
 // ============================================================
-// Domain D: V3 Ontology-Lite 预留域 (物理建表延迟至 V3 增量迁移，DOC-04 §3.5)
+// Domain D: 未来扩展预留域 (延迟至后续增量迁移，DOC-04 §5)
 // ============================================================
 
 export const capabilityAsset = pgTable(
@@ -641,7 +493,7 @@ export const entityLink = pgTable(
   ],
 );
 
-export const v1PgTables = {
+export const v5PgTables = {
   sysUser,
   sysSession,
   sysConfig,
@@ -650,22 +502,15 @@ export const v1PgTables = {
   businessAuditLog,
   aiModelConfig,
   aiAgentRoute,
-  skillPackage,
   stageDefinition,
-  stageReviewBinding,
   project,
   projectMember,
-  projectNode,
-  reviewTask,
-  reviewRound,
-  reviewRoundExpert,
+  activity,
+  rubric,
+  reviewActivitySpec,
+  reviewExecution,
+  reviewExecutionExpert,
   reviewSubmission,
-  reviewScoreItem,
-  artifact,
-  reviewRoundArtifact,
-  asyncJob,
-  domainEventOutbox,
+  reviewSubmissionItem,
   agentRunTrace,
-  agentEvalCase,
-  agentEvalRun,
 } as const;
