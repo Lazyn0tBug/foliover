@@ -3,17 +3,19 @@ import {
   Activity,
   Cpu,
   DatabaseBackup,
+  Edit3,
   KeyRound,
   Plus,
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Upload,
   UserCheck,
   X,
 } from 'lucide-react';
 import { apiFetch, apiUpload, formatDateTime } from '../../lib/api.ts';
-import { AUDIT_ACTION_LABELS, PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
+import { AUDIT_ACTION_LABELS, CAPABILITY_LABELS, PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
 
 export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
   const [experts, setExperts] = useState<any[]>([]);
@@ -30,10 +32,10 @@ export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
       if (industryFilter) qs.set('industryCode', industryFilter);
       if (keyword.trim()) qs.set('keyword', keyword.trim());
       const [expData, indData] = await Promise.all([
-        apiFetch<{ items: any[] }>(`/experts?${qs.toString()}`),
+        apiFetch<any[]>(`/experts?${qs.toString()}`),
         apiFetch<any[]>('/dicts/INDUSTRY'),
       ]);
-      setExperts(expData.items);
+      setExperts(Array.isArray(expData) ? expData : []);
       setIndustries(indData);
     } finally {
       setLoading(false);
@@ -148,28 +150,34 @@ export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
 
 export function AdminConsoleView({ currentUser }: { currentUser: any }) {
   const isSysAdmin = currentUser.platformRole === 'SYS_ADMIN';
-  const [tab, setTab] = useState<'users' | 'models' | 'configs' | 'audit' | 'health'>(isSysAdmin ? 'users' : 'audit');
+  const [tab, setTab] = useState<'users' | 'roles' | 'models' | 'configs' | 'audit' | 'health'>(
+    isSysAdmin ? 'users' : 'audit',
+  );
 
   const tabs = isSysAdmin
     ? [
         { id: 'users', label: '人员与账号' },
+        { id: 'roles', label: '角色与权限矩阵' },
         { id: 'models', label: '内部模型与路由' },
         { id: 'configs', label: '系统参数与字典' },
         { id: 'audit', label: '全链路审计日志' },
         { id: 'health', label: '系统健康与备份' },
       ]
-    : [{ id: 'audit', label: '全链路审计日志' }];
+    : [
+        { id: 'audit', label: '全链路审计日志' },
+        { id: 'roles', label: '平台角色权限说明' },
+      ];
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-slate-900">
-          {isSysAdmin ? '平台管理与安全运维台' : '全链路业务审计日志'}
+          {isSysAdmin ? '平台管理与安全运维台' : '全链路业务审计日志与权限台'}
         </h1>
         <p className="text-xs text-slate-500 mt-1">
           {isSysAdmin
-            ? '管理系统用户、OpenAI 兼容内部模型端点（AES-256-GCM 加密）、全局参数字典、操作审计及备份健康状态。'
-            : '查阅项目治理、评审发起、退回改判、出分与撤回等关键业务审计留痕（仅追加不可篡改）。'}
+            ? '管理系统用户、角色权限边界、OpenAI 兼容内部模型端点（AES-256-GCM 加密）、全局参数字典、操作审计及备份健康状态。'
+            : '查阅项目治理、评分体系、分支链表执行与撤回等关键业务审计留痕（仅追加不可篡改）。'}
         </p>
       </div>
 
@@ -189,10 +197,65 @@ export function AdminConsoleView({ currentUser }: { currentUser: any }) {
       </div>
 
       {tab === 'users' && isSysAdmin && <UsersAdminTab currentUser={currentUser} />}
+      {tab === 'roles' && <RolesMatrixTab />}
       {tab === 'models' && isSysAdmin && <ModelsRoutesTab />}
       {tab === 'configs' && isSysAdmin && <ConfigsDictsTab />}
       {tab === 'audit' && <AuditLogsTab isSysAdmin={isSysAdmin} />}
       {tab === 'health' && isSysAdmin && <HealthBackupTab />}
+    </div>
+  );
+}
+
+function RolesMatrixTab() {
+  const [roles, setRoles] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    void apiFetch<any[]>('/admin/roles')
+      .then((d) => setRoles(Array.isArray(d) ? d : []))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return <div className="p-8 text-xs text-slate-400">正在加载角色与权限矩阵...</div>;
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {roles.map((r) => (
+        <section key={r.role} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-blue-600" />
+                <h3 className="text-sm font-semibold text-slate-900">{r.label}</h3>
+              </div>
+              <div className="font-mono text-[11px] text-slate-400 mt-0.5">{r.role}</div>
+            </div>
+            <span className="text-xs font-mono tabular-nums text-slate-600">{r.userCount} 人</span>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">{r.description}</p>
+
+          <div className="text-xs">
+            <span className={r.scoreBlind ? 'font-semibold text-amber-700' : 'text-emerald-700 font-medium'}>
+              {r.scoreBlind ? '盲评分数隔离：禁止查看/导出任何评审分值' : '分数可见性：按业务职责与出分阶段受控访问'}
+            </span>
+          </div>
+
+          <div className="border-t border-slate-100 pt-3 space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">具备能力边界</div>
+            <ul className="space-y-1 text-xs text-slate-700">
+              {(r.capabilities ?? []).map((cap: string) => (
+                <li key={cap} className="flex items-center justify-between gap-2">
+                  <span>{CAPABILITY_LABELS[cap] ?? cap}</span>
+                  <span className="font-mono text-[10px] text-slate-400">{cap}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
@@ -203,6 +266,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
   const [industries, setIndustries] = useState<any[]>([]);
   const [keyword, setKeyword] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [editTarget, setEditTarget] = useState<any | null>(null);
   const [importResult, setImportResult] = useState<any | null>(null);
   const [resetTarget, setResetTarget] = useState<any | null>(null);
   const [resetPwd, setResetPwd] = useState('Foliover@2026');
@@ -213,7 +277,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
     if (keyword.trim()) qs.set('keyword', keyword.trim());
     const [uData, dData, iData] = await Promise.all([
       apiFetch<{ items: any[] }>(`/admin/users?${qs.toString()}`),
-      apiFetch<any[]>('/dicts/DEPARTMENT'),
+      apiFetch<any[]>('/dicts/DEPT'),
       apiFetch<any[]>('/dicts/INDUSTRY'),
     ]);
     setUsers(uData.items);
@@ -344,7 +408,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <th className="px-5 py-3">账号 / 姓名</th>
                 <th className="px-4 py-3">部门 / 行业</th>
-                <th className="px-4 py-3">平台角色</th>
+                <th className="px-4 py-3">平台角色 / 专家</th>
                 <th className="px-4 py-3">状态</th>
                 <th className="px-4 py-3">最近登录</th>
                 <th className="px-5 py-3 text-right">操作</th>
@@ -362,7 +426,10 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
                   <td className="px-4 py-3 font-mono text-slate-600">
                     {u.deptCode} / {u.industryCode}
                   </td>
-                  <td className="px-4 py-3 text-slate-700">{PLATFORM_ROLE_LABELS[u.platformRole] ?? u.platformRole}</td>
+                  <td className="px-4 py-3 text-slate-700">
+                    <span>{PLATFORM_ROLE_LABELS[u.platformRole] ?? u.platformRole}</span>
+                    {u.isExpert && <span className="ml-1.5 text-emerald-700 font-medium">· 评审专家</span>}
+                  </td>
                   <td className="px-4 py-3">
                     <span className={u.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-red-600'}>
                       {u.status === 'ACTIVE' ? '正常' : '已禁用'}
@@ -370,6 +437,14 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
                   </td>
                   <td className="px-4 py-3 font-mono tabular-nums text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
                   <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => setEditTarget(u)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      编辑角色/属性
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -414,6 +489,21 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
         />
       )}
 
+      {editTarget && (
+        <EditUserModal
+          user={editTarget}
+          isSelf={editTarget.id === currentUser.id}
+          depts={depts}
+          industries={industries}
+          onClose={() => setEditTarget(null)}
+          onSaved={async () => {
+            setEditTarget(null);
+            setBanner({ type: 'ok', text: `已更新 ${editTarget.displayName} 的角色与归属属性。` });
+            await loadData();
+          }}
+        />
+      )}
+
       {resetTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-5 space-y-4">
@@ -446,6 +536,116 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function EditUserModal({
+  user,
+  isSelf,
+  depts,
+  industries,
+  onClose,
+  onSaved,
+}: {
+  user: any;
+  isSelf: boolean;
+  depts: any[];
+  industries: any[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [displayName, setDisplayName] = useState(user.displayName);
+  const [deptCode, setDeptCode] = useState(user.deptCode);
+  const [industryCode, setIndustryCode] = useState(user.industryCode);
+  const [platformRole, setPlatformRole] = useState(user.platformRole);
+  const [isExpert, setIsExpert] = useState(Boolean(user.isExpert));
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch(`/admin/users/${user.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          displayName,
+          deptCode,
+          industryCode,
+          ...(isSelf ? {} : { platformRole }),
+          isExpert,
+        }),
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '更新失败');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-900">编辑账号属性 ({user.username})</h3>
+          <button type="button" onClick={onClose} className="text-slate-400">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
+          {error && <div className="p-2.5 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>}
+          <div>
+            <label className="block text-slate-600 mb-1">姓名 *</label>
+            <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-1">平台角色 {isSelf ? '（本人角色受保护不可改）' : ''}</label>
+            <select
+              disabled={isSelf}
+              value={platformRole}
+              onChange={(e) => setPlatformRole(e.target.value)}
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white disabled:bg-slate-100"
+            >
+              <option value="USER">普通员工 / 专家</option>
+              <option value="BIZ_ADMIN">业务管理员 (PMO)</option>
+              <option value="SYS_ADMIN">系统管理员</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-600 mb-1">所属部门 *</label>
+              <select value={deptCode} onChange={(e) => setDeptCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+                {depts.map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">所属行业 *</label>
+              <select value={industryCode} onChange={(e) => setIndustryCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+                {industries.map((i) => (
+                  <option key={i.code} value={i.code}>
+                    {i.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
+            <input type="checkbox" checked={isExpert} onChange={(e) => setIsExpert(e.target.checked)} />
+            纳入评审专家库
+          </label>
+          <div className="flex justify-end gap-2 pt-3">
+            <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600">
+              取消
+            </button>
+            <button type="submit" className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+              保存属性
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
@@ -523,7 +723,7 @@ function CreateUserModal({
             <div>
               <label className="block text-slate-600 mb-1">平台角色 *</label>
               <select value={platformRole} onChange={(e) => setPlatformRole(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
-                <option value="USER">普通员工</option>
+                <option value="USER">普通员工 / 专家</option>
                 <option value="BIZ_ADMIN">业务管理员 (PMO)</option>
                 <option value="SYS_ADMIN">系统管理员</option>
               </select>
@@ -608,6 +808,15 @@ function ModelsRoutesTab() {
     await loadData();
   };
 
+  const toggleModelActive = async (m: any) => {
+    await apiFetch(`/admin/models/${m.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive: !m.isActive }),
+    });
+    setBanner(`模型「${m.displayName}」已${m.isActive ? '停用' : '启用'}。`);
+    await loadData();
+  };
+
   const testModel = async (modelId: string) => {
     setTestingId(modelId);
     try {
@@ -658,8 +867,8 @@ function ModelsRoutesTab() {
               <label className="block text-slate-600 mb-1">能力类型</label>
               <select value={capabilityType} onChange={(e) => setCapabilityType(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5">
                 <option value="CHAT">CHAT</option>
-                <option value="VISION">VISION (V2)</option>
-                <option value="EMBEDDING">EMBEDDING (V2)</option>
+                <option value="VISION">VISION</option>
+                <option value="EMBEDDING">EMBEDDING</option>
               </select>
             </div>
             <div className="md:col-span-2">
@@ -695,12 +904,19 @@ function ModelsRoutesTab() {
                   {m.baseUrl} · model={m.modelName} · key={m.apiKeyMask}
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 {m.lastTestStatus && (
                   <span className={`font-mono text-[11px] ${m.lastTestStatus === 'OK' ? 'text-emerald-700' : 'text-red-600'}`}>
                     {m.lastTestStatus} ({m.lastTestLatencyMs ?? 0}ms)
                   </span>
                 )}
+                <button
+                  type="button"
+                  onClick={() => toggleModelActive(m)}
+                  className="px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  {m.isActive ? '停用' : '启用'}
+                </button>
                 <button
                   type="button"
                   disabled={testingId === m.id}
@@ -721,8 +937,8 @@ function ModelsRoutesTab() {
         </div>
         <div className="divide-y divide-slate-100">
           {routes.map((r) => {
-            const expectedCap = r.agentType === 'VISION_PARSER' ? 'VISION' : r.agentType === 'CAP_EMBEDDING' ? 'EMBEDDING' : 'CHAT';
-            const compatibleModels = models.filter((m) => m.capabilityType === expectedCap);
+            const expectedCap = r.agentType === 'MATERIAL_PREVIEW' ? 'VISION' : 'CHAT';
+            const compatibleModels = models.filter((m) => m.capabilityType === expectedCap || m.capabilityType === 'CHAT');
             return (
               <div key={r.agentType} className="px-5 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
                 <div className="md:col-span-4">
@@ -730,13 +946,13 @@ function ModelsRoutesTab() {
                   <div className="text-slate-500 mt-0.5">{r.description}</div>
                 </div>
                 <div className="md:col-span-4">
-                  <label className="block text-[11px] text-slate-500 mb-1">主用模型 ({expectedCap})</label>
+                  <label className="block text-[11px] text-slate-500 mb-1">主用模型</label>
                   <select
                     value={r.primaryModelId ?? ''}
                     onChange={(e) => saveRoute(r.agentType, e.target.value || null, r.fallbackModelId)}
                     className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
                   >
-                    <option value="">未绑定</option>
+                    <option value="">未绑定（触发离线确定性降级）</option>
                     {compatibleModels.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.displayName} ({m.modelName})
@@ -772,7 +988,7 @@ function ConfigsDictsTab() {
   const [configs, setConfigs] = useState<any[]>([]);
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
-  const [dictType, setDictType] = useState<'DEPARTMENT' | 'INDUSTRY'>('DEPARTMENT');
+  const [dictType, setDictType] = useState<'DEPT' | 'INDUSTRY'>('DEPT');
   const [dictCode, setDictCode] = useState('');
   const [dictLabel, setDictLabel] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
@@ -780,7 +996,7 @@ function ConfigsDictsTab() {
   const loadData = async () => {
     const [cData, dData, iData] = await Promise.all([
       apiFetch<any[]>('/admin/configs'),
-      apiFetch<any[]>('/dicts/DEPARTMENT?includeInactive=true'),
+      apiFetch<any[]>('/dicts/DEPT?includeInactive=true'),
       apiFetch<any[]>('/dicts/INDUSTRY?includeInactive=true'),
     ]);
     setConfigs(cData);
@@ -838,7 +1054,7 @@ function ConfigsDictsTab() {
         <h2 className="text-sm font-semibold text-slate-900">部门与行业字典管理</h2>
         <form onSubmit={addDict} className="flex flex-wrap items-end gap-3 text-xs">
           <select value={dictType} onChange={(e) => setDictType(e.target.value as any)} className="rounded border border-slate-300 px-3 py-1.5 bg-white">
-            <option value="DEPARTMENT">部门字典 (DEPARTMENT)</option>
+            <option value="DEPT">部门字典 (DEPT)</option>
             <option value="INDUSTRY">行业字典 (INDUSTRY)</option>
           </select>
           <input required value={dictCode} onChange={(e) => setDictCode(e.target.value)} placeholder="编码如 IND_HEALTH" className="rounded border border-slate-300 px-3 py-1.5 font-mono w-44" />
@@ -850,7 +1066,7 @@ function ConfigsDictsTab() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           {[
-            { title: '部门列表', items: depts },
+            { title: '部门列表 (DEPT)', items: depts },
             { title: '行业列表（用于专家回避匹配）', items: industries },
           ].map((grp) => (
             <div key={grp.title} className="border border-slate-200 rounded-lg overflow-hidden">
@@ -1003,6 +1219,7 @@ function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
 function HealthBackupTab() {
   const [health, setHealth] = useState<any | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
 
   const loadHealth = async () => {
     const data = await apiFetch<any>('/admin/health');
@@ -1014,19 +1231,20 @@ function HealthBackupTab() {
   }, []);
 
   const triggerBackup = async () => {
-    setBackupMsg('正在调度数据库冷备份作业...');
-    const res = await apiFetch<{ jobId: number }>('/admin/backups/trigger', { method: 'POST' });
-    const timer = window.setInterval(async () => {
-      const job = await apiFetch<any>(`/jobs/${res.jobId}`);
-      if (job.status === 'SUCCEEDED') {
-        window.clearInterval(timer);
-        setBackupMsg(`备份完成：${job.result?.backupFile ?? job.result?.backupPath ?? '已写入备份目录'}`);
-        await loadHealth();
-      } else if (job.status === 'FAILED') {
-        window.clearInterval(timer);
-        setBackupMsg(`备份失败：${job.errorMessage ?? '未知错误'}`);
-      }
-    }, 1000);
+    setBackingUp(true);
+    setBackupMsg('正在执行数据库冷备份...');
+    try {
+      const res = await apiFetch<{ backupFile: string; createdAt: string }>('/admin/backups/trigger', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setBackupMsg(`备份完成：${res.backupFile}（${formatDateTime(res.createdAt)}）`);
+      await loadHealth();
+    } catch (err) {
+      setBackupMsg(`备份失败：${err instanceof Error ? err.message : '未知错误'}`);
+    } finally {
+      setBackingUp(false);
+    }
   };
 
   if (!health) {
@@ -1049,9 +1267,9 @@ function HealthBackupTab() {
           <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">{health.diskFreePct}%</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs text-slate-500">异步作业队列（待跑 / 失败）</div>
+          <div className="text-xs text-slate-500">已配置模型端点</div>
           <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
-            {health.pendingJobs} / {health.failedJobs}
+            {(health.modelEndpoints ?? []).filter((m: any) => m.isActive).length} / {(health.modelEndpoints ?? []).length}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -1070,11 +1288,12 @@ function HealthBackupTab() {
         </div>
         <button
           type="button"
+          disabled={backingUp}
           onClick={triggerBackup}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap disabled:opacity-50"
         >
           <DatabaseBackup className="w-3.5 h-3.5" />
-          立即触发数据库备份
+          {backingUp ? '正在备份...' : '立即触发数据库备份'}
         </button>
       </section>
     </div>

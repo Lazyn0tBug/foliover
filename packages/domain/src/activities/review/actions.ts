@@ -131,7 +131,9 @@ export function prepareNewExecution(params: {
     throw new DomainError('INVALID_STATE_TRANSITION', '已归档项目不能发起新评审');
   }
 
-  assertActivityDependencySatisfied(activity, dependencyActivity);
+  if (startImmediately) {
+    assertActivityDependencySatisfied(activity, dependencyActivity);
+  }
 
   const inFlight = existingExecutions.find(
     (e) => !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),

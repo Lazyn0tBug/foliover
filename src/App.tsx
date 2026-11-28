@@ -15,6 +15,7 @@ import { AdminConsoleView, ExpertsPoolView } from './features/admin/AdminViews.t
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
 import { TodosDashboard } from './features/dashboard/TodosDashboard.tsx';
 import { StageFlowView } from './features/process/StageFlowView.tsx';
+import { ActivityBranchView } from './features/projects/ActivityBranchView.tsx';
 import { ProjectDetailView } from './features/projects/ProjectDetailView.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
 import { RoundManageResultView } from './features/reviews/RoundManageResultView.tsx';
@@ -74,15 +75,15 @@ export default function App() {
     const role = currentUser.platformRole;
     const items = [
       { path: '/', label: '工作台与待办', icon: LayoutDashboard },
-      { path: '/projects', label: '项目治理与评审', icon: FolderKanban },
+      { path: '/projects', label: '项目与阶段治理', icon: FolderKanban },
     ];
-    if (role === 'BIZ_ADMIN' || role === 'USER') {
-      items.push({ path: '/rubrics', label: '评审模板库', icon: BookOpenCheck });
+    if (role === 'BIZ_ADMIN' || currentUser.isExpert) {
+      items.push({ path: '/rubrics', label: '评分体系工坊', icon: BookOpenCheck });
     }
     if (role === 'BIZ_ADMIN') {
-      items.push({ path: '/stages', label: '流程与挂接配置', icon: GitBranch });
+      items.push({ path: '/stages', label: '阶段目录配置', icon: GitBranch });
       items.push({ path: '/experts', label: '专家库维护', icon: Users });
-      items.push({ path: '/admin', label: '业务审计日志', icon: Shield });
+      items.push({ path: '/admin', label: '业务审计与权限', icon: Shield });
     }
     if (role === 'SYS_ADMIN') {
       items.push({ path: '/admin', label: '系统管理与运维', icon: Shield });
@@ -92,14 +93,15 @@ export default function App() {
 
   const breadcrumbTitle = useMemo(() => {
     if (route === '/') return '工作台与待办';
-    if (route === '/projects') return '项目治理与评审';
-    if (route.startsWith('/projects/')) return '项目详情与阶段推进';
-    if (route === '/rubrics') return '评审模板库';
-    if (route === '/stages') return '流程与挂接配置';
+    if (route === '/projects') return '项目与阶段活动治理';
+    if (route.startsWith('/projects/')) return '项目阶段分组看板';
+    if (route.startsWith('/activities/')) return '活动筹备与分支时间线';
+    if (route === '/rubrics') return '评分体系与 AI 编译工坊';
+    if (route === '/stages') return '全局有序阶段目录';
     if (route === '/experts') return '专家库维护';
     if (route === '/admin') return currentUser?.platformRole === 'SYS_ADMIN' ? '系统管理与运维' : '全链路审计日志';
     if (route.endsWith('/score')) return '专家独立打分台';
-    if (route.endsWith('/manage')) return '评审进度监管与出分';
+    if (route.endsWith('/manage')) return '评审进度监管与汇总出分';
     if (route.endsWith('/result')) return '评审结果明细与导出';
     return '工作台';
   }, [route, currentUser]);
@@ -147,16 +149,27 @@ export default function App() {
       );
     }
 
-    const roundScoreMatch = route.match(/^\/rounds\/([^/]+)\/score$/);
-    if (roundScoreMatch) {
-      return <RoundScoringView roundId={roundScoreMatch[1]} onBack={() => navigate('/')} />;
+    const activityMatch = route.match(/^\/activities\/([^/]+)$/);
+    if (activityMatch) {
+      return (
+        <ActivityBranchView
+          activityId={activityMatch[1]}
+          currentUser={currentUser}
+          onNavigate={navigate}
+        />
+      );
     }
 
-    const roundManageMatch = route.match(/^\/rounds\/([^/]+)\/manage$/);
-    if (roundManageMatch) {
+    const execScoreMatch = route.match(/^\/executions\/([^/]+)\/score$/);
+    if (execScoreMatch) {
+      return <RoundScoringView execId={execScoreMatch[1]} onBack={() => navigate('/')} onNavigate={navigate} />;
+    }
+
+    const execManageMatch = route.match(/^\/executions\/([^/]+)\/manage$/);
+    if (execManageMatch) {
       return (
         <RoundManageResultView
-          roundId={roundManageMatch[1]}
+          execId={execManageMatch[1]}
           mode="manage"
           currentUser={currentUser}
           onBack={() => navigate('/')}
@@ -165,11 +178,11 @@ export default function App() {
       );
     }
 
-    const roundResultMatch = route.match(/^\/rounds\/([^/]+)\/result$/);
-    if (roundResultMatch) {
+    const execResultMatch = route.match(/^\/executions\/([^/]+)\/result$/);
+    if (execResultMatch) {
       return (
         <RoundManageResultView
-          roundId={roundResultMatch[1]}
+          execId={execResultMatch[1]}
           mode="result"
           currentUser={currentUser}
           onBack={() => navigate('/projects')}
@@ -209,13 +222,19 @@ export default function App() {
       <aside className="w-64 shrink-0 bg-slate-900 text-slate-200 hidden md:flex flex-col border-r border-slate-800">
         <div className="h-14 px-5 flex items-center justify-between border-b border-slate-800">
           <span className="text-base font-bold tracking-tight text-white">foliover</span>
-          <span className="text-[11px] font-mono text-slate-400">V1</span>
+          <span className="text-[11px] font-mono text-slate-400">v5.3</span>
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = item.path === '/' ? route === '/' : route === item.path || route.startsWith(`${item.path}/`);
+            const active =
+              item.path === '/'
+                ? route === '/'
+                : route === item.path ||
+                  route.startsWith(`${item.path}/`) ||
+                  (item.path === '/projects' &&
+                    (route.startsWith('/activities/') || route.startsWith('/executions/')));
             return (
               <button
                 key={item.path}

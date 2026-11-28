@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Download, FileText, Save, Send } from 'lucide-react';
-import {
-  AiSuggestionSlot,
-  DocumentPreviewSlot,
-  RubricFormRenderer,
-} from '../../components/sdui/RubricFormRenderer.tsx';
-import { apiFetch, formatBytes } from '../../lib/api.ts';
-import type { SubmissionScoresDTO } from '../../../packages/rubric-core/src/index.ts';
+import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Save, Send } from 'lucide-react';
+import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { SubmissionResponsesDTO } from '../../../packages/rubric-core/src/index.ts';
+import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
+import { apiFetch } from '../../lib/api.ts';
+import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 
 interface RoundScoringViewProps {
-  roundId: string;
+  execId: string;
   onBack: () => void;
+  onNavigate?: (route: string) => void;
 }
 
-export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
-  const [roundInfo, setRoundInfo] = useState<any | null>(null);
+export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringViewProps) {
+  const [execution, setExecution] = useState<any | null>(null);
+  const [activity, setActivity] = useState<any | null>(null);
+  const [project, setProject] = useState<any | null>(null);
   const [submission, setSubmission] = useState<any | null>(null);
-  const [rubric, setRubric] = useState<any | null>(null);
-  const [scores, setScores] = useState<SubmissionScoresDTO>({ dimensions: [] });
+  const [responses, setResponses] = useState<SubmissionResponsesDTO>({ items: [] });
   const [overallComment, setOverallComment] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -32,43 +32,47 @@ export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
   useEffect(() => {
     setLoading(true);
     setError(null);
-    Promise.all([
-      apiFetch<any>(`/rounds/${roundId}`),
-      apiFetch<any>(`/rounds/${roundId}/submissions/me`),
-    ])
-      .then(([rInfo, mySub]) => {
-        setRoundInfo(rInfo);
-        setSubmission(mySub.submission);
-        setRubric(mySub.rubric);
-        setScores(mySub.submission.scoresJson);
-        setOverallComment(mySub.submission.overallComment ?? '');
+    hydratedRef.current = false;
+    apiFetch<any>(`/executions/${execId}/submissions/me`)
+      .then((res) => {
+        setExecution(res.execution);
+        setActivity(res.activity);
+        setProject(res.project);
+        setSubmission(res.submission);
+        setResponses(res.submission?.responses ?? { items: [] });
+        setOverallComment(res.submission?.overallComment ?? '');
         hydratedRef.current = true;
       })
       .catch((err) => setError(err instanceof Error ? err.message : '加载评分表失败'))
       .finally(() => setLoading(false));
-  }, [roundId]);
+  }, [execId]);
 
-  // 1.5s debounced auto-save draft while DRAFT and SCORING
   useEffect(() => {
-    if (!hydratedRef.current || !submission || submission.status !== 'DRAFT' || roundInfo?.status !== 'SCORING') {
+    if (
+      !hydratedRef.current ||
+      !submission ||
+      submission.status !== 'DRAFT' ||
+      execution?.isRevoked ||
+      execution?.lifecycleStatus !== 'SCORING'
+    ) {
       return;
     }
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     debounceRef.current = window.setTimeout(() => {
-      void saveDraft(scores, overallComment, true);
+      void saveDraft(responses, overallComment, true);
     }, 1500);
 
     return () => {
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
     };
-  }, [scores, overallComment]);
+  }, [responses, overallComment]);
 
-  const saveDraft = async (nextScores: SubmissionScoresDTO, nextComment: string, silent = false) => {
+  const saveDraft = async (nextResponses: SubmissionResponsesDTO, nextComment: string, silent = false) => {
     setSavingDraft(true);
     try {
-      const updated = await apiFetch<any>(`/rounds/${roundId}/submissions/me/draft`, {
+      const updated = await apiFetch<any>(`/executions/${execId}/submissions/me/draft`, {
         method: 'PUT',
-        body: JSON.stringify({ scores: nextScores, overallComment: nextComment }),
+        body: JSON.stringify({ responses: nextResponses, overallComment: nextComment }),
       });
       setSubmission(updated);
       setLastSavedAt(new Date().toLocaleTimeString('zh-CN'));
@@ -85,24 +89,24 @@ export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
     setSuccessMsg(null);
     setSubmitting(true);
     try {
-      const submitted = await apiFetch<any>(`/rounds/${roundId}/submissions/me/submit`, {
+      const submitted = await apiFetch<any>(`/executions/${execId}/submissions/me/submit`, {
         method: 'POST',
-        body: JSON.stringify({ scores, overallComment }),
+        body: JSON.stringify({ responses, overallComment }),
       });
       setSubmission(submitted);
-      setSuccessMsg('评分已正式提交！业务管理员出分后结果将对项目组公开。');
+      setSuccessMsg('评审表已正式提交！业务管理员汇总出分后结果将公开。');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '提交评分失败');
+      setError(err instanceof Error ? err.message : '提交评审失败');
     } finally {
       setSubmitting(false);
     }
   };
 
   if (loading) {
-    return <div className="p-8 text-xs text-slate-400">正在加载评审材料与评分表...</div>;
+    return <div className="p-8 text-xs text-slate-400">正在加载活动材料与异构评分表单...</div>;
   }
 
-  if (!roundInfo || !rubric) {
+  if (!execution || !execution.rubricSnapshot) {
     return (
       <div className="space-y-4">
         <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-slate-600">
@@ -113,21 +117,48 @@ export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
     );
   }
 
-  const isReadOnly = roundInfo.status !== 'SCORING' || submission?.status === 'SUBMITTED';
+  const isReadOnly =
+    execution.isRevoked || execution.lifecycleStatus !== 'SCORING' || submission?.status === 'SUBMITTED';
+  const materials: MaterialRef[] = Array.isArray(execution.materialsSnapshot) ? execution.materialsSnapshot : [];
+  const lifeMeta = EXECUTION_LIFECYCLE_META[execution.lifecycleStatus] ?? {
+    label: execution.lifecycleStatus,
+    tone: 'text-slate-600',
+  };
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900">
-            <ArrowLeft className="w-3.5 h-3.5" /> 返回工作台
-          </button>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900">
+              <ArrowLeft className="w-3.5 h-3.5" /> 返回工作台
+            </button>
+            {activity && onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate(`/activities/${activity.id}`)}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                查看活动时间线
+              </button>
+            )}
+          </div>
           <h1 className="text-xl font-semibold text-slate-900">
-            {roundInfo.projectName} · {roundInfo.taskTitle}（第 {roundInfo.roundNo} 次评审）
+            {project?.name} · {activity?.title}（D{execution.depth}#{execution.sequenceNo}）
           </h1>
-          <div className="text-xs text-slate-500 tabular-nums">
-            节点 {roundInfo.stageName} · 模板 {rubric.name} ({rubric.version}) · 本次满分阈值 {roundInfo.scoreCap} 分 · 合格线 {roundInfo.passScore} 分
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
+            <span>阶段 {activity?.stageName}</span>
+            <span aria-hidden="true">·</span>
+            <span className={lifeMeta.tone}>{execution.isRevoked ? '已撤回作废' : lifeMeta.label}</span>
+            <span aria-hidden="true">·</span>
+            <span>本轮封顶 {execution.scoreCap ?? '不封顶'}</span>
+            {execution.rubricSnapshot.verdictRule.passScore !== undefined && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>合格线 {execution.rubricSnapshot.verdictRule.passScore}</span>
+              </>
+            )}
           </div>
         </div>
 
@@ -135,11 +166,11 @@ export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
           {!isReadOnly && (
             <>
               <span className="text-[11px] text-slate-400 tabular-nums">
-                {savingDraft ? '正在自动保存...' : lastSavedAt ? `草稿已于 ${lastSavedAt} 保存` : '支持自动保存'}
+                {savingDraft ? '正在自动保存...' : lastSavedAt ? `草稿已于 ${lastSavedAt} 保存` : '支持 1.5s 自动保存'}
               </span>
               <button
                 type="button"
-                onClick={() => saveDraft(scores, overallComment, false)}
+                onClick={() => saveDraft(responses, overallComment, false)}
                 disabled={savingDraft}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
@@ -151,13 +182,16 @@ export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
                 disabled={submitting}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
               >
-                <Send className="w-3.5 h-3.5" /> {submitting ? '正在提交...' : '提交评分'}
+                <Send className="w-3.5 h-3.5" /> {submitting ? '正在提交...' : '正式提交评审'}
               </button>
             </>
           )}
           {submission?.status === 'SUBMITTED' && (
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700">
-              <CheckCircle2 className="w-4 h-4" /> 已提交（总分 {submission.totalScore}）
+              <CheckCircle2 className="w-4 h-4" /> 已提交
+              {submission.computedTotalScore !== null && submission.computedTotalScore !== undefined
+                ? `（分值小计 ${submission.computedTotalScore}）`
+                : ''}
             </div>
           )}
         </div>
@@ -165,47 +199,64 @@ export function RoundScoringView({ roundId, onBack }: RoundScoringViewProps) {
 
       {submission?.lastReturnReason && submission?.status === 'DRAFT' && (
         <div className="p-4 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900">
-          <span className="font-semibold">本评分曾被业务管理员退回修改：</span>
+          <span className="font-semibold">本填报曾被业务管理员退回修改：</span>
           {submission.lastReturnReason}
         </div>
       )}
 
       {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
-      {successMsg && <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">{successMsg}</div>}
+      {successMsg && (
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">{successMsg}</div>
+      )}
 
-      {/* Round Artifacts & V2 Slots */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
-          <div className="text-xs font-semibold text-slate-900">本次锁定评审材料（{roundInfo.artifacts.length} 份）</div>
-          <div className="space-y-2">
-            {roundInfo.artifacts.map((a: any) => (
-              <div key={a.artifactId} className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-slate-100 last:border-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="truncate text-slate-800">{a.fileName}</span>
+      {/* Frozen Materials Snapshot */}
+      <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold text-slate-900">本次固化评审材料（{materials.length} 份）</h2>
+          <span className="text-[11px] text-slate-500">支持线下会议交付材料与线上外链文档混合评审</span>
+        </div>
+        {materials.length === 0 ? (
+          <div className="text-xs text-slate-500">本活动未绑定额外材料条目，请依据会议汇报与评分细则独立裁决。</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {materials.map((m) => (
+              <div key={m.id} className="p-3 rounded border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3 text-xs">
+                <div className="flex items-start gap-2 min-w-0">
+                  <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-medium text-slate-900 truncate">
+                      {m.title}
+                      {m.versionTag && <span className="ml-2 font-mono text-slate-400">{m.versionTag}</span>}
+                    </div>
+                    {m.description && <div className="text-[11px] text-slate-500">{m.description}</div>}
+                  </div>
                 </div>
-                <a
-                  href={`/api/v1/artifacts/${a.artifactId}/download`}
-                  className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" /> {formatBytes(a.fileSizeBytes)}
-                </a>
+                {m.isOnline && m.onlineUrl ? (
+                  <a
+                    href={m.onlineUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" /> 打开线上材料
+                  </a>
+                ) : (
+                  <span className="text-[11px] text-slate-500 shrink-0">线下材料</span>
+                )}
               </div>
             ))}
           </div>
-        </div>
-        <DocumentPreviewSlot />
-        <AiSuggestionSlot />
-      </div>
+        )}
+      </section>
 
-      {/* SDUI Scoring Form */}
+      {/* Heterogeneous Scoring Form */}
       <RubricFormRenderer
-        rubric={rubric.schemaJson}
-        sopMarkdown={rubric.sopMarkdown}
-        scores={scores}
+        rubric={execution.rubricSnapshot}
+        sopMarkdown={execution.sopSnapshot ?? ''}
+        responses={responses}
         overallComment={overallComment}
         readOnly={isReadOnly}
-        onChangeScores={setScores}
+        onChangeResponses={setResponses}
         onChangeOverallComment={setOverallComment}
       />
     </div>

@@ -114,7 +114,7 @@ export async function apiSsePost(
       }
       if (!dataStr) continue;
       const parsed = JSON.parse(dataStr);
-      if (eventName === 'stage') handlers.onStage?.(parsed);
+      if (eventName === 'stage' || eventName === 'progress') handlers.onStage?.(parsed);
       else if (eventName === 'done') handlers.onDone?.(parsed);
       else if (eventName === 'error') handlers.onError?.(parsed.message ?? '执行失败');
     }

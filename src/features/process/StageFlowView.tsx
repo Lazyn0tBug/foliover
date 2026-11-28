@@ -8,13 +8,11 @@ interface StageItem {
   sortOrder: number;
   isActive: boolean;
   isUsed: boolean;
-  reviews: Array<{ packageCode: string; displayName: string }>;
 }
 
 export function StageFlowView({ currentUser }: { currentUser: any }) {
   const [revision, setRevision] = useState(1);
   const [stages, setStages] = useState<StageItem[]>([]);
-  const [publishedSkills, setPublishedSkills] = useState<Array<{ packageCode: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [newCode, setNewCode] = useState('');
@@ -26,23 +24,11 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [flowData, skillData] = await Promise.all([
-        apiFetch<{ revision: number; stages: StageItem[] }>('/stage-definitions?includeInactive=true'),
-        apiFetch<{ items: any[] }>('/skills?status=PUBLISHED&packageType=SCORING_RUBRIC&pageSize=100'),
-      ]);
+      const flowData = await apiFetch<{ revision: number; stages: StageItem[] }>('/stages?includeInactive=true');
       setRevision(flowData.revision);
       setStages(flowData.stages);
-
-      // Deduplicate published packageCodes
-      const map = new Map<string, string>();
-      for (const s of skillData.items) {
-        if (!map.has(s.packageCode)) {
-          map.set(s.packageCode, s.name);
-        }
-      }
-      setPublishedSkills(Array.from(map.entries()).map(([packageCode, name]) => ({ packageCode, name })));
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '加载流程配置失败' });
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : '加载阶段目录失败' });
     } finally {
       setLoading(false);
     }
@@ -58,21 +44,6 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
     const next = [...stages];
     [next[idx], next[target]] = [next[target], next[idx]];
     setStages(next.map((s, i) => ({ ...s, sortOrder: i + 1 })));
-  };
-
-  const toggleReviewBinding = (stageIdx: number, pkgCode: string, pkgName: string) => {
-    setStages((prev) =>
-      prev.map((s, i) => {
-        if (i !== stageIdx) return s;
-        const exists = s.reviews.some((r) => r.packageCode === pkgCode);
-        return {
-          ...s,
-          reviews: exists
-            ? s.reviews.filter((r) => r.packageCode !== pkgCode)
-            : [...s.reviews, { packageCode: pkgCode, displayName: pkgName }],
-        };
-      }),
-    );
   };
 
   const addStage = (e: React.FormEvent) => {
@@ -92,36 +63,33 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
         sortOrder: prev.length + 1,
         isActive: true,
         isUsed: false,
-        reviews: [],
       },
     ]);
     setNewCode('');
     setNewName('');
   };
 
-  const saveFlow = async () => {
+  const saveStages = async () => {
     setSaving(true);
     setBanner(null);
     try {
       const payload = {
-        revision,
         stages: stages.map((s, idx) => ({
           stageCode: s.stageCode,
           name: s.name.trim(),
           sortOrder: idx + 1,
           isActive: s.isActive,
-          reviewPackageCodes: s.reviews.map((r) => r.packageCode),
         })),
       };
-      const res = await apiFetch<{ revision: number }>('/stage-definitions', {
+      const res = await apiFetch<{ revision: number }>('/stages', {
         method: 'PUT',
         body: JSON.stringify(payload),
       });
       setRevision(res.revision);
-      setBanner({ type: 'ok', text: `流程配置已保存（修订号 r${res.revision}），将从下一个新建项目开始生效。` });
+      setBanner({ type: 'ok', text: `有序阶段目录已保存（修订号 r${res.revision}）。` });
       await loadData();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存流程失败' });
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存阶段目录失败' });
     } finally {
       setSaving(false);
     }
@@ -131,30 +99,29 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">项目流程与评审挂接配置</h1>
+          <h1 className="text-xl font-semibold text-slate-900">有序阶段目录配置</h1>
           <p className="text-xs text-slate-500 mt-1">
-            定义全局阶段顺序并解耦挂接已发布的评审模板；无挂接评审的阶段将由 PMO 直接点击确认推进。
+            定义研发项目生命周期的有序阶段坐标轴（立项、设计、研发、初验、终验等），用于对项目下各评审活动进行清晰分组。
           </p>
         </div>
         {isBizAdmin && (
           <button
             type="button"
             disabled={saving || loading}
-            onClick={saveFlow}
+            onClick={saveStages}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap"
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? '保存中...' : `保存流程配置 (r${revision})`}
+            {saving ? '保存中...' : `保存阶段目录 (r${revision})`}
           </button>
         )}
       </div>
 
-      {/* Snapshot Isolation Notice */}
-      <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-800">
+      <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
         <div>
-          此处的阶段顺序与模板挂接变更<strong className="font-semibold">仅对新创建的项目生效</strong>
-          。已创建的在途项目保留其立项时刻固化的节点与评审任务快照，不会被回溯改写。
+          阶段目录仅作为<strong className="font-semibold">项目活动的有序分组容器</strong>
+          ，不构成硬性跨阶段锁死；评审活动具体采用哪套评分体系及是否设置前置依赖活动（<code className="font-mono">dependsOnActivityId</code>），均在各项目活动卡片中按需编排。
         </div>
       </div>
 
@@ -170,132 +137,98 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
         </div>
       )}
 
-      {/* Stage List */}
-      <section className="space-y-3">
+      <section className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden">
         {loading ? (
-          <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-xs text-slate-400">
-            正在加载流程定义...
-          </div>
+          <div className="p-8 text-center text-xs text-slate-400">正在加载有序阶段目录...</div>
         ) : (
           stages.map((st, idx) => (
             <div
               key={st.stageCode}
-              className={`bg-white border rounded-lg p-4 space-y-3 ${
-                st.isActive ? 'border-slate-200' : 'border-slate-200 bg-slate-50/70 opacity-80'
+              className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                st.isActive ? 'bg-white' : 'bg-slate-50/70 opacity-75'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-mono flex items-center justify-center shrink-0">
-                    {idx + 1}
-                  </span>
-                  <span className="font-mono text-xs text-slate-500 shrink-0">{st.stageCode}</span>
-                  <input
-                    type="text"
-                    disabled={!isBizAdmin}
-                    value={st.name}
-                    onChange={(e) =>
-                      setStages((prev) => prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)))
-                    }
-                    className="rounded-md border border-slate-300 px-2.5 py-1 text-sm font-medium text-slate-900 w-56"
-                  />
-                  {st.isUsed && <span className="text-[11px] text-slate-400">历史项目已引用</span>}
-                </div>
-
-                {isBizAdmin && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer mr-2">
-                      <input
-                        type="checkbox"
-                        checked={st.isActive}
-                        onChange={(e) =>
-                          setStages((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, isActive: e.target.checked } : item)),
-                          )
-                        }
-                      />
-                      启用该阶段
-                    </label>
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveStage(idx, -1)}
-                      className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === stages.length - 1}
-                      onClick={() => moveStage(idx, 1)}
-                      className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                    {!st.isUsed && (
-                      <button
-                        type="button"
-                        onClick={() => setStages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50"
-                        title="删除未使用阶段"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-mono tabular-nums flex items-center justify-center shrink-0">
+                  {idx + 1}
+                </span>
+                <span className="font-mono text-xs text-slate-500 w-36 truncate shrink-0">{st.stageCode}</span>
+                <input
+                  type="text"
+                  disabled={!isBizAdmin}
+                  value={st.name}
+                  onChange={(e) =>
+                    setStages((prev) => prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)))
+                  }
+                  className="rounded-md border border-slate-300 px-2.5 py-1 text-sm font-medium text-slate-900 w-56"
+                />
+                {st.isUsed && <span className="text-[11px] text-slate-400">项目或活动已引用</span>}
               </div>
 
-              <div className="pl-9">
-                <div className="text-[11px] font-medium text-slate-500 mb-1.5">
-                  挂接评审模板（可多选；不勾选代表本阶段为无评审节点）：
+              {isBizAdmin && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer mr-2">
+                    <input
+                      type="checkbox"
+                      checked={st.isActive}
+                      onChange={(e) =>
+                        setStages((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, isActive: e.target.checked } : item)),
+                        )
+                      }
+                    />
+                    启用该阶段
+                  </label>
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveStage(idx, -1)}
+                    className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                    title="上移"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === stages.length - 1}
+                    onClick={() => moveStage(idx, 1)}
+                    className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                    title="下移"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  {!st.isUsed && (
+                    <button
+                      type="button"
+                      onClick={() => setStages((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50"
+                      title="移除未使用阶段"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {publishedSkills.map((sk) => {
-                    const checked = st.reviews.some((r) => r.packageCode === sk.packageCode);
-                    return (
-                      <label
-                        key={sk.packageCode}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs cursor-pointer ${
-                          checked
-                            ? 'border-blue-300 bg-blue-50 text-blue-800 font-medium'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          disabled={!isBizAdmin}
-                          checked={checked}
-                          onChange={() => toggleReviewBinding(idx, sk.packageCode, sk.name)}
-                        />
-                        <span>{sk.name}</span>
-                        <span className="font-mono text-[10px] opacity-70">{sk.packageCode}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
             </div>
           ))
         )}
       </section>
 
-      {/* Add New Stage */}
       {isBizAdmin && (
         <form onSubmit={addStage} className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">新阶段编码（大写字母）</label>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">新阶段编码（大写字母与下划线）</label>
             <input
               type="text"
               required
               value={newCode}
               onChange={(e) => setNewCode(e.target.value)}
-              placeholder="如 SECURITY_CHECK"
+              placeholder="如 SECURITY_AUDIT"
               className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-mono w-48"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">新阶段显示名称</label>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">新阶段名称</label>
             <input
               type="text"
               required
@@ -310,7 +243,7 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
             className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-md border border-slate-300 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            添加阶段到草稿（记得点击右上角保存）
+            添加阶段（保存后生效）
           </button>
         </form>
       )}

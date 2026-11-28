@@ -5,37 +5,64 @@ export const PLATFORM_ROLE_LABELS: Record<string, string> = {
 };
 
 export const PROJECT_STATUS_META: Record<string, { label: string; tone: string }> = {
-  IN_PROGRESS: { label: '进行中', tone: 'text-blue-700 bg-blue-50 border-blue-200' },
-  COMPLETED: { label: '已完成', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-  SUSPENDED: { label: '已中止', tone: 'text-red-700 bg-red-50 border-red-200' },
+  ACTIVE: { label: '推进中', tone: 'text-blue-700' },
+  COMPLETED: { label: '已完结', tone: 'text-emerald-700' },
+  ARCHIVED: { label: '已归档', tone: 'text-slate-500' },
 };
 
-export const NODE_STATUS_META: Record<string, { label: string; tone: string }> = {
-  NOT_STARTED: { label: '未开始', tone: 'text-slate-500 bg-slate-100 border-slate-200' },
-  IN_PROGRESS: { label: '进行中', tone: 'text-blue-700 bg-blue-50 border-blue-200' },
-  IN_REVIEW: { label: '评审中', tone: 'text-amber-700 bg-amber-50 border-amber-200' },
-  COMPLETED: { label: '已完成', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
+export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string }> = {
+  PENDING: { label: '待筹备', tone: 'text-slate-500' },
+  IN_PROGRESS: { label: '评审推进中', tone: 'text-blue-700' },
+  PASSED: { label: '评审通过', tone: 'text-emerald-700' },
+  FAILED_RETRYABLE: { label: '未通过·可再评', tone: 'text-amber-700' },
+  FAILED_FINAL: { label: '未通过·已终局', tone: 'text-red-700' },
+  CLOSED: { label: '已关闭', tone: 'text-slate-500' },
 };
 
-export const TASK_STATUS_META: Record<string, { label: string; tone: string }> = {
-  NOT_STARTED: { label: '未开始', tone: 'text-slate-500' },
-  WAITING: { label: '待发起', tone: 'text-blue-700' },
-  IN_REVIEW: { label: '评审中', tone: 'text-amber-700' },
-  FAILED: { label: '不合格', tone: 'text-red-700' },
-  PASSED: { label: '合格', tone: 'text-emerald-700' },
-  TERMINATED: { label: '已终止', tone: 'text-red-800 font-semibold' },
+export const EXECUTION_LIFECYCLE_META: Record<string, { label: string; tone: string }> = {
+  PREPARING: { label: '筹备配置中', tone: 'text-slate-700' },
+  SCORING: { label: '独立打分中', tone: 'text-amber-700' },
+  COMPLETED: { label: '已出分裁决', tone: 'text-emerald-700' },
 };
 
-export const ROUND_STATUS_META: Record<string, { label: string; tone: string }> = {
-  SCORING: { label: '打分中', tone: 'text-amber-700' },
-  COMPLETED: { label: '已出分', tone: 'text-emerald-700' },
-  VOIDED: { label: '已撤回（作废）', tone: 'text-slate-500 line-through' },
+export const EXECUTION_OUTCOME_META: Record<string, { label: string; tone: string }> = {
+  PASSED: { label: '通过', tone: 'text-emerald-700' },
+  FAILED_RETRYABLE: { label: '未通过（可再评）', tone: 'text-amber-700' },
+  FAILED_FINAL: { label: '未通过（终局）', tone: 'text-red-700' },
+  REVOKED: { label: '已撤回作废', tone: 'text-slate-500 line-through' },
 };
 
-export const SKILL_STATUS_META: Record<string, { label: string; tone: string }> = {
+export const RUBRIC_STATUS_META: Record<string, { label: string; tone: string }> = {
   DRAFT: { label: '草稿', tone: 'text-amber-700' },
   PUBLISHED: { label: '已发布', tone: 'text-emerald-700' },
-  ARCHIVED: { label: '已停用', tone: 'text-slate-500' },
+  ARCHIVED: { label: '已归档', tone: 'text-slate-500' },
+};
+
+export const RUBRIC_SOURCE_LABELS: Record<string, string> = {
+  EXCEL_AI_COMPILED: 'Excel AI 编译',
+  MANUAL: '手工编排',
+  CLONE: '版本克隆',
+};
+
+export const ITEM_TYPE_LABELS: Record<string, string> = {
+  SCORE: '数值打分 (SCORE)',
+  PASS_FAIL: '通过 / 否决 (PASS_FAIL)',
+  THRESHOLD: '数值阈值 (THRESHOLD)',
+  TEXT: '定性意见 (TEXT)',
+};
+
+export const AGGREGATION_RULE_LABELS: Record<string, string> = {
+  MEAN: '专家算术均值',
+  UNANIMOUS_PASS: '全票通过',
+  MAJORITY_PASS: '多数通过',
+  AVG_THEN_COMPARE: '均值再与阈值比较',
+  COLLECT_COMMENTS: '汇总全部定性意见',
+};
+
+export const EVALUATION_MODE_LABELS: Record<string, string> = {
+  SCORE_ONLY: '纯数值打分制 (SCORE_ONLY)',
+  HYBRID: '门禁红线 + 数值打分 (HYBRID)',
+  GATE_ONLY: '纯红线门禁准出 (GATE_ONLY)',
 };
 
 export const VISIBILITY_LABELS: Record<string, string> = {
@@ -50,29 +77,59 @@ export const SUBMISSION_PROGRESS_LABELS: Record<string, { label: string; tone: s
   SUBMITTED: { label: '已提交', tone: 'text-emerald-700 font-medium' },
 };
 
+export const CAPABILITY_LABELS: Record<string, string> = {
+  USER_MANAGE: '人员账号管理',
+  USER_IMPORT: '批量花名册导入',
+  ROLE_VIEW: '角色权限目录查看',
+  DICT_MANAGE: '部门/行业字典维护',
+  MODEL_MANAGE: '内部大模型端点配置',
+  AGENT_ROUTE_MANAGE: '智能体主备路由切换',
+  SYSTEM_CONFIG: '系统运行参数配置',
+  BACKUP_TRIGGER: '手工冷备份触发',
+  AUDIT_VIEW_MASKED: '全链路审计（分值脱敏）',
+  STAGE_MANAGE: '有序阶段目录维护',
+  RUBRIC_MANAGE: '评分体系工坊编排',
+  RUBRIC_COMPILE_EXCEL: 'Excel AI 同步编译',
+  PROJECT_MANAGE: '研发项目立项与维护',
+  ACTIVITY_MANAGE: '评审活动与材料说明配置',
+  EXPERT_POOL_MANAGE: '专家资格库维护',
+  EXECUTION_ORCHESTRATE: '发起/退回/换人/出分/撤回',
+  AUDIT_VIEW: '全链路审计查看',
+  PROJECT_VIEW_VISIBLE: '可见范围项目查看',
+  ACTIVITY_VIEW_VISIBLE: '阶段评审活动查看',
+  EXPERT_SCORE_WHEN_ASSIGNED: '获派评审独立打分填报',
+  EXECUTION_RESULT_VIEW: '已出分评审结果查看与导出',
+};
+
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
-  STAGE_DEFINITIONS_CHANGED: '修改项目流程',
-  PROJECT_CREATED: '创建项目',
-  PROJECT_MEMBERS_CHANGED: '变更项目成员',
-  NODE_SUBMITTED: '节点提交评审',
-  NODE_COMPLETED: '节点完成推进',
-  PROJECT_SUSPENDED: '项目中止推进',
-  PROJECT_RESUMED: '项目恢复推进',
-  SKILL_PUBLISHED: '发布评审模板',
-  EXPERT_POOL_CHANGED: '维护专家库',
-  ROUND_STARTED: '发起第 N 次评审',
-  SUBMISSION_RETURNED: '退回专家评分',
+  STAGES_UPDATED: '更新有序阶段目录',
+  RUBRIC_CREATED: '创建评分体系草稿',
+  RUBRIC_EXCEL_COMPILED: 'Excel AI 编译生成评分体系',
+  RUBRIC_UPDATED: '保存评分体系草稿',
+  RUBRIC_PUBLISHED: '发布评分体系正式版',
+  RUBRIC_ARCHIVED: '归档停用评分体系',
+  PROJECT_CREATED: '创建研发项目',
+  PROJECT_UPDATED: '更新项目信息 / 所处阶段',
+  PROJECT_MEMBERS_UPDATED: '变更项目成员',
+  ACTIVITY_CREATED: '创建阶段活动',
+  ACTIVITY_UPDATED: '更新活动配置 / 材料说明',
+  EXECUTION_CREATED: '新建筹备中评审执行',
+  EXECUTION_UPDATED: '更新筹备中评审配置',
+  EXECUTION_STARTED: '正式启动评审打分',
+  SUBMISSION_SUBMITTED: '专家提交独立评分',
+  SUBMISSION_RETURNED: '退回专家评分修改',
   EXPERT_REPLACED: '更换评审专家',
-  ROUND_COMPLETED: '评审出分',
-  ROUND_VOIDED: '撤回评审结果',
-  REVIEW_RESUBMITTED: '不合格重新提交',
+  EXECUTION_COMPLETED: '执行确定性汇总出分',
+  EXECUTION_REVOKED: '撤回 / 中止评审执行节点',
+  EXPERT_POOL_CHANGED: '维护专家资格库',
   USER_CREATED: '创建人员账号',
-  USER_UPDATED: '更新人员信息',
-  USER_DISABLED: '禁用账号',
-  USER_PWD_RESET: '重置密码',
+  USER_UPDATED: '更新人员 / 角色信息',
+  USER_DISABLED: '禁用人员账号',
+  USER_PWD_RESET: '重置用户密码',
   CONFIG_CHANGED: '更新系统参数',
   DICT_CHANGED: '维护业务字典',
-  MODEL_CONFIG_CHANGED: '更新模型端点',
+  MODEL_CONFIG_CHANGED: '更新模型端点配置',
   AGENT_ROUTE_CHANGED: '变更模型路由',
+  BACKUP_RUN: '执行数据库冷备份',
   ARTIFACT_GC: '孤儿附件清理',
 };

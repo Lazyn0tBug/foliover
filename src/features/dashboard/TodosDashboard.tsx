@@ -12,10 +12,10 @@ interface TodosDashboardProps {
 export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: TodosDashboardProps) {
   const [loading, setLoading] = useState(true);
   const [todos, setTodos] = useState<{
-    myScoringRounds: any[];
-    waitingTasks: any[];
-    readyToCompleteRounds: any[];
-  }>({ myScoringRounds: [], waitingTasks: [], readyToCompleteRounds: [] });
+    myScoringExecutions: any[];
+    waitingOrPreparing: any[];
+    scoringInFlight: any[];
+  }>({ myScoringExecutions: [], waitingOrPreparing: [], scoringInFlight: [] });
   const [notifications, setNotifications] = useState<any[]>([]);
   const [filterUnread, setFilterUnread] = useState(false);
 
@@ -26,8 +26,12 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
         apiFetch<any>('/todos/summary'),
         apiFetch<{ items: any[] }>(`/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`),
       ]);
-      setTodos(todoData);
-      setNotifications(notifData.items);
+      setTodos({
+        myScoringExecutions: todoData.myScoringExecutions ?? [],
+        waitingOrPreparing: todoData.waitingOrPreparing ?? [],
+        scoringInFlight: todoData.scoringInFlight ?? [],
+      });
+      setNotifications(notifData.items ?? []);
     } finally {
       setLoading(false);
     }
@@ -55,7 +59,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
         <div>
           <h1 className="text-xl font-semibold text-slate-900">工作台与我的待办</h1>
           <p className="text-xs text-slate-500 mt-1">
-            {currentUser.displayName} · {currentUser.deptCode} · 待处理评审与站内通知汇总
+            {currentUser.displayName} · {currentUser.deptCode} · 待处理评审执行节点与站内通知汇总
           </p>
         </div>
         <button
@@ -73,31 +77,35 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">待我打分的评审</h2>
-            <span className="text-xs font-mono tabular-nums text-slate-500">{todos.myScoringRounds.length} 项</span>
+            <span className="text-xs font-mono tabular-nums text-slate-500">
+              {todos.myScoringExecutions.length} 项
+            </span>
           </div>
           {loading ? (
             <div className="p-5 text-xs text-slate-400">正在加载待办...</div>
-          ) : todos.myScoringRounds.length === 0 ? (
+          ) : todos.myScoringExecutions.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">当前没有分配给您的待打分评审任务。</div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {todos.myScoringRounds.map((r) => {
+              {todos.myScoringExecutions.map((r) => {
                 const subMeta = SUBMISSION_PROGRESS_LABELS[r.submissionStatus] ?? {
                   label: r.submissionStatus,
                   tone: 'text-slate-600',
                 };
                 return (
-                  <div key={r.roundId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                  <div key={r.executionId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-slate-900 truncate">
-                        {r.projectName} · {r.taskTitle}
+                        {r.projectName} · {r.activityTitle}
                       </div>
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         <span className="font-mono">{r.projectCode}</span>
                         <span aria-hidden="true">·</span>
                         <span>{r.stageName}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">第 {r.roundNo} 次（封顶 {r.scoreCap}）</span>
+                        <span className="tabular-nums font-mono">
+                          第 {r.depth} 轮（封顶 {r.scoreCap ?? '不限'}）
+                        </span>
                         <span aria-hidden="true">·</span>
                         <span className={subMeta.tone}>{subMeta.label}</span>
                       </div>
@@ -107,7 +115,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                     </div>
                     <button
                       type="button"
-                      onClick={() => onNavigate(`/rounds/${r.roundId}/score`)}
+                      onClick={() => onNavigate(`/executions/${r.executionId}/score`)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap shrink-0"
                     >
                       {r.submissionStatus === 'SUBMITTED' ? '已提交' : '去打分'}
@@ -124,54 +132,57 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
         {currentUser.platformRole === 'BIZ_ADMIN' ? (
           <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">业务管理员待办（待发起 / 待出分）</h2>
+              <h2 className="text-sm font-semibold text-slate-900">业务管理员待办（筹备中 / 打分监控）</h2>
               <span className="text-xs font-mono tabular-nums text-slate-500">
-                {todos.waitingTasks.length + todos.readyToCompleteRounds.length} 项
+                {todos.waitingOrPreparing.length + todos.scoringInFlight.length} 项
               </span>
             </div>
             {loading ? (
               <div className="p-5 text-xs text-slate-400">正在加载...</div>
-            ) : todos.waitingTasks.length === 0 && todos.readyToCompleteRounds.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">暂无待发起或进行中的评审。</div>
+            ) : todos.waitingOrPreparing.length === 0 && todos.scoringInFlight.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">暂无筹备中或进行中的评审节点。</div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {todos.readyToCompleteRounds.map((r) => (
-                  <div key={r.roundId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
-                    <div className="min-w-0 space-y-1">
-                      <div className="text-sm font-medium text-slate-900 truncate">
-                        {r.projectName} · {r.taskTitle}（第 {r.roundNo} 次）
+                {todos.scoringInFlight.map((e) => {
+                  const allSubmitted = e.expertTotal > 0 && e.expertSubmitted >= e.expertTotal;
+                  return (
+                    <div key={e.executionId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-sm font-medium text-slate-900 truncate">
+                          {e.projectName} · {e.activityTitle}（第 {e.depth} 轮）
+                        </div>
+                        <div className="text-xs text-slate-500 tabular-nums">
+                          {e.stageName} · 专家进度 {e.expertSubmitted} / {e.expertTotal}
+                          {allSubmitted && <span className="ml-2 text-emerald-700 font-medium">全部已提交，可出分</span>}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500 tabular-nums">
-                        {r.stageName} · 专家进度 {r.expertSubmitted} / {r.expertTotal}
-                        {r.allSubmitted && <span className="ml-2 text-emerald-700 font-medium">全部已提交，可出分</span>}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`/executions/${e.executionId}/manage`)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5" />
+                        {allSubmitted ? '去出分' : '监控进度'}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(`/rounds/${r.roundId}/manage`)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5" />
-                      {r.allSubmitted ? '去出分' : '看进度'}
-                    </button>
-                  </div>
-                ))}
-                {todos.waitingTasks.map((t) => (
-                  <div key={t.taskId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                  );
+                })}
+                {todos.waitingOrPreparing.map((e) => (
+                  <div key={e.executionId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-slate-900 truncate">
-                        待发起评审：{t.projectName} · {t.taskTitle}
+                        筹备中节点：{e.projectName} · {e.activityTitle}（第 {e.depth} 轮）
                       </div>
                       <div className="text-xs text-slate-500">
-                        <span className="font-mono">{t.projectCode}</span> · 节点 {t.stageName}
+                        阶段 {e.stageName} · 已选专家 {e.expertTotal} 位
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => onNavigate(`/projects/${t.projectId}`)}
+                      onClick={() => onNavigate(`/activities/${e.activityId}`)}
                       className="px-3 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap shrink-0"
                     >
-                      去发起评审
+                      去编排启动
                     </button>
                   </div>
                 ))}
@@ -183,8 +194,8 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
             <div className="text-sm font-semibold text-slate-900">我的角色职责</div>
             <p className="text-xs text-slate-600 leading-relaxed">
               {currentUser.platformRole === 'SYS_ADMIN'
-                ? '您当前为系统管理员：负责人员账号与行业部门维护、内部模型端点配置、业务字典与运行健康监控。为保证评审独立性，系统已对系统管理员屏蔽评审分数。'
-                : '您可在「项目治理与评审」中查看有权限的项目节点进展、上传评审材料及查看已出分评审结果；若被分配为跨行业评审专家，请在左侧「待我打分的评审」中独立完成评分。'}
+                ? '您当前为系统管理员：负责人员账号与角色矩阵、组织字典、AI 模型端点接入与安全运维。为严守盲评边界，系统已对系统管理员屏蔽所有评审分值及专家意见。'
+                : '您可在「项目与阶段治理」中查看有权限的项目活动进展及已出分结果；若被分配为跨行业评审专家，请在左侧「待我打分的评审」中独立完成评价与提交。'}
             </p>
           </section>
         )}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FolderPlus, Search, ArrowRight, X } from 'lucide-react';
+import { ArrowRight, FolderPlus, Search, X } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
-import { NODE_STATUS_META, PROJECT_STATUS_META, VISIBILITY_LABELS } from '../../lib/labels.ts';
+import { PROJECT_STATUS_META, VISIBILITY_LABELS } from '../../lib/labels.ts';
 
 interface ProjectsViewProps {
   currentUser: any;
@@ -17,6 +17,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [stages, setStages] = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
 
   const loadList = async () => {
@@ -26,8 +27,9 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
       if (keyword.trim()) qs.set('keyword', keyword.trim());
       if (statusFilter) qs.set('status', statusFilter);
       if (industryFilter) qs.set('industryCode', industryFilter);
-      const data = await apiFetch<{ items: any[] }>(`/projects?${qs.toString()}&pageSize=50`);
-      setProjects(data.items);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      const data = await apiFetch<any[]>(`/projects${suffix}`);
+      setProjects(Array.isArray(data) ? data : []);
     } finally {
       setLoading(false);
     }
@@ -41,15 +43,17 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
     void Promise.all([
       apiFetch<any[]>('/dicts/DEPT'),
       apiFetch<any[]>('/dicts/INDUSTRY'),
+      apiFetch<{ stages: any[] }>('/stages?includeInactive=false').then((d) => d.stages ?? []),
       currentUser.platformRole === 'BIZ_ADMIN'
         ? apiFetch<{ items: any[] }>('/admin/users?pageSize=100').then((d) => d.items)
         : Promise.resolve([]),
-    ]).then(([d, i, u]) => {
+    ]).then(([d, i, s, u]) => {
       setDepts(d);
       setIndustries(i);
+      setStages(s);
       setUsers(u);
     });
-  }, []);
+  }, [currentUser.platformRole]);
 
   const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
   const indMap = Object.fromEntries(industries.map((i) => [i.code, i.label]));
@@ -58,8 +62,10 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">项目治理与评审目录</h1>
-          <p className="text-xs text-slate-500 mt-1">新建项目按当前项目流程快照生成节点与评审任务，后续修改流程不影响已有项目</p>
+          <h1 className="text-xl font-semibold text-slate-900">项目与阶段活动治理</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            极简骨架视图：Project — 有序 Stage — 动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录
+          </p>
         </div>
         {currentUser.platformRole === 'BIZ_ADMIN' && (
           <button
@@ -68,7 +74,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
           >
             <FolderPlus className="w-4 h-4" />
-            新建研发项目
+            新建项目
           </button>
         )}
       </div>
@@ -101,9 +107,9 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
         <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
           {[
             { v: '', label: '全部状态' },
-            { v: 'IN_PROGRESS', label: '进行中' },
-            { v: 'SUSPENDED', label: '已中止' },
-            { v: 'COMPLETED', label: '已完成' },
+            { v: 'ACTIVE', label: '推进中' },
+            { v: 'COMPLETED', label: '已结项' },
+            { v: 'ARCHIVED', label: '已归档' },
           ].map((tab) => (
             <button
               key={tab.v}
@@ -136,8 +142,8 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
                 <th className="py-3 px-4">项目名称</th>
                 <th className="py-3 px-4">部门 / 所属行业</th>
                 <th className="py-3 px-4">负责人</th>
-                <th className="py-3 px-4">当前节点</th>
-                <th className="py-3 px-4">项目状态</th>
+                <th className="py-3 px-4">当前阶段 / 活动进展</th>
+                <th className="py-3 px-4">状态</th>
                 <th className="py-3 px-4">可见范围</th>
                 <th className="py-3 px-4 text-right">操作</th>
               </tr>
@@ -152,13 +158,12 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
               ) : projects.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
-                    暂无符合条件的研发项目
+                    暂无符合条件的项目
                   </td>
                 </tr>
               ) : (
                 projects.map((p) => {
                   const st = PROJECT_STATUS_META[p.status] ?? { label: p.status, tone: 'text-slate-600' };
-                  const nst = NODE_STATUS_META[p.currentNodeStatus] ?? { label: p.currentNodeStatus ?? '—', tone: 'text-slate-500' };
                   return (
                     <tr
                       key={p.id}
@@ -175,16 +180,19 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-                        {deptMap[p.deptCode] ?? p.deptCode} · <span className="text-slate-900 font-medium">{indMap[p.industryCode] ?? p.industryCode}</span>
+                        {deptMap[p.deptCode] ?? p.deptCode} ·{' '}
+                        <span className="text-slate-900 font-medium">{indMap[p.industryCode] ?? p.industryCode}</span>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">{p.ownerName ?? '—'}</td>
-                      <td className="py-3 px-4 text-xs whitespace-nowrap">
-                        <span className="font-medium text-slate-800">{p.currentStageName ?? '—'}</span>
-                        <span className="mx-1 text-slate-300">·</span>
-                        <span className={nst.tone.split(' ')[0]}>{nst.label}</span>
+                      <td className="py-3 px-4 text-xs whitespace-nowrap tabular-nums">
+                        <span className="font-medium text-slate-800">{p.currentStageName ?? p.currentStageCode ?? '未设定'}</span>
+                        <span className="mx-1.5 text-slate-300">·</span>
+                        <span className="text-slate-600 font-mono">
+                          通过 {p.passedCount ?? 0} / {p.activityCount ?? 0} 项
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
-                        <span className={`font-medium ${st.tone.split(' ')[0]}`}>{st.label}</span>
+                        <span className={`font-medium ${st.tone}`}>{st.label}</span>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
                         {VISIBILITY_LABELS[p.visibilityScope] ?? p.visibilityScope}
@@ -209,6 +217,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
           depts={depts}
           industries={industries}
           users={users}
+          stages={stages}
           onClose={() => setShowCreate(false)}
           onCreated={(pid) => {
             setShowCreate(false);
@@ -224,21 +233,26 @@ function CreateProjectModal({
   depts,
   industries,
   users,
+  stages,
   onClose,
   onCreated,
 }: {
   depts: any[];
   industries: any[];
   users: any[];
+  stages: any[];
   onClose: () => void;
   onCreated: (projectId: string) => void;
 }) {
-  const [projectCode, setProjectCode] = useState(`PRJ-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 900 + 100))}`);
+  const [projectCode, setProjectCode] = useState(
+    `PRJ-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 900 + 100))}`,
+  );
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [deptCode, setDeptCode] = useState(depts[0]?.code ?? 'DEPT_RD');
   const [industryCode, setIndustryCode] = useState(industries[0]?.code ?? 'IND_MFG');
   const [ownerId, setOwnerId] = useState(users.find((u) => u.username === 'chen_dev')?.id ?? users[0]?.id ?? '');
+  const [currentStageCode, setCurrentStageCode] = useState(stages[0]?.stageCode ?? 'INITIATION');
   const [visibilityScope, setVisibilityScope] = useState('PUBLIC_INTERNAL');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -249,7 +263,7 @@ function CreateProjectModal({
     setError(null);
     setSubmitting(true);
     try {
-      const res = await apiFetch<{ projectId: string }>('/projects', {
+      const res = await apiFetch<{ id: string }>('/projects', {
         method: 'POST',
         body: JSON.stringify({
           projectCode,
@@ -258,11 +272,12 @@ function CreateProjectModal({
           deptCode,
           industryCode,
           ownerId,
+          currentStageCode,
           visibilityScope,
           memberIds,
         }),
       });
-      onCreated(res.projectId);
+      onCreated(res.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : '创建项目失败');
     } finally {
@@ -274,7 +289,7 @@ function CreateProjectModal({
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg p-6 space-y-5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900">新建研发项目</h2>
+          <h2 className="text-base font-semibold text-slate-900">新建项目（极简骨架）</h2>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
           </button>
@@ -295,15 +310,17 @@ function CreateProjectModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">可见范围</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">当前所处阶段</label>
               <select
-                value={visibilityScope}
-                onChange={(e) => setVisibilityScope(e.target.value)}
+                value={currentStageCode}
+                onChange={(e) => setCurrentStageCode(e.target.value)}
                 className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
               >
-                <option value="PUBLIC_INTERNAL">全员可见</option>
-                <option value="DEPT_ONLY">仅本部门可见</option>
-                <option value="RESTRICTED">仅项目成员可见</option>
+                {stages.map((st) => (
+                  <option key={st.stageCode} value={st.stageCode}>
+                    {st.sortOrder}. {st.name}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -351,19 +368,33 @@ function CreateProjectModal({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">项目负责人</label>
-            <select
-              value={ownerId}
-              onChange={(e) => setOwnerId(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
-            >
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.displayName} ({u.username})
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">项目负责人</label>
+              <select
+                value={ownerId}
+                onChange={(e) => setOwnerId(e.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
+              >
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.displayName} ({u.username})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">可见范围</label>
+              <select
+                value={visibilityScope}
+                onChange={(e) => setVisibilityScope(e.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
+              >
+                <option value="PUBLIC_INTERNAL">全员可见</option>
+                <option value="DEPT_ONLY">仅本部门可见</option>
+                <option value="RESTRICTED">仅项目成员可见</option>
+              </select>
+            </div>
           </div>
 
           <div>
@@ -383,7 +414,7 @@ function CreateProjectModal({
                       }
                     />
                     <span>{u.displayName}</span>
-                    <span className="text-slate-400">({u.deptCode})</span>
+                    <span className="text-slate-400 font-mono">({u.deptCode})</span>
                   </label>
                 ))}
             </div>
@@ -400,7 +431,11 @@ function CreateProjectModal({
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700"
+            >
               取消
             </button>
             <button
@@ -408,7 +443,7 @@ function CreateProjectModal({
               disabled={submitting}
               className="px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
             >
-              {submitting ? '正在生成流程快照...' : '确认创建'}
+              {submitting ? '正在创建...' : '确认创建项目'}
             </button>
           </div>
         </form>
