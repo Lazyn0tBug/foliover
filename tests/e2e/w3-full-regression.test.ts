@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
-import type { RepositoryContext } from '../../packages/domain/src/ports/repositories.ts';
+import type { V5RepositoryContext } from '../../packages/domain/src/ports/v5-repositories.ts';
 import { createRepositoryContext } from '../../packages/infrastructure/src/repositories/factory.ts';
-import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../packages/rubric-core/src/types.ts';
+import type {
+  HybridRubricSchemaDTO,
+  SubmissionItemResponseDTO,
+  SubmissionResponsesDTO,
+} from '../../packages/rubric-core/src/hybrid-types.ts';
 import { createApiApp } from '../../apps/api/src/app.ts';
 import { runWorkerTick } from '../../apps/worker/src/worker.ts';
 
@@ -111,89 +115,155 @@ class CookieHttpClient {
 }
 
 /**
- * Deterministically builds a valid SubmissionScoresDTO summing cleanly to targetTotal
- * in steps of `rubric.scoreStep` (0.5), respecting item maxScore caps and low-score comments.
+ * Deterministically builds valid heterogeneous SubmissionResponsesDTO for any HybridRubricSchemaDTO:
+ * - SCORE items sum cleanly to `targetTotal` in steps of `rubric.scoreStep`
+ * - PASS_FAIL items respect `passFailOverride` or `defaultPass`
+ * - THRESHOLD items respect `thresholdOverride` or passing threshold value
+ * - TEXT items fill non-empty qualitative opinions
  */
-function buildSubmissionScoresForTotal(
-  rubric: ScoringRubricSchemaDTO,
-  targetTotal: number,
-): SubmissionScoresDTO {
+function buildHybridResponsesForRubric(
+  rubric: HybridRubricSchemaDTO,
+  opts: {
+    targetTotal?: number;
+    defaultPass?: boolean;
+    passFailOverrides?: Record<string, boolean>;
+    thresholdOverrides?: Record<string, number>;
+  } = {},
+): SubmissionResponsesDTO {
   const step = rubric.scoreStep || 0.5;
-  const targetUnits = Math.round(targetTotal / step);
-  const flatItems: Array<{ dimensionId: string; itemId: string; maxScore: number; thresholdRatio: number; units: number; maxUnits: number }> = [];
+  const scoreItems: Array<{ itemId: string; title: string; maxScore: number; ratio: number; units: number; maxUnits: number }> = [];
+  let totalMaxScore = 0;
 
   for (const dim of rubric.dimensions) {
     for (const it of dim.items) {
-      flatItems.push({
-        dimensionId: dim.dimensionId,
-        itemId: it.itemId,
-        maxScore: it.maxScore,
-        thresholdRatio: it.requireCommentBelowRatio ?? 0.8,
-        units: 0,
-        maxUnits: Math.round(it.maxScore / step),
-      });
+      if (it.itemType === 'SCORE') {
+        const ms = it.maxScore ?? 10;
+        totalMaxScore += ms;
+        scoreItems.push({
+          itemId: it.itemId,
+          title: it.title,
+          maxScore: ms,
+          ratio: it.requireCommentBelowRatio ?? 0.8,
+          units: 0,
+          maxUnits: Math.round(ms / step),
+        });
+      }
     }
   }
 
-  // Proportional baseline then distribute remainder units
+  const targetScore = Math.min(totalMaxScore, Math.max(0, opts.targetTotal ?? totalMaxScore * 0.9));
+  const targetUnits = Math.round(targetScore / step);
+  const totalMaxUnits = Math.max(1, Math.round(totalMaxScore / step));
+
   let assigned = 0;
-  for (const item of flatItems) {
-    const share = Math.min(item.maxUnits, Math.floor((targetUnits * item.maxUnits) / Math.round(100 / step)));
-    item.units = share;
+  for (const si of scoreItems) {
+    const share = Math.min(si.maxUnits, Math.floor((targetUnits * si.maxUnits) / totalMaxUnits));
+    si.units = share;
     assigned += share;
   }
   let idx = 0;
-  while (assigned < targetUnits && idx < flatItems.length * 200) {
-    const item = flatItems[idx % flatItems.length];
-    if (item.units < item.maxUnits) {
-      item.units += 1;
+  while (assigned < targetUnits && scoreItems.length > 0 && idx < scoreItems.length * 400) {
+    const si = scoreItems[idx % scoreItems.length];
+    if (si.units < si.maxUnits) {
+      si.units += 1;
       assigned += 1;
     }
     idx++;
   }
-  while (assigned > targetUnits && idx < flatItems.length * 200) {
-    const item = flatItems[idx % flatItems.length];
-    if (item.units > 0) {
-      item.units -= 1;
+  while (assigned > targetUnits && scoreItems.length > 0 && idx < scoreItems.length * 400) {
+    const si = scoreItems[idx % scoreItems.length];
+    if (si.units > 0) {
+      si.units -= 1;
       assigned -= 1;
     }
     idx++;
   }
 
-  return {
-    dimensions: rubric.dimensions.map((dim) => ({
-      dimensionId: dim.dimensionId,
-      items: dim.items.map((it) => {
-        const entry = flatItems.find((f) => f.dimensionId === dim.dimensionId && f.itemId === it.itemId)!;
-        const score = Number((entry.units * step).toFixed(2));
-        const needsComment = score < it.maxScore * (it.requireCommentBelowRatio ?? 0.8);
-        return {
+  const scoreById = new Map(scoreItems.map((s) => [s.itemId, s] as const));
+  const items: SubmissionItemResponseDTO[] = [];
+
+  for (const dim of rubric.dimensions) {
+    for (const it of dim.items) {
+      if (it.itemType === 'SCORE') {
+        const s = scoreById.get(it.itemId)!;
+        const val = Number((s.units * step).toFixed(2));
+        const needsComment = val < s.maxScore * s.ratio;
+        items.push({
           itemId: it.itemId,
-          score,
-          comment: needsComment ? `E2E 专项整改意见：${it.title}需补充量化证据` : '',
-        };
-      }),
-    })),
-  };
+          scoreValue: val,
+          comment: needsComment ? `E2E 扣分整改意见：${it.title}需补充量化佐证` : '设计方案清晰可行。',
+        });
+      } else if (it.itemType === 'PASS_FAIL') {
+        const passed = opts.passFailOverrides?.[it.itemId] ?? opts.defaultPass ?? true;
+        items.push({
+          itemId: it.itemId,
+          passedValue: passed,
+          comment: passed ? '红线核查通过。' : `E2E 红线阻断说明：${it.title}未达标`,
+        });
+      } else if (it.itemType === 'THRESHOLD') {
+        const override = opts.thresholdOverrides?.[it.itemId];
+        let val = override;
+        if (val === undefined) {
+          const t = it.targetValue ?? 100;
+          const op = it.operator ?? '<=';
+          val = op === '<=' || op === '<' ? Math.max(0, t - 20) : t + 10;
+        }
+        items.push({
+          itemId: it.itemId,
+          metricValue: val,
+          comment: `E2E 实测指标记录：${val}${it.unit ?? ''}`,
+        });
+      } else {
+        items.push({
+          itemId: it.itemId,
+          comment: `E2E 定性建议（${it.title}）：建议补充灰度回滚观测指标。`,
+        });
+      }
+    }
+  }
+
+  return { items };
 }
 
-describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
+async function buildSampleHybridExcelBuffer(): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('混合评审标准');
+  ws.mergeCells('A1:E1');
+  ws.getCell('A1').value = 'E2E 异构研发评审标准模板（Excel AI 编译输入）';
+  ws.addRow(['评审维度', '评审细项', '类型说明', '分值或目标', '评估口径备注']);
+  ws.addRow(['一、架构与工程', '核心模块分层与容灾设计', '数值打分', 60, '评估架构解耦、无单点瓶颈（满分 60 分）']);
+  ws.addRow(['一、架构与工程', '单元测试与契约说明', '数值打分', 40, '评估接口契约完整性（满分 40 分）']);
+  ws.addRow(['二、安全红线', '严禁硬编码密钥与越权访问（一票否决）', '一票否决 PASS_FAIL', '通过', '存在任何高危安全隐患直接否决']);
+  ws.addRow(['二、安全红线', '核心接口 P99 响应耗时', '阈值比较 <= 200ms', '<= 200 ms', '压测 P99 须 <= 200 ms']);
+  ws.addRow(['三、综合建议', '核心风险点与后续整改建议', '定性意见 TEXT', '-', '请专家记录风险项']);
+  ws.getCell('B3').note = '请重点核查跨实例锁与数据库索引边界';
+  const raw = await wb.xlsx.writeBuffer();
+  return Buffer.from(raw);
+}
+
+describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () => {
   let tmpDir: string;
   let prevStorage: string | undefined;
   let prevBackup: string | undefined;
-  let repos: RepositoryContext;
+  let repos: V5RepositoryContext;
   let server: ReturnType<typeof Bun.serve>;
   let baseUrl: string;
 
-  // Seeded user IDs from packages/db/src/seed.ts
   const USER_IDS = {
     admin: '11111111-1111-4111-8111-111111111101', // SYS_ADMIN, IND_GOV
     pmo: '11111111-1111-4111-8111-111111111102', // BIZ_ADMIN, IND_GOV
-    zhang_arch: '11111111-1111-4111-8111-111111111103', // USER/EXPERT, IND_FIN, DEPT_ARCH
-    li_sec: '11111111-1111-4111-8111-111111111104', // USER/EXPERT, IND_ENERGY, DEPT_QA
-    wang_qa: '11111111-1111-4111-8111-111111111105', // USER/EXPERT, IND_GOV, DEPT_QA
-    zhao_mfg: '11111111-1111-4111-8111-111111111106', // USER/EXPERT, IND_MFG, DEPT_BIZ
-    chen_dev: '11111111-1111-4111-8111-111111111107', // USER, IND_MFG, DEPT_RD
+    zhang_arch: '11111111-1111-4111-8111-111111111103', // EXPERT, IND_FIN
+    li_sec: '11111111-1111-4111-8111-111111111104', // EXPERT, IND_ENERGY
+    wang_qa: '11111111-1111-4111-8111-111111111105', // EXPERT, IND_GOV
+    zhao_mfg: '11111111-1111-4111-8111-111111111106', // EXPERT, IND_MFG
+    chen_dev: '11111111-1111-4111-8111-111111111107', // USER, IND_MFG
+  };
+
+  const SEEDED = {
+    proj1Id: '44444444-4444-4444-8444-444444444401',
+    rubricInitId: '33333333-3333-4333-8333-333333333301',
+    rubricDesignHybridId: '33333333-3333-4333-8333-333333333302',
+    rubricGateReleaseId: '33333333-3333-4333-8333-333333333303',
   };
 
   let adminClient: CookieHttpClient;
@@ -203,45 +273,41 @@ describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
   let wangClient: CookieHttpClient;
   let chenClient: CookieHttpClient;
 
-  // Shared projects created across scenarios
-  let projectAId = '';
-  let projectBId = '';
-  let projectAFlowRound1Id = '';
+  // Shared entities across scenarios
+  let compiledAndPublishedRubricId = '';
+  let projAId = '';
+  let projBId = '';
+  let actA1Id = '';
+  let actB1Id = '';
+  let execB1Id = '';
 
-  async function uploadDummyPdf(client: CookieHttpClient, projectId: string, filename = 'e2e_material.pdf'): Promise<string> {
-    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'ascii');
-    const form = new FormData();
-    form.set('projectId', projectId);
-    form.set('file', new File([pdfBytes], filename, { type: 'application/pdf' }));
-    const res = await client.requestRaw('/api/v1/artifacts/upload', {
-      method: 'POST',
-      body: form,
-    });
-    expect(res.status).toBe(200);
-    const json = (await res.json()) as ApiEnvelope<{ artifactId: string }>;
-    return json.data.artifactId;
-  }
-
-  async function submitExpertScore(
+  async function submitHybridScore(
     client: CookieHttpClient,
-    roundId: string,
-    targetTotal: number,
-    overallComment = 'E2E 综合评审意见完整。',
+    execId: string,
+    opts: {
+      targetTotal?: number;
+      defaultPass?: boolean;
+      passFailOverrides?: Record<string, boolean>;
+      thresholdOverrides?: Record<string, number>;
+      overallComment?: string;
+    } = {},
   ) {
-    const subGet = await client.json<{ submission: any; rubric: { schemaJson: ScoringRubricSchemaDTO } }>(
-      `/api/v1/rounds/${roundId}/submissions/me`,
+    const me = await client.json<{ execution: { rubricSnapshot: HybridRubricSchemaDTO } }>(
+      `/api/v1/executions/${execId}/submissions/me`,
     );
-    expect(subGet.status).toBe(200);
-    const scores = buildSubmissionScoresForTotal(subGet.body.data.rubric.schemaJson, targetTotal);
-    const subPost = await client.json(`/api/v1/rounds/${roundId}/submissions/me/submit`, {
+    expect(me.status).toBe(200);
+    const responses = buildHybridResponsesForRubric(me.body.data.execution.rubricSnapshot, opts);
+    return client.json(`/api/v1/executions/${execId}/submissions/me/submit`, {
       method: 'POST',
-      jsonBody: { scores, overallComment },
+      jsonBody: {
+        responses,
+        overallComment: opts.overallComment ?? 'E2E 异构评审综合结论完整。',
+      },
     });
-    return subPost;
   }
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-w3-e2e-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v5-e2e-'));
     prevStorage = process.env.STORAGE_ROOT;
     prevBackup = process.env.BACKUP_DIR;
     process.env.STORAGE_ROOT = path.join(tmpDir, 'artifacts');
@@ -278,523 +344,60 @@ describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test('Scenario 1: Multi-role boundary (Project A member vs Project B expert), visibility scope, and SYS_ADMIN score masking', async () => {
-    // Create Project A (RESTRICTED, zhang_arch is MEMBER) and Project B (DEPT_ONLY, DEPT_RD, zhang_arch not member yet)
-    const createA = await pmoClient.json<{ projectId: string }>('/api/v1/projects', {
-      jsonBody: {
-        projectCode: 'PRJ-E2E-A',
-        name: 'E2E 制造核心项目 A',
-        deptCode: 'DEPT_BIZ',
-        industryCode: 'IND_MFG',
-        ownerId: USER_IDS.chen_dev,
-        visibilityScope: 'RESTRICTED',
-        memberIds: [USER_IDS.zhang_arch],
-      },
-    });
-    expect(createA.status).toBe(200);
-    projectAId = createA.body.data.projectId;
-
-    const createB = await pmoClient.json<{ projectId: string }>('/api/v1/projects', {
-      jsonBody: {
-        projectCode: 'PRJ-E2E-B',
-        name: 'E2E 政务协同项目 B',
-        deptCode: 'DEPT_RD',
-        industryCode: 'IND_GOV',
-        ownerId: USER_IDS.chen_dev,
-        visibilityScope: 'DEPT_ONLY',
-        memberIds: [],
-      },
-    });
-    expect(createB.status).toBe(200);
-    projectBId = createB.body.data.projectId;
-
-    // zhang_arch (DEPT_ARCH) can access Project A (as MEMBER), cannot access Project B yet (DEPT_ONLY + not member)
-    const zhangGetA = await zhangClient.json(`/api/v1/projects/${projectAId}`);
-    expect(zhangGetA.status).toBe(200);
-    expect(zhangGetA.body.data.project.myProjectRole).toBe('MEMBER');
-
-    const zhangGetB_before = await zhangClient.json(`/api/v1/projects/${projectBId}`);
-    expect(zhangGetB_before.status).toBe(404);
-
-    // li_sec (DEPT_QA) cannot see either RESTRICTED Project A or DEPT_ONLY Project B
-    expect((await liClient.json(`/api/v1/projects/${projectAId}`)).status).toBe(404);
-    expect((await liClient.json(`/api/v1/projects/${projectBId}`)).status).toBe(404);
-
-    // Assign zhang_arch & li_sec as experts on Project B Node 1
-    const projBDetail = await pmoClient.json(`/api/v1/projects/${projectBId}`);
-    const bNode1 = projBDetail.body.data.nodes[0];
-    const bTask1 = bNode1.reviews[0];
-    const bArtId = await uploadDummyPdf(pmoClient, projectBId, 'project_b_spec.pdf');
-
-    expect((await pmoClient.json(`/api/v1/nodes/${bNode1.nodeId}/submit`, { jsonBody: {} })).status).toBe(200);
-
-    const startB = await pmoClient.json<{ roundId: string }>(`/api/v1/tasks/${bTask1.taskId}/rounds`, {
-      jsonBody: {
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
-        artifactIds: [bArtId],
-        assignMode: 'MANUAL',
-      },
-    });
-    expect(startB.status).toBe(200);
-    const bRoundId = startB.body.data.roundId;
-
-    // Now zhang_arch can view Project B as assigned expert, has myProjectRole=null, and cannot perform BIZ_ADMIN actions
-    const zhangGetB_after = await zhangClient.json(`/api/v1/projects/${projectBId}`);
-    expect(zhangGetB_after.status).toBe(200);
-    expect(zhangGetB_after.body.data.project.myProjectRole).toBeNull();
-    expect((await zhangClient.json(`/api/v1/nodes/${bNode1.nodeId}/confirm`, { jsonBody: {} })).status).toBe(403);
-
-    // chen_dev (owner of Project B, not assigned expert) cannot score Project B round
-    expect((await chenClient.json(`/api/v1/rounds/${bRoundId}/submissions/me`)).status).toBe(403);
-
-    // zhang_arch & li_sec score Project B and pmo completes
-    expect((await submitExpertScore(zhangClient, bRoundId, 90)).status).toBe(200);
-    expect((await submitExpertScore(liClient, bRoundId, 92)).status).toBe(200);
-    const completeB = await pmoClient.json(`/api/v1/rounds/${bRoundId}/complete`, {
-      jsonBody: { summaryComment: 'B 项目立项通过' },
-    });
-    expect(completeB.status).toBe(200);
-    expect(completeB.body.data.finalScore).toBe(91);
-
-    // SYS_ADMIN isolation: can open project metadata (scores nulled), blocked from result/export, audit scores masked
-    const adminProjB = await adminClient.json(`/api/v1/projects/${projectBId}`);
-    expect(adminProjB.status).toBe(200);
-    expect(adminProjB.body.data.nodes[0].reviews[0].latestFinalScore).toBeNull();
-    expect(adminProjB.body.data.nodes[0].reviews[0].latestIsPassed).toBeNull();
-
-    expect((await adminClient.json(`/api/v1/rounds/${bRoundId}`)).status).toBe(403);
-    expect((await adminClient.json(`/api/v1/rounds/${bRoundId}/result`)).status).toBe(403);
-    expect((await adminClient.requestRaw(`/api/v1/rounds/${bRoundId}/export`)).status).toBe(403);
-
-    const adminLogs = await adminClient.json<{ items: Array<{ targetId: string; diffSnapshot: Record<string, unknown> }> }>(
-      `/api/v1/admin/audit-logs?action=ROUND_COMPLETED&targetId=${bRoundId}`,
-    );
-    expect(adminLogs.status).toBe(200);
-    expect(adminLogs.body.data.items.length).toBe(1);
-    expect(adminLogs.body.data.items[0].diffSnapshot.finalScore).toBe('[MASKED_FOR_SYS_ADMIN]');
-
-    // BIZ_ADMIN sees unmasked audit score
-    const pmoLogs = await pmoClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
-      `/api/v1/admin/audit-logs?action=ROUND_COMPLETED&targetId=${bRoundId}`,
-    );
-    expect(pmoLogs.status).toBe(200);
-    expect(pmoLogs.body.data.items[0].diffSnapshot.finalScore).toBe(91);
-  });
-
-  test('Scenario 2: Industry avoidance enforced across candidates, suggestions, manual start, and expert replacement', async () => {
-    const projADetail = await pmoClient.json(`/api/v1/projects/${projectAId}`);
-    const aNode1 = projADetail.body.data.nodes[0];
-    const aTask1 = aNode1.reviews[0];
-    const aArtId = await uploadDummyPdf(pmoClient, projectAId, 'project_a_init.pdf');
-
-    expect((await pmoClient.json(`/api/v1/nodes/${aNode1.nodeId}/submit`, { jsonBody: {} })).status).toBe(200);
-
-    // Project A is IND_MFG -> zhao_mfg (IND_MFG) must be excluded from candidates
-    const candRes = await pmoClient.json<{ candidates: Array<{ userId: string; industryCode: string }> }>(
-      `/api/v1/tasks/${aTask1.taskId}/expert-candidates`,
-    );
-    expect(candRes.status).toBe(200);
-    const candIds = candRes.body.data.candidates.map((c) => c.userId);
-    expect(candIds).not.toContain(USER_IDS.zhao_mfg);
-    expect(candIds).toContain(USER_IDS.zhang_arch);
-    expect(candIds).toContain(USER_IDS.li_sec);
-    expect(candIds).toContain(USER_IDS.wang_qa);
-
-    // Suggest 3 experts excludes zhao_mfg; asking 4 experts fails with 422 EXPERT_AVOIDANCE_CONFLICT
-    const suggest3 = await pmoClient.json<{ experts: Array<{ userId: string }> }>(
-      `/api/v1/tasks/${aTask1.taskId}/expert-suggestions`,
-      { jsonBody: { count: 3 } },
-    );
-    expect(suggest3.status).toBe(200);
-    expect(suggest3.body.data.experts.length).toBe(3);
-    expect(suggest3.body.data.experts.map((e) => e.userId)).not.toContain(USER_IDS.zhao_mfg);
-
-    const suggest4 = await pmoClient.json(`/api/v1/tasks/${aTask1.taskId}/expert-suggestions`, {
-      jsonBody: { count: 4 },
-    });
-    expect(suggest4.status).toBe(422);
-    expect(suggest4.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
-
-    // Manual assignment containing same-industry zhao_mfg rejected with 422
-    const badStart = await pmoClient.json(`/api/v1/tasks/${aTask1.taskId}/rounds`, {
-      jsonBody: {
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.zhao_mfg],
-        artifactIds: [aArtId],
-        assignMode: 'MANUAL',
-      },
-    });
-    expect(badStart.status).toBe(422);
-    expect(badStart.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
-
-    // Start valid round with zhang_arch + wang_qa
-    const goodStart = await pmoClient.json<{ roundId: string }>(`/api/v1/tasks/${aTask1.taskId}/rounds`, {
-      jsonBody: {
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.wang_qa],
-        artifactIds: [aArtId],
-        assignMode: 'MANUAL',
-      },
-    });
-    expect(goodStart.status).toBe(200);
-    projectAFlowRound1Id = goodStart.body.data.roundId;
-
-    // Replacing wang_qa with same-industry zhao_mfg rejected with 422
-    const badReplace = await pmoClient.json(
-      `/api/v1/rounds/${projectAFlowRound1Id}/experts/${USER_IDS.wang_qa}/replace`,
-      { jsonBody: { newUserId: USER_IDS.zhao_mfg, reason: '测试同业拦截' } },
-    );
-    expect(badReplace.status).toBe(422);
-    expect(badReplace.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
-
-    // Replacing wang_qa with cross-industry li_sec succeeds; wang_qa immediately loses scoring access
-    const goodReplace = await pmoClient.json(
-      `/api/v1/rounds/${projectAFlowRound1Id}/experts/${USER_IDS.wang_qa}/replace`,
-      { jsonBody: { newUserId: USER_IDS.li_sec, reason: '王海涛出差，由李雪梅补位' } },
-    );
-    expect(goodReplace.status).toBe(200);
-    expect((await wangClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/submissions/me`)).status).toBe(403);
-  });
-
-  test('Scenario 3: Scoring-phase isolation blocks /result & /export (403) and omits scores from progress & audit', async () => {
-    // Load rubric & save draft first, then submit for zhang_arch
-    const me = await zhangClient.json<{ submission: any; rubric: { schemaJson: ScoringRubricSchemaDTO } }>(
-      `/api/v1/rounds/${projectAFlowRound1Id}/submissions/me`,
-    );
-    expect(me.status).toBe(200);
-    const draftScores = buildSubmissionScoresForTotal(me.body.data.rubric.schemaJson, 88);
-    expect(
-      (
-        await zhangClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/submissions/me/draft`, {
-          method: 'PUT',
-          jsonBody: { scores: draftScores, overallComment: '暂存草稿意见' },
-        })
-      ).status,
-    ).toBe(200);
-
-    const subZhang = await submitExpertScore(zhangClient, projectAFlowRound1Id, 90, '第一次提交意见');
-    expect(subZhang.status).toBe(200);
-
-    // Block /result and /export while SCORING
-    for (const cl of [pmoClient, zhangClient]) {
-      const resView = await cl.json(`/api/v1/rounds/${projectAFlowRound1Id}/result`);
-      expect(resView.status).toBe(403);
-      expect(resView.body.code).toBe('SCORING_IN_PROGRESS');
-
-      const resExport = await cl.requestRaw(`/api/v1/rounds/${projectAFlowRound1Id}/export`);
-      expect(resExport.status).toBe(403);
-    }
-
-    // Round detail hides scores
-    const roundMeta = await pmoClient.json(`/api/v1/rounds/${projectAFlowRound1Id}`);
-    expect(roundMeta.status).toBe(200);
-    expect(roundMeta.body.data.finalScore).toBeNull();
-    expect(roundMeta.body.data.isPassed).toBeNull();
-
-    // Progress endpoint shows statuses only, never scores
-    const prog = await pmoClient.json<{ experts: Array<Record<string, unknown>> }>(
-      `/api/v1/rounds/${projectAFlowRound1Id}/progress`,
-    );
-    expect(prog.status).toBe(200);
-    for (const exp of prog.body.data.experts) {
-      expect('totalScore' in exp).toBe(false);
-      expect('scores' in exp).toBe(false);
-    }
-  });
-
-  test('Scenario 4: Return submission -> resubmit -> concurrent CompleteRound race (1x 200, 2x 409) -> Excel export & Worker notification', async () => {
-    const progressBefore = await pmoClient.json<{ experts: Array<{ userId: string; submissionId: string | null }> }>(
-      `/api/v1/rounds/${projectAFlowRound1Id}/progress`,
-    );
-    const zhangSubId = progressBefore.body.data.experts.find((e) => e.userId === USER_IDS.zhang_arch)!.submissionId!;
-
-    // Completing before all experts submit fails with 409 NOT_ALL_SUBMITTED
-    const earlyComplete = await pmoClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/complete`, {
-      jsonBody: {},
-    });
-    expect(earlyComplete.status).toBe(409);
-    expect(earlyComplete.body.code).toBe('NOT_ALL_SUBMITTED');
-
-    // PMO returns zhang_arch's submission
-    const retRes = await pmoClient.json(
-      `/api/v1/rounds/${projectAFlowRound1Id}/submissions/${zhangSubId}/return`,
-      { jsonBody: { reason: '请细化系统并发安全性评价' } },
-    );
-    expect(retRes.status).toBe(200);
-
-    // SUBMISSION_RETURNED audit snapshot must NOT leak any scores
-    const returnLogs = await pmoClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
-      `/api/v1/admin/audit-logs?action=SUBMISSION_RETURNED&targetId=${zhangSubId}`,
-    );
-    expect(returnLogs.status).toBe(200);
-    expect(returnLogs.body.data.items.length).toBe(1);
-    const retSnap = returnLogs.body.data.items[0].diffSnapshot;
-    expect('totalScore' in retSnap).toBe(false);
-    expect('scores' in retSnap).toBe(false);
-
-    // li_sec submits 94, zhang_arch re-submits 92 -> avg 93
-    expect((await submitExpertScore(liClient, projectAFlowRound1Id, 94, '安全设计完备')).status).toBe(200);
-    expect((await submitExpertScore(zhangClient, projectAFlowRound1Id, 92, '已补充安全并发评估')).status).toBe(200);
-
-    // Concurrent CompleteRound race: 3 simultaneous requests -> strictly 1 wins (200), 2 rejected cleanly (409)
-    const raceResults = await Promise.all([
-      pmoClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/complete`, { jsonBody: { summaryComment: '并发竞态 A' } }),
-      pmoClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/complete`, { jsonBody: { summaryComment: '并发竞态 B' } }),
-      pmoClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/complete`, { jsonBody: { summaryComment: '并发竞态 C' } }),
-    ]);
-
-    const okCount = raceResults.filter((r) => r.status === 200).length;
-    const conflictCount = raceResults.filter((r) => r.status === 409 && r.body.code === 'INVALID_STATE_TRANSITION').length;
-    expect(okCount).toBe(1);
-    expect(conflictCount).toBe(2);
-
-    const winner = raceResults.find((r) => r.status === 200)!;
-    expect(winner.body.data.avgScore).toBe(93);
-    expect(winner.body.data.finalScore).toBe(93);
-    expect(winner.body.data.passed).toBe(true);
-
-    // Strictly 1 ROUND_COMPLETED audit record written
-    const completeAudit = await pmoClient.json<{ items: Array<{ targetId: string }> }>(
-      `/api/v1/admin/audit-logs?action=ROUND_COMPLETED&targetId=${projectAFlowRound1Id}`,
-    );
-    expect(completeAudit.status).toBe(200);
-    expect(completeAudit.body.data.items.length).toBe(1);
-
-    // Result & XLSX export verification
-    const resultJson = await pmoClient.json(`/api/v1/rounds/${projectAFlowRound1Id}/result`);
-    expect(resultJson.status).toBe(200);
-    expect(resultJson.body.data.experts.length).toBe(2);
-
-    const xlsxRes = await pmoClient.requestRaw(`/api/v1/rounds/${projectAFlowRound1Id}/export`);
-    expect(xlsxRes.status).toBe(200);
-    expect(xlsxRes.headers.get('content-type')).toContain(
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    );
-    const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
-    expect(xlsxBuf[0]).toBe(0x50); // 'P'
-    expect(xlsxBuf[1]).toBe(0x4b); // 'K'
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(xlsxBuf as any);
-    expect(wb.worksheets.length).toBeGreaterThanOrEqual(1);
-
-    // Process outbox via worker tick & verify owner notification arrived
-    await runWorkerTick(repos);
-    const chenNotifs = await chenClient.json<{ items: Array<{ category: string; refEntityId: string }> }>(
-      '/api/v1/notifications?page=1&pageSize=20',
-    );
-    expect(chenNotifs.status).toBe(200);
-    expect(chenNotifs.body.data.items.some((n) => n.refEntityId === projectAFlowRound1Id)).toBe(true);
-  });
-
-  test('Scenario 5 & 6: Multi-round capping (85), 0-task ConfirmNode, 3x fail TERMINATED/SUSPENDED, MAX_ROUNDS_REACHED, and VoidRound rollback', async () => {
-    // Snapshot seeded PRJ-2026-001 node count before editing global stage definitions
-    const seededProjBefore = await pmoClient.json('/api/v1/projects/44444444-4444-4444-8444-444444444401');
-    expect(seededProjBefore.status).toBe(200);
-    const seededNodesBefore = seededProjBefore.body.data.nodes.length;
-
-    // Configure global stages: INITIATION (1 review) -> GATE_EMPTY (0 reviews) -> DESIGN (1 review), others inactive
-    const curStages = await pmoClient.json<{ revision: number }>('/api/v1/stage-definitions?includeInactive=true');
-    expect(curStages.status).toBe(200);
-    const updateStages = await pmoClient.json('/api/v1/stage-definitions', {
-      method: 'PUT',
-      jsonBody: {
-        revision: curStages.body.data.revision,
-        stages: [
-          { stageCode: 'INITIATION', name: '立项评审', sortOrder: 1, isActive: true, reviewPackageCodes: ['INIT_REVIEW'] },
-          { stageCode: 'GATE_EMPTY', name: '内部准备确认', sortOrder: 2, isActive: true, reviewPackageCodes: [] },
-          { stageCode: 'DESIGN', name: '设计评审', sortOrder: 3, isActive: true, reviewPackageCodes: ['DESIGN_REVIEW'] },
-          { stageCode: 'DEVELOPMENT', name: '研发', sortOrder: 4, isActive: false, reviewPackageCodes: [] },
-          { stageCode: 'ACCEPTANCE_TEST', name: '验收测试', sortOrder: 5, isActive: false, reviewPackageCodes: [] },
-          { stageCode: 'PRE_ACCEPTANCE', name: '初验', sortOrder: 6, isActive: false, reviewPackageCodes: [] },
-          { stageCode: 'FINAL_ACCEPTANCE', name: '终验', sortOrder: 7, isActive: false, reviewPackageCodes: [] },
-        ],
-      },
-    });
-    expect(updateStages.status).toBe(200);
-
-    // Existing seeded project remains isolated with original 6 nodes
-    const seededProjAfter = await pmoClient.json('/api/v1/projects/44444444-4444-4444-8444-444444444401');
-    expect(seededProjAfter.body.data.nodes.length).toBe(seededNodesBefore);
-
-    // Create flow project
-    const flowProjRes = await pmoClient.json<{ projectId: string }>('/api/v1/projects', {
-      jsonBody: {
-        projectCode: 'PRJ-E2E-FLOW',
-        name: 'E2E 全流程状态机验证项目',
-        deptCode: 'DEPT_RD',
-        industryCode: 'IND_MFG',
-        ownerId: USER_IDS.chen_dev,
-        visibilityScope: 'PUBLIC_INTERNAL',
-        memberIds: [],
-      },
-    });
-    expect(flowProjRes.status).toBe(200);
-    const flowProjId = flowProjRes.body.data.projectId;
-    const flowArtId = await uploadDummyPdf(pmoClient, flowProjId, 'flow_spec.pdf');
-
-    const proj0 = await pmoClient.json(`/api/v1/projects/${flowProjId}`);
-    const node1 = proj0.body.data.nodes[0];
-    const node2 = proj0.body.data.nodes[1];
-    const node3 = proj0.body.data.nodes[2];
-    const task1 = node1.reviews[0];
-    const task3 = node3.reviews[0];
-
-    // Guard checks: jumping to non-current node2 or non-BIZ_ADMIN submit fails
-    expect((await pmoClient.json(`/api/v1/nodes/${node2.nodeId}/confirm`, { jsonBody: {} })).status).toBe(409);
-    expect((await chenClient.json(`/api/v1/nodes/${node1.nodeId}/submit`, { jsonBody: {} })).status).toBe(403);
-
-    // Submit Node 1
-    expect((await pmoClient.json(`/api/v1/nodes/${node1.nodeId}/submit`, { jsonBody: {} })).status).toBe(200);
-
-    // Round 1 FAIL (<85): 80 -> FAILED
-    const r1Start = await pmoClient.json<{ roundId: string }>(`/api/v1/tasks/${task1.taskId}/rounds`, {
-      jsonBody: { expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec], artifactIds: [flowArtId], assignMode: 'MANUAL' },
-    });
-    expect(r1Start.status).toBe(200);
-    expect((await submitExpertScore(zhangClient, r1Start.body.data.roundId, 80)).status).toBe(200);
-    expect((await submitExpertScore(liClient, r1Start.body.data.roundId, 80)).status).toBe(200);
-    const r1Done = await pmoClient.json(`/api/v1/rounds/${r1Start.body.data.roundId}/complete`, { jsonBody: {} });
-    expect(r1Done.status).toBe(200);
-    expect(r1Done.body.data.passed).toBe(false);
-    expect(r1Done.body.data.taskStatus).toBe('FAILED');
-
-    // Resubmit task1 & Round 2 score 92 -> capped at 85 -> PASSED & node advances to Node 2
-    expect((await pmoClient.json(`/api/v1/tasks/${task1.taskId}/resubmit`, { jsonBody: { comment: '已补充架构材料' } })).status).toBe(200);
-    const r2Start = await pmoClient.json<{ roundId: string; scoreCap: number }>(`/api/v1/tasks/${task1.taskId}/rounds`, {
-      jsonBody: { expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec], artifactIds: [flowArtId], assignMode: 'MANUAL' },
-    });
-    expect(r2Start.status).toBe(200);
-    expect(r2Start.body.data.scoreCap).toBe(85);
-    expect((await submitExpertScore(zhangClient, r2Start.body.data.roundId, 92)).status).toBe(200);
-    expect((await submitExpertScore(liClient, r2Start.body.data.roundId, 92)).status).toBe(200);
-    const r2Done = await pmoClient.json(`/api/v1/rounds/${r2Start.body.data.roundId}/complete`, { jsonBody: {} });
-    expect(r2Done.status).toBe(200);
-    expect(r2Done.body.data.avgScore).toBe(92);
-    expect(r2Done.body.data.finalScore).toBe(85);
-    expect(r2Done.body.data.capped).toBe(true);
-    expect(r2Done.body.data.passed).toBe(true);
-    expect(r2Done.body.data.nodeStatus).toBe('COMPLETED');
-
-    // Scenario 6a: Void Round 2 immediately after passing before Node 2 completes -> rolls back Node 1 to IN_REVIEW & Node 2 to NOT_STARTED
-    const voidR2 = await pmoClient.json(`/api/v1/rounds/${r2Start.body.data.roundId}/withdraw`, {
-      jsonBody: { reason: '发现打分材料版本号错传，撤回重评' },
-    });
-    expect(voidR2.status).toBe(200);
-    expect(voidR2.body.data.taskStatus).toBe('FAILED');
-    const projAfterVoid2 = await pmoClient.json(`/api/v1/projects/${flowProjId}`);
-    expect(projAfterVoid2.body.data.project.currentNodeId).toBe(node1.nodeId);
-    expect(projAfterVoid2.body.data.nodes[0].status).toBe('IN_REVIEW');
-    expect(projAfterVoid2.body.data.nodes[1].status).toBe('NOT_STARTED');
-
-    // Resubmit & pass Node 1 again (still roundNo 2 because voided round does not count)
-    expect((await pmoClient.json(`/api/v1/tasks/${task1.taskId}/resubmit`, { jsonBody: {} })).status).toBe(200);
-    const r2Again = await pmoClient.json<{ roundId: string; roundNo: number }>(`/api/v1/tasks/${task1.taskId}/rounds`, {
-      jsonBody: { expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec], artifactIds: [flowArtId], assignMode: 'MANUAL' },
-    });
-    expect(r2Again.status).toBe(200);
-    expect(r2Again.body.data.roundNo).toBe(2);
-    expect((await submitExpertScore(zhangClient, r2Again.body.data.roundId, 90)).status).toBe(200);
-    expect((await submitExpertScore(liClient, r2Again.body.data.roundId, 90)).status).toBe(200);
-    expect((await pmoClient.json(`/api/v1/rounds/${r2Again.body.data.roundId}/complete`, { jsonBody: {} })).status).toBe(200);
-
-    // Zero-task Node 2: submit blocked (NODE_NOT_READY), confirm succeeds and advances to Node 3!
-    const badSubN2 = await pmoClient.json(`/api/v1/nodes/${node2.nodeId}/submit`, { jsonBody: {} });
-    expect(badSubN2.status).toBe(409);
-    expect(badSubN2.body.code).toBe('NODE_NOT_READY');
-
-    const confirmN2 = await pmoClient.json(`/api/v1/nodes/${node2.nodeId}/confirm`, {
-      jsonBody: { comment: '零评审准备节点确认完成' },
-    });
-    expect(confirmN2.status).toBe(200);
-    expect(confirmN2.body.data.nodeStatus).toBe('COMPLETED');
-
-    // Now that Node 2 is COMPLETED (nextNode.nodeStatus !== IN_PROGRESS), Void on Node 1 Round 2 must be blocked!
-    const blockedVoidN1 = await pmoClient.json(`/api/v1/rounds/${r2Again.body.data.roundId}/withdraw`, {
-      jsonBody: { reason: '试图跨已完成节点撤回' },
-    });
-    expect(blockedVoidN1.status).toBe(409);
-    expect(blockedVoidN1.body.code).toBe('INVALID_STATE_TRANSITION');
-
-    // Submit Node 3 and run 3 failing rounds -> TERMINATED + Project SUSPENDED
-    expect((await pmoClient.json(`/api/v1/nodes/${node3.nodeId}/submit`, { jsonBody: {} })).status).toBe(200);
-    let lastRound3Id = '';
-    for (let roundIdx = 1; roundIdx <= 3; roundIdx++) {
-      if (roundIdx > 1) {
-        expect((await pmoClient.json(`/api/v1/tasks/${task3.taskId}/resubmit`, { jsonBody: {} })).status).toBe(200);
-      }
-      const rs = await pmoClient.json<{ roundId: string }>(`/api/v1/tasks/${task3.taskId}/rounds`, {
-        jsonBody: { expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec], artifactIds: [flowArtId], assignMode: 'MANUAL' },
-      });
-      expect(rs.status).toBe(200);
-      lastRound3Id = rs.body.data.roundId;
-      expect((await submitExpertScore(zhangClient, lastRound3Id, 75)).status).toBe(200);
-      expect((await submitExpertScore(liClient, lastRound3Id, 75)).status).toBe(200);
-      const comp = await pmoClient.json(`/api/v1/rounds/${lastRound3Id}/complete`, { jsonBody: {} });
-      expect(comp.status).toBe(200);
-      if (roundIdx < 3) {
-        expect(comp.body.data.taskStatus).toBe('FAILED');
-      } else {
-        expect(comp.body.data.taskStatus).toBe('TERMINATED');
-        expect(comp.body.data.projectStatus).toBe('SUSPENDED');
-      }
-    }
-
-    // Starting a 4th round or resubmitting on TERMINATED/SUSPENDED task returns 409 MAX_ROUNDS_REACHED / INVALID_STATE_TRANSITION
-    const fourthStart = await pmoClient.json(`/api/v1/tasks/${task3.taskId}/rounds`, {
-      jsonBody: { expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec], artifactIds: [flowArtId], assignMode: 'MANUAL' },
-    });
-    expect(fourthStart.status).toBe(409);
-    expect(fourthStart.body.code).toBe('MAX_ROUNDS_REACHED');
-    expect((await pmoClient.json(`/api/v1/tasks/${task3.taskId}/resubmit`, { jsonBody: {} })).status).toBe(409);
-
-    // Now Void Round 3 -> restores task3 FAILED & resumes project IN_PROGRESS!
-    const voidR3 = await pmoClient.json(`/api/v1/rounds/${lastRound3Id}/withdraw`, {
-      jsonBody: { reason: '第3次存在计分争议，撤回并恢复项目' },
-    });
-    expect(voidR3.status).toBe(200);
-    expect(voidR3.body.data.taskStatus).toBe('FAILED');
-    expect(voidR3.body.data.projectStatus).toBe('IN_PROGRESS');
-
-    // Resubmit task3 and run Round 3 again (roundNo still 3) and pass (90 capped at 85) -> Project COMPLETED!
-    expect((await pmoClient.json(`/api/v1/tasks/${task3.taskId}/resubmit`, { jsonBody: {} })).status).toBe(200);
-    const r3ReRun = await pmoClient.json<{ roundId: string; roundNo: number }>(`/api/v1/tasks/${task3.taskId}/rounds`, {
-      jsonBody: { expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec], artifactIds: [flowArtId], assignMode: 'MANUAL' },
-    });
-    expect(r3ReRun.status).toBe(200);
-    expect(r3ReRun.body.data.roundNo).toBe(3);
-    expect((await submitExpertScore(zhangClient, r3ReRun.body.data.roundId, 90)).status).toBe(200);
-    expect((await submitExpertScore(liClient, r3ReRun.body.data.roundId, 90)).status).toBe(200);
-    const r3Pass = await pmoClient.json(`/api/v1/rounds/${r3ReRun.body.data.roundId}/complete`, { jsonBody: {} });
-    expect(r3Pass.status).toBe(200);
-    expect(r3Pass.body.data.finalScore).toBe(85);
-    expect(r3Pass.body.data.passed).toBe(true);
-    expect(r3Pass.body.data.projectStatus).toBe('COMPLETED');
-  });
-
-  test('Scenario 7: Security controls — forced password change, instant session revocation, 5x lock (423), Origin CSRF & SameSite=Lax', async () => {
-    // SameSite=Lax & HttpOnly cookie check
+  test('Scenario 1: Auth security, CSRF, roles matrix, user edit/disable revocation & model management', async () => {
     expect(pmoClient.lastSetCookie.toLowerCase()).toContain('httponly');
     expect(pmoClient.lastSetCookie.toLowerCase()).toContain('samesite=lax');
 
-    // Origin & Referer CSRF protection over HTTP
-    const badOriginRes = await pmoClient.json('/api/v1/admin/configs/upload.maxSizeMb', {
+    // Origin & Referer CSRF protection
+    const badOrigin = await adminClient.json('/api/v1/admin/configs/upload.maxSizeMb', {
       method: 'PUT',
-      headers: { Origin: 'https://attacker.invalid' },
-      jsonBody: { value: 50 },
+      headers: { Origin: 'https://evil.invalid' },
+      jsonBody: { value: 60 },
     });
-    expect(badOriginRes.status).toBe(403);
+    expect(badOrigin.status).toBe(403);
 
-    const badRefererRes = await pmoClient.json('/api/v1/admin/configs/upload.maxSizeMb', {
+    const badReferer = await adminClient.json('/api/v1/admin/configs/upload.maxSizeMb', {
       method: 'PUT',
-      headers: { Referer: 'https://attacker.invalid/phish' },
+      headers: { Referer: 'https://evil.invalid/page' },
       omitDefaultOrigin: true,
-      jsonBody: { value: 50 },
+      jsonBody: { value: 60 },
     });
-    expect(badRefererRes.status).toBe(403);
+    expect(badReferer.status).toBe(403);
 
-    // 1. SYS_ADMIN creates user requiring forced password change
+    // Roles matrix endpoint
+    const rolesRes = await adminClient.json<Array<{ role: string; capabilities: string[] }>>('/api/v1/admin/roles');
+    expect(rolesRes.status).toBe(200);
+    expect(rolesRes.body.data.map((r) => r.role)).toEqual(['SYS_ADMIN', 'BIZ_ADMIN', 'USER']);
+
+    // Model management + route config
+    const modelsBefore = await adminClient.json<Array<{ id: string; modelName: string }>>('/api/v1/admin/models');
+    expect(modelsBefore.status).toBe(200);
+    expect(modelsBefore.body.data.length).toBeGreaterThanOrEqual(1);
+
+    const newModel = await adminClient.json<{ id: string; apiKeyMask: string }>('/api/v1/admin/models', {
+      jsonBody: {
+        displayName: 'E2E Mock Chat Endpoint',
+        capabilityType: 'CHAT',
+        baseUrl: 'mock://intranet-e2e',
+        apiKey: 'sk-e2e-secret-9999',
+        modelName: 'foliover-mock-v5',
+      },
+    });
+    expect(newModel.status).toBe(200);
+    expect(newModel.body.data.apiKeyMask).not.toContain('secret');
+    expect(newModel.body.data.apiKeyMask).toContain('****');
+
+    const probe = await adminClient.json<{ status: string }>(`/api/v1/admin/models/${newModel.body.data.id}/test`, {
+      jsonBody: {},
+    });
+    expect(probe.status).toBe(200);
+    expect(probe.body.data.status).toBe('OK');
+
+    // SYS_ADMIN creates user -> forced password change -> admin edits & disables -> instant 401 revocation
     const secCreate = await adminClient.json<{ id: string }>('/api/v1/admin/users', {
       jsonBody: {
-        username: 'e2e_sec_user',
-        displayName: 'E2E 安全测试员',
+        username: 'e2e_v5_sec',
+        displayName: 'E2E 权限测试员',
         deptCode: 'DEPT_QA',
         industryCode: 'IND_ENERGY',
         platformRole: 'USER',
@@ -806,16 +409,11 @@ describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
     const secUserId = secCreate.body.data.id;
 
     const secClient = new CookieHttpClient(baseUrl);
-    const firstLogin = await secClient.login('e2e_sec_user', 'InitPass@2026');
-    expect(firstLogin.status).toBe(200);
-    expect(firstLogin.body.data.mustChangePwd).toBe(true);
+    const login1 = await secClient.login('e2e_v5_sec', 'InitPass@2026');
+    expect(login1.status).toBe(200);
+    expect(login1.body.data.mustChangePwd).toBe(true);
+    expect((await secClient.json('/api/v1/projects')).body.code).toBe('MUST_CHANGE_PASSWORD');
 
-    // Blocked from business endpoint until changing password
-    const blockedMe = await secClient.json('/api/v1/projects');
-    expect(blockedMe.status).toBe(403);
-    expect(blockedMe.body.code).toBe('MUST_CHANGE_PASSWORD');
-
-    // Change password succeeds & unlocks business endpoints
     expect(
       (
         await secClient.json('/api/v1/auth/change-password', {
@@ -826,7 +424,14 @@ describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
     expect((await secClient.json('/api/v1/projects')).status).toBe(200);
     expect((await secClient.json('/api/v1/projects', { authMode: 'bearer' })).status).toBe(200);
 
-    // 2. SYS_ADMIN resets password -> BOTH Cookie and Bearer tokens revoked immediately (401)
+    // Edit user role/expert & reset password -> immediate revocation
+    const patchUser = await adminClient.json<{ isExpert: boolean }>(`/api/v1/admin/users/${secUserId}`, {
+      method: 'PATCH',
+      jsonBody: { isExpert: true, deptCode: 'DEPT_ARCH' },
+    });
+    expect(patchUser.status).toBe(200);
+    expect(patchUser.body.data.isExpert).toBe(true);
+
     expect(
       (
         await adminClient.json(`/api/v1/admin/users/${secUserId}/reset-password`, {
@@ -837,27 +442,11 @@ describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
     expect((await secClient.json('/api/v1/auth/me', { authMode: 'cookie' })).status).toBe(401);
     expect((await secClient.json('/api/v1/auth/me', { authMode: 'bearer' })).status).toBe(401);
 
-    // Log back in with reset password & verify disabling user revokes active sessions immediately
-    const relogin = await secClient.login('e2e_sec_user', 'ResetPass@2026');
-    expect(relogin.status).toBe(200);
-    expect(relogin.body.data.mustChangePwd).toBe(true);
-
-    expect(
-      (
-        await adminClient.json(`/api/v1/admin/users/${secUserId}`, {
-          method: 'PATCH',
-          jsonBody: { status: 'DISABLED' },
-        })
-      ).status,
-    ).toBe(200);
-    expect((await secClient.json('/api/v1/auth/me', { authMode: 'cookie' })).status).toBe(401);
-    expect((await secClient.json('/api/v1/auth/me', { authMode: 'bearer' })).status).toBe(401);
-
-    // 3. Dedicated account lockout test: 5 consecutive wrong passwords -> 423 ACCOUNT_LOCKED
-    const lockUserRes = await adminClient.json('/api/v1/admin/users', {
+    // Lockout after 5 failed attempts (423)
+    const lockUser = await adminClient.json('/api/v1/admin/users', {
       jsonBody: {
-        username: 'e2e_lock_user',
-        displayName: 'E2E 锁定测试员',
+        username: 'e2e_v5_lock',
+        displayName: 'E2E 锁定账号',
         deptCode: 'DEPT_RD',
         industryCode: 'IND_GOV',
         platformRole: 'USER',
@@ -865,20 +454,759 @@ describe('W3.1 Full-Chain E2E Regression & Security Isolation Suite', () => {
         initPassword: 'ValidPass@2026',
       },
     });
-    expect(lockUserRes.status).toBe(200);
-
+    expect(lockUser.status).toBe(200);
     const lockClient = new CookieHttpClient(baseUrl);
-    for (let i = 1; i <= 4; i++) {
-      const fail = await lockClient.login('e2e_lock_user', 'WrongPass@123');
-      expect(fail.status).toBe(401);
+    for (let i = 0; i < 4; i++) {
+      expect((await lockClient.login('e2e_v5_lock', 'Wrong@123')).status).toBe(401);
     }
-    const fifthFail = await lockClient.login('e2e_lock_user', 'WrongPass@123');
-    expect(fifthFail.status).toBe(423);
-    expect(fifthFail.body.code).toBe('ACCOUNT_LOCKED');
+    const fifth = await lockClient.login('e2e_v5_lock', 'Wrong@123');
+    expect(fifth.status).toBe(423);
+    expect(fifth.body.code).toBe('ACCOUNT_LOCKED');
+    expect((await lockClient.login('e2e_v5_lock', 'ValidPass@2026')).status).toBe(423);
+  });
 
-    // Even valid password fails with 423 while locked
-    const duringLock = await lockClient.login('e2e_lock_user', 'ValidPass@2026');
-    expect(duringLock.status).toBe(423);
-    expect(duringLock.body.code).toBe('ACCOUNT_LOCKED');
+  test('Scenario 2: Ordered stages, Excel AI compile -> Copilot SSE -> Hybrid calibration & Publish', async () => {
+    // Stage catalog read & reorder/save
+    const stageGet = await pmoClient.json<{ revision: number; stages: Array<{ stageCode: string; name: string; sortOrder: number; isActive: boolean }> }>(
+      '/api/v1/stages?includeInactive=true',
+    );
+    expect(stageGet.status).toBe(200);
+    expect(stageGet.body.data.stages.length).toBeGreaterThanOrEqual(5);
+
+    const stagePut = await pmoClient.json<{ revision: number; stages: Array<{ stageCode: string }> }>('/api/v1/stages', {
+      method: 'PUT',
+      jsonBody: {
+        stages: [
+          ...stageGet.body.data.stages.map((s) => ({
+            stageCode: s.stageCode,
+            name: s.name,
+            sortOrder: s.sortOrder,
+            isActive: s.isActive,
+          })),
+          { stageCode: 'RELEASE_GATE', name: '上线准出验证', sortOrder: 6, isActive: true },
+        ],
+      },
+    });
+    expect(stagePut.status).toBe(200);
+    expect(stagePut.body.data.stages.some((s) => s.stageCode === 'RELEASE_GATE')).toBe(true);
+
+    // 1. Excel AI Compile
+    const xlBuffer = await buildSampleHybridExcelBuffer();
+    const form = new FormData();
+    form.set('name', 'E2E Excel 编译混合评审体系');
+    form.set('code', 'RUBRIC_E2E_EXCEL');
+    form.set('version', '1.0');
+    form.set(
+      'file',
+      new File([new Uint8Array(xlBuffer)], 'e2e_hybrid.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    );
+
+    const compileRes = await pmoClient.requestRaw('/api/v1/rubrics/compile-excel', {
+      method: 'POST',
+      body: form,
+    });
+    expect(compileRes.status).toBe(200);
+    const compiledEnv = (await compileRes.json()) as ApiEnvelope<{
+      rubric: { id: string; status: string; revision: number; schemaJson: HybridRubricSchemaDTO; sopMarkdown: string };
+      aiInferences: string[];
+      warnings: string[];
+      degraded: boolean;
+    }>;
+    expect(compiledEnv.data.rubric.status).toBe('DRAFT');
+    expect(compiledEnv.data.rubric.schemaJson.schemaVersion).toBe('2.0');
+    expect(compiledEnv.data.aiInferences.length).toBeGreaterThanOrEqual(1);
+    const compiledId = compiledEnv.data.rubric.id;
+
+    // 2. Simulate verdict on compiled draft
+    const simRes = await pmoClient.json<{ results: Array<{ caseName: string }> }>(
+      `/api/v1/rubrics/${compiledId}/simulate`,
+      { jsonBody: { schemaJson: compiledEnv.data.rubric.schemaJson } },
+    );
+    expect(simRes.status).toBe(200);
+    expect(simRes.body.data.results.length).toBeGreaterThanOrEqual(2);
+
+    // 3. Copilot SSE stream test
+    const sseRes = await pmoClient.requestRaw(`/api/v1/rubrics/${compiledId}/copilot/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: '把合格线设为 85 分，第2次再评封顶 85 分',
+        currentSchemaJson: compiledEnv.data.rubric.schemaJson,
+        currentSopMarkdown: compiledEnv.data.rubric.sopMarkdown,
+      }),
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    const sseText = await sseRes.text();
+    expect(sseText).toContain('event: progress');
+    expect(sseText).toContain('event: done');
+
+    // 4. Calibrate clean Hybrid Rubric with all 4 item types (SCORE + PASS_FAIL + THRESHOLD + TEXT) & publish
+    const calibratedSchema: HybridRubricSchemaDTO = {
+      schemaVersion: '2.0',
+      scoreStep: 0.5,
+      requireOverallComment: true,
+      verdictRule: {
+        evaluationMode: 'HYBRID',
+        requireAllGateItemsPass: true,
+        totalTargetScore: 100,
+        passScore: 80,
+        normalizeToTarget: false,
+      },
+      defaultRetryPolicy: {
+        allowRetry: true,
+        maxAttempts: 2,
+        attemptScoreCaps: [100, 85],
+      },
+      dimensions: [
+        {
+          dimensionId: 'dim_arch_e2e',
+          title: '一、系统设计与代码质量',
+          maxScore: 100,
+          items: [
+            {
+              itemId: 'e2e_score_arch',
+              title: '系统分层与事务锁设计',
+              itemType: 'SCORE',
+              categoryTag: 'ARCHITECTURE',
+              sopAnchor: 'e2e_score_arch',
+              aggregationRule: 'MEAN',
+              maxScore: 60,
+              requireCommentBelowRatio: 0.8,
+            },
+            {
+              itemId: 'e2e_score_del',
+              title: '契约测试与灰度发布准备',
+              itemType: 'SCORE',
+              categoryTag: 'DELIVERY',
+              sopAnchor: 'e2e_score_del',
+              aggregationRule: 'MEAN',
+              maxScore: 40,
+              requireCommentBelowRatio: 0.8,
+            },
+            {
+              itemId: 'e2e_veto_sec',
+              title: '安全漏洞与权限隔离红线（一票否决）',
+              itemType: 'PASS_FAIL',
+              categoryTag: 'SECURITY',
+              sopAnchor: 'e2e_veto_sec',
+              isGate: true,
+              isVeto: true,
+              requireCommentWhenFailed: true,
+              aggregationRule: 'UNANIMOUS_PASS',
+            },
+            {
+              itemId: 'e2e_thresh_p99',
+              title: '核心接口 P99 响应耗时',
+              itemType: 'THRESHOLD',
+              categoryTag: 'OPS',
+              sopAnchor: 'e2e_thresh_p99',
+              isGate: true,
+              requireCommentWhenFailed: true,
+              aggregationRule: 'AVG_THEN_COMPARE',
+              operator: '<=',
+              targetValue: 200,
+              unit: 'ms',
+            },
+            {
+              itemId: 'e2e_text_risk',
+              title: '专家关键风险提示',
+              itemType: 'TEXT',
+              categoryTag: 'ARCHITECTURE',
+              sopAnchor: 'e2e_text_risk',
+              required: true,
+              aggregationRule: 'COLLECT_COMMENTS',
+            },
+          ],
+        },
+      ],
+    };
+
+    const putRubric = await pmoClient.json(`/api/v1/rubrics/${compiledId}`, {
+      method: 'PUT',
+      jsonBody: {
+        revision: compiledEnv.data.rubric.revision,
+        name: 'E2E 校准混合评审体系',
+        schemaJson: calibratedSchema,
+        sopMarkdown: '<!-- item:e2e_score_arch -->\n### 架构口径\n- 清晰完整。\n',
+      },
+    });
+    expect(putRubric.status).toBe(200);
+
+    const pubRes = await pmoClient.json<{ status: string }>(`/api/v1/rubrics/${compiledId}/publish`, {
+      jsonBody: {},
+    });
+    expect(pubRes.status).toBe(200);
+    expect(pubRes.body.data.status).toBe('PUBLISHED');
+    compiledAndPublishedRubricId = compiledId;
+  });
+
+  test('Scenario 3: Skeleton project visibility, SYS_ADMIN isolation, parallel PREPARING & soft dependency blocking', async () => {
+    // Project A: RESTRICTED, IND_MFG, zhang_arch is MEMBER
+    const createA = await pmoClient.json<{ id: string }>('/api/v1/projects', {
+      jsonBody: {
+        projectCode: 'PRJ-V5-A',
+        name: 'E2E 制造项目 A',
+        deptCode: 'DEPT_BIZ',
+        industryCode: 'IND_MFG',
+        ownerId: USER_IDS.chen_dev,
+        currentStageCode: 'INITIATION',
+        visibilityScope: 'RESTRICTED',
+        memberIds: [USER_IDS.zhang_arch],
+      },
+    });
+    expect(createA.status).toBe(200);
+    projAId = createA.body.data.id;
+
+    // Project B: DEPT_ONLY, IND_GOV, no zhang_arch initially
+    const createB = await pmoClient.json<{ id: string }>('/api/v1/projects', {
+      jsonBody: {
+        projectCode: 'PRJ-V5-B',
+        name: 'E2E 政务项目 B',
+        deptCode: 'DEPT_RD',
+        industryCode: 'IND_GOV',
+        ownerId: USER_IDS.chen_dev,
+        currentStageCode: 'INITIATION',
+        visibilityScope: 'DEPT_ONLY',
+        memberIds: [],
+      },
+    });
+    expect(createB.status).toBe(200);
+    projBId = createB.body.data.id;
+
+    // Visibility checks
+    expect((await zhangClient.json(`/api/v1/projects/${projAId}`)).status).toBe(200);
+    expect((await zhangClient.json(`/api/v1/projects/${projBId}`)).status).toBe(404);
+    expect((await liClient.json(`/api/v1/projects/${projAId}`)).status).toBe(404);
+
+    // Create Activity A1 (INITIATION) and Activity A2 (DESIGN, dependsOn A1) with offline/online MaterialRefs
+    const actA1Res = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
+      jsonBody: {
+        title: '立项评审活动 A1',
+        stageCode: 'INITIATION',
+        activityType: 'REVIEW',
+        rubricId: SEEDED.rubricInitId,
+        materials: [
+          {
+            id: 'm_offline',
+            title: '线下纸质立项材料包',
+            description: '会议室现场分发',
+            versionTag: 'v1.0',
+            isOnline: false,
+          },
+          {
+            id: 'm_online',
+            title: '内网基准参考文档',
+            versionTag: 'v1.1',
+            isOnline: true,
+            onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
+          },
+        ],
+      },
+    });
+    expect(actA1Res.status).toBe(200);
+    actA1Id = actA1Res.body.data.id;
+
+    const actA2Res = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
+      jsonBody: {
+        title: '设计评审活动 A2（依赖 A1）',
+        stageCode: 'DESIGN',
+        activityType: 'REVIEW',
+        dependsOnActivityId: actA1Id,
+        rubricId: compiledAndPublishedRubricId,
+        materials: [
+          {
+            id: 'm_design',
+            title: '系统设计初稿说明',
+            isOnline: false,
+          },
+        ],
+      },
+    });
+    expect(actA2Res.status).toBe(200);
+    const actA2Id = actA2Res.body.data.id;
+
+    // Parallel preparation: create PREPARING execution on A2 while A1 is still PENDING!
+    const prepA2 = await pmoClient.json<{ execution: { id: string; lifecycleStatus: string } }>(
+      `/api/v1/activities/${actA2Id}/executions`,
+      {
+        jsonBody: {
+          startImmediately: false,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(prepA2.status).toBe(200);
+    expect(prepA2.body.data.execution.lifecycleStatus).toBe('PREPARING');
+    const execA2Id = prepA2.body.data.execution.id;
+
+    // Update PREPARING execution config (change experts/scoreCap)
+    const patchPrep = await pmoClient.json(`/api/v1/executions/${execA2Id}`, {
+      method: 'PATCH',
+      jsonBody: {
+        rubricId: compiledAndPublishedRubricId,
+        scoreCap: 95,
+        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+      },
+    });
+    expect(patchPrep.status).toBe(200);
+
+    // Attempting to start A2 while A1 is not PASSED -> 409 DEPENDENCY_NOT_SATISFIED
+    const blockedStartA2 = await pmoClient.json(`/api/v1/executions/${execA2Id}/start`, {
+      jsonBody: {},
+    });
+    expect(blockedStartA2.status).toBe(409);
+    expect(blockedStartA2.body.code).toBe('DEPENDENCY_NOT_SATISFIED');
+
+    // Create & complete Activity B1 on Project B to test SYS_ADMIN blind isolation & audit masking
+    const actB1Res = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projBId}/activities`, {
+      jsonBody: {
+        title: 'B 项目立项评审',
+        stageCode: 'INITIATION',
+        activityType: 'REVIEW',
+        rubricId: SEEDED.rubricInitId,
+        materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
+      },
+    });
+    expect(actB1Res.status).toBe(200);
+    actB1Id = actB1Res.body.data.id;
+
+    const startB1 = await pmoClient.json<{ execution: { id: string } }>(
+      `/api/v1/activities/${actB1Id}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(startB1.status).toBe(200);
+    execB1Id = startB1.body.data.execution.id;
+
+    // Now zhang_arch can view Project B as assigned expert
+    expect((await zhangClient.json(`/api/v1/projects/${projBId}`)).status).toBe(200);
+    // chen_dev (project owner, non-expert) cannot score
+    expect((await chenClient.json(`/api/v1/executions/${execB1Id}/submissions/me`)).status).toBe(403);
+
+    expect((await submitHybridScore(zhangClient, execB1Id, { targetTotal: 90 })).status).toBe(200);
+    expect((await submitHybridScore(liClient, execB1Id, { targetTotal: 92 })).status).toBe(200);
+
+    const compB1 = await pmoClient.json<{ verdict: { finalScore: number }; activityStatus: string }>(
+      `/api/v1/executions/${execB1Id}/complete`,
+      { jsonBody: { summaryComment: 'B1 立项通过' } },
+    );
+    expect(compB1.status).toBe(200);
+    expect(compB1.body.data.verdict.finalScore).toBe(91);
+    expect(compB1.body.data.activityStatus).toBe('PASSED');
+
+    // SYS_ADMIN isolation on Project B activity/execution/result/export & audit masking
+    const adminProjB = await adminClient.json<{ activities: Array<{ currentExecutionSummary: { finalScore: number | null } | null }> }>(
+      `/api/v1/projects/${projBId}`,
+    );
+    expect(adminProjB.status).toBe(200);
+    expect(adminProjB.body.data.activities[0].currentExecutionSummary?.finalScore).toBeNull();
+
+    expect((await adminClient.json(`/api/v1/executions/${execB1Id}`)).status).toBe(403);
+    expect((await adminClient.json(`/api/v1/executions/${execB1Id}/result`)).status).toBe(403);
+    expect((await adminClient.requestRaw(`/api/v1/executions/${execB1Id}/export`)).status).toBe(403);
+
+    const adminAudit = await adminClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
+      `/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${execB1Id}`,
+    );
+    expect(adminAudit.status).toBe(200);
+    expect(adminAudit.body.data.items.length).toBe(1);
+    expect(adminAudit.body.data.items[0].diffSnapshot.finalScore).toBe('[MASKED_FOR_SYS_ADMIN]');
+    expect(adminAudit.body.data.items[0].diffSnapshot.gatePassed).toBe('[MASKED_FOR_SYS_ADMIN]');
+
+    const pmoAudit = await pmoClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
+      `/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${execB1Id}`,
+    );
+    expect(pmoAudit.body.data.items[0].diffSnapshot.finalScore).toBe(91);
+
+    // Complete A1 quickly so Scenario 5 can test A2 unblocked start
+    const startA1 = await pmoClient.json<{ execution: { id: string } }>(
+      `/api/v1/activities/${actA1Id}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(startA1.status).toBe(200);
+    expect((await submitHybridScore(zhangClient, startA1.body.data.execution.id, { targetTotal: 88 })).status).toBe(200);
+    expect((await submitHybridScore(liClient, startA1.body.data.execution.id, { targetTotal: 90 })).status).toBe(200);
+    const compA1 = await pmoClient.json<{ activityStatus: string }>(
+      `/api/v1/executions/${startA1.body.data.execution.id}/complete`,
+      { jsonBody: {} },
+    );
+    expect(compA1.status).toBe(200);
+    expect(compA1.body.data.activityStatus).toBe('PASSED');
+
+    // Now A2's PREPARING execution starts cleanly!
+    const startA2After = await pmoClient.json<{ lifecycleStatus: string }>(`/api/v1/executions/${execA2Id}/start`, {
+      jsonBody: {},
+    });
+    expect(startA2After.status).toBe(200);
+    expect(startA2After.body.data.lifecycleStatus).toBe('SCORING');
+  });
+
+  test('Scenario 4: Industry avoidance, expert replacement, blind scoring isolation & draft auto-save', async () => {
+    // Create a clean activity on Project A (IND_MFG) -> zhao_mfg (IND_MFG) must be excluded everywhere
+    const actAvoidRes = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
+      jsonBody: {
+        title: '制造行业回避与盲评隔离测试评审',
+        stageCode: 'DEVELOPMENT',
+        activityType: 'REVIEW',
+        rubricId: compiledAndPublishedRubricId,
+        retryPolicy: {
+          allowRetry: true,
+          maxAttempts: 2,
+          attemptScoreCaps: [100, 85],
+        },
+        materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
+      },
+    });
+    expect(actAvoidRes.status).toBe(200);
+    const actAvoidId = actAvoidRes.body.data.id;
+
+    // 1. Candidates exclude zhao_mfg
+    const candRes = await pmoClient.json<Array<{ userId: string }>>(
+      `/api/v1/activities/${actAvoidId}/expert-candidates`,
+    );
+    expect(candRes.status).toBe(200);
+    const candIds = candRes.body.data.map((c) => c.userId);
+    expect(candIds).not.toContain(USER_IDS.zhao_mfg);
+    expect(candIds).toContain(USER_IDS.zhang_arch);
+    expect(candIds).toContain(USER_IDS.li_sec);
+    expect(candIds).toContain(USER_IDS.wang_qa);
+
+    // 2. Suggestions exclude zhao_mfg
+    const suggestRes = await pmoClient.json<Array<{ userId: string }>>(
+      `/api/v1/activities/${actAvoidId}/expert-suggestions`,
+      { jsonBody: { count: 3 } },
+    );
+    expect(suggestRes.status).toBe(200);
+    expect(suggestRes.body.data.map((s) => s.userId)).not.toContain(USER_IDS.zhao_mfg);
+
+    // 3. Starting execution with zhao_mfg rejected with 422 EXPERT_AVOIDANCE_CONFLICT
+    const badStart = await pmoClient.json(`/api/v1/activities/${actAvoidId}/executions`, {
+      jsonBody: {
+        startImmediately: true,
+        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.zhao_mfg],
+      },
+    });
+    expect(badStart.status).toBe(422);
+    expect(badStart.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
+
+    // 4. Start with zhang_arch + wang_qa, then test replace validation
+    const goodStart = await pmoClient.json<{ execution: { id: string } }>(
+      `/api/v1/activities/${actAvoidId}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.wang_qa],
+        },
+      },
+    );
+    expect(goodStart.status).toBe(200);
+    const execId = goodStart.body.data.execution.id;
+
+    // Replacing wang_qa with zhao_mfg fails 422
+    const badReplace = await pmoClient.json(
+      `/api/v1/executions/${execId}/experts/${USER_IDS.wang_qa}/replace`,
+      { jsonBody: { newUserId: USER_IDS.zhao_mfg, reason: '同业回避拦截测试' } },
+    );
+    expect(badReplace.status).toBe(422);
+    expect(badReplace.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
+
+    // Replacing wang_qa with li_sec succeeds & wang_qa immediately gets 403
+    const goodReplace = await pmoClient.json(
+      `/api/v1/executions/${execId}/experts/${USER_IDS.wang_qa}/replace`,
+      { jsonBody: { newUserId: USER_IDS.li_sec, reason: '王海涛出差，改派李雪梅' } },
+    );
+    expect(goodReplace.status).toBe(200);
+    expect((await wangClient.json(`/api/v1/executions/${execId}/submissions/me`)).status).toBe(403);
+
+    // 5. Draft auto-save -> Submit -> Blind isolation checks while SCORING
+    const me = await zhangClient.json<{ execution: { rubricSnapshot: HybridRubricSchemaDTO } }>(
+      `/api/v1/executions/${execId}/submissions/me`,
+    );
+    const draftResp = buildHybridResponsesForRubric(me.body.data.execution.rubricSnapshot, { targetTotal: 86 });
+    expect(
+      (
+        await zhangClient.json(`/api/v1/executions/${execId}/submissions/me/draft`, {
+          method: 'PUT',
+          jsonBody: { responses: draftResp, overallComment: '暂存草稿' },
+        })
+      ).status,
+    ).toBe(200);
+
+    expect((await submitHybridScore(zhangClient, execId, { targetTotal: 90 })).status).toBe(200);
+
+    for (const cl of [pmoClient, zhangClient]) {
+      const rRes = await cl.json(`/api/v1/executions/${execId}/result`);
+      expect(rRes.status).toBe(403);
+      expect(rRes.body.code).toBe('SCORING_IN_PROGRESS');
+
+      const exRes = await cl.requestRaw(`/api/v1/executions/${execId}/export`);
+      expect(exRes.status).toBe(403);
+    }
+
+    const prog = await pmoClient.json<{ experts: Array<Record<string, unknown>> }>(
+      `/api/v1/executions/${execId}/progress`,
+    );
+    expect(prog.status).toBe(200);
+    for (const exp of prog.body.data.experts) {
+      expect('computedTotalScore' in exp).toBe(false);
+      expect('responses' in exp).toBe(false);
+    }
+
+    // Also test Abort & Revoke on SCORING node (does NOT consume retry quota; export returns 409; /result has abortedBeforeCompletion)
+    const abortRes = await pmoClient.json<{ mode: string; execution: { isRevoked: boolean; lifecycleStatus: string } }>(
+      `/api/v1/executions/${execId}/revoke`,
+      { jsonBody: { reason: '材料变更，中止并作废当前评分中节点' } },
+    );
+    expect(abortRes.status).toBe(200);
+    expect(abortRes.body.data.mode).toBe('ABORT_AND_REVOKE');
+    expect(abortRes.body.data.execution.isRevoked).toBe(true);
+
+    const abortedResult = await pmoClient.json<{ abortedBeforeCompletion: boolean; revokeReason: string }>(
+      `/api/v1/executions/${execId}/result`,
+    );
+    expect(abortedResult.status).toBe(200);
+    expect(abortedResult.body.data.abortedBeforeCompletion).toBe(true);
+    expect((await pmoClient.requestRaw(`/api/v1/executions/${execId}/export`)).status).toBe(409);
+
+    // Since D1#1 was aborted, a brand new root D1#2 still starts at depth = 1, scoreCap = 100!
+    const root2 = await pmoClient.json<{ execution: { depth: number; sequenceNo: number; scoreCap: number | null } }>(
+      `/api/v1/activities/${actAvoidId}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(root2.status).toBe(200);
+    expect(root2.body.data.execution.depth).toBe(1);
+    expect(root2.body.data.execution.sequenceNo).toBe(2);
+    expect(root2.body.data.execution.scoreCap).toBe(100);
+  });
+
+  test('Scenario 5: Return submission, Hybrid Veto/Threshold gate, concurrent complete race, Leaf-only Revoke & Retry exhaustion, Export & Worker', async () => {
+    const actRes = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
+      jsonBody: {
+        title: '全链路异构裁决、竞态与分支链表验证活动',
+        stageCode: 'PRE_ACCEPTANCE',
+        activityType: 'REVIEW',
+        rubricId: compiledAndPublishedRubricId,
+        retryPolicy: {
+          allowRetry: true,
+          maxAttempts: 2,
+          attemptScoreCaps: [100, 85],
+        },
+        materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
+      },
+    });
+    expect(actRes.status).toBe(200);
+    const actId = actRes.body.data.id;
+
+    // Start D1#1 (SCORING)
+    const d1Start = await pmoClient.json<{ execution: { id: string; depth: number } }>(
+      `/api/v1/activities/${actId}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(d1Start.status).toBe(200);
+    const d1Id = d1Start.body.data.execution.id;
+
+    // Completing before all submit -> 409 NOT_ALL_SUBMITTED
+    const earlyComp = await pmoClient.json(`/api/v1/executions/${d1Id}/complete`, { jsonBody: {} });
+    expect(earlyComp.status).toBe(409);
+    expect(earlyComp.body.code).toBe('NOT_ALL_SUBMITTED');
+
+    // zhang_arch submits 95, PMO returns zhang_arch's submission -> audit leaks NO scores
+    expect((await submitHybridScore(zhangClient, d1Id, { targetTotal: 95 })).status).toBe(200);
+    const prog1 = await pmoClient.json<{ experts: Array<{ userId: string; submissionId: string | null }> }>(
+      `/api/v1/executions/${d1Id}/progress`,
+    );
+    const zhangSubId = prog1.body.data.experts.find((e) => e.userId === USER_IDS.zhang_arch)!.submissionId!;
+
+    expect(
+      (
+        await pmoClient.json(`/api/v1/executions/${d1Id}/submissions/${zhangSubId}/return`, {
+          jsonBody: { reason: '请复核安全一票否决与 P99 实测指标' },
+        })
+      ).status,
+    ).toBe(200);
+
+    const retLogs = await pmoClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
+      `/api/v1/admin/audit-logs?action=SUBMISSION_RETURNED&targetId=${zhangSubId}`,
+    );
+    expect(retLogs.status).toBe(200);
+    expect('computedTotalScore' in retLogs.body.data.items[0].diffSnapshot).toBe(false);
+
+    // Hybrid Veto / Threshold test: both give numerical score 95 >= 80, BUT zhang_arch vetoes sec_veto & li_sec reports P99 280ms > 200ms -> FAILED_RETRYABLE!
+    expect(
+      (
+        await submitHybridScore(zhangClient, d1Id, {
+          targetTotal: 95,
+          passFailOverrides: { e2e_veto_sec: false },
+          thresholdOverrides: { e2e_thresh_p99: 150 },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await submitHybridScore(liClient, d1Id, {
+          targetTotal: 95,
+          passFailOverrides: { e2e_veto_sec: true },
+          thresholdOverrides: { e2e_thresh_p99: 280 },
+        })
+      ).status,
+    ).toBe(200);
+
+    const d1Done = await pmoClient.json<{
+      execution: { outcome: string };
+      verdict: { finalScore: number; gatePassed: boolean; passed: boolean; failedGateItemIds: string[] };
+      activityStatus: string;
+    }>(`/api/v1/executions/${d1Id}/complete`, { jsonBody: {} });
+    expect(d1Done.status).toBe(200);
+    expect(d1Done.body.data.verdict.finalScore).toBe(95);
+    expect(d1Done.body.data.verdict.gatePassed).toBe(false);
+    expect(d1Done.body.data.verdict.passed).toBe(false);
+    expect(d1Done.body.data.verdict.failedGateItemIds).toContain('e2e_veto_sec');
+    expect(d1Done.body.data.verdict.failedGateItemIds).toContain('e2e_thresh_p99');
+    expect(d1Done.body.data.execution.outcome).toBe('FAILED_RETRYABLE');
+    expect(d1Done.body.data.activityStatus).toBe('FAILED_RETRYABLE');
+
+    // Start D2#1 (child of d1Id, depth = 2, scoreCap = 85)
+    const d2Start = await pmoClient.json<{ execution: { id: string; depth: number; scoreCap: number; parentExecutionId: string } }>(
+      `/api/v1/activities/${actId}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(d2Start.status).toBe(200);
+    expect(d2Start.body.data.execution.depth).toBe(2);
+    expect(d2Start.body.data.execution.scoreCap).toBe(85);
+    expect(d2Start.body.data.execution.parentExecutionId).toBe(d1Id);
+    const d2Id = d2Start.body.data.execution.id;
+
+    // Non-leaf D1 revoke MUST be blocked because D2 is a live child!
+    const nonLeafRevoke = await pmoClient.json(`/api/v1/executions/${d1Id}/revoke`, {
+      jsonBody: { reason: '试图直接撤回非末端父节点' },
+    });
+    expect(nonLeafRevoke.status).toBe(409);
+
+    // First make D2 fail (maxAttempts = 2 -> FAILED_FINAL!)
+    expect((await submitHybridScore(zhangClient, d2Id, { targetTotal: 72 })).status).toBe(200);
+    expect((await submitHybridScore(liClient, d2Id, { targetTotal: 74 })).status).toBe(200);
+    const d2FailComp = await pmoClient.json<{ execution: { outcome: string }; activityStatus: string }>(
+      `/api/v1/executions/${d2Id}/complete`,
+      { jsonBody: {} },
+    );
+    expect(d2FailComp.status).toBe(200);
+    expect(d2FailComp.body.data.execution.outcome).toBe('FAILED_FINAL');
+    expect(d2FailComp.body.data.activityStatus).toBe('FAILED_FINAL');
+
+    // Attempt 3rd execution blocked by MAX_ROUNDS_REACHED (409)
+    const d3Blocked = await pmoClient.json(`/api/v1/activities/${actId}/executions`, {
+      jsonBody: { startImmediately: true, expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec] },
+    });
+    expect(d3Blocked.status).toBe(409);
+
+    // Leaf-only Revoke on D2#1 -> restores Activity back to FAILED_RETRYABLE and points to D1!
+    const leafRevoke = await pmoClient.json<{
+      mode: string;
+      projectedActivityState: { status: string; currentExecutionId: string | null };
+    }>(`/api/v1/executions/${d2Id}/revoke`, {
+      jsonBody: { reason: 'D2#1 材料版本错传，末端撤回重评' },
+    });
+    expect(leafRevoke.status).toBe(200);
+    expect(leafRevoke.body.data.mode).toBe('REVOKE_COMPLETED');
+    expect(leafRevoke.body.data.projectedActivityState.status).toBe('FAILED_RETRYABLE');
+    expect(leafRevoke.body.data.projectedActivityState.currentExecutionId).toBe(d1Id);
+
+    // Now start D2#2 (still depth = 2, sequenceNo = 2, scoreCap = 85)!
+    const d2Second = await pmoClient.json<{ execution: { id: string; depth: number; sequenceNo: number; scoreCap: number } }>(
+      `/api/v1/activities/${actId}/executions`,
+      {
+        jsonBody: {
+          startImmediately: true,
+          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
+        },
+      },
+    );
+    expect(d2Second.status).toBe(200);
+    expect(d2Second.body.data.execution.depth).toBe(2);
+    expect(d2Second.body.data.execution.sequenceNo).toBe(3);
+    expect(d2Second.body.data.execution.scoreCap).toBe(85);
+    const d2_2Id = d2Second.body.data.execution.id;
+
+    // Submit passing scores (raw 94 >= 80, gates pass) -> concurrent CompleteExecution race (3x -> 1x 200, 2x 409)
+    expect((await submitHybridScore(zhangClient, d2_2Id, { targetTotal: 94 })).status).toBe(200);
+    expect((await submitHybridScore(liClient, d2_2Id, { targetTotal: 94 })).status).toBe(200);
+
+    const raceResults = await Promise.all([
+      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, { jsonBody: { summaryComment: '并发竞态 A' } }),
+      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, { jsonBody: { summaryComment: '并发竞态 B' } }),
+      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, { jsonBody: { summaryComment: '并发竞态 C' } }),
+    ]);
+
+    expect(raceResults.filter((r) => r.status === 200).length).toBe(1);
+    expect(raceResults.filter((r) => r.status === 409 && r.body.code === 'INVALID_STATE_TRANSITION').length).toBe(2);
+
+    const winner = raceResults.find((r) => r.status === 200)!;
+    expect(winner.body.data.verdict.normalizedScore).toBe(94);
+    expect(winner.body.data.verdict.finalScore).toBe(85);
+    expect(winner.body.data.verdict.capped).toBe(true);
+    expect(winner.body.data.verdict.passed).toBe(true);
+    expect(winner.body.data.activityStatus).toBe('PASSED');
+
+    // Strictly 1 EXECUTION_COMPLETED audit log for d2_2Id
+    const compLogs = await pmoClient.json<{ items: Array<{ targetId: string }> }>(
+      `/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${d2_2Id}`,
+    );
+    expect(compLogs.status).toBe(200);
+    expect(compLogs.body.data.items.length).toBe(1);
+
+    // Export .xlsx & parse via ExcelJS
+    const xlsxRes = await pmoClient.requestRaw(`/api/v1/executions/${d2_2Id}/export`);
+    expect(xlsxRes.status).toBe(200);
+    expect(xlsxRes.headers.get('content-type')).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
+    expect(xlsxBuf[0]).toBe(0x50);
+    expect(xlsxBuf[1]).toBe(0x4b);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(xlsxBuf as any);
+    expect(wb.worksheets.length).toBeGreaterThanOrEqual(1);
+    expect(wb.worksheets[0].rowCount).toBeGreaterThanOrEqual(8);
+
+    // Worker tick + manual backup + notifications verification
+    await runWorkerTick(repos);
+    const backupRes = await adminClient.json<{ backupFile: string }>('/api/v1/admin/backups/trigger', {
+      jsonBody: {},
+    });
+    expect(backupRes.status).toBe(200);
+    expect(backupRes.body.data.backupFile).toContain('foliover_');
+
+    const zhangNotifs = await zhangClient.json<{ items: Array<{ refEntityId: string }> }>(
+      '/api/v1/notifications?page=1&pageSize=30',
+    );
+    expect(zhangNotifs.status).toBe(200);
+    expect(zhangNotifs.body.data.items.some((n) => n.refEntityId === d2_2Id)).toBe(true);
   });
 });

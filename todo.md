@@ -32,9 +32,9 @@
 - [x] **Hono 接口与异构汇总导出（`apps/api`）**：实现 `/stages`、`/rubrics`、`/projects`、`/activities`（含 `isOnline` 材料说明）、`/executions`（筹备/发起/打分/退回/换人/汇总出分/撤回/结果/导出 `.xlsx`）及用户/角色/专家池/模型等全套接口
 
 ### P3：前端工作台与全链路回归验证
-- [ ] **动态异构评分表与评分体系工坊**：升级 `<RubricFormRenderer />` 支持 4 种条目填报，重构 `RubricsView` 聚焦“Excel 上传解析 $\rightarrow$ 人工调整项类型/聚合规则/阈值 $\rightarrow$ 即时生成评分表预览”
-- [ ] **项目—阶段分组—活动管理与分支链表视图**：按有序阶段分组展示项目下评审活动，支持材料 `isOnline` 维护、评分表/专家并行筹备、进度监控、退回/换人、汇总出分、分支链表（主链与 `revoked` 旁枝）可视化与末端撤回/再评
-- [ ] **专家打分台、操作手册同步与全链路验证**：打分台支持异构表单与自动草稿保存；同步更新 `tutorial.md`（从 v4.0 对齐至 `only-review` 演示路径）；补齐并跑通 `bun run lint`、`bun run check:consistency`、`bun run build`、`bun test`、`bun run test:e2e`
+- [x] **动态异构评分表与评分体系工坊**：升级 `<RubricFormRenderer />` 支持 4 种条目填报，重构 `RubricsView` 聚焦“Excel 上传解析 $\rightarrow$ 人工调整项类型/聚合规则/阈值 $\rightarrow$ 即时生成评分表预览”
+- [x] **项目—阶段分组—活动管理与分支链表视图**：按有序阶段分组展示项目下评审活动，支持材料 `isOnline` 维护、评分表/专家并行筹备、进度监控、退回/换人、汇总出分、分支链表（主链与 `revoked` 旁枝）可视化与末端撤回/再评
+- [x] **专家打分台、操作手册同步与全链路验证**：打分台支持异构表单与自动草稿保存；同步更新 `tutorial.md`（从 v4.0 对齐至 `only-review` 演示路径）；补齐并跑通 `bun run lint`、`bun run check:consistency`、`bun run build`、`bun test`、`bun run test:e2e`
 
 ---
 
