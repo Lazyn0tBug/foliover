@@ -32,13 +32,11 @@ import type {
   RoundAssignmentProgressRow,
   RoundWithContext,
   ScoringRoundAdminTodo,
-  SessionWithUserRecord,
   SkillRepository,
   StageBindingWithName,
   StageDefinitionRow,
   SubmittedHumanExpertRow,
   TaskWithContext,
-  UserAuthRecord,
   WaitingTaskTodo,
 } from '../../../../domain/src/ports/repositories.ts';
 import type {

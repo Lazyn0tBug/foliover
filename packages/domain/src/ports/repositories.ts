@@ -13,7 +13,6 @@ import type {
   ReviewTaskRecord,
   ReviewTaskStatus,
   SkillPackageRecord,
-  SkillPackageStatus,
   SkillPackageType,
   StageDefinitionRecord,
   UserRecord,
