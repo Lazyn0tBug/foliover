@@ -37,6 +37,11 @@ if (pkg.name !== 'foliover') {
 if (pkg.dependencies?.['@google/genai'] || pkg.devDependencies?.['@google/genai']) {
   failures.push('package.json still contains unused scaffold dependency "@google/genai"');
 }
+for (const legacyDep of ['multer', 'cookie-parser', 'tsx', '@types/multer', '@types/cookie-parser']) {
+  if (pkg.dependencies?.[legacyDep] || pkg.devDependencies?.[legacyDep]) {
+    failures.push(`package.json still contains unused legacy dependency "${legacyDep}"`);
+  }
+}
 
 // 2. Domain & rubric-core layer isolation (DOC-06 Gate #1)
 const forbiddenDomainImports = [
