@@ -627,4 +627,147 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     });
     expect(startBRes.status).toBe(200);
   });
+
+  test('4. Multi-Sheet Enterprise Excel Compile (Banner Header, Sheet Deduplication, Dual Score+Veto) & Copilot Natural-Language Rule Edits', async () => {
+    const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
+
+    // Build a realistic 4-sheet enterprise workbook (definition + roster + duplicate template + scored instance)
+    const wb = new ExcelJS.Workbook();
+
+    const wsRef = wb.addWorksheet('专家打分参考依据');
+    wsRef.addRow(['行业数字平台研发项目评分参考']);
+    wsRef.mergeCells('A1:H1');
+    wsRef.addRow(['序号', '评审类别', '评审项', '评审内容', '评分标准', '总分值', '数据来源', '备注']);
+    wsRef.addRow([1, '成果输出', '专利数量', '项目产出专利', '按立项要求达成', '通过/完成率', '成果清单', '完成率不低于85%，未完成项由专家评估是否能够通过终验评审。']);
+    wsRef.addRow([2, '成果输出', '软著发表', '软件著作权', '按立项要求达成', '通过/完成率', '成果清单', '']);
+    wsRef.addRow([3, '成果输出', '其他成果', '其他约定义务', '按立项要求达成', '通过/完成率', '成果清单', '']);
+    wsRef.mergeCells('B3:B5');
+    wsRef.mergeCells('H3:H5');
+    wsRef.addRow([4, '专家评审', '客户试运行', '客户试运行验证', '运行稳定得12-15分', 15, '试运行报告', '未提供客户试运行报告，则终验结果为“不通过”']);
+    wsRef.addRow([5, '专家评审', '关键技术指标', '核心架构与性能', '指标全部达成得30-35分', 35, '测试报告', '']);
+    wsRef.addRow([6, '专家评审', '市场价值', '商业化前景', '得15-20分，每达成1项加1分', 25, '合同清单', '']);
+    wsRef.addRow([7, '专家评审', '交付及运营推广', '交付与推广', '全面落地得20-25分', 25, '运维手册', '']);
+    wsRef.mergeCells('B6:B9');
+    wsRef.addRow(['小计：', '', '', '', '', 100, '', '']);
+
+    const wsRoster = wb.addWorksheet('专家信息');
+    wsRoster.addRow(['2025年研发项目终验评审专家']);
+    wsRoster.mergeCells('A1:D1');
+    wsRoster.addRow(['序号', '专家', '单位', '邮箱']);
+    wsRoster.addRow([1, '专家A', '架构部', 'a@example.com']);
+    wsRoster.addRow([2, '专家B', '安全部', 'b@example.com']);
+
+    const wsDup = wb.addWorksheet('评分细则');
+    wsDup.addRow(['行业数字平台研发项目终验评审表']);
+    wsDup.mergeCells('A1:F1');
+    wsDup.addRow(['序号', '评审类别', '评审项', '评审标准', '评审结果', '备注']);
+    wsDup.addRow([1, '成果输出', '专利数量', '按立项要求达成', '通过/完成率', '完成率不低于85%']);
+    wsDup.addRow([2, '成果输出', '软著发表', '按立项要求达成', '通过/完成率', '']);
+    wsDup.addRow([3, '成果输出', '其他成果', '按立项要求达成', '通过/完成率', '']);
+    wsDup.addRow([4, '专家评审', '客户试运行', '运行稳定得12-15分', 15, '未提供客户试运行报告，则终验结果为“不通过”']);
+    wsDup.addRow([5, '专家评审', '关键技术指标', '指标全部达成得30-35分', 35, '']);
+    wsDup.addRow([6, '专家评审', '市场价值', '得15-20分', 25, '']);
+    wsDup.addRow([7, '专家评审', '交付及运营推广', '全面落地得20-25分', 25, '']);
+
+    const wsInst = wb.addWorksheet('14.产数平台');
+    wsInst.addRow(['产数平台验收评分表（第一次终验）']);
+    wsInst.mergeCells('A1:I1');
+    wsInst.addRow(['序号', '评分项', '评价内容', '分值', '项目目标', '完成值', '专家A', '专家B', '最终得分']);
+    wsInst.addRow([1, '成果输出', { formula: '评分细则!C3', result: '专利数量' }, '通过/完成率', 2, 2, '', '', '通过']);
+    wsInst.addRow(['专家意见：建议通过。专家签字：张三 日期：2026年12月10日']);
+    wsInst.mergeCells('A4:I4');
+
+    const wbBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const form = new FormData();
+    form.set('name', '企业多表终验评分体系');
+    form.set('code', 'RUBRIC_MULTI_SHEET_ENT');
+    form.set('file', new File([wbBuf], 'enterprise_final_review.xlsx'));
+
+    const compileRes = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pmoToken}` },
+      body: form,
+    });
+    expect(compileRes.status).toBe(200);
+    const compJson = (await compileRes.json()) as ApiEnvelope<{ rubric: any; warnings: string[] }>;
+    const rubric = compJson.data.rubric;
+
+    // Duplicate code returns 400 VALIDATION_ERROR cleanly instead of 500
+    const dupForm = new FormData();
+    dupForm.set('name', '重复编码测试');
+    dupForm.set('code', 'RUBRIC_MULTI_SHEET_ENT');
+    dupForm.set('file', new File([wbBuf], 'enterprise_final_review.xlsx'));
+    const dupRes = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pmoToken}` },
+      body: dupForm,
+    });
+    expect(dupRes.status).toBe(400);
+
+    // Exactly 2 dimensions, 0 roster items, 0 duplicated sheets, score sum = 100, companion veto item created
+    expect(rubric.schemaJson.dimensions.length).toBe(2);
+    expect(rubric.schemaJson.dimensions[0].title).toBe('成果输出');
+    expect(rubric.schemaJson.dimensions[0].items.length).toBe(3);
+    expect(rubric.schemaJson.dimensions[0].items.every((it: any) => it.itemType === 'THRESHOLD' && it.targetValue === 85)).toBe(true);
+
+    const expertDim = rubric.schemaJson.dimensions[1];
+    expect(expertDim.title).toBe('专家评审');
+    expect(expertDim.maxScore).toBe(100);
+    expect(expertDim.items.find((it: any) => it.title === '市场价值')?.maxScore).toBe(25);
+    expect(expertDim.items.some((it: any) => it.itemType === 'PASS_FAIL' && it.isVeto === true && it.title.includes('客户试运行'))).toBe(true);
+    expect(rubric.schemaJson.verdictRule.normalizeToTarget).toBe(false);
+
+    // Helper for Copilot SSE chat + persist
+    let currentSchema = rubric.schemaJson;
+    let currentSop = rubric.sopMarkdown;
+    const runCopilot = async (message: string) => {
+      const sseRes = await app.request(`http://localhost:3000/api/v1/rubrics/${rubric.id}/copilot/chat`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${pmoToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message, currentSchemaJson: currentSchema, currentSopMarkdown: currentSop }),
+      });
+      expect(sseRes.status).toBe(200);
+      const sseText = await sseRes.text();
+      const doneBlock = sseText.split(/\n\n+/).find((b) => b.includes('event: done'));
+      expect(doneBlock).toBeTruthy();
+      const dataLine = doneBlock!.split('\n').find((l) => l.startsWith('data:'));
+      const done = JSON.parse(dataLine!.slice(5).trim());
+      expect(done.status).toBe('SUCCEEDED');
+      currentSchema = done.schemaJson;
+      currentSop = done.sopMarkdown;
+      const saveRes = await reqJson<any>(app, pmoToken, 'PUT', `/rubrics/${rubric.id}`, {
+        schemaJson: currentSchema,
+        sopMarkdown: currentSop,
+      });
+      expect(saveRes.status).toBe(200);
+      return saveRes.json.data;
+    };
+
+    // Modify item scores, dimension threshold, gate flag, delete item, verdict/retry policy
+    let updated = await runCopilot('把市场价值改为30分，交付及运营推广改为20分');
+    expect(updated.schemaJson.dimensions[1].maxScore).toBe(100);
+    expect(updated.schemaJson.dimensions[1].items.find((i: any) => i.title === '市场价值')?.maxScore).toBe(30);
+    expect(updated.schemaJson.dimensions[1].items.find((i: any) => i.title === '交付及运营推广')?.maxScore).toBe(20);
+
+    updated = await runCopilot('把成果输出的完成率阈值改为90%');
+    expect(updated.schemaJson.dimensions[0].items.every((i: any) => i.targetValue === 90)).toBe(true);
+
+    updated = await runCopilot('把成果输出改为非门禁');
+    expect(updated.schemaJson.dimensions[0].items.every((i: any) => i.isGate === false)).toBe(true);
+
+    updated = await runCopilot('删除其他成果');
+    expect(updated.schemaJson.dimensions[0].items.length).toBe(2);
+
+    updated = await runCopilot('合格线改为85分，最多允许3次评审，第二次封顶90分，第三次封顶85分');
+    expect(updated.schemaJson.verdictRule.passScore).toBe(85);
+    expect(updated.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
+    expect(updated.schemaJson.defaultRetryPolicy.attemptScoreCaps).toEqual([100, 90, 85]);
+
+    const pubRes = await reqJson<any>(app, pmoToken, 'POST', `/rubrics/${rubric.id}/publish`, {});
+    expect(pubRes.status).toBe(200);
+    expect(pubRes.json.data.status).toBe('PUBLISHED');
+  });
 });

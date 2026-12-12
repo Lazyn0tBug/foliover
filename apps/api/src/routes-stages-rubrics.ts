@@ -235,6 +235,11 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
         fields.code?.trim().toUpperCase() || `RUBRIC_XL_${Date.now().toString(36).toUpperCase()}`;
       const version = fields.version?.trim() || '1.0';
 
+      const dup = await repos.rubrics.findRubricByCodeAndVersion(customCode, version);
+      if (dup) {
+        throw new DomainError('VALIDATION_ERROR', `评分体系编码 ${customCode} 的版本 ${version} 已存在`);
+      }
+
       const compiled = await compileExcelToRubric({
         repos,
         rubricId,

@@ -42,25 +42,86 @@ function roundToHalf(val: number): number {
   return Math.max(0.5, stepped);
 }
 
+const VETO_CLAUSE_RE =
+  /(一票否决|红线|零容忍|必过|强否决|否决项|终验结果为[“"「]?不通过|评审结果为[“"「]?不通过|结果为[“"「]?不通过|直接不通过|不予通过|直接否决)/;
+
+function detectThresholdFromText(text: string): {
+  operator?: CompareOperator;
+  targetValue?: number;
+  unit?: string;
+} {
+  const symMatch = text.match(/(>=|<=|==|>|<|≥|≤)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i);
+  if (symMatch) {
+    const rawOp = symMatch[1];
+    const op: CompareOperator =
+      rawOp === '≥' ? '>=' : rawOp === '≤' ? '<=' : (rawOp as CompareOperator);
+    return { operator: op, targetValue: Number(symMatch[2]), unit: symMatch[3] || undefined };
+  }
+  const cnMatch = text.match(/(不低于|不少于|大于等于|达到|不高于|不超过|小于等于)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i);
+  if (cnMatch) {
+    const phrase = cnMatch[1];
+    const op: CompareOperator =
+      phrase === '不高于' || phrase === '不超过' || phrase === '小于等于' ? '<=' : '>=';
+    return { operator: op, targetValue: Number(cnMatch[2]), unit: cnMatch[3] || undefined };
+  }
+  const pctMatch = text.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (pctMatch) {
+    return { operator: '>=', targetValue: Number(pctMatch[1]), unit: '%' };
+  }
+  return {};
+}
+
 function findColumnIndexes(headers: string[]) {
   const lower = headers.map((h) => h.trim().toLowerCase());
-  const findIdx = (patterns: RegExp[]) =>
-    lower.findIndex((h) => patterns.some((p) => p.test(h)));
+  const findIdx = (patterns: RegExp[], excludeIdx = -1) =>
+    lower.findIndex((h, idx) => idx !== excludeIdx && patterns.some((p) => p.test(h)));
+
+  let dimIdx = findIdx([/维度|评审类别|类别|模块|分类|领域|阶段|大类/]);
+  let titleIdx = findIdx([/评估项|评审项|评价内容|指标|条款|考核项/], dimIdx);
+  if (titleIdx < 0) {
+    titleIdx = findIdx([/评分项|项目名称|名称|要点/], dimIdx);
+  }
+  // Handle sheets with "评分项" (dimension) + "评价内容" (item)
+  if (dimIdx < 0 && titleIdx >= 0) {
+    const altDim = findIdx([/评分项/], titleIdx);
+    if (altDim >= 0) dimIdx = altDim;
+  }
+
+  let scoreIdx = findIdx([/总分值|满分|分值|子分/]);
+  if (scoreIdx < 0) {
+    scoreIdx = findIdx([/评审结果|权重|占比|分数/]);
+  }
 
   return {
-    dimIdx: findIdx([/维度|模块|分类|领域|阶段|大类/]),
-    titleIdx: findIdx([/评估项|评分项|指标|条款|考核项|项目名称|名称|要点/]),
-    typeIdx: findIdx([/题型|类型|方式/]),
-    scoreIdx: findIdx([/满分|分值|子分|权重|占比|分数/]),
-    criteriaIdx: findIdx([/标准|阈值|条件|规则|要求|细则|说明|描述/]),
-    vetoIdx: findIdx([/否决|门禁|必过|聚合|红线/]),
+    dimIdx,
+    titleIdx,
+    typeIdx: findIdx([/题型|评估类型|评价方式|判定方式/], dimIdx),
+    scoreIdx,
+    criteriaIdx: findIdx([/评分标准|评审标准|标准|阈值|条件|规则|要求|细则|说明|描述/]),
+    contentIdx: findIdx([/评审内容|核查内容|检查内容/], titleIdx),
+    sourceIdx: findIdx([/数据来源|佐证|材料来源|证明材料/]),
+    vetoIdx: findIdx([/否决|门禁|必过|聚合|红线|备注/]),
   };
 }
 
 function shouldSkipRow(row: ExcelExtractedRow): boolean {
-  const firstNonEmpty = row.cells.find((c) => c.trim().length > 0) ?? '';
+  const nonEmptyCells = row.cells.map((c) => c.trim()).filter(Boolean);
+  const firstNonEmpty = nonEmptyCells[0] ?? '';
   if (!firstNonEmpty && row.notes.length === 0) return true;
-  if (/^(合计|总计|总分|小计|填表说明|注[:：]|说明[:：])/.test(firstNonEmpty.trim())) {
+  if (
+    /^(合计|总计|总分|小计|填表说明|注[:：]|说明[:：]|专家意见|评审意见|专家签字|签字|日期)/.test(
+      firstNonEmpty,
+    )
+  ) {
+    return true;
+  }
+  // Merged full-width footer/comment block
+  const uniqueCells = new Set(nonEmptyCells);
+  if (
+    uniqueCells.size === 1 &&
+    firstNonEmpty.length > 20 &&
+    /(专家意见|评审意见|专家签字|签字|日期)/.test(firstNonEmpty)
+  ) {
     return true;
   }
   return false;
@@ -80,11 +141,34 @@ export function compileExcelHeuristically(
   const warnings: string[] = [];
   const sopEntries: Array<{ itemId: string; title: string; details: string }> = [];
 
+  const selectedSheetSet =
+    extracted.selectedSheetNames && extracted.selectedSheetNames.length > 0
+      ? new Set(extracted.selectedSheetNames)
+      : null;
+
+  if (extracted.sheetSummaries && extracted.sheetSummaries.length > 1) {
+    const selectedNames = extracted.sheetSummaries.filter((s) => s.selected).map((s) => `「${s.sheetName}」`);
+    const skippedDescs = extracted.sheetSummaries
+      .filter((s) => !s.selected)
+      .map((s) => `「${s.sheetName}」(${s.skipReason ?? '已跳过'})`);
+    if (selectedNames.length > 0) {
+      warnings.push(
+        `工作簿共含 ${extracted.sheetSummaries.length} 个工作表，已选用主评分表 ${selectedNames.join('、')} 进行规则编译${skippedDescs.length > 0 ? `；已自动跳过：${skippedDescs.join('；')}` : ''}。`,
+      );
+    }
+  }
+
   let itemCounter = 0;
   let dimCounter = 0;
   let hasWeightColumnOrSignal = false;
+  let notedBusinessClauseWarning = false;
+  let detectedCustomNoteSnippet = '';
 
-  for (const row of extracted.rows) {
+  const rowsToCompile = selectedSheetSet
+    ? extracted.rows.filter((r) => selectedSheetSet.has(r.sheetName))
+    : extracted.rows;
+
+  for (const row of rowsToCompile) {
     if (shouldSkipRow(row)) continue;
 
     const headers = extracted.headersBySheet[row.sheetName] ?? [];
@@ -102,7 +186,7 @@ export function compileExcelHeuristically(
       (nonEmptyCells.length >= 2 ? nonEmptyCells[1] : nonEmptyCells[0]) ||
       `评估项 ${itemCounter + 1}`;
 
-    if (/^(合计|总计|总分|序号)$/.test(rawTitle)) continue;
+    if (/^(合计|总计|总分|小计|序号|专家意见|评审意见)$/.test(rawTitle)) continue;
 
     itemCounter += 1;
     const itemId = `item_${String(itemCounter).padStart(2, '0')}`;
@@ -116,33 +200,59 @@ export function compileExcelHeuristically(
       .join(' | ');
     const fullText = itemOnlyText || row.joinedText;
     const explicitTypeCell = colsIdx.typeIdx >= 0 ? (row.cells[colsIdx.typeIdx] ?? '').toUpperCase() : '';
-    const scoreCellText = colsIdx.scoreIdx >= 0 ? (row.cells[colsIdx.scoreIdx] ?? '') : '';
+    const scoreCellText = colsIdx.scoreIdx >= 0 ? (row.cells[colsIdx.scoreIdx] ?? '').trim() : '';
+    const criteriaCellText = colsIdx.criteriaIdx >= 0 ? (row.cells[colsIdx.criteriaIdx] ?? '').trim() : '';
+    const contentCellText = colsIdx.contentIdx >= 0 ? (row.cells[colsIdx.contentIdx] ?? '').trim() : '';
+    const sourceCellText = colsIdx.sourceIdx >= 0 ? (row.cells[colsIdx.sourceIdx] ?? '').trim() : '';
+    const vetoCellText = colsIdx.vetoIdx >= 0 ? (row.cells[colsIdx.vetoIdx] ?? '').trim() : '';
+    const noteText = row.notes.join('；');
+    const vetoContextText = [vetoCellText, noteText].filter(Boolean).join('；');
 
     if (row.signals.hasWeightKeyword || /权重|占比/.test(headers.join(' ')) || /权重\s*\d+%/.test(fullText)) {
       hasWeightColumnOrSignal = true;
     }
 
-    const isVeto = /(一票否决|红线|零容忍|必过|强否决|否决项)/.test(fullText);
-    const isGateExplicit = isVeto || /必过|门禁|红线/.test(fullText);
-    const itemHasOperator = /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(fullText);
-    const itemHasPercent = /%|百分比/.test(fullText);
+    const hasExplicitNumericScore = /^\d+(?:\.\d+)?(?:\s*分)?$/.test(scoreCellText);
+    const hasThresholdScoreLabel = /(通过\/完成率|完成率|达标率|阈值)/.test(scoreCellText);
+    const isVeto = VETO_CLAUSE_RE.test(vetoContextText) || VETO_CLAUSE_RE.test(fullText);
+    const isGateExplicit = isVeto || /必过|门禁|红线/.test(vetoContextText || fullText);
+    const itemHasOperator = /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(
+      vetoContextText || fullText,
+    );
+    const itemHasPercent = /%|百分比/.test(vetoContextText || fullText);
     const itemHasPassFail = /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(fullText);
     const itemHasText = /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(fullText);
+
+    if (
+      !notedBusinessClauseWarning &&
+      vetoContextText &&
+      /(扣[除减].*万元|罚款|专家评估是否能够通过)/.test(vetoContextText)
+    ) {
+      notedBusinessClauseWarning = true;
+      detectedCustomNoteSnippet = vetoContextText;
+      warnings.push(
+        `检测到原表备注包含商务/酌情放行条款（「${vetoContextText.slice(0, 80)}」），已保留至 SOP 细则与判定备注中；如需将对应阈值项设为软提醒（非强制门禁），可在右侧工坊或对话中调整 isGate。`,
+      );
+    }
 
     let itemType: RubricItemType;
     if (
       explicitTypeCell.includes('TEXT') ||
-      /^(文本|定性|意见)$/.test(scoreCellText.trim()) ||
-      (!isVeto && itemHasText && !itemHasOperator)
+      /^(文本|定性|意见)$/.test(scoreCellText) ||
+      (!hasExplicitNumericScore && !isVeto && !hasThresholdScoreLabel && itemHasText && !itemHasOperator)
     ) {
       itemType = 'TEXT';
     } else if (
       explicitTypeCell.includes('THRESHOLD') ||
-      itemHasOperator ||
-      (itemHasPercent && !/权重|占比/.test(fullText) && row.signals.detectedTargetValue !== undefined)
+      hasThresholdScoreLabel ||
+      (!hasExplicitNumericScore &&
+        (itemHasOperator || (itemHasPercent && !/权重|占比/.test(fullText) && row.signals.detectedTargetValue !== undefined)))
     ) {
       itemType = 'THRESHOLD';
-    } else if (explicitTypeCell.includes('PASS_FAIL') || isVeto || itemHasPassFail) {
+    } else if (
+      explicitTypeCell.includes('PASS_FAIL') ||
+      (!hasExplicitNumericScore && (isVeto || itemHasPassFail))
+    ) {
       itemType = 'PASS_FAIL';
     } else {
       itemType = 'SCORE';
@@ -160,7 +270,16 @@ export function compileExcelHeuristically(
     }
 
     const title = rawTitle.slice(0, 100);
-    const noteText = row.notes.join('；');
+    const buildStructuredSopLines = () => {
+      const lines: string[] = [];
+      if (contentCellText && contentCellText !== title) lines.push(`- **评审内容**：${contentCellText}`);
+      if (criteriaCellText) lines.push(`- **评分标准**：${criteriaCellText}`);
+      if (sourceCellText) lines.push(`- **数据来源**：${sourceCellText}`);
+      if (vetoCellText) lines.push(`- **备注说明**：${vetoCellText}`);
+      if (noteText) lines.push(`- **批注补充**：${noteText}`);
+      if (lines.length === 0) lines.push(`- **原表描述**：${fullText}`);
+      return lines.join('\n');
+    };
 
     if (itemType === 'PASS_FAIL') {
       const aggregationRule: AggregationRule =
@@ -183,18 +302,26 @@ export function compileExcelHeuristically(
         inferredType: 'PASS_FAIL',
         inferredRule: aggregationRule,
         reason: isVeto
-          ? '检测到「一票否决/红线」关键词（含批注上下文），设为全票通过强制门禁。'
+          ? '检测到「一票否决/红线/终验不通过」关键词（含备注与批注上下文），设为全票通过强制门禁。'
           : '检测到是非/合规判定表述，归类为 PASS_FAIL 门禁项。',
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（${isVeto ? '一票否决 / 全票通过' : '门禁核查'}）\n- 原表描述：${fullText}${noteText ? `\n- 批注补充：${noteText}` : ''}`,
+        details: `### ${title}（${isVeto ? '一票否决 / 全票通过' : '门禁核查'}）\n${buildStructuredSopLines()}`,
       });
     } else if (itemType === 'THRESHOLD') {
-      const operator: CompareOperator = row.signals.detectedOperator ?? '>=';
-      const targetValue = row.signals.detectedTargetValue ?? 80;
-      const unit = row.signals.detectedUnit ?? (row.signals.hasPercent ? '%' : undefined);
+      const detectedFromNote = detectThresholdFromText(vetoContextText);
+      const detectedFromCriteria = detectThresholdFromText(criteriaCellText);
+      const operator: CompareOperator =
+        detectedFromNote.operator ?? detectedFromCriteria.operator ?? row.signals.detectedOperator ?? '>=';
+      const targetValue =
+        detectedFromNote.targetValue ?? detectedFromCriteria.targetValue ?? row.signals.detectedTargetValue ?? 80;
+      const unit =
+        detectedFromNote.unit ??
+        detectedFromCriteria.unit ??
+        row.signals.detectedUnit ??
+        (itemHasPercent || hasThresholdScoreLabel ? '%' : undefined);
       const aggregationRule: AggregationRule = isVeto
         ? 'UNANIMOUS_PASS'
         : /过半|多数/.test(fullText)
@@ -220,12 +347,14 @@ export function compileExcelHeuristically(
         title,
         inferredType: 'THRESHOLD',
         inferredRule: `${operator} ${targetValue}${unit ?? ''} (${aggregationRule})`,
-        reason: '检测到定量比较算子或百分比阈值约束，推断为 THRESHOLD 阈值项。',
+        reason: hasThresholdScoreLabel
+          ? `识别到「${scoreCellText}」与定量阈值约束（${operator} ${targetValue}${unit ?? ''}），归类为 THRESHOLD 门禁项。`
+          : '检测到定量比较算子或百分比阈值约束，推断为 THRESHOLD 阈值项。',
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（阈值 ${operator} ${targetValue}${unit ?? ''}）\n- 原表描述：${fullText}${noteText ? `\n- 批注补充：${noteText}` : ''}`,
+        details: `### ${title}（阈值 ${operator} ${targetValue}${unit ?? ''}）\n${buildStructuredSopLines()}`,
       });
     } else if (itemType === 'TEXT') {
       dimEntry.items.push({
@@ -247,13 +376,13 @@ export function compileExcelHeuristically(
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（定性评审意见）\n- 原表描述：${fullText}`,
+        details: `### ${title}（定性评审意见）\n${buildStructuredSopLines()}`,
       });
     } else {
       // SCORE item
       let detectedMax = 10;
-      const explicitSubScale = fullText.match(/(\d+(?:\.\d+)?)\s*分制?/);
       const scoreColNumMatch = scoreCellText.match(/(\d+(?:\.\d+)?)/);
+      const explicitSubScale = fullText.match(/(\d+(?:\.\d+)?)\s*分制?/);
       if (scoreColNumMatch && !scoreCellText.includes('%')) {
         detectedMax = Number(scoreColNumMatch[1]);
       } else if (explicitSubScale) {
@@ -265,7 +394,7 @@ export function compileExcelHeuristically(
         }
       }
 
-      // If weight % + sub-scale (e.g. 权重 30%, 10分制), apply weighted contribution or mark normalization
+      // If weight % + sub-scale (e.g. 权重 30%, 10分制) AND no direct score column numeric value, apply weighted contribution
       const weightMatch = fullText.match(/权重[^\d]*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%[^%]*权重/);
       if (weightMatch && explicitSubScale) {
         const wPct = Number(weightMatch[1] ?? weightMatch[2]);
@@ -294,13 +423,43 @@ export function compileExcelHeuristically(
         inferredRule: `MEAN (满分 ${maxScore})`,
         reason: weightMatch
           ? `识别到权重与分值标识，按权重折算满分 ${maxScore} 分（支持归一化）。`
-          : `提取打分项满分 ${maxScore} 分，采用专家算术平均 MEAN 聚合。`,
+          : `从分值列精确提取满分 ${maxScore} 分，采用专家算术平均 MEAN 聚合。`,
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（满分 ${maxScore} 分）\n- 原表描述：${fullText}${noteText ? `\n- 批注补充：${noteText}` : ''}`,
+        details: `### ${title}（满分 ${maxScore} 分）\n${buildStructuredSopLines()}`,
       });
+
+      // Dual Score + Veto: if a numeric SCORE row ALSO carries an explicit veto clause in 备注/批注,
+      // emit a companion PASS_FAIL veto gate so both quantitative scoring and mandatory one-vote veto are enforced!
+      if (hasExplicitNumericScore && VETO_CLAUSE_RE.test(vetoContextText)) {
+        const vetoItemId = `${itemId}_veto`;
+        const vetoTitle = `${title}（一票否决核查）`.slice(0, 100);
+        dimEntry.items.push({
+          itemId: vetoItemId,
+          title: vetoTitle,
+          itemType: 'PASS_FAIL',
+          categoryTag: 'COMPLIANCE',
+          sopAnchor: vetoItemId,
+          isGate: true,
+          isVeto: true,
+          requireCommentWhenFailed: true,
+          aggregationRule: 'UNANIMOUS_PASS',
+        });
+        aiInferences.push({
+          itemId: vetoItemId,
+          title: vetoTitle,
+          inferredType: 'PASS_FAIL',
+          inferredRule: 'UNANIMOUS_PASS (一票否决)',
+          reason: `该打分项备注包含强制否决条款（「${vetoContextText}」），已自动拆分出伴随一票否决门禁项，同时保留原 ${maxScore} 分数值打分。`,
+        });
+        sopEntries.push({
+          itemId: vetoItemId,
+          title: vetoTitle,
+          details: `### ${vetoTitle}（一票否决 / 全票通过）\n- **否决触发条件**：${vetoContextText}\n- **说明**：由打分项「${title}」（满分 ${maxScore} 分）备注自动拆分，确保缺失必备材料时直接触发一票否决。`,
+        });
+      }
     }
   }
 
@@ -398,6 +557,17 @@ export function compileExcelHeuristically(
     sopMarkdown = upsertSopAnchor('', 'item_01', '### 默认评分细则\n- 请核对各项分值与门禁条件后保存发布。');
   }
 
+  const baseSummaryNote =
+    evaluationMode === 'HYBRID'
+      ? '同时满足所有一票否决/阈值门禁，且折算总分达到合格线方可通过。'
+      : evaluationMode === 'GATE_ONLY'
+        ? '所有门禁与阈值项均需满足方可通过。'
+        : '专家均分达到合格线方可通过。';
+
+  const customSummaryNote = detectedCustomNoteSnippet
+    ? `${baseSummaryNote} 补充说明：${detectedCustomNoteSnippet}`
+    : baseSummaryNote;
+
   const candidate: HybridRubricSchemaDTO = {
     schemaVersion: '2.0',
     scoreStep: 0.5,
@@ -408,12 +578,7 @@ export function compileExcelHeuristically(
       totalTargetScore,
       passScore,
       normalizeToTarget: shouldNormalize,
-      customSummaryNote:
-        evaluationMode === 'HYBRID'
-          ? '同时满足所有一票否决/阈值门禁，且折算总分达到合格线方可通过。'
-          : evaluationMode === 'GATE_ONLY'
-            ? '所有门禁与阈值项均需满足方可通过。'
-            : '专家均分达到合格线方可通过。',
+      customSummaryNote,
     },
     defaultRetryPolicy: {
       allowRetry: true,
@@ -564,13 +729,30 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
         .reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
       dim.maxScore = scoreSum > 0 ? Math.round(scoreSum * 100) / 100 : undefined;
 
-      // Sync evaluationMode dynamically
+      // Sync evaluationMode & score scale dynamically
       const allItems = draft.schemaJson.dimensions.flatMap((d) => d.items);
-      const hasScore = allItems.some((it) => it.itemType === 'SCORE');
+      const scoreItems = allItems.filter((it) => it.itemType === 'SCORE');
+      const hasScore = scoreItems.length > 0;
       const hasGate = allItems.some((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD');
       if (hasScore && hasGate) draft.schemaJson.verdictRule.evaluationMode = 'HYBRID';
       else if (!hasScore && hasGate) draft.schemaJson.verdictRule.evaluationMode = 'GATE_ONLY';
       else if (hasScore && !hasGate) draft.schemaJson.verdictRule.evaluationMode = 'SCORE_ONLY';
+
+      if (hasScore) {
+        const totalRawScore = scoreItems.reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
+        if (!draft.schemaJson.verdictRule.totalTargetScore) {
+          draft.schemaJson.verdictRule.totalTargetScore = 100;
+        }
+        if (!draft.schemaJson.verdictRule.passScore) {
+          draft.schemaJson.verdictRule.passScore = 80;
+        }
+        if (
+          !draft.schemaJson.verdictRule.normalizeToTarget &&
+          draft.schemaJson.verdictRule.passScore > totalRawScore
+        ) {
+          draft.schemaJson.verdictRule.normalizeToTarget = true;
+        }
+      }
 
       return { ok: true, itemId: params.itemId };
     },
@@ -694,6 +876,35 @@ function createExcelCompileMockResponder(
   };
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findMentionedItems(
+  draft: HybridCopilotDraftPayload,
+  text: string,
+): Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> {
+  const hits: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> = [];
+  for (const dim of draft.schemaJson.dimensions) {
+    for (const item of dim.items) {
+      if (item.title && text.includes(item.title)) {
+        hits.push({ dim, item });
+      }
+    }
+  }
+  // Prefer longer titles first so "客户试运行（一票否决核查）" isn't shadowed by "客户试运行"
+  return hits.sort((a, b) => b.item.title.length - a.item.title.length);
+}
+
+function findMentionedDimensions(draft: HybridCopilotDraftPayload, text: string): HybridRubricDimensionDTO[] {
+  return draft.schemaJson.dimensions.filter((d) => d.title && text.includes(d.title));
+}
+
+function extractQuotedName(text: string): string | null {
+  const m = text.match(/[「“"‘'《]([^」”"’'》]{2,40})[」”"’'》]/);
+  return m ? m[1].trim() : null;
+}
+
 const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ctx) => {
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   const alreadyCalledTools = messages.some((m) => m.role === 'tool');
@@ -706,18 +917,202 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     };
   }
 
-  // Case 1: Adjust verdict rule or retry policy
-  if (/合格线|封顶|再评|重评|次数|归一化|总分/.test(lastUserMsg)) {
+  const mentionedItems = findMentionedItems(draft, lastUserMsg);
+  const mentionedDims = findMentionedDimensions(draft, lastUserMsg);
+
+  // Case 1: Remove named item(s)
+  if (/删除|移除|去掉/.test(lastUserMsg) && mentionedItems.length > 0) {
+    return {
+      content: '',
+      toolCalls: mentionedItems.map((hit, idx) => ({
+        id: `call_remove_${idx}`,
+        name: 'remove_item',
+        argumentsJson: JSON.stringify({ itemId: hit.item.itemId }),
+      })),
+    };
+  }
+
+  // Case 2: Modify maxScore of named SCORE item(s) (supports multiple items in one sentence)
+  if (mentionedItems.some((h) => h.item.itemType === 'SCORE') && /(改为|改成|调整为|调为|设为|满分|分值)/.test(lastUserMsg)) {
+    const scoreUpdates: Array<{ id: string; name: string; argumentsJson: string }> = [];
+    for (const hit of mentionedItems) {
+      if (hit.item.itemType !== 'SCORE') continue;
+      const re = new RegExp(
+        `${escapeRegex(hit.item.title)}[^，。；;\n]{0,16}?(?:改为|改成|调整为|调为|设为|满分[为是]?|分值[为是]?)\\s*(\\d+(?:\\.\\d+)?)\\s*分?`,
+      );
+      const match = lastUserMsg.match(re);
+      if (match) {
+        const nextMax = roundToHalf(Number(match[1]));
+        scoreUpdates.push({
+          id: `call_score_${scoreUpdates.length}`,
+          name: 'upsert_item',
+          argumentsJson: JSON.stringify({
+            dimensionId: hit.dim.dimensionId,
+            itemId: hit.item.itemId,
+            title: hit.item.title,
+            itemType: 'SCORE',
+            aggregationRule: hit.item.aggregationRule,
+            categoryTag: hit.item.categoryTag,
+            isGate: hit.item.isGate ?? false,
+            isVeto: hit.item.isVeto ?? false,
+            maxScore: nextMax,
+            requireCommentBelowRatio: hit.item.requireCommentBelowRatio ?? 0.8,
+          }),
+        });
+      }
+    }
+    if (scoreUpdates.length > 0) {
+      return { content: '', toolCalls: scoreUpdates };
+    }
+  }
+
+  // Case 3: Modify existing THRESHOLD target/operator (named item(s), named dimension, or all threshold items)
+  const isUpdatingExistingThreshold =
+    !/(新增|添加|增加|补充)/.test(lastUserMsg) &&
+    /(阈值|完成率|达标率|覆盖率|不低于|不高于|>=|<=|%)/.test(lastUserMsg) &&
+    /(改为|改成|调整为|调为|设为|提高到|降为|降低到)/.test(lastUserMsg);
+  if (isUpdatingExistingThreshold) {
+    const targetThresholds: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> = [];
+    const namedThresholds = mentionedItems.filter((h) => h.item.itemType === 'THRESHOLD');
+    if (namedThresholds.length > 0) {
+      targetThresholds.push(...namedThresholds);
+    } else if (mentionedDims.length > 0) {
+      for (const d of mentionedDims) {
+        for (const it of d.items) {
+          if (it.itemType === 'THRESHOLD') targetThresholds.push({ dim: d, item: it });
+        }
+      }
+    } else if (/所有|全部|统一/.test(lastUserMsg)) {
+      for (const d of draft.schemaJson.dimensions) {
+        for (const it of d.items) {
+          if (it.itemType === 'THRESHOLD') targetThresholds.push({ dim: d, item: it });
+        }
+      }
+    }
+
+    if (targetThresholds.length > 0) {
+      const detected = detectThresholdFromText(lastUserMsg);
+      const valMatch = lastUserMsg.match(/(?:改为|改成|调整为|调为|设为|提高到|降为|降低到)\s*(?:>=|<=|≥|≤|不低于|不高于)?\s*(\d+(?:\.\d+)?)\s*(%|ms|s|次|个)?/);
+      const nextValue = valMatch ? Number(valMatch[1]) : detected.targetValue;
+      if (nextValue !== undefined) {
+        const explicitOp: CompareOperator | undefined = /(<=|≤|不高于|不超过|小于等于)/.test(lastUserMsg)
+          ? '<='
+          : /(>=|≥|不低于|不少于|大于等于)/.test(lastUserMsg)
+            ? '>='
+            : undefined;
+        return {
+          content: '',
+          toolCalls: targetThresholds.map((hit, idx) => ({
+            id: `call_thr_upd_${idx}`,
+            name: 'upsert_item',
+            argumentsJson: JSON.stringify({
+              dimensionId: hit.dim.dimensionId,
+              itemId: hit.item.itemId,
+              title: hit.item.title,
+              itemType: 'THRESHOLD',
+              aggregationRule: hit.item.aggregationRule,
+              categoryTag: hit.item.categoryTag,
+              isGate: hit.item.isGate ?? true,
+              isVeto: hit.item.isVeto ?? false,
+              operator: explicitOp ?? hit.item.operator ?? '>=',
+              targetValue: nextValue,
+              unit: valMatch?.[2] || detected.unit || hit.item.unit,
+              majorityThresholdRatio: hit.item.majorityThresholdRatio,
+            }),
+          })),
+        };
+      }
+    }
+  }
+
+  // Case 4: Modify gate / veto / aggregation rule on existing named item(s) or dimension
+  const isUpdatingGateOrAgg =
+    !/(新增|添加|增加|补充)/.test(lastUserMsg) &&
+    (mentionedItems.length > 0 || mentionedDims.length > 0) &&
+    /(非门禁|取消门禁|设为门禁|取消一票否决|取消否决|设为一票否决|多数通过|过半通过|全票通过|均值比较)/.test(
+      lastUserMsg,
+    );
+  if (isUpdatingGateOrAgg) {
+    const targets: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> =
+      mentionedItems.length > 0
+        ? mentionedItems.filter((h) => h.item.itemType !== 'TEXT')
+        : mentionedDims.flatMap((d) =>
+            d.items.filter((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD').map((item) => ({ dim: d, item })),
+          );
+
+    if (targets.length > 0) {
+      const disableGate = /非门禁|取消门禁|软提醒/.test(lastUserMsg);
+      const enableGate = /设为门禁|开启门禁/.test(lastUserMsg);
+      const disableVeto = /取消一票否决|取消否决|非否决/.test(lastUserMsg);
+      const enableVeto = /设为一票否决|开启一票否决/.test(lastUserMsg);
+      const toMajority = /多数通过|过半通过/.test(lastUserMsg);
+      const toUnanimous = /全票通过/.test(lastUserMsg);
+      const toAvgCompare = /均值比较/.test(lastUserMsg);
+
+      return {
+        content: '',
+        toolCalls: targets.map((hit, idx) => {
+          let nextAgg = hit.item.aggregationRule;
+          if (hit.item.itemType === 'PASS_FAIL' || hit.item.itemType === 'THRESHOLD') {
+            if (toMajority) nextAgg = 'MAJORITY_PASS';
+            else if (toUnanimous) nextAgg = 'UNANIMOUS_PASS';
+            else if (toAvgCompare && hit.item.itemType === 'THRESHOLD') nextAgg = 'AVG_THEN_COMPARE';
+          }
+          const nextIsVeto = disableVeto ? false : enableVeto ? true : (hit.item.isVeto ?? false);
+          const nextIsGate = disableGate ? false : enableGate || nextIsVeto ? true : (hit.item.isGate ?? false);
+
+          return {
+            id: `call_gate_upd_${idx}`,
+            name: 'upsert_item',
+            argumentsJson: JSON.stringify({
+              dimensionId: hit.dim.dimensionId,
+              itemId: hit.item.itemId,
+              title: hit.item.title,
+              itemType: hit.item.itemType,
+              aggregationRule: nextAgg,
+              categoryTag: hit.item.categoryTag,
+              isGate: nextIsGate,
+              isVeto: nextIsVeto,
+              maxScore: hit.item.maxScore,
+              requireCommentBelowRatio: hit.item.requireCommentBelowRatio,
+              operator: hit.item.operator,
+              targetValue: hit.item.targetValue,
+              unit: hit.item.unit,
+              majorityThresholdRatio:
+                nextAgg === 'MAJORITY_PASS' ? (hit.item.majorityThresholdRatio ?? 0.5001) : undefined,
+            }),
+          };
+        }),
+      };
+    }
+  }
+
+  // Case 5: Adjust verdict rule or retry policy
+  if (/合格线|封顶|再评|重评|次数|归一化|总分|所有门禁|全部门禁/.test(lastUserMsg)) {
     const passMatch = lastUserMsg.match(/合格线[^\d]*(\d+(?:\.\d+)?)/);
-    const maxAttemptsMatch = lastUserMsg.match(/最多\s*(\d+)\s*次/);
-    const allowRetry = /不允许再评|禁止再评|不可再评/.test(lastUserMsg) ? false : undefined;
+    const maxAttemptsMatch = lastUserMsg.match(/最多(?:允许|可|支持)?\s*(\d+)\s*次/);
+    const allowRetry = /不允许再评|禁止再评|不可再评/.test(lastUserMsg)
+      ? false
+      : /允许再评|开启再评/.test(lastUserMsg)
+        ? true
+        : undefined;
     const secondCapMatch = lastUserMsg.match(/第[二2]次[^\d]*(\d+(?:\.\d+)?)/);
-    const normalizeToTarget = /归一化|折算/.test(lastUserMsg) ? true : undefined;
+    const thirdCapMatch = lastUserMsg.match(/第[三3]次[^\d]*(\d+(?:\.\d+)?)/);
+    const normalizeToTarget = /取消归一化|关闭归一化/.test(lastUserMsg)
+      ? false
+      : /归一化|折算/.test(lastUserMsg)
+        ? true
+        : undefined;
 
     const caps = [...(draft.schemaJson.defaultRetryPolicy.attemptScoreCaps ?? [100, 90])];
     if (secondCapMatch) {
       if (caps.length < 2) caps.push(Number(secondCapMatch[1]));
       else caps[1] = Number(secondCapMatch[1]);
+    }
+    if (thirdCapMatch) {
+      while (caps.length < 2) caps.push(90);
+      if (caps.length < 3) caps.push(Number(thirdCapMatch[1]));
+      else caps[2] = Number(thirdCapMatch[1]);
     }
 
     return {
@@ -730,7 +1125,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             ...(passMatch ? { passScore: Number(passMatch[1]) } : {}),
             ...(allowRetry !== undefined ? { allowRetry } : {}),
             ...(maxAttemptsMatch ? { maxAttempts: Number(maxAttemptsMatch[1]) } : {}),
-            ...(secondCapMatch ? { attemptScoreCaps: caps } : {}),
+            ...(secondCapMatch || thirdCapMatch ? { attemptScoreCaps: caps } : {}),
             ...(normalizeToTarget !== undefined ? { normalizeToTarget, totalTargetScore: 100 } : {}),
           }),
         },
@@ -738,10 +1133,11 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     };
   }
 
-  // Case 2: Add veto PASS_FAIL item
+  // Case 6: Add veto PASS_FAIL item
   if (/否决|红线|门禁/.test(lastUserMsg)) {
-    const firstDim = draft.schemaJson.dimensions[0];
-    if (firstDim) {
+    const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[0];
+    const customTitle = extractQuotedName(lastUserMsg);
+    if (targetDim) {
       return {
         content: '',
         toolCalls: [
@@ -749,9 +1145,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             id: 'call_add_veto',
             name: 'upsert_item',
             argumentsJson: JSON.stringify({
-              dimensionId: firstDim.dimensionId,
+              dimensionId: targetDim.dimensionId,
               itemId: `veto_${Date.now().toString(36).slice(-4)}`,
-              title: '新增安全红线一票否决检查',
+              title: customTitle || '新增安全红线一票否决检查',
               itemType: 'PASS_FAIL',
               aggregationRule: 'UNANIMOUS_PASS',
               categoryTag: 'SECURITY',
@@ -764,11 +1160,12 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     }
   }
 
-  // Case 3: Add threshold item
+  // Case 7: Add threshold item
   if (/阈值|覆盖率|耗时|>=|<=/.test(lastUserMsg)) {
-    const firstDim = draft.schemaJson.dimensions[0];
+    const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[0];
     const targetMatch = lastUserMsg.match(/(\d+(?:\.\d+)?)\s*(%|ms|s)?/);
-    if (firstDim) {
+    const customTitle = extractQuotedName(lastUserMsg);
+    if (targetDim) {
       return {
         content: '',
         toolCalls: [
@@ -776,9 +1173,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             id: 'call_add_threshold',
             name: 'upsert_item',
             argumentsJson: JSON.stringify({
-              dimensionId: firstDim.dimensionId,
+              dimensionId: targetDim.dimensionId,
               itemId: `thr_${Date.now().toString(36).slice(-4)}`,
-              title: '新增量化指标阈值项',
+              title: customTitle || '新增量化指标阈值项',
               itemType: 'THRESHOLD',
               aggregationRule: 'AVG_THEN_COMPARE',
               categoryTag: 'QUALITY',
@@ -793,9 +1190,61 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     }
   }
 
-  // Fallback SOP enrichment on first item
-  const firstItem = draft.schemaJson.dimensions[0]?.items[0];
-  if (firstItem) {
+  // Case 8: Add TEXT or SCORE item
+  if (/(新增|添加|增加)/.test(lastUserMsg) && /(文本|意见|评语|建议)/.test(lastUserMsg)) {
+    const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[draft.schemaJson.dimensions.length - 1];
+    const customTitle = extractQuotedName(lastUserMsg);
+    if (targetDim) {
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: 'call_add_text',
+            name: 'upsert_item',
+            argumentsJson: JSON.stringify({
+              dimensionId: targetDim.dimensionId,
+              itemId: `txt_${Date.now().toString(36).slice(-4)}`,
+              title: customTitle || '专家综合评审与整改意见',
+              itemType: 'TEXT',
+              aggregationRule: 'COLLECT_COMMENTS',
+              categoryTag: 'COMMENT',
+            }),
+          },
+        ],
+      };
+    }
+  }
+
+  if (/(新增|添加|增加)/.test(lastUserMsg) && /(\d+(?:\.\d+)?)\s*分/.test(lastUserMsg)) {
+    const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[draft.schemaJson.dimensions.length - 1];
+    const scoreMatch = lastUserMsg.match(/(\d+(?:\.\d+)?)\s*分/);
+    const customTitle = extractQuotedName(lastUserMsg);
+    if (targetDim && scoreMatch) {
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: 'call_add_score',
+            name: 'upsert_item',
+            argumentsJson: JSON.stringify({
+              dimensionId: targetDim.dimensionId,
+              itemId: `scr_${Date.now().toString(36).slice(-4)}`,
+              title: customTitle || '新增评分项',
+              itemType: 'SCORE',
+              aggregationRule: 'MEAN',
+              categoryTag: 'SCORE',
+              maxScore: roundToHalf(Number(scoreMatch[1])),
+              requireCommentBelowRatio: 0.8,
+            }),
+          },
+        ],
+      };
+    }
+  }
+
+  // Fallback SOP enrichment on mentioned item or first item
+  const targetItem = mentionedItems[0]?.item ?? draft.schemaJson.dimensions[0]?.items[0];
+  if (targetItem) {
     return {
       content: '',
       toolCalls: [
@@ -803,8 +1252,8 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
           id: 'call_update_sop',
           name: 'update_sop_section',
           argumentsJson: JSON.stringify({
-            itemId: firstItem.itemId,
-            markdownContent: `### ${firstItem.title}\n- **AI 补充口径**：${lastUserMsg.slice(0, 120)}`,
+            itemId: targetItem.itemId,
+            markdownContent: `### ${targetItem.title}\n- **AI 补充口径**：${lastUserMsg.slice(0, 120)}`,
           }),
         },
       ],

@@ -28,6 +28,17 @@ export interface ExcelExtractedRow {
   };
 }
 
+export interface ExcelSheetSummary {
+  sheetName: string;
+  role: 'RUBRIC_DEFINITION' | 'SCORED_INSTANCE' | 'EXPERT_ROSTER' | 'OTHER';
+  headerRowNo: number;
+  dataRowCount: number;
+  referencedBySheets: string[];
+  rubricRichnessScore: number;
+  selected: boolean;
+  skipReason?: string;
+}
+
 export interface ExcelExtractedMatrix {
   sheetNames: string[];
   headersBySheet: Record<string, string[]>;
@@ -35,7 +46,18 @@ export interface ExcelExtractedMatrix {
   markdownSummary: string;
   totalNotesCount: number;
   hasMergedCells: boolean;
+  sheetSummaries?: ExcelSheetSummary[];
+  selectedSheetNames?: string[];
 }
+
+const HEADER_KEYWORD_RE =
+  /(序号|维度|评审类别|类别|模块|分类|大类|评估项|评审项|评分项|评价内容|指标|条款|考核项|评审内容|评分标准|评审标准|标准|分值|总分值|满分|权重|占比|评审结果|备注|数据来源|题型|专家|单位|邮箱)/;
+
+const RUBRIC_HEADER_SIGNAL_RE =
+  /(评估项|评审项|评分项|评价内容|指标|评审类别|维度|评分标准|评审标准|分值|总分值|满分|评审结果|评审内容|权重|占比)/;
+
+const VETO_PHRASE_RE =
+  /(一票否决|红线|零容忍|必过|强否决|否决项|终验结果为[“"「]?不通过|评审结果为[“"「]?不通过|结果为[“"「]?不通过|直接不通过|不予通过|直接否决)/;
 
 function detectOperatorAndTarget(text: string): {
   operator?: CompareOperator;
@@ -76,21 +98,156 @@ function detectOperatorAndTarget(text: string): {
   return {};
 }
 
+interface RawSheetRow {
+  rowNo: number;
+  cols: string[];
+  notes: string[];
+  uniqueNonEmptyCount: number;
+}
+
+function detectHeaderRowIndex(rawRows: RawSheetRow[]): number {
+  if (rawRows.length <= 1) return 0;
+  const scanLimit = Math.min(6, rawRows.length);
+
+  let bestIdx = 0;
+  let bestScore = -Infinity;
+  let row0KeywordHits = 0;
+
+  for (let i = 0; i < scanLimit; i++) {
+    const row = rawRows[i];
+    const distinctCells = Array.from(new Set(row.cols.map((c) => c.trim()).filter(Boolean)));
+    const keywordHits = distinctCells.filter((c) => HEADER_KEYWORD_RE.test(c)).length;
+    if (i === 0) row0KeywordHits = keywordHits;
+
+    // Merged full-width banner title row (all non-empty cells identical)
+    if (distinctCells.length <= 1) {
+      if (i === 0) bestScore = -100;
+      continue;
+    }
+
+    const score = keywordHits * 10 + distinctCells.length;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+
+  // Keep row 0 unless row 0 was a single-cell banner or a later row is clearly a real header
+  if (bestIdx > 0) {
+    const row0Distinct = new Set(rawRows[0].cols.map((c) => c.trim()).filter(Boolean)).size;
+    const bestDistinct = Array.from(new Set(rawRows[bestIdx].cols.map((c) => c.trim()).filter(Boolean)));
+    const bestKeywordHits = bestDistinct.filter((c) => HEADER_KEYWORD_RE.test(c)).length;
+    if (row0Distinct <= 1 || (bestKeywordHits >= 2 && bestKeywordHits > row0KeywordHits)) {
+      return bestIdx;
+    }
+  }
+  return 0;
+}
+
+function extractFormulaSheetRefs(value: ExcelJS.CellValue, knownSheetNames: Set<string>): string[] {
+  if (!value || typeof value !== 'object') return [];
+  const formula =
+    'formula' in value && typeof value.formula === 'string'
+      ? value.formula
+      : 'sharedFormula' in value && typeof value.sharedFormula === 'string'
+        ? value.sharedFormula
+        : '';
+  if (!formula) return [];
+
+  const refs: string[] = [];
+  for (const name of knownSheetNames) {
+    if (formula.includes(`${name}!`) || formula.includes(`'${name}'!`)) {
+      refs.push(name);
+    }
+  }
+  return refs;
+}
+
+function classifySheetRole(
+  sheetName: string,
+  headers: string[],
+  refsOtherRubricSheet: boolean,
+): 'RUBRIC_DEFINITION' | 'SCORED_INSTANCE' | 'EXPERT_ROSTER' | 'OTHER' {
+  const joinedHeaders = headers.join(' ');
+  const rubricHeaderHits = headers.filter((h) => RUBRIC_HEADER_SIGNAL_RE.test(h)).length;
+
+  const isRosterByName = /(专家信息|专家名单|专家库|人员名单|评审专家|评委名单)/.test(sheetName);
+  const isRosterByHeader =
+    /(专家|评委|姓名|人员)/.test(joinedHeaders) &&
+    /(单位|部门|邮箱|电话|手机|职称)/.test(joinedHeaders) &&
+    rubricHeaderHits < 2;
+  if (isRosterByName || isRosterByHeader) {
+    return 'EXPERT_ROSTER';
+  }
+
+  const expertScoreCols = headers.filter((h) => /^(专家|评委)[A-Za-z0-9一二三四五六七八九十]+$/.test(h.trim()));
+  const hasInstanceOutcomeCols =
+    /(最终得分|实际得分|项目目标|完成值)/.test(joinedHeaders) &&
+    (expertScoreCols.length >= 2 || /(专家|评委)/.test(joinedHeaders));
+  if (expertScoreCols.length >= 2 || hasInstanceOutcomeCols || refsOtherRubricSheet) {
+    return 'SCORED_INSTANCE';
+  }
+
+  if (rubricHeaderHits >= 2) {
+    return 'RUBRIC_DEFINITION';
+  }
+
+  return 'OTHER';
+}
+
+function extractCandidateItemTitles(headers: string[], rows: ExcelExtractedRow[]): Set<string> {
+  const titleIdx = headers.findIndex((h) => /(评估项|评审项|评价内容|指标|条款|考核项)/.test(h));
+  const fallbackIdx = headers.findIndex((h) => /(评分项|名称|要点)/.test(h));
+  const colIdx = titleIdx >= 0 ? titleIdx : fallbackIdx >= 0 ? fallbackIdx : 1;
+
+  const titles = new Set<string>();
+  for (const row of rows) {
+    const raw = (row.cells[colIdx] ?? '').trim();
+    if (
+      raw &&
+      raw.length <= 60 &&
+      !/^(合计|总计|总分|小计|序号|专家意见|评审意见)/.test(raw) &&
+      !/^\d+$/.test(raw)
+    ) {
+      titles.add(raw);
+    }
+  }
+  return titles;
+}
+
+function titleOverlapRatio(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const item of a) {
+    if (b.has(item)) shared += 1;
+  }
+  return shared / Math.min(a.size, b.size);
+}
+
 export async function extractExcelForRubricCompile(buffer: Buffer): Promise<ExcelExtractedMatrix> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer as unknown as ArrayBuffer);
 
+  const nonEmptySheets = wb.worksheets.filter((ws) => ws.rowCount > 0 && ws.columnCount > 0);
+  const allKnownSheetNames = new Set(nonEmptySheets.map((ws) => ws.name));
+
   const sheetNames: string[] = [];
   const headersBySheet: Record<string, string[]> = {};
   const allRows: ExcelExtractedRow[] = [];
-  const mdParts: string[] = [];
+  const rowsBySheet = new Map<string, ExcelExtractedRow[]>();
+  const bannerBySheet = new Map<string, string>();
+  const mdRowsBySheet = new Map<string, string[][]>();
+  const headerRowNoBySheet = new Map<string, number>();
+  const outgoingRefsBySheet = new Map<string, Set<string>>();
+  const incomingRefsBySheet = new Map<string, Set<string>>();
+
   let totalNotesCount = 0;
   let hasMergedCells = false;
 
-  for (const ws of wb.worksheets) {
-    if (ws.rowCount === 0 || ws.columnCount === 0) continue;
+  for (const ws of nonEmptySheets) {
     sheetNames.push(ws.name);
-    mdParts.push(`## 工作表：${ws.name}`);
+    outgoingRefsBySheet.set(ws.name, new Set());
+    if (!incomingRefsBySheet.has(ws.name)) incomingRefsBySheet.set(ws.name, new Set());
 
     const mergedMap = new Map<string, string>();
     const merges = (ws.model as { merges?: string[] }).merges ?? [];
@@ -109,7 +266,7 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
       }
     }
 
-    const mdRows: string[][] = [];
+    const rawRows: RawSheetRow[] = [];
     for (let r = 1; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
       const cols: string[] = [];
@@ -118,6 +275,15 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
 
       for (let c = 1; c <= ws.columnCount; c++) {
         const cell = row.getCell(c);
+        const refs = extractFormulaSheetRefs(cell.value, allKnownSheetNames);
+        for (const target of refs) {
+          if (target !== ws.name) {
+            outgoingRefsBySheet.get(ws.name)!.add(target);
+            if (!incomingRefsBySheet.has(target)) incomingRefsBySheet.set(target, new Set());
+            incomingRefsBySheet.get(target)!.add(ws.name);
+          }
+        }
+
         const key = `${r}:${c}`;
         const val = mergedMap.has(key) ? mergedMap.get(key)! : cellText(cell.value);
         if (val) nonEmpty = true;
@@ -131,40 +297,166 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
       }
 
       if (!nonEmpty && notes.length === 0) continue;
-
-      if (mdRows.length === 0) {
-        headersBySheet[ws.name] = cols;
-      } else {
-        const joinedText = [...cols, ...notes].filter(Boolean).join(' | ');
-        const opTarget = detectOperatorAndTarget(joinedText);
-        const nums = Array.from(joinedText.matchAll(/(?<!\d)(\d+(?:\.\d+)?)(?!\d)/g))
-          .map((m) => Number(m[1]))
-          .filter((n) => Number.isFinite(n));
-
-        allRows.push({
-          sheetName: ws.name,
-          rowNo: r,
-          cells: cols,
-          notes,
-          joinedText,
-          signals: {
-            hasPercent: /%|百分比/.test(joinedText),
-            hasOperator: /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(joinedText),
-            hasVetoKeyword: /(一票否决|红线|零容忍|必过|强否决|否决项)/.test(joinedText),
-            hasPassFailKeyword: /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(joinedText),
-            hasWeightKeyword: /(权重|占比)/.test(joinedText),
-            hasTextKeyword: /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(joinedText),
-            detectedOperator: opTarget.operator,
-            detectedTargetValue: opTarget.targetValue,
-            detectedUnit: opTarget.unit,
-            detectedNumericValues: nums,
-          },
-        });
-      }
-
-      mdRows.push([...cols, notes.join('；')]);
+      const uniqueNonEmptyCount = new Set(cols.map((c) => c.trim()).filter(Boolean)).size;
+      rawRows.push({ rowNo: r, cols, notes, uniqueNonEmptyCount });
     }
 
+    if (rawRows.length === 0) {
+      headersBySheet[ws.name] = [];
+      rowsBySheet.set(ws.name, []);
+      mdRowsBySheet.set(ws.name, []);
+      headerRowNoBySheet.set(ws.name, 1);
+      continue;
+    }
+
+    const headerIdx = detectHeaderRowIndex(rawRows);
+    const headerRow = rawRows[headerIdx];
+    headersBySheet[ws.name] = headerRow.cols;
+    headerRowNoBySheet.set(ws.name, headerRow.rowNo);
+
+    if (headerIdx > 0) {
+      const bannerTexts = rawRows
+        .slice(0, headerIdx)
+        .map((r) => Array.from(new Set(r.cols.map((c) => c.trim()).filter(Boolean))).join(' '))
+        .filter(Boolean);
+      if (bannerTexts.length > 0) {
+        bannerBySheet.set(ws.name, bannerTexts.join(' / '));
+      }
+    }
+
+    const sheetRows: ExcelExtractedRow[] = [];
+    const mdRows: string[][] = [[...headerRow.cols, headerRow.notes.join('；')]];
+
+    for (let i = headerIdx + 1; i < rawRows.length; i++) {
+      const rr = rawRows[i];
+      const joinedText = [...rr.cols, ...rr.notes].filter(Boolean).join(' | ');
+      const opTarget = detectOperatorAndTarget(joinedText);
+      const nums = Array.from(joinedText.matchAll(/(?<!\d)(\d+(?:\.\d+)?)(?!\d)/g))
+        .map((m) => Number(m[1]))
+        .filter((n) => Number.isFinite(n));
+
+      const extractedRow: ExcelExtractedRow = {
+        sheetName: ws.name,
+        rowNo: rr.rowNo,
+        cells: rr.cols,
+        notes: rr.notes,
+        joinedText,
+        signals: {
+          hasPercent: /%|百分比/.test(joinedText),
+          hasOperator: /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(joinedText),
+          hasVetoKeyword: VETO_PHRASE_RE.test(joinedText),
+          hasPassFailKeyword: /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(joinedText),
+          hasWeightKeyword: /(权重|占比)/.test(joinedText),
+          hasTextKeyword: /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(joinedText),
+          detectedOperator: opTarget.operator,
+          detectedTargetValue: opTarget.targetValue,
+          detectedUnit: opTarget.unit,
+          detectedNumericValues: nums,
+        },
+      };
+      sheetRows.push(extractedRow);
+      allRows.push(extractedRow);
+      mdRows.push([...rr.cols, rr.notes.join('；')]);
+    }
+
+    rowsBySheet.set(ws.name, sheetRows);
+    mdRowsBySheet.set(ws.name, mdRows);
+  }
+
+  // Classify sheets and pick primary canonical rubric sheet(s)
+  const initialMeta = sheetNames.map((name) => {
+    const headers = headersBySheet[name] ?? [];
+    const sRows = rowsBySheet.get(name) ?? [];
+    const outRefs = Array.from(outgoingRefsBySheet.get(name) ?? []);
+    const inRefs = Array.from(incomingRefsBySheet.get(name) ?? []);
+    const role = classifySheetRole(name, headers, outRefs.length > 0);
+
+    const rubricHeaderHits = headers.filter((h) => RUBRIC_HEADER_SIGNAL_RE.test(h)).length;
+    const hasExplicitScoreCol = headers.some((h) => /(总分值|满分|分值)/.test(h));
+    const hasContentCol = headers.some((h) => /(评审内容|评价内容)/.test(h));
+    const hasSourceCol = headers.some((h) => /(数据来源|佐证)/.test(h));
+    const hasNoteCol = headers.some((h) => /备注/.test(h));
+    const rubricRichnessScore =
+      rubricHeaderHits * 3 +
+      (hasExplicitScoreCol ? 4 : 0) +
+      (hasContentCol ? 3 : 0) +
+      (hasSourceCol ? 2 : 0) +
+      (hasNoteCol ? 2 : 0) +
+      (inRefs.length > 0 ? 2 : 0) +
+      Math.min(sRows.length, 20) * 0.1;
+
+    return {
+      sheetName: name,
+      role,
+      headerRowNo: headerRowNoBySheet.get(name) ?? 1,
+      dataRowCount: sRows.length,
+      referencedBySheets: inRefs,
+      rubricRichnessScore: Math.round(rubricRichnessScore * 10) / 10,
+      titles: extractCandidateItemTitles(headers, sRows),
+      selected: false,
+      skipReason: undefined as string | undefined,
+    };
+  });
+
+  const defSheets = initialMeta.filter((m) => m.role === 'RUBRIC_DEFINITION' && m.dataRowCount > 0);
+  if (defSheets.length > 0) {
+    // Sort by richness descending so the richest canonical rubric sheet wins deduplication
+    const sortedDefs = [...defSheets].sort((a, b) => b.rubricRichnessScore - a.rubricRichnessScore);
+    const chosenDefs: typeof sortedDefs = [];
+
+    for (const cand of sortedDefs) {
+      const dupOf = chosenDefs.find((kept) => titleOverlapRatio(cand.titles, kept.titles) >= 0.6);
+      if (dupOf) {
+        cand.selected = false;
+        cand.skipReason = `与主评分表「${dupOf.sheetName}」评估项高度重合（重复模板页），已自动去重`;
+      } else {
+        cand.selected = true;
+        chosenDefs.push(cand);
+      }
+    }
+
+    for (const m of initialMeta) {
+      if (m.role === 'EXPERT_ROSTER') {
+        m.selected = false;
+        m.skipReason = '已识别为评审专家名单/人员信息表，非评分规则项，已自动跳过';
+      } else if (m.role === 'SCORED_INSTANCE') {
+        m.selected = false;
+        m.skipReason = '已识别为具体项目打分实例表（含专家个人打分列或跨表公式引用），已跳过以避免重复提取';
+      } else if (m.role === 'OTHER') {
+        m.selected = false;
+        m.skipReason = '未检测到标准评分表头结构，已作为辅助页跳过';
+      }
+    }
+  } else {
+    // Fallback when no sheet matched RUBRIC_DEFINITION explicitly (e.g., minimalist or custom-header workbooks)
+    for (const m of initialMeta) {
+      if (m.role === 'EXPERT_ROSTER') {
+        m.selected = false;
+        m.skipReason = '已识别为评审专家名单/人员信息表，已自动跳过';
+      } else if (m.dataRowCount > 0) {
+        m.selected = true;
+      }
+    }
+    if (!initialMeta.some((m) => m.selected)) {
+      for (const m of initialMeta) {
+        if (m.dataRowCount > 0) {
+          m.selected = true;
+          m.skipReason = undefined;
+        }
+      }
+    }
+  }
+
+  const sheetSummaries: ExcelSheetSummary[] = initialMeta.map(({ titles: _titles, ...rest }) => rest);
+  const selectedSheetNames = sheetSummaries.filter((s) => s.selected).map((s) => s.sheetName);
+
+  // Build concise, clean Markdown summary prioritizing selected sheets
+  const mdParts: string[] = [];
+  for (const summary of sheetSummaries) {
+    if (!summary.selected) continue;
+    const banner = bannerBySheet.get(summary.sheetName);
+    mdParts.push(`## 工作表：${summary.sheetName}${banner ? `（${banner}）` : ''}`);
+    const mdRows = mdRowsBySheet.get(summary.sheetName) ?? [];
     if (mdRows.length > 0) {
       const colCount = mdRows[0].length;
       const header = mdRows[0].map((v, i) => v || (i === colCount - 1 ? '批注补充' : `列${i + 1}`));
@@ -176,6 +468,12 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
     }
   }
 
+  const skippedSheets = sheetSummaries.filter((s) => !s.selected);
+  if (skippedSheets.length > 0) {
+    const lines = skippedSheets.map((s) => `- **${s.sheetName}** (${s.role}): ${s.skipReason ?? '已跳过'}`);
+    mdParts.push(`## 已识别并跳过的辅助/重复工作表\n${lines.join('\n')}`);
+  }
+
   return {
     sheetNames,
     headersBySheet,
@@ -183,6 +481,8 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
     markdownSummary: mdParts.join('\n\n'),
     totalNotesCount,
     hasMergedCells,
+    sheetSummaries,
+    selectedSheetNames,
   };
 }
 
@@ -207,7 +507,14 @@ function cellText(value: ExcelJS.CellValue): string {
       return value.text.trim();
     }
     if ('result' in value && value.result !== undefined) {
-      return String(value.result).trim();
+      const res = value.result;
+      if (res === null || res === undefined) return '';
+      if (typeof res === 'object') {
+        if (res instanceof Date) return res.toISOString().slice(0, 10);
+        // Formula error objects like { error: '#REF!' } or { error: '#DIV/0!' }
+        return '';
+      }
+      return String(res).trim();
     }
   }
   return '';
