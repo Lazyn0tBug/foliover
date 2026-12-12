@@ -447,3 +447,30 @@ export const SEED_ZHANG_DESIGN_RESPONSES: SubmissionResponsesDTO = {
     { itemId: 'design_risk_text', comment: '建议补充高并发场景下的连接池监控告警阈值。' },
   ],
 };
+
+/** Well-known password of the demo accounts. Only acceptable outside production. */
+export const SEED_DEMO_PASSWORD = 'Foliover@2026';
+
+export interface SeedCredentialPolicy {
+  password: string;
+  mustChangePwd: boolean;
+}
+
+/**
+ * Decides the initial password of seeded accounts and whether they must change it on first login.
+ * - NODE_ENV=production (the Docker image) always forces a password change, so a deployment never
+ *   keeps a publicly known admin password after first login.
+ * - SEED_INITIAL_PASSWORD replaces the well-known demo password (min. 12 characters).
+ * - SEED_FORCE_PASSWORD_CHANGE=true forces the change outside production too.
+ */
+export function resolveSeedCredentialPolicy(env: Record<string, string | undefined> = process.env): SeedCredentialPolicy {
+  const custom = env.SEED_INITIAL_PASSWORD?.trim();
+  if (custom !== undefined && custom !== '' && custom.length < 12) {
+    throw new Error('SEED_INITIAL_PASSWORD must be at least 12 characters long');
+  }
+  const isProduction = env.NODE_ENV === 'production';
+  return {
+    password: custom || SEED_DEMO_PASSWORD,
+    mustChangePwd: isProduction || env.SEED_FORCE_PASSWORD_CHANGE === 'true',
+  };
+}

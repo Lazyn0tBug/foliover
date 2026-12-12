@@ -4,6 +4,7 @@ import { seedPgDatabase } from '../../../db/src/pg/seed.ts';
 import { openDatabase, runMigrations } from '../../../db/src/schema.ts';
 import { seedDatabase } from '../../../db/src/seed.ts';
 import type { V5RepositoryContext } from '../../../domain/src/ports/v5-repositories.ts';
+import { assertMasterKeyConfigured } from '../security.ts';
 import { createPgV5RepositoryContext } from './pg/pg-repositories.ts';
 import { createSqliteV5RepositoryContext } from './sqlite/sqlite-repositories.ts';
 
@@ -15,6 +16,7 @@ export async function createRepositoryContext(opts?: {
   databaseUrl?: string;
 }): Promise<V5RepositoryContext> {
   const driverRaw = (opts?.driver ?? process.env.DB_DRIVER ?? 'sqlite').trim().toLowerCase();
+  assertMasterKeyConfigured({ driver: driverRaw });
 
   if (driverRaw === 'sqlite') {
     const db = openDatabase(opts?.dbPath);

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import type { DbClient } from '../../../../db/src/schema.ts';
 import type {
@@ -260,32 +261,63 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
 }
 
 export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryContext {
-  // Serialize explicit BEGIN IMMEDIATE transactions across async microtasks on single DatabaseSync handle
-  let txLock: Promise<void> = Promise.resolve();
+  // A single DatabaseSync handle is shared by every request. While an explicit transaction is open
+  // (and awaiting inside its callback), any other request's statement on the same handle would run
+  // INSIDE that transaction: it would see uncommitted rows and be rolled back with it. So every
+  // repository call made outside the transaction's async context waits on the same mutex.
+  // Calls made from inside the transaction callback (tracked via AsyncLocalStorage) run directly,
+  // and a nested runInTx joins the already-open transaction instead of deadlocking on the mutex.
+  let lockTail: Promise<void> = Promise.resolve();
+  const txContext = new AsyncLocalStorage<true>();
 
-  const runInTx = async <T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T> => {
+  const withConnectionLock = async <T>(work: () => Promise<T>): Promise<T> => {
     let release!: () => void;
-    const prev = txLock;
-    txLock = new Promise<void>((resolve) => {
+    const prev = lockTail;
+    lockTail = new Promise<void>((resolve) => {
       release = resolve;
     });
     await prev;
-
-    db.exec('BEGIN IMMEDIATE;');
     try {
-      const result = await fn(bundle);
-      db.exec('COMMIT;');
-      return result;
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK;');
-      } catch {
-        // ignore rollback error if already rolled back
-      }
-      throw err;
+      return await work();
     } finally {
       release();
     }
+  };
+
+  const runInTx = async <T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T> => {
+    if (txContext.getStore()) {
+      // Nested call from inside an open transaction: join it.
+      return fn(bundle);
+    }
+    return withConnectionLock(async () => {
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        const result = await txContext.run(true, () => fn(bundle));
+        db.exec('COMMIT;');
+        return result;
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK;');
+        } catch {
+          // ignore rollback error if already rolled back
+        }
+        throw err;
+      }
+    });
+  };
+
+  const guardRepository = <R extends object>(repo: R): R => {
+    const guarded = {} as Record<string, unknown>;
+    for (const [key, value] of Object.entries(repo)) {
+      if (typeof value === 'function') {
+        const method = value as (...args: unknown[]) => Promise<unknown>;
+        guarded[key] = (...args: unknown[]) =>
+          txContext.getStore() ? method(...args) : withConnectionLock(() => method(...args));
+      } else {
+        guarded[key] = value;
+      }
+    }
+    return guarded as R;
   };
 
   const auth: AuthRepository = {
@@ -1802,8 +1834,17 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
   };
 
   return {
-    ...bundle,
-    maintenance,
+    auth: guardRepository(auth),
+    admin: guardRepository(admin),
+    stages: guardRepository(stages),
+    projects: guardRepository(projects),
+    activities: guardRepository(activities),
+    rubrics: guardRepository(rubrics),
+    executions: guardRepository(executions),
+    notifications: guardRepository(notifications),
+    audit: guardRepository(audit),
+    traces: guardRepository(traces),
+    maintenance: guardRepository(maintenance),
     runInTx,
   };
 }

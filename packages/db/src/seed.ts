@@ -21,6 +21,7 @@ import {
   SEED_SUB_ZHANG_ID,
   SEED_USERS,
   SEED_ZHANG_DESIGN_RESPONSES,
+  resolveSeedCredentialPolicy,
 } from './seed-data.ts';
 
 export async function seedDatabase(db: DbClient): Promise<void> {
@@ -29,7 +30,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     return;
   }
 
-  const defaultPwdHash = await hashPassword('Foliover@2026');
+  const credentialPolicy = resolveSeedCredentialPolicy();
+  const defaultPwdHash = await hashPassword(credentialPolicy.password);
   const pmoId = SEED_USERS[1].id;
   const adminId = SEED_USERS[0].id;
   const zhangId = SEED_USERS[2].id;
@@ -89,7 +91,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     const insUser = db.prepare(
       `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, must_change_pwd)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
     );
     for (const u of SEED_USERS) {
       insUser.run(
@@ -102,6 +104,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         u.industryCode,
         u.isExpert ? 1 : 0,
         u.role,
+        credentialPolicy.mustChangePwd ? 1 : 0,
       );
     }
 

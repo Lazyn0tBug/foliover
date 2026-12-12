@@ -1,22 +1,53 @@
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
+import { logger } from './logger.ts';
 
 let cachedMasterKey: Buffer | null = null;
+
+const HEX_MASTER_KEY = /^[0-9a-fA-F]{64}$/;
+
+/**
+ * Production and PostgreSQL deployments persist encrypted model API keys across restarts, so they
+ * must use a fixed, full-strength 32-byte key (64 hex chars). Only local SQLite development may fall
+ * back to a passphrase-derived or ephemeral key.
+ */
+function isStrictMasterKeyMode(driver?: string): boolean {
+  const effectiveDriver = (driver ?? process.env.DB_DRIVER ?? 'sqlite').trim().toLowerCase();
+  return process.env.NODE_ENV === 'production' || effectiveDriver === 'postgres';
+}
+
+/** Fail fast at startup instead of silently encrypting with a key that is lost on restart. */
+export function assertMasterKeyConfigured(opts?: { driver?: string }): void {
+  if (!isStrictMasterKeyMode(opts?.driver)) {
+    return;
+  }
+  const raw = process.env.APP_MASTER_KEY?.trim();
+  if (!raw || !HEX_MASTER_KEY.test(raw)) {
+    throw new Error(
+      'APP_MASTER_KEY 必须配置为 64 位十六进制字符串（32 字节）：生产环境或 DB_DRIVER=postgres 时不允许缺省或弱密钥。可用 `openssl rand -hex 32` 生成。',
+    );
+  }
+}
 
 function getMasterKey(): Buffer {
   if (cachedMasterKey) {
     return cachedMasterKey;
   }
+  assertMasterKeyConfigured();
   const raw = process.env.APP_MASTER_KEY?.trim();
-  if (raw && /^[0-9a-fA-F]{64}$/.test(raw)) {
+  if (raw && HEX_MASTER_KEY.test(raw)) {
     cachedMasterKey = Buffer.from(raw, 'hex');
     return cachedMasterKey;
   }
   if (raw && raw.length >= 16) {
+    logger.warn('APP_MASTER_KEY is not 64 hex chars; deriving a key from the passphrase (development only)');
     cachedMasterKey = crypto.createHash('sha256').update(raw).digest();
     return cachedMasterKey;
   }
-  // Ephemeral process-scoped key fallback when APP_MASTER_KEY is not configured in dev preview
+  // Ephemeral process-scoped key: secrets encrypted with it cannot be decrypted after a restart.
+  logger.warn(
+    'APP_MASTER_KEY is not set; using an ephemeral key. Encrypted model API keys will be unreadable after restart (development only)',
+  );
   cachedMasterKey = crypto.randomBytes(32);
   return cachedMasterKey;
 }

@@ -37,6 +37,7 @@ services:
       PG_AUTO_MIGRATE: ${PG_AUTO_MIGRATE:-true}
       PG_POOL_MAX: ${PG_POOL_MAX:-15}
       APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY (64 hex chars) must be set}
+      SEED_INITIAL_PASSWORD: ${SEED_INITIAL_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       SERVE_STATIC: "true"
       EMBEDDED_WORKER: "false"
