@@ -9,6 +9,7 @@ import type {
   ExecutionSubmission,
   ReviewActivitySpec,
   ReviewExecution,
+  ReviewKind,
   RubricRecord,
   RubricSourceType,
   RubricStatus,
@@ -42,7 +43,9 @@ import type {
   ExecutionAssignmentWithUser,
   ExecutionSubmissionWithUser,
   MyScoringExecutionTodo,
+  ProjectBatchRepository,
   ReviewExecutionRepository,
+  ReviewKindRepository,
   RubricRepository,
   SkeletonProjectListItem,
   SkeletonProjectRepository,
@@ -56,13 +59,14 @@ import type {
   ActivityStatus,
   ActivityType,
   MaterialRef,
+  ProjectBatch,
   SkeletonProject,
-  SkeletonProjectStatus,
   SkeletonStageDefinition,
 } from '../../../../domain/src/skeleton/types.ts';
 import type {
   ExecutionOutcome,
   HybridRubricSchemaDTO,
+  RetryPolicyDTO,
   SubmissionResponsesDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 import { recordAuditLog } from '../../audit.ts';
@@ -126,6 +130,7 @@ function mapStageRow(r: Record<string, any>): SkeletonStageDefinition {
     name: r.name,
     sortOrder: Number(r.sort_order),
     isActive: Boolean(r.is_active),
+    projectStatusLabel: r.project_status_label ?? null,
     revision: Number(r.revision ?? 1),
   };
 }
@@ -140,10 +145,39 @@ function mapProjectRow(r: Record<string, any>): SkeletonProject {
     industryCode: r.industry_code,
     ownerId: r.owner_id,
     currentStageCode: r.current_stage_code ?? null,
-    status: r.status as SkeletonProjectStatus,
     visibilityScope: r.visibility_scope as VisibilityScope,
+    batchId: r.batch_id ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+  };
+}
+
+function mapBatchRow(r: Record<string, any>): ProjectBatch {
+  return {
+    id: r.id,
+    batchCode: r.batch_code,
+    name: r.name,
+    description: r.description ?? null,
+    sortOrder: Number(r.sort_order ?? 1),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function mapReviewKindRow(r: Record<string, any>): ReviewKind {
+  return {
+    kindCode: r.kind_code,
+    name: r.name,
+    stageCode: r.stage_code,
+    defaultRubricId: r.default_rubric_id ?? null,
+    defaultRetryPolicy: parseJsonSafe<RetryPolicyDTO>(r.default_retry_policy_json, {
+      allowRetry: true,
+      maxAttempts: 3,
+    }),
+    allowLateJoin: Boolean(r.allow_late_join),
+    sortOrder: Number(r.sort_order ?? 1),
+    isActive: Boolean(r.is_active),
+    revision: Number(r.revision ?? 1),
   };
 }
 
@@ -779,7 +813,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async listStageDefinitions(includeInactive) {
       const rows = db
         .prepare(
-          `SELECT stage_code, name, sort_order, is_active, revision
+          `SELECT stage_code, name, sort_order, is_active, project_status_label, revision
            FROM stage_definition
            ${includeInactive ? '' : 'WHERE is_active = 1'}
            ORDER BY sort_order ASC, stage_code ASC`,
@@ -804,12 +838,13 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       db.prepare(`UPDATE stage_definition SET is_active = 0`).run();
 
       const upsert = db.prepare(
-        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, project_status_label, revision, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (stage_code) DO UPDATE SET
            name = excluded.name,
            sort_order = excluded.sort_order,
            is_active = excluded.is_active,
+           project_status_label = excluded.project_status_label,
            revision = excluded.revision,
            updated_by = excluded.updated_by,
            updated_at = datetime('now')`,
@@ -821,6 +856,128 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
           s.name,
           s.sortOrder,
           s.isActive ? 1 : 0,
+          s.projectStatusLabel ?? null,
+          params.nextRevision,
+          params.actorId,
+        );
+      }
+    },
+  };
+
+  const batches: ProjectBatchRepository = {
+    async listBatches() {
+      const rows = db
+        .prepare(
+          `SELECT b.*, (SELECT COUNT(*) FROM project p WHERE p.batch_id = b.id) AS project_count
+           FROM project_batch b
+           ORDER BY b.sort_order ASC, b.created_at DESC`,
+        )
+        .all() as Array<Record<string, any>>;
+      return rows.map((r) => ({ ...mapBatchRow(r), projectCount: Number(r.project_count ?? 0) }));
+    },
+
+    async findBatchById(batchId) {
+      const row = db.prepare(`SELECT * FROM project_batch WHERE id = ?`).get(batchId) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapBatchRow(row) : undefined;
+    },
+
+    async findBatchByCode(batchCode) {
+      const row = db.prepare(`SELECT * FROM project_batch WHERE batch_code = ?`).get(batchCode) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapBatchRow(row) : undefined;
+    },
+
+    async createBatch(input) {
+      db.prepare(
+        `INSERT INTO project_batch (id, batch_code, name, description, sort_order)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(input.id, input.batchCode, input.name, input.description ?? null, input.sortOrder);
+    },
+
+    async updateBatch(batchId, patch) {
+      const sets: string[] = [];
+      const args: any[] = [];
+      if (patch.name !== undefined) {
+        sets.push('name = ?');
+        args.push(patch.name);
+      }
+      if (patch.description !== undefined) {
+        sets.push('description = ?');
+        args.push(patch.description);
+      }
+      if (patch.sortOrder !== undefined) {
+        sets.push('sort_order = ?');
+        args.push(patch.sortOrder);
+      }
+      if (sets.length === 0) return;
+      sets.push(`updated_at = datetime('now')`);
+      args.push(batchId);
+      db.prepare(`UPDATE project_batch SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    },
+
+    async deleteBatch(batchId) {
+      db.prepare(`DELETE FROM project_batch WHERE id = ?`).run(batchId);
+    },
+
+    async setProjectsBatch(projectIds, batchId) {
+      const upd = db.prepare(
+        `UPDATE project SET batch_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      );
+      for (const id of projectIds) {
+        upd.run(batchId, id);
+      }
+    },
+  };
+
+  const reviewKinds: ReviewKindRepository = {
+    async listReviewKinds(includeInactive) {
+      const rows = db
+        .prepare(
+          `SELECT * FROM review_kind
+           ${includeInactive ? '' : 'WHERE is_active = 1'}
+           ORDER BY sort_order ASC, kind_code ASC`,
+        )
+        .all() as Array<Record<string, any>>;
+      return rows.map(mapReviewKindRow);
+    },
+
+    async findReviewKind(kindCode) {
+      const row = db.prepare(`SELECT * FROM review_kind WHERE kind_code = ?`).get(kindCode) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapReviewKindRow(row) : undefined;
+    },
+
+    async replaceReviewKinds(params) {
+      db.prepare(`UPDATE review_kind SET is_active = 0`).run();
+      const upsert = db.prepare(
+        `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT (kind_code) DO UPDATE SET
+           name = excluded.name,
+           stage_code = excluded.stage_code,
+           default_rubric_id = excluded.default_rubric_id,
+           default_retry_policy_json = excluded.default_retry_policy_json,
+           allow_late_join = excluded.allow_late_join,
+           sort_order = excluded.sort_order,
+           is_active = excluded.is_active,
+           revision = excluded.revision,
+           updated_by = excluded.updated_by,
+           updated_at = datetime('now')`,
+      );
+      for (const k of params.kinds) {
+        upsert.run(
+          k.kindCode,
+          k.name,
+          k.stageCode,
+          k.defaultRubricId ?? null,
+          JSON.stringify(k.defaultRetryPolicy),
+          k.allowLateJoin ? 1 : 0,
+          k.sortOrder,
+          k.isActive ? 1 : 0,
           params.nextRevision,
           params.actorId,
         );
@@ -830,16 +987,22 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
   const projects: SkeletonProjectRepository = {
     async listProjects(filter) {
-      const whereSql = filter?.status ? `WHERE p.status = ?` : '';
-      const args = filter?.status ? [filter.status] : [];
+      const where: string[] = [];
+      const args: any[] = [];
+      if (filter?.batchId) {
+        where.push('p.batch_id = ?');
+        args.push(filter.batchId);
+      }
+      const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
       const rows = db
         .prepare(
-          `SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name,
+          `SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS batch_name,
              (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id) AS activity_count,
              (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
            FROM project p
            LEFT JOIN sys_user u ON u.id = p.owner_id
            LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
+           LEFT JOIN project_batch pb ON pb.id = p.batch_id
            ${whereSql}
            ORDER BY p.updated_at DESC, p.created_at DESC`,
         )
@@ -849,9 +1012,23 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         project: mapProjectRow(r),
         ownerName: r.owner_name ?? null,
         currentStageName: r.current_stage_name ?? null,
+        batchName: r.batch_name ?? null,
         activityCount: Number(r.activity_count ?? 0),
         passedCount: Number(r.passed_count ?? 0),
       }));
+    },
+
+    async listPassedReviewStages(projectIds) {
+      const ids = projectIds ?? [];
+      if (projectIds && ids.length === 0) return [];
+      const inSql = projectIds ? `AND project_id IN (${ids.map(() => '?').join(', ')})` : '';
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT project_id, stage_code FROM activity
+           WHERE activity_type = 'REVIEW' AND status = 'PASSED' ${inSql}`,
+        )
+        .all(...ids) as Array<{ project_id: string; stage_code: string }>;
+      return rows.map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
     },
 
     async listMemberProjectIds(userId) {
@@ -949,8 +1126,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
     async createProject(input) {
       db.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         input.id,
         input.projectCode,
@@ -961,6 +1138,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         input.ownerId,
         input.currentStageCode ?? null,
         input.visibilityScope,
+        input.batchId ?? null,
       );
 
       const insMem = db.prepare(
@@ -989,13 +1167,13 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         sets.push('current_stage_code = ?');
         args.push(patch.currentStageCode);
       }
-      if (patch.status !== undefined) {
-        sets.push('status = ?');
-        args.push(patch.status);
-      }
       if (patch.visibilityScope !== undefined) {
         sets.push('visibility_scope = ?');
         args.push(patch.visibilityScope);
+      }
+      if (patch.batchId !== undefined) {
+        sets.push('batch_id = ?');
+        args.push(patch.batchId);
       }
       if (sets.length === 0) return;
       sets.push(`updated_at = datetime('now')`);
@@ -1841,6 +2019,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     auth,
     admin,
     stages,
+    batches,
+    reviewKinds,
     projects,
     activities,
     rubrics,
@@ -1854,6 +2034,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     auth: guardRepository(auth),
     admin: guardRepository(admin),
     stages: guardRepository(stages),
+    batches: guardRepository(batches),
+    reviewKinds: guardRepository(reviewKinds),
     projects: guardRepository(projects),
     activities: guardRepository(activities),
     rubrics: guardRepository(rubrics),

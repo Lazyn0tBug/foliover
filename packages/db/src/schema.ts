@@ -195,10 +195,22 @@ export function runMigrations(db: DbClient): void {
       sort_order            INTEGER NOT NULL,
       is_active             INTEGER NOT NULL DEFAULT 1,
       revision              INTEGER NOT NULL DEFAULT 1,
+      project_status_label  TEXT,
       updated_by            TEXT REFERENCES sys_user(id),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_stage_def_order ON stage_definition (sort_order) WHERE is_active = 1;
+
+    -- v6：项目批次（项目的属性，只用于筛选与分析，不参与评审规则，不设停用）
+    CREATE TABLE IF NOT EXISTS project_batch (
+      id                    TEXT PRIMARY KEY,
+      batch_code            TEXT NOT NULL UNIQUE,
+      name                  TEXT NOT NULL,
+      description           TEXT,
+      sort_order            INTEGER NOT NULL DEFAULT 1,
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
     CREATE TABLE IF NOT EXISTS project (
       id                    TEXT PRIMARY KEY,
@@ -209,12 +221,12 @@ export function runMigrations(db: DbClient): void {
       industry_code         TEXT NOT NULL,
       owner_id              TEXT NOT NULL REFERENCES sys_user(id),
       current_stage_code    TEXT REFERENCES stage_definition(stage_code),
-      status                TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'COMPLETED', 'ARCHIVED')),
       visibility_scope      TEXT NOT NULL DEFAULT 'PUBLIC_INTERNAL' CHECK (visibility_scope IN ('PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED')),
+      batch_id              TEXT REFERENCES project_batch(id),
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS idx_project_dept_status ON project (dept_code, status);
+    CREATE INDEX IF NOT EXISTS idx_project_dept ON project (dept_code);
 
     CREATE TABLE IF NOT EXISTS project_member (
       id                    TEXT PRIMARY KEY,
@@ -266,6 +278,21 @@ export function runMigrations(db: DbClient): void {
       UNIQUE (code, version)
     );
     CREATE INDEX IF NOT EXISTS idx_rubric_status ON rubric (status, updated_at DESC);
+
+    -- v6：评审种类（长期存在、可配置，绑定一个研发阶段；只停用不删除）
+    CREATE TABLE IF NOT EXISTS review_kind (
+      kind_code             TEXT PRIMARY KEY,
+      name                  TEXT NOT NULL,
+      stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
+      default_rubric_id     TEXT REFERENCES rubric(id),
+      default_retry_policy_json TEXT NOT NULL DEFAULT '{"allowRetry":true,"maxAttempts":3}',
+      allow_late_join       INTEGER NOT NULL DEFAULT 0,
+      sort_order            INTEGER NOT NULL DEFAULT 1,
+      is_active             INTEGER NOT NULL DEFAULT 1,
+      revision              INTEGER NOT NULL DEFAULT 1,
+      updated_by            TEXT REFERENCES sys_user(id),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
     CREATE TABLE IF NOT EXISTS review_activity_spec (
       activity_id           TEXT PRIMARY KEY REFERENCES activity(id) ON DELETE CASCADE,
@@ -388,6 +415,42 @@ export function runMigrations(db: DbClient): void {
 
   migrateModelPriority(db);
   migrateUserJobGrade(db);
+  migrateProjectBatch(db);
+  migrateDerivedProjectStatus(db);
+}
+
+/**
+ * v6：项目状态改由研发阶段评审通过推出，不再手工维护。
+ * 旧库补上阶段的「项目状态」名称，去掉项目与批次的状态欄位。
+ */
+function migrateDerivedProjectStatus(db: DbClient): void {
+  const stageCols = db.prepare('PRAGMA table_info(stage_definition)').all() as Array<{
+    name: string;
+  }>;
+  if (!stageCols.some((c) => c.name === 'project_status_label')) {
+    db.exec('ALTER TABLE stage_definition ADD COLUMN project_status_label TEXT;');
+  }
+  const projectCols = db.prepare('PRAGMA table_info(project)').all() as Array<{ name: string }>;
+  if (projectCols.some((c) => c.name === 'status')) {
+    db.exec('DROP INDEX IF EXISTS idx_project_dept_status;');
+    db.exec('ALTER TABLE project DROP COLUMN status;');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_project_dept ON project (dept_code);');
+  const batchCols = db.prepare('PRAGMA table_info(project_batch)').all() as Array<{
+    name: string;
+  }>;
+  if (batchCols.some((c) => c.name === 'status')) {
+    db.exec('ALTER TABLE project_batch DROP COLUMN status;');
+  }
+}
+
+/** v6：项目归入批次；旧库补上可空欄位与索引。 */
+function migrateProjectBatch(db: DbClient): void {
+  const cols = db.prepare('PRAGMA table_info(project)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'batch_id')) {
+    db.exec('ALTER TABLE project ADD COLUMN batch_id TEXT REFERENCES project_batch(id);');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_project_batch ON project (batch_id);');
 }
 
 /** v6：人员增加职级（只记录，不参与回避或分派）；旧库补上可空欄位。 */

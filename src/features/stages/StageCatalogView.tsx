@@ -8,6 +8,8 @@ interface StageItem {
   sortOrder: number;
   isActive: boolean;
   isUsed: boolean;
+  /** 该阶段评审通过后项目显示的状态；空表示该阶段不改变项目状态。 */
+  projectStatusLabel?: string | null;
 }
 
 export function StageCatalogView({ currentUser }: { currentUser: any }) {
@@ -65,6 +67,7 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
         sortOrder: prev.length + 1,
         isActive: true,
         isUsed: false,
+        projectStatusLabel: null,
       },
     ]);
     setNewCode('');
@@ -81,6 +84,7 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
           name: s.name.trim(),
           sortOrder: idx + 1,
           isActive: s.isActive,
+          projectStatusLabel: s.projectStatusLabel?.trim() || null,
         })),
       };
       const res = await apiFetch<{ revision: number }>('/stages', {
@@ -169,6 +173,24 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
                   }
                   className="rounded-md border border-slate-300 px-2.5 py-1 text-sm font-medium text-slate-900 w-56"
                 />
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                  通过后项目状态
+                  <input
+                    type="text"
+                    disabled={!isBizAdmin}
+                    maxLength={20}
+                    value={st.projectStatusLabel ?? ''}
+                    placeholder="不改变"
+                    onChange={(e) =>
+                      setStages((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, projectStatusLabel: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    className="rounded-md border border-slate-300 px-2 py-1 text-xs w-24"
+                  />
+                </label>
                 {st.isUsed && <span className="text-[11px] text-slate-400">项目或活动已引用</span>}
               </div>
 

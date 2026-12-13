@@ -116,12 +116,18 @@ export const SEED_USERS = [
 
 export const SEED_MOCK_MODEL_ID = '22222222-2222-4222-8222-222222222201';
 
-export const SEED_STAGES: Array<{ stageCode: string; name: string; sortOrder: number }> = [
-  { stageCode: 'INITIATION', name: '立项', sortOrder: 1 },
-  { stageCode: 'DESIGN', name: '设计', sortOrder: 2 },
-  { stageCode: 'DEVELOPMENT', name: '研发', sortOrder: 3 },
-  { stageCode: 'PRE_ACCEPTANCE', name: '初验', sortOrder: 4 },
-  { stageCode: 'FINAL_ACCEPTANCE', name: '终验', sortOrder: 5 },
+/** projectStatusLabel：该阶段评审通过后，项目显示的状态；为空表示该阶段不改变项目状态。 */
+export const SEED_STAGES: Array<{
+  stageCode: string;
+  name: string;
+  sortOrder: number;
+  projectStatusLabel: string | null;
+}> = [
+  { stageCode: 'INITIATION', name: '立项', sortOrder: 1, projectStatusLabel: '开始' },
+  { stageCode: 'DESIGN', name: '设计', sortOrder: 2, projectStatusLabel: null },
+  { stageCode: 'DEVELOPMENT', name: '研发', sortOrder: 3, projectStatusLabel: null },
+  { stageCode: 'PRE_ACCEPTANCE', name: '初验', sortOrder: 4, projectStatusLabel: '研发完成' },
+  { stageCode: 'FINAL_ACCEPTANCE', name: '终验', sortOrder: 5, projectStatusLabel: '交付' },
 ];
 
 export const SEED_RUBRICS: Array<{
@@ -409,6 +415,73 @@ export const SEED_RUBRICS: Array<{
       '<!-- item:rel_cov_threshold -->\n### 核心模块单测与集成覆盖率（>= 80%）\n- 填报实际覆盖百分比。',
       '<!-- item:rel_notes -->\n### 上线交接与回滚预案意见\n- 填写回滚窗口与值守安排。',
     ].join('\n\n'),
+  },
+];
+
+export const SEED_BATCH1_ID = '66666666-6666-4666-8666-666666666601';
+
+export const SEED_BATCHES: Array<{
+  id: string;
+  batchCode: string;
+  name: string;
+  description: string | null;
+  sortOrder: number;
+}> = [
+  {
+    id: SEED_BATCH1_ID,
+    batchCode: 'B2026_01',
+    name: '26 年第一批',
+    description: '演示数据：两个种子项目均属于该批次。',
+    sortOrder: 1,
+  },
+];
+
+const SEED_RETRY_POLICY = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] as number[] };
+
+export const SEED_REVIEW_KINDS: Array<{
+  kindCode: string;
+  name: string;
+  stageCode: string;
+  defaultRubricId: string | null;
+  defaultRetryPolicy: typeof SEED_RETRY_POLICY;
+  allowLateJoin: boolean;
+  sortOrder: number;
+}> = [
+  {
+    kindCode: 'INIT_REVIEW',
+    name: '立项评审',
+    stageCode: 'INITIATION',
+    defaultRubricId: '33333333-3333-4333-8333-333333333301',
+    defaultRetryPolicy: SEED_RETRY_POLICY,
+    allowLateJoin: true,
+    sortOrder: 1,
+  },
+  {
+    kindCode: 'DESIGN_REVIEW',
+    name: '系统设计评审',
+    stageCode: 'DESIGN',
+    defaultRubricId: '33333333-3333-4333-8333-333333333302',
+    defaultRetryPolicy: SEED_RETRY_POLICY,
+    allowLateJoin: false,
+    sortOrder: 2,
+  },
+  {
+    kindCode: 'PRE_ACCEPT_REVIEW',
+    name: '初验评审',
+    stageCode: 'PRE_ACCEPTANCE',
+    defaultRubricId: '33333333-3333-4333-8333-333333333303',
+    defaultRetryPolicy: SEED_RETRY_POLICY,
+    allowLateJoin: false,
+    sortOrder: 3,
+  },
+  {
+    kindCode: 'FINAL_ACCEPT_REVIEW',
+    name: '终验评审',
+    stageCode: 'FINAL_ACCEPTANCE',
+    defaultRubricId: '33333333-3333-4333-8333-333333333303',
+    defaultRetryPolicy: SEED_RETRY_POLICY,
+    allowLateJoin: false,
+    sortOrder: 4,
   },
 ];
 

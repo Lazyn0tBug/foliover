@@ -141,10 +141,6 @@ export function prepareNewExecution(params: {
   if (activity.status === 'CLOSED') {
     throw new DomainError('INVALID_STATE_TRANSITION', '该评审活动已关闭，不能发起新评审');
   }
-  if (project.status === 'ARCHIVED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '已归档项目不能发起新评审');
-  }
-
   if (startImmediately) {
     assertActivityDependencySatisfied(activity, dependencyActivity);
   }

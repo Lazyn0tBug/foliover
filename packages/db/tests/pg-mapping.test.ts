@@ -24,16 +24,20 @@ import {
 } from '../src/seed-data.ts';
 
 describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & converters', () => {
-  it('all 19 v5.3 tables exist in Drizzle PG schema, 0001_init_v1.sql DDL, and SQLite DDL', () => {
-    expect(V5_TABLE_TOPOLOGY).toHaveLength(19);
+  it('all 21 tables (19 v5.3 + 2 v6) exist in Drizzle PG schema, PG migrations, and SQLite DDL', () => {
+    expect(V5_TABLE_TOPOLOGY).toHaveLength(21);
 
     const drizzleTableNames = new Set(Object.values(v5PgTables).map((t) => getTableName(t)));
-    expect(drizzleTableNames.size).toBe(19);
+    expect(drizzleTableNames.size).toBe(21);
 
-    const pgSql = fs.readFileSync(
-      path.resolve(process.cwd(), 'packages/db/src/pg/migrations/0001_init_v1.sql'),
-      'utf8',
-    );
+    // 所有迁移文件按顺序拼接后，必须建出全部表
+    const migrationsDir = path.resolve(process.cwd(), 'packages/db/src/pg/migrations');
+    const pgSql = fs
+      .readdirSync(migrationsDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .map((f) => fs.readFileSync(path.join(migrationsDir, f), 'utf8'))
+      .join('\n');
     const sqliteSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'packages/db/src/schema.ts'),
       'utf8',

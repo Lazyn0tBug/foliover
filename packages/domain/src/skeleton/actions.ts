@@ -1,12 +1,20 @@
 import { DomainError } from '../common/errors.ts';
 import type { PlatformRole } from '../common/types.ts';
-import type { Activity, MaterialRef, SkeletonProject, SkeletonStageDefinition } from './types.ts';
+import type {
+  Activity,
+  MaterialRef,
+  ProjectBatch,
+  ProjectProgress,
+  SkeletonProject,
+  SkeletonStageDefinition,
+} from './types.ts';
 
 export interface OrderedStageInput {
   stageCode: string;
   name: string;
   sortOrder: number;
   isActive: boolean;
+  projectStatusLabel?: string | null;
 }
 
 /**
@@ -54,11 +62,17 @@ export function validateOrderedStages(
       activeOrders.add(s.sortOrder);
     }
 
+    const label = typeof s.projectStatusLabel === 'string' ? s.projectStatusLabel.trim() : '';
+    if (label.length > 20) {
+      throw new DomainError('VALIDATION_ERROR', `阶段 ${code} 的项目状态名称不能超过 20 个字符`);
+    }
+
     return {
       stageCode: code,
       name,
       sortOrder: s.sortOrder,
       isActive: Boolean(s.isActive),
+      projectStatusLabel: label || null,
     };
   });
 
@@ -201,4 +215,89 @@ export function canViewSkeletonProject(params: {
     return project.deptCode === userDeptCode;
   }
   return false;
+}
+
+export interface ProjectBatchInput {
+  batchCode?: string;
+  name?: string;
+  description?: string | null;
+  sortOrder?: number;
+}
+
+/** v6：校验并规整项目批次的编码、名称、说明与排序。编码建立后不再修改。 */
+export function normalizeProjectBatchInput(
+  input: ProjectBatchInput,
+  mode: 'create' | 'update',
+): { batchCode?: string; name?: string; description?: string | null; sortOrder?: number } {
+  const out: {
+    batchCode?: string;
+    name?: string;
+    description?: string | null;
+    sortOrder?: number;
+  } = {};
+  if (mode === 'create') {
+    const code = String(input.batchCode ?? '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z0-9_-]{2,32}$/.test(code)) {
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        '批次编码仅支持 2~32 位大写字母、数字、下划线或连字符',
+      );
+    }
+    out.batchCode = code;
+  }
+  if (mode === 'create' || input.name !== undefined) {
+    const name = String(input.name ?? '').trim();
+    if (!name || name.length > 60) {
+      throw new DomainError('VALIDATION_ERROR', '批次名称长度必须在 1~60 字符之间');
+    }
+    out.name = name;
+  }
+  if (input.description !== undefined) {
+    const desc = input.description === null ? '' : String(input.description).trim();
+    out.description = desc ? desc : null;
+  }
+  if (input.sortOrder !== undefined) {
+    if (!Number.isInteger(input.sortOrder) || input.sortOrder < 1) {
+      throw new DomainError('VALIDATION_ERROR', '批次排序号必须为正整数');
+    }
+    out.sortOrder = input.sortOrder;
+  }
+  return out;
+}
+
+/** v6：项目只能设为已存在的批次。 */
+export function assertBatchExists(batch: ProjectBatch | undefined): ProjectBatch {
+  if (!batch) {
+    throw new DomainError('VALIDATION_ERROR', '指定的项目批次不存在');
+  }
+  return batch;
+}
+
+/** 尚无评审通过的阶段时的项目状态。 */
+export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
+
+/**
+ * v6：项目状态由研发阶段的评审结果得出，不再手动设置。
+ * 取阶段顺序上最靠后、且已有评审活动通过、并配置了项目状态名称的阶段；
+ * 停用的阶段同样计入（停用不改变历史结果）。都没有时为“未开始”。
+ */
+export function deriveProjectProgress(
+  stages: ReadonlyArray<
+    Pick<SkeletonStageDefinition, 'stageCode' | 'sortOrder' | 'projectStatusLabel'>
+  >,
+  passedStageCodes: ReadonlySet<string>,
+): ProjectProgress {
+  let best: { stageCode: string; sortOrder: number; label: string } | null = null;
+  for (const s of stages) {
+    const label = s.projectStatusLabel?.trim();
+    if (!label || !passedStageCodes.has(s.stageCode)) continue;
+    if (!best || s.sortOrder > best.sortOrder) {
+      best = { stageCode: s.stageCode, sortOrder: s.sortOrder, label };
+    }
+  }
+  return best
+    ? { stageCode: best.stageCode, label: best.label }
+    : { stageCode: null, label: PROJECT_PROGRESS_NOT_STARTED };
 }

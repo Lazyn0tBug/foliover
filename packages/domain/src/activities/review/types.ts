@@ -104,3 +104,20 @@ export interface ExecutionSubmission {
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * v6：评审种类。长期存在、可新增修改停用的评审类别（如“初验评审”），绑定一个研发阶段，
+ * 带出默认评分体系与再评约定。新建评审时从种类取默认值，组织者可在该次评审中改用其他评分体系。
+ */
+export interface ReviewKind {
+  kindCode: string;
+  name: string;
+  stageCode: string;
+  defaultRubricId?: string | null;
+  defaultRetryPolicy: RetryPolicyDTO;
+  /** 评审进行中可否加入新项目；默认仅立项评审为是。 */
+  allowLateJoin: boolean;
+  sortOrder: number;
+  isActive: boolean;
+  revision: number;
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BookOpenCheck,
+  ClipboardList,
   FolderKanban,
   GitBranch,
   KeyRound,
@@ -15,6 +16,7 @@ import { AdminConsoleView, ExpertsPoolView } from './features/admin/AdminViews.t
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
 import { TodosDashboard } from './features/dashboard/TodosDashboard.tsx';
 import { StageCatalogView } from './features/stages/StageCatalogView.tsx';
+import { ReviewKindsView } from './features/review-kinds/ReviewKindsView.tsx';
 import { ActivityBranchView } from './features/projects/ActivityBranchView.tsx';
 import { ProjectDetailView } from './features/projects/ProjectDetailView.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
@@ -82,6 +84,7 @@ export default function App() {
     }
     if (role === 'BIZ_ADMIN') {
       items.push({ path: '/stages', label: '阶段目录配置', icon: GitBranch });
+      items.push({ path: '/review-kinds', label: '评审种类', icon: ClipboardList });
       items.push({ path: '/experts', label: '专家库维护', icon: Users });
       items.push({ path: '/admin', label: '业务审计与权限', icon: Shield });
     }
@@ -98,6 +101,7 @@ export default function App() {
     if (route.startsWith('/activities/')) return '活动筹备与分支时间线';
     if (route === '/rubrics') return '评分体系与 AI 编译工坊';
     if (route === '/stages') return '全局有序阶段目录';
+    if (route === '/review-kinds') return '评审种类';
     if (route === '/experts') return '专家库维护';
     if (route === '/admin')
       return currentUser?.platformRole === 'SYS_ADMIN' ? '系统管理与运维' : '全链路审计日志';
@@ -211,6 +215,9 @@ export default function App() {
     }
     if (route === '/stages' && currentUser.platformRole === 'BIZ_ADMIN') {
       return <StageCatalogView currentUser={currentUser} />;
+    }
+    if (route === '/review-kinds' && currentUser.platformRole === 'BIZ_ADMIN') {
+      return <ReviewKindsView currentUser={currentUser} />;
     }
     if (route === '/experts' && currentUser.platformRole === 'BIZ_ADMIN') {
       return <ExpertsPoolView currentUser={currentUser} />;

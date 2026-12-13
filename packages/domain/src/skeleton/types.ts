@@ -10,8 +10,6 @@ export type ActivityStatus =
   | 'FAILED_FINAL'
   | 'CLOSED';
 
-export type SkeletonProjectStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
-
 export interface MaterialRef {
   id: string;
   title: string;
@@ -29,6 +27,8 @@ export interface SkeletonStageDefinition {
   name: string;
   sortOrder: number;
   isActive: boolean;
+  /** v6：该阶段评审通过后项目呈现的状态，如“开始”“研发完成”“交付”；为空表示不改变项目状态。 */
+  projectStatusLabel?: string | null;
   revision: number;
 }
 
@@ -41,10 +41,29 @@ export interface SkeletonProject {
   industryCode: string;
   ownerId: string;
   currentStageCode?: string | null;
-  status: SkeletonProjectStatus;
   visibilityScope: VisibilityScope;
+  /** v6：所属项目批次（只是分组与分析维度）。 */
+  batchId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** v6：项目批次，例如“26 年第一批”。它只是项目的一个属性（可选值表），用于筛选与分析。 */
+export interface ProjectBatch {
+  id: string;
+  batchCode: string;
+  name: string;
+  description?: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** v6：由研发阶段评审结果得出的项目状态。 */
+export interface ProjectProgress {
+  /** 给出该状态的阶段编码；尚无评审通过的阶段时为 null。 */
+  stageCode: string | null;
+  label: string;
 }
 
 export interface Activity {

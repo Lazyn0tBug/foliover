@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
 import type { OrderedStageInput } from '../../domain/src/skeleton/actions.ts';
+import type { ReviewKindInput } from '../../domain/src/activities/review/kinds.ts';
 import type {
   HybridRubricSchemaDTO,
   HybridSimulationCaseInput,
@@ -20,9 +21,6 @@ export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], {
   error: '无效的平台角色',
 });
 export const UserStatusSchema = z.enum(['ACTIVE', 'DISABLED'], { error: '无效的账号状态' });
-export const ProjectStatusSchema = z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED'], {
-  error: '无效的项目状态',
-});
 export const VisibilityScopeSchema = z.enum(['PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED'], {
   error: '无效的可见范围',
 });
@@ -161,13 +159,15 @@ export const Req = {
     visibilityScope: VisibilityScopeSchema.optional(),
     memberIds: idList('成员').optional(),
     description: nullableText('项目描述'),
+    batchId: nullableText('项目批次'),
   }),
   updateProject: z.object({
     currentStageCode: nullableText('当前阶段'),
-    status: ProjectStatusSchema.optional(),
     visibilityScope: VisibilityScopeSchema.optional(),
     name: optionalText('项目名称'),
     description: nullableText('项目描述'),
+    /** null 表示移出批次；不传表示不变。 */
+    batchId: nullableText('项目批次'),
   }),
   setProjectMembers: z.object({
     members: z.array(
@@ -248,6 +248,29 @@ export const Req = {
   // ---- 階段與評分體系 ----
   replaceStages: z.object({
     stages: z.array(domainChecked<OrderedStageInput>('阶段'), { error: 'stages 必须为数组' }),
+  }),
+
+  // ---- v6：項目批次與評審種類 ----
+  createBatch: z.object({
+    batchCode: required('批次编码'),
+    name: required('批次名称'),
+    description: nullableText('批次说明'),
+    sortOrder: z.number({ error: '排序号必须为数字' }).int().optional(),
+  }),
+  updateBatch: z.object({
+    name: optionalText('批次名称'),
+    description: nullableText('批次说明'),
+    sortOrder: z.number({ error: '排序号必须为数字' }).int().optional(),
+  }),
+  /** 批量设置项目批次；batchId 为 null 表示移出批次。 */
+  setProjectsBatch: z.object({
+    projectIds: idList('项目').refine((ids) => ids.length > 0, { error: '至少选择一个项目' }),
+    batchId: z.union([z.string().trim().min(1, { error: '项目批次不能为空' }), z.null()], {
+      error: 'batchId 必须为字符串或 null',
+    }),
+  }),
+  replaceReviewKinds: z.object({
+    kinds: z.array(domainChecked<ReviewKindInput>('评审种类'), { error: 'kinds 必须为数组' }),
   }),
   createRubric: z.object({
     name: required('评分体系名称'),
@@ -334,7 +357,13 @@ export const Query = {
     page: queryPage,
     pageSize: queryPageSize(20),
   }),
-  listProjects: z.object({ status: queryText, keyword: queryText, industryCode: queryText }),
+  listProjects: z.object({
+    /** 按项目状态筛选：阶段编码（该阶段评审通过后的状态），或 NONE 表示未开始。 */
+    progress: queryText,
+    keyword: queryText,
+    industryCode: queryText,
+    batchId: queryText,
+  }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({
     status: queryText,

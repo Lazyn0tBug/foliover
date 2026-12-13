@@ -13,13 +13,15 @@ export const V5_TABLE_TOPOLOGY = [
   'business_audit_log',
   'ai_model_config',
   'ai_agent_route',
-  // Domain B: 极简业务骨架 (4 tables)
+  // Domain B: 极简业务骨架 (4 tables + v6 project_batch)
   'stage_definition',
+  'project_batch',
   'project',
   'project_member',
   'activity',
   // Domain C: 评审体系、分支链表执行与 AI 编译追踪 (7 tables)
   'rubric',
+  'review_kind',
   'review_activity_spec',
   'review_execution',
   'review_execution_expert',

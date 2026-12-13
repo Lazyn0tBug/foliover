@@ -4,11 +4,8 @@ export const PLATFORM_ROLE_LABELS: Record<string, string> = {
   USER: '普通员工',
 };
 
-export const PROJECT_STATUS_META: Record<string, { label: string; tone: string }> = {
-  ACTIVE: { label: '推进中', tone: 'text-blue-700' },
-  COMPLETED: { label: '已完结', tone: 'text-emerald-700' },
-  ARCHIVED: { label: '已归档', tone: 'text-slate-500' },
-};
+/** v6：项目状态由研发阶段评审通过推出；还没有任何设了状态的阶段通过时显示这个。 */
+export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
 
 export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string }> = {
   PENDING: { label: '待筹备', tone: 'text-slate-500' },

@@ -10,8 +10,8 @@ import type {
   ActivityStatus,
   ActivityType,
   MaterialRef,
+  ProjectBatch,
   SkeletonProject,
-  SkeletonProjectStatus,
   SkeletonStageDefinition,
 } from '../skeleton/types.ts';
 import type {
@@ -22,6 +22,7 @@ import type {
   ExecutionSubmission,
   ReviewActivitySpec,
   ReviewExecution,
+  ReviewKind,
   RubricRecord,
   RubricSourceType,
   RubricStatus,
@@ -47,16 +48,59 @@ export interface StageCatalogRepository {
   }): Promise<void>;
 }
 
+/** v6：项目批次（项目属性的可选值表）。 */
+export interface ProjectBatchRepository {
+  listBatches(): Promise<Array<ProjectBatch & { projectCount: number }>>;
+  findBatchById(batchId: string): Promise<ProjectBatch | undefined>;
+  findBatchByCode(batchCode: string): Promise<ProjectBatch | undefined>;
+  createBatch(input: {
+    id: string;
+    batchCode: string;
+    name: string;
+    description?: string | null;
+    sortOrder: number;
+  }): Promise<void>;
+  updateBatch(
+    batchId: string,
+    patch: {
+      name?: string;
+      description?: string | null;
+      sortOrder?: number;
+    },
+  ): Promise<void>;
+  /** 只删除没有项目使用的批次，调用方先检查。 */
+  deleteBatch(batchId: string): Promise<void>;
+  /** 批量设置项目的批次；batchId 为 null 表示清除。 */
+  setProjectsBatch(projectIds: string[], batchId: string | null): Promise<void>;
+}
+
+/** v6：评审种类词表。种类只停用不删除。 */
+export interface ReviewKindRepository {
+  listReviewKinds(includeInactive: boolean): Promise<ReviewKind[]>;
+  findReviewKind(kindCode: string): Promise<ReviewKind | undefined>;
+  /** 整表替换：先全部置为停用，再按提交内容写入（新增或更新）。 */
+  replaceReviewKinds(params: {
+    kinds: Array<Omit<ReviewKind, 'revision'>>;
+    nextRevision: number;
+    actorId: string;
+  }): Promise<void>;
+}
+
 export interface SkeletonProjectListItem {
   project: SkeletonProject;
   ownerName?: string | null;
   currentStageName?: string | null;
+  batchName?: string | null;
   activityCount: number;
   passedCount: number;
 }
 
 export interface SkeletonProjectRepository {
-  listProjects(filter?: { status?: SkeletonProjectStatus }): Promise<SkeletonProjectListItem[]>;
+  listProjects(filter?: { batchId?: string }): Promise<SkeletonProjectListItem[]>;
+  /** v6：各项目已有评审活动通过的阶段（用于得出项目状态）。不传 projectIds 表示全部项目。 */
+  listPassedReviewStages(
+    projectIds?: string[],
+  ): Promise<Array<{ projectId: string; stageCode: string }>>;
   listMemberProjectIds(userId: string): Promise<string[]>;
   listExpertAssignedProjectIds(userId: string): Promise<string[]>;
   findProjectById(projectId: string): Promise<SkeletonProject | undefined>;
@@ -77,6 +121,7 @@ export interface SkeletonProjectRepository {
     currentStageCode?: string | null;
     visibilityScope: VisibilityScope;
     memberIds: string[];
+    batchId?: string | null;
   }): Promise<void>;
   updateProject(
     projectId: string,
@@ -84,8 +129,8 @@ export interface SkeletonProjectRepository {
       name?: string;
       description?: string | null;
       currentStageCode?: string | null;
-      status?: SkeletonProjectStatus;
       visibilityScope?: VisibilityScope;
+      batchId?: string | null;
     },
   ): Promise<void>;
   replaceProjectMembers(
@@ -356,6 +401,8 @@ export interface RepositoryBundle {
   auth: AuthRepository;
   admin: AdminRepository;
   stages: StageCatalogRepository;
+  batches: ProjectBatchRepository;
+  reviewKinds: ReviewKindRepository;
   projects: SkeletonProjectRepository;
   activities: ActivityRepository;
   rubrics: RubricRepository;

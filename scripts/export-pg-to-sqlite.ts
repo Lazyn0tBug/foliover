@@ -54,8 +54,8 @@ async function main(): Promise<void> {
 
     withTransaction(sqliteDb, () => {
       const insUser = sqliteDb.prepare(
-        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('sys_user')) {
         insUser.run(
@@ -66,6 +66,7 @@ async function main(): Promise<void> {
           r.emp_no ?? null,
           r.dept_code,
           r.industry_code,
+          r.job_grade ?? null,
           booleanToSqliteInt(r.is_expert),
           r.platform_role,
           r.status,
@@ -164,8 +165,8 @@ async function main(): Promise<void> {
       }
 
       const insModel = sqliteDb.prepare(
-        `INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, last_tested_at, last_test_status, last_test_latency_ms, created_by, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, priority, last_tested_at, last_test_status, last_test_latency_ms, created_by, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('ai_model_config')) {
         insModel.run(
@@ -180,6 +181,7 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.default_params_json, '{}'),
           Number(r.timeout_ms),
           booleanToSqliteInt(r.is_active),
+          Number(r.priority ?? 100),
           pgTimestampToSqliteUtc(r.last_tested_at),
           r.last_test_status ?? null,
           r.last_test_latency_ms ?? null,
@@ -207,8 +209,8 @@ async function main(): Promise<void> {
 
       // Domain B
       const insStage = sqliteDb.prepare(
-        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('stage_definition')) {
         insStage.run(
@@ -217,13 +219,30 @@ async function main(): Promise<void> {
           Number(r.sort_order),
           booleanToSqliteInt(r.is_active),
           Number(r.revision ?? 1),
+          r.project_status_label ?? null,
           r.updated_by ?? null,
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
 
+      const insBatch = sqliteDb.prepare(
+        `INSERT INTO project_batch (id, batch_code, name, description, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('project_batch')) {
+        insBatch.run(
+          r.id,
+          r.batch_code,
+          r.name,
+          r.description ?? null,
+          Number(r.sort_order ?? 1),
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+
       const insProj = sqliteDb.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope, created_at, updated_at)
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('project')) {
@@ -236,8 +255,8 @@ async function main(): Promise<void> {
           r.industry_code,
           r.owner_id,
           r.current_stage_code ?? null,
-          r.status,
           r.visibility_scope,
+          r.batch_id ?? null,
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
@@ -308,6 +327,26 @@ async function main(): Promise<void> {
           r.published_by ?? null,
           pgTimestampToSqliteUtc(r.published_at),
           pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+
+      const insKind = sqliteDb.prepare(
+        `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('review_kind')) {
+        insKind.run(
+          r.kind_code,
+          r.name,
+          r.stage_code,
+          r.default_rubric_id ?? null,
+          jsonValueToSqliteText(r.default_retry_policy_json, '{"allowRetry":true,"maxAttempts":3}'),
+          booleanToSqliteInt(r.allow_late_join),
+          Number(r.sort_order ?? 1),
+          booleanToSqliteInt(r.is_active),
+          Number(r.revision ?? 1),
+          r.updated_by ?? null,
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }

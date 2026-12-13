@@ -7,6 +7,8 @@ import {
   SEED_ACT2_DESIGN_ID,
   SEED_ACT3_PRE_ACCEPT_ID,
   SEED_ACT4_PROJ2_INIT_ID,
+  SEED_BATCH1_ID,
+  SEED_BATCHES,
   SEED_CONFIGS,
   SEED_DESIGN_MATERIALS,
   SEED_DICTS,
@@ -15,6 +17,7 @@ import {
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
+  SEED_REVIEW_KINDS,
   SEED_RUBRICS,
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
@@ -115,10 +118,10 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     ).run(SEED_MOCK_MODEL_ID, '内网离线 Mock 模型（内置编译助手）', adminId);
 
     const insStage = db.prepare(
-      `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by) VALUES (?, ?, ?, 1, 1, ?)`,
+      `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by) VALUES (?, ?, ?, 1, 1, ?, ?)`,
     );
     for (const st of SEED_STAGES) {
-      insStage.run(st.stageCode, st.name, st.sortOrder, pmoId);
+      insStage.run(st.stageCode, st.name, st.sortOrder, st.projectStatusLabel, pmoId);
     }
 
     const insRubric = db.prepare(
@@ -141,11 +144,35 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       );
     }
 
+    const insKind = db.prepare(
+      `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
+    );
+    for (const k of SEED_REVIEW_KINDS) {
+      insKind.run(
+        k.kindCode,
+        k.name,
+        k.stageCode,
+        k.defaultRubricId,
+        JSON.stringify(k.defaultRetryPolicy),
+        k.allowLateJoin ? 1 : 0,
+        k.sortOrder,
+        pmoId,
+      );
+    }
+
+    const insBatch = db.prepare(
+      `INSERT INTO project_batch (id, batch_code, name, description, sort_order) VALUES (?, ?, ?, ?, ?)`,
+    );
+    for (const b of SEED_BATCHES) {
+      insBatch.run(b.id, b.batchCode, b.name, b.description, b.sortOrder);
+    }
+
     // Project 1: PRJ-2026-001 (in DESIGN stage, 1 PASSED + 1 IN_PROGRESS + 1 PENDING soft-dependent)
     db.prepare(
-      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
-       VALUES (?, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ?, 'DESIGN', 'ACTIVE', 'PUBLIC_INTERNAL')`,
-    ).run(SEED_PROJ1_ID, chenId);
+      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+       VALUES (?, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ?, 'DESIGN', 'PUBLIC_INTERNAL', ?)`,
+    ).run(SEED_PROJ1_ID, chenId, SEED_BATCH1_ID);
     db.prepare(
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
     ).run(crypto.randomUUID(), SEED_PROJ1_ID, chenId);
@@ -293,9 +320,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     // Project 2: PRJ-2026-002
     db.prepare(
-      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
-       VALUES (?, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ?, 'INITIATION', 'ACTIVE', 'PUBLIC_INTERNAL')`,
-    ).run(SEED_PROJ2_ID, chenId);
+      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+       VALUES (?, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ?, 'INITIATION', 'PUBLIC_INTERNAL', ?)`,
+    ).run(SEED_PROJ2_ID, chenId, SEED_BATCH1_ID);
     db.prepare(
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
     ).run(crypto.randomUUID(), SEED_PROJ2_ID, chenId);

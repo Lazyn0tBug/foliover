@@ -10,6 +10,8 @@ import {
   SEED_ACT2_DESIGN_ID,
   SEED_ACT3_PRE_ACCEPT_ID,
   SEED_ACT4_PROJ2_INIT_ID,
+  SEED_BATCH1_ID,
+  SEED_BATCHES,
   SEED_CONFIGS,
   SEED_DESIGN_MATERIALS,
   SEED_DICTS,
@@ -18,6 +20,7 @@ import {
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
+  SEED_REVIEW_KINDS,
   SEED_RUBRICS,
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
@@ -109,8 +112,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     for (const st of SEED_STAGES) {
       await tx`
-        INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by)
-        VALUES (${st.stageCode}, ${st.name}, ${st.sortOrder}, true, 1, ${pmoId})
+        INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by)
+        VALUES (${st.stageCode}, ${st.name}, ${st.sortOrder}, true, 1, ${st.projectStatusLabel}, ${pmoId})
       `;
     }
 
@@ -122,9 +125,23 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       `;
     }
 
+    for (const k of SEED_REVIEW_KINDS) {
+      await tx`
+        INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
+        VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricId}, ${tx.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
+      `;
+    }
+
+    for (const b of SEED_BATCHES) {
+      await tx`
+        INSERT INTO project_batch (id, batch_code, name, description, sort_order)
+        VALUES (${b.id}, ${b.batchCode}, ${b.name}, ${b.description}, ${b.sortOrder})
+      `;
+    }
+
     await tx`
-      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
-      VALUES (${SEED_PROJ1_ID}, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ${chenId}, 'DESIGN', 'ACTIVE', 'PUBLIC_INTERNAL')
+      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+      VALUES (${SEED_PROJ1_ID}, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ${chenId}, 'DESIGN', 'PUBLIC_INTERNAL', ${SEED_BATCH1_ID})
     `;
     await tx`
       INSERT INTO project_member (id, project_id, user_id, project_role)
@@ -208,8 +225,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     `;
 
     await tx`
-      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
-      VALUES (${SEED_PROJ2_ID}, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ${chenId}, 'INITIATION', 'ACTIVE', 'PUBLIC_INTERNAL')
+      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+      VALUES (${SEED_PROJ2_ID}, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ${chenId}, 'INITIATION', 'PUBLIC_INTERNAL', ${SEED_BATCH1_ID})
     `;
     await tx`
       INSERT INTO project_member (id, project_id, user_id, project_role)

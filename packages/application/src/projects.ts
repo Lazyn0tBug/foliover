@@ -2,9 +2,13 @@ import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { VisibilityScope } from '../../domain/src/common/types.ts';
 import {
+  assertBatchExists,
   canViewSkeletonProject,
+  deriveProjectProgress,
   sortActivitiesByStageAndOrder,
 } from '../../domain/src/skeleton/actions.ts';
+import type { ProjectProgress } from '../../domain/src/skeleton/types.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
@@ -14,19 +18,16 @@ export async function listProjects(
 ) {
   const { repos, actor } = ctx;
   const q = input.query;
-  const statusFilter = q.status.toUpperCase();
+  const progressFilter = q.progress.toUpperCase();
   const keyword = q.keyword.toLowerCase();
   const industryCode = q.industryCode;
+  const batchId = q.batchId || undefined;
 
-  const validStatus =
-    statusFilter === 'ACTIVE' || statusFilter === 'COMPLETED' || statusFilter === 'ARCHIVED'
-      ? statusFilter
-      : undefined;
-
-  const [allRows, memberIds, expertIds] = await Promise.all([
-    repos.projects.listProjects(validStatus ? { status: validStatus } : undefined),
+  const [allRows, memberIds, expertIds, progressOf] = await Promise.all([
+    repos.projects.listProjects({ batchId }),
     repos.projects.listMemberProjectIds(actor.id),
     repos.projects.listExpertAssignedProjectIds(actor.id),
+    loadProjectProgress(repos),
   ]);
   const memberSet = new Set(memberIds);
   const expertSet = new Set(expertIds);
@@ -42,6 +43,10 @@ export async function listProjects(
     });
     if (!ok) return false;
     if (industryCode && row.project.industryCode !== industryCode) return false;
+    if (progressFilter) {
+      const code = progressOf(row.project.id).stageCode ?? 'NONE';
+      if (code !== progressFilter) return false;
+    }
     if (
       keyword &&
       !row.project.name.toLowerCase().includes(keyword) &&
@@ -56,9 +61,32 @@ export async function listProjects(
     ...row.project,
     ownerName: row.ownerName,
     currentStageName: row.currentStageName,
+    batchName: row.batchName ?? null,
+    progress: progressOf(row.project.id),
     activityCount: row.activityCount,
     passedCount: row.passedCount,
   }));
+}
+
+/**
+ * v6：项目状态由研发阶段评审通过推出（含已停用的阶段，避免历史结果丢失）。
+ * 返回按项目查状态的函数；一次读取，列表与详情共用。
+ */
+async function loadProjectProgress(
+  repos: RepositoryContext,
+  projectIds?: string[],
+): Promise<(projectId: string) => ProjectProgress> {
+  const [stages, passed] = await Promise.all([
+    repos.stages.listStageDefinitions(true),
+    repos.projects.listPassedReviewStages(projectIds),
+  ]);
+  const byProject = new Map<string, Set<string>>();
+  for (const p of passed) {
+    const set = byProject.get(p.projectId) ?? new Set<string>();
+    set.add(p.stageCode);
+    byProject.set(p.projectId, set);
+  }
+  return (projectId) => deriveProjectProgress(stages, byProject.get(projectId) ?? new Set());
 }
 
 export async function createProject(
@@ -107,6 +135,11 @@ export async function createProject(
     currentStageCode = stages[0]?.stageCode ?? null;
   }
 
+  const requestedBatchId = body.batchId ? String(body.batchId).trim() : '';
+  const batchId = requestedBatchId
+    ? assertBatchExists(await repos.batches.findBatchById(requestedBatchId)).id
+    : null;
+
   const projectId = crypto.randomUUID();
   await repos.runInTx(async (tx) => {
     await tx.projects.createProject({
@@ -120,6 +153,7 @@ export async function createProject(
       currentStageCode,
       visibilityScope,
       memberIds,
+      batchId,
     });
     await tx.audit.recordAuditLog({
       traceId,
@@ -135,6 +169,7 @@ export async function createProject(
         industryCode,
         currentStageCode,
         visibilityScope,
+        batchId,
       },
       clientIp: clientIp,
     });
@@ -194,9 +229,11 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
   );
 
   const currentStage = stages.find((s) => s.stageCode === project.currentStageCode) ?? null;
+  const progress = (await loadProjectProgress(repos, [projectId]))(projectId);
 
   return {
     project,
+    progress,
     currentStage,
     stages,
     members,
@@ -234,10 +271,20 @@ export async function updateProject(
     }
   }
 
-  const nextStatus =
-    body.status === 'ACTIVE' || body.status === 'COMPLETED' || body.status === 'ARCHIVED'
-      ? body.status
-      : undefined;
+  // 批次归属：仅业务管理员可调整；null / 空串表示移出批次；不传表示不变。
+  let nextBatchId: string | null | undefined;
+  if (body.batchId !== undefined) {
+    const requested = body.batchId ? String(body.batchId).trim() : '';
+    if ((requested || null) !== (project.batchId ?? null)) {
+      if (actor.platformRole !== 'BIZ_ADMIN') {
+        throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可调整项目所属批次');
+      }
+      nextBatchId = requested
+        ? assertBatchExists(await repos.batches.findBatchById(requested)).id
+        : null;
+    }
+  }
+
   const nextVis =
     body.visibilityScope === 'PUBLIC_INTERNAL' ||
     body.visibilityScope === 'DEPT_ONLY' ||
@@ -255,8 +302,8 @@ export async function updateProject(
             : null
           : undefined,
       currentStageCode: nextStageCode,
-      status: nextStatus,
       visibilityScope: nextVis,
+      batchId: nextBatchId,
     });
     await tx.audit.recordAuditLog({
       traceId,
@@ -267,7 +314,7 @@ export async function updateProject(
       targetId: projectId,
       diffSnapshot: {
         currentStageCode: nextStageCode ?? project.currentStageCode,
-        status: nextStatus ?? project.status,
+        ...(nextBatchId !== undefined ? { batchId: nextBatchId } : {}),
       },
       clientIp: clientIp,
     });

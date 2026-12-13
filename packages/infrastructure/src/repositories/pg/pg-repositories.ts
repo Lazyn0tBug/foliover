@@ -17,6 +17,7 @@ import type {
   ExecutionSubmission,
   ReviewActivitySpec,
   ReviewExecution,
+  ReviewKind,
   RubricRecord,
   RubricSourceType,
   RubricStatus,
@@ -52,7 +53,9 @@ import type {
   ExecutionAssignmentWithUser,
   ExecutionSubmissionWithUser,
   MyScoringExecutionTodo,
+  ProjectBatchRepository,
   ReviewExecutionRepository,
+  ReviewKindRepository,
   RubricRepository,
   SkeletonProjectListItem,
   SkeletonProjectRepository,
@@ -66,13 +69,14 @@ import type {
   ActivityStatus,
   ActivityType,
   MaterialRef,
+  ProjectBatch,
   SkeletonProject,
-  SkeletonProjectStatus,
   SkeletonStageDefinition,
 } from '../../../../domain/src/skeleton/types.ts';
 import type {
   ExecutionOutcome,
   HybridRubricSchemaDTO,
+  RetryPolicyDTO,
   SubmissionResponsesDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 
@@ -128,6 +132,7 @@ function mapStageRow(r: Record<string, any>): SkeletonStageDefinition {
     sortOrder: Number(r.sort_order),
     isActive: Boolean(r.is_active),
     revision: Number(r.revision ?? 1),
+    projectStatusLabel: r.project_status_label ?? null,
   };
 }
 
@@ -141,10 +146,39 @@ function mapProjectRow(r: Record<string, any>): SkeletonProject {
     industryCode: r.industry_code,
     ownerId: r.owner_id,
     currentStageCode: r.current_stage_code ?? null,
-    status: r.status as SkeletonProjectStatus,
     visibilityScope: r.visibility_scope as VisibilityScope,
+    batchId: r.batch_id ?? null,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
+  };
+}
+
+function mapBatchRow(r: Record<string, any>): ProjectBatch {
+  return {
+    id: r.id,
+    batchCode: r.batch_code,
+    name: r.name,
+    description: r.description ?? null,
+    sortOrder: Number(r.sort_order ?? 1),
+    createdAt: toIsoStringRequired(r.created_at),
+    updatedAt: toIsoStringRequired(r.updated_at),
+  };
+}
+
+function mapReviewKindRow(r: Record<string, any>): ReviewKind {
+  return {
+    kindCode: r.kind_code,
+    name: r.name,
+    stageCode: r.stage_code,
+    defaultRubricId: r.default_rubric_id ?? null,
+    defaultRetryPolicy: parseJsonSafe<RetryPolicyDTO>(r.default_retry_policy_json, {
+      allowRetry: true,
+      maxAttempts: 3,
+    }),
+    allowLateJoin: Boolean(r.allow_late_join),
+    sortOrder: Number(r.sort_order ?? 1),
+    isActive: Boolean(r.is_active),
+    revision: Number(r.revision ?? 1),
   };
 }
 
@@ -694,12 +728,12 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       async listStageDefinitions(includeInactive) {
         const rows = includeInactive
           ? await q<Record<string, any>[]>`
-              SELECT stage_code, name, sort_order, is_active, revision
+              SELECT stage_code, name, sort_order, is_active, revision, project_status_label
               FROM stage_definition
               ORDER BY sort_order ASC, stage_code ASC
             `
           : await q<Record<string, any>[]>`
-              SELECT stage_code, name, sort_order, is_active, revision
+              SELECT stage_code, name, sort_order, is_active, revision, project_status_label
               FROM stage_definition
               WHERE is_active = true
               ORDER BY sort_order ASC, stage_code ASC
@@ -720,10 +754,118 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         await q`UPDATE stage_definition SET is_active = false`;
         for (const s of params.stages) {
           await q`
-            INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
-            VALUES (${s.stageCode}, ${s.name}, ${s.sortOrder}, ${s.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
+            INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by, updated_at)
+            VALUES (${s.stageCode}, ${s.name}, ${s.sortOrder}, ${s.isActive}, ${params.nextRevision}, ${s.projectStatusLabel ?? null}, ${params.actorId}, NOW())
             ON CONFLICT (stage_code) DO UPDATE SET
               name = EXCLUDED.name,
+              project_status_label = EXCLUDED.project_status_label,
+              sort_order = EXCLUDED.sort_order,
+              is_active = EXCLUDED.is_active,
+              revision = EXCLUDED.revision,
+              updated_by = EXCLUDED.updated_by,
+              updated_at = NOW()
+          `;
+        }
+      },
+    };
+
+    const batches: ProjectBatchRepository = {
+      async listBatches() {
+        const rows = await q<Record<string, any>[]>`
+          SELECT b.*, (SELECT COUNT(*)::int FROM project p WHERE p.batch_id = b.id) AS project_count
+          FROM project_batch b
+          ORDER BY b.sort_order ASC, b.created_at DESC
+        `;
+        return rows.map((r) => ({ ...mapBatchRow(r), projectCount: Number(r.project_count ?? 0) }));
+      },
+
+      async findBatchById(batchId) {
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM project_batch WHERE id = ${batchId}`;
+        return rows[0] ? mapBatchRow(rows[0]) : undefined;
+      },
+
+      async findBatchByCode(batchCode) {
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM project_batch WHERE batch_code = ${batchCode}`;
+        return rows[0] ? mapBatchRow(rows[0]) : undefined;
+      },
+
+      async createBatch(input) {
+        await q`
+          INSERT INTO project_batch (id, batch_code, name, description, sort_order)
+          VALUES (${input.id}, ${input.batchCode}, ${input.name}, ${input.description ?? null}, ${input.sortOrder})
+        `;
+      },
+
+      async updateBatch(batchId, patch) {
+        const sets: string[] = [];
+        const args: any[] = [];
+        if (patch.name !== undefined) {
+          args.push(patch.name);
+          sets.push(`name = $${args.length}`);
+        }
+        if (patch.description !== undefined) {
+          args.push(patch.description);
+          sets.push(`description = $${args.length}`);
+        }
+        if (patch.sortOrder !== undefined) {
+          args.push(patch.sortOrder);
+          sets.push(`sort_order = $${args.length}`);
+        }
+        if (sets.length === 0) return;
+        sets.push('updated_at = NOW()');
+        args.push(batchId);
+        await q.unsafe(
+          `UPDATE project_batch SET ${sets.join(', ')} WHERE id = $${args.length}`,
+          args,
+        );
+      },
+
+      async deleteBatch(batchId) {
+        await q`DELETE FROM project_batch WHERE id = ${batchId}`;
+      },
+
+      async setProjectsBatch(projectIds, batchId) {
+        for (const id of projectIds) {
+          await q`UPDATE project SET batch_id = ${batchId}, updated_at = NOW() WHERE id = ${id}`;
+        }
+      },
+    };
+
+    const reviewKinds: ReviewKindRepository = {
+      async listReviewKinds(includeInactive) {
+        const rows = includeInactive
+          ? await q<Record<string, any>[]>`
+              SELECT * FROM review_kind ORDER BY sort_order ASC, kind_code ASC
+            `
+          : await q<Record<string, any>[]>`
+              SELECT * FROM review_kind WHERE is_active = true ORDER BY sort_order ASC, kind_code ASC
+            `;
+        return rows.map(mapReviewKindRow);
+      },
+
+      async findReviewKind(kindCode) {
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM review_kind WHERE kind_code = ${kindCode}`;
+        return rows[0] ? mapReviewKindRow(rows[0]) : undefined;
+      },
+
+      async replaceReviewKinds(params) {
+        await q`UPDATE review_kind SET is_active = false`;
+        for (const k of params.kinds) {
+          await q`
+            INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+            VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricId ?? null}, ${q.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, ${k.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
+            ON CONFLICT (kind_code) DO UPDATE SET
+              name = EXCLUDED.name,
+              stage_code = EXCLUDED.stage_code,
+              default_rubric_id = EXCLUDED.default_rubric_id,
+              default_retry_policy_json = EXCLUDED.default_retry_policy_json,
+              allow_late_join = EXCLUDED.allow_late_join,
               sort_order = EXCLUDED.sort_order,
               is_active = EXCLUDED.is_active,
               revision = EXCLUDED.revision,
@@ -736,33 +878,38 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
     const projects: SkeletonProjectRepository = {
       async listProjects(filter) {
-        const rows = filter?.status
-          ? await q<Record<string, any>[]>`
-              SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name,
-                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
-                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
-              FROM project p
-              LEFT JOIN sys_user u ON u.id = p.owner_id
-              LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
-              WHERE p.status = ${filter.status}
-              ORDER BY p.updated_at DESC, p.created_at DESC
-            `
-          : await q<Record<string, any>[]>`
-              SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name,
-                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
-                (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
-              FROM project p
-              LEFT JOIN sys_user u ON u.id = p.owner_id
-              LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
-              ORDER BY p.updated_at DESC, p.created_at DESC
-            `;
+        const batchId = filter?.batchId ?? null;
+        const rows = await q<Record<string, any>[]>`
+          SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS batch_name,
+            (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
+            (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
+          FROM project p
+          LEFT JOIN sys_user u ON u.id = p.owner_id
+          LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
+          LEFT JOIN project_batch pb ON pb.id = p.batch_id
+          WHERE (${batchId}::uuid IS NULL OR p.batch_id = ${batchId})
+          ORDER BY p.updated_at DESC, p.created_at DESC
+        `;
         return rows.map((r): SkeletonProjectListItem => ({
           project: mapProjectRow(r),
           ownerName: r.owner_name ?? null,
           currentStageName: r.current_stage_name ?? null,
+          batchName: r.batch_name ?? null,
           activityCount: Number(r.activity_count ?? 0),
           passedCount: Number(r.passed_count ?? 0),
         }));
+      },
+
+      async listPassedReviewStages(projectIds) {
+        if (projectIds && projectIds.length === 0) return [];
+        const rows = await q<{ project_id: string; stage_code: string }[]>`
+          SELECT DISTINCT project_id, stage_code FROM activity
+          WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+        `;
+        const wanted = projectIds ? new Set(projectIds) : null;
+        return rows
+          .filter((r) => !wanted || wanted.has(r.project_id))
+          .map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
       },
 
       async listMemberProjectIds(userId) {
@@ -848,8 +995,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async createProject(input) {
         await q`
-          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
-          VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, 'ACTIVE', ${input.visibilityScope})
+          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+          VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, ${input.visibilityScope}, ${input.batchId ?? null})
         `;
         await q`
           INSERT INTO project_member (id, project_id, user_id, project_role)
@@ -882,13 +1029,13 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           args.push(patch.currentStageCode);
           sets.push(`current_stage_code = $${args.length}`);
         }
-        if (patch.status !== undefined) {
-          args.push(patch.status);
-          sets.push(`status = $${args.length}`);
-        }
         if (patch.visibilityScope !== undefined) {
           args.push(patch.visibilityScope);
           sets.push(`visibility_scope = $${args.length}`);
+        }
+        if (patch.batchId !== undefined) {
+          args.push(patch.batchId);
+          sets.push(`batch_id = $${args.length}`);
         }
         if (sets.length === 0) return;
         sets.push('updated_at = NOW()');
@@ -1570,6 +1717,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       auth,
       admin,
       stages,
+      batches,
+      reviewKinds,
       projects,
       activities,
       rubrics,

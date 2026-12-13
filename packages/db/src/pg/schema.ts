@@ -183,6 +183,7 @@ export const stageDefinition = pgTable(
     sortOrder: smallint('sort_order').notNull(),
     isActive: boolean('is_active').notNull().default(true),
     revision: integer('revision').notNull().default(1),
+    projectStatusLabel: varchar('project_status_label', { length: 20 }),
     updatedBy: uuid('updated_by').references(() => sysUser.id),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -192,6 +193,17 @@ export const stageDefinition = pgTable(
       .where(sql`${t.isActive} = true`),
   ],
 );
+
+// v6：项目批次（项目的属性，只用于筛选与分析，不设停用）
+export const projectBatch = pgTable('project_batch', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  batchCode: varchar('batch_code', { length: 32 }).notNull().unique(),
+  name: varchar('name', { length: 64 }).notNull(),
+  description: text('description'),
+  sortOrder: smallint('sort_order').notNull().default(1),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const project = pgTable(
   'project',
@@ -208,14 +220,14 @@ export const project = pgTable(
     currentStageCode: varchar('current_stage_code', { length: 32 }).references(
       () => stageDefinition.stageCode,
     ),
-    status: varchar('status', { length: 16 }).notNull().default('ACTIVE'),
     visibilityScope: varchar('visibility_scope', { length: 24 })
       .notNull()
       .default('PUBLIC_INTERNAL'),
+    batchId: uuid('batch_id').references(() => projectBatch.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_project_dept_status').on(t.deptCode, t.status)],
+  (t) => [index('idx_project_dept').on(t.deptCode), index('idx_project_batch').on(t.batchId)],
 );
 
 export const projectMember = pgTable(
@@ -296,6 +308,25 @@ export const rubric = pgTable(
     index('idx_rubric_status').on(t.status, t.updatedAt),
   ],
 );
+
+// v6：评审种类（绑定研发阶段，带出默认评分体系与再评约定；只停用不删除）
+export const reviewKind = pgTable('review_kind', {
+  kindCode: varchar('kind_code', { length: 32 }).primaryKey(),
+  name: varchar('name', { length: 64 }).notNull(),
+  stageCode: varchar('stage_code', { length: 32 })
+    .notNull()
+    .references(() => stageDefinition.stageCode),
+  defaultRubricId: uuid('default_rubric_id').references(() => rubric.id),
+  defaultRetryPolicyJson: jsonb('default_retry_policy_json')
+    .notNull()
+    .default({ allowRetry: true, maxAttempts: 3 }),
+  allowLateJoin: boolean('allow_late_join').notNull().default(false),
+  sortOrder: smallint('sort_order').notNull().default(1),
+  isActive: boolean('is_active').notNull().default(true),
+  revision: integer('revision').notNull().default(1),
+  updatedBy: uuid('updated_by').references(() => sysUser.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const reviewActivitySpec = pgTable('review_activity_spec', {
   activityId: uuid('activity_id')
@@ -530,10 +561,12 @@ export const v5PgTables = {
   aiModelConfig,
   aiAgentRoute,
   stageDefinition,
+  projectBatch,
   project,
   projectMember,
   activity,
   rubric,
+  reviewKind,
   reviewActivitySpec,
   reviewExecution,
   reviewExecutionExpert,

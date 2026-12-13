@@ -19,7 +19,7 @@ import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
-  PROJECT_STATUS_META,
+  PROJECT_PROGRESS_NOT_STARTED,
   VISIBILITY_LABELS,
 } from '../../lib/labels.ts';
 
@@ -110,11 +110,11 @@ export function ProjectDetailView({
     );
   }
 
-  const { project, currentStage, stages, members, activities } = data;
-  const projMeta = PROJECT_STATUS_META[project.status] ?? {
-    label: project.status,
-    tone: 'text-slate-700',
-  };
+  const { project, progress, currentStage, stages, members, activities } = data;
+  // 项目状态由研发阶段评审通过推出，不能手工修改。
+  const projMeta = progress?.stageCode
+    ? { label: progress.label as string, tone: 'text-blue-700' }
+    : { label: PROJECT_PROGRESS_NOT_STARTED, tone: 'text-slate-500' };
   const myMember = members.find((m: any) => m.userId === currentUser.id);
   const canEditProject =
     isBizAdmin || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
@@ -499,6 +499,7 @@ export function ProjectDetailView({
         <EditProjectModal
           project={project}
           stages={stages}
+          canEditBatch={isBizAdmin}
           onClose={() => setShowEditProject(false)}
           onSaved={async () => {
             setShowEditProject(false);
@@ -885,18 +886,25 @@ function CreateActivityModal({
 function EditProjectModal({
   project,
   stages,
+  canEditBatch,
   onClose,
   onSaved,
 }: {
   project: any;
   stages: any[];
+  canEditBatch: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [batches, setBatches] = useState<any[]>([]);
+  const [batchId, setBatchId] = useState<string>(project.batchId ?? '');
+  useEffect(() => {
+    if (!canEditBatch) return;
+    void apiFetch<{ batches: any[] }>('/batches').then((d) => setBatches(d.batches ?? []));
+  }, [canEditBatch]);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
   const [currentStageCode, setCurrentStageCode] = useState(project.currentStageCode ?? '');
-  const [status, setStatus] = useState(project.status);
   const [visibilityScope, setVisibilityScope] = useState(project.visibilityScope);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -912,8 +920,8 @@ function EditProjectModal({
           name: name.trim(),
           description: description.trim() || null,
           currentStageCode: currentStageCode || null,
-          status,
           visibilityScope,
+          ...(canEditBatch ? { batchId: batchId || null } : {}),
         }),
       });
       onSaved();
@@ -948,7 +956,7 @@ function EditProjectModal({
               className="w-full rounded border border-slate-300 px-3 py-1.5"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div>
             <div>
               <label className="block text-slate-700 mb-1">当前阶段</label>
               <select
@@ -963,18 +971,9 @@ function EditProjectModal({
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-slate-700 mb-1">项目状态</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
-              >
-                <option value="ACTIVE">推进中 (ACTIVE)</option>
-                <option value="COMPLETED">已结项 (COMPLETED)</option>
-                <option value="ARCHIVED">已归档 (ARCHIVED)</option>
-              </select>
-            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              项目状态不在这里改：哪个研发阶段的评审通过，项目就显示该阶段设定的状态。
+            </p>
           </div>
           <div>
             <label className="block text-slate-700 mb-1">可见范围</label>
@@ -988,6 +987,26 @@ function EditProjectModal({
               <option value="RESTRICTED">仅项目成员可见</option>
             </select>
           </div>
+          {canEditBatch && (
+            <div>
+              <label className="block text-slate-700 mb-1">项目批次</label>
+              <select
+                value={batchId}
+                onChange={(e) => setBatchId(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
+                <option value="">（不归入批次）</option>
+                {project.batchId && !batches.some((b) => b.id === project.batchId) && (
+                  <option value={project.batchId}>当前批次</option>
+                )}
+                {batches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="block text-slate-700 mb-1">简介</label>
             <textarea

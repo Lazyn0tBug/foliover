@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, FolderPlus, Search, X } from 'lucide-react';
+import { ArrowRight, FolderPlus, Layers, Search, X } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
-import { PROJECT_STATUS_META, VISIBILITY_LABELS } from '../../lib/labels.ts';
+import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
+import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
 
 interface ProjectsViewProps {
   currentUser: any;
@@ -12,8 +13,16 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [progressFilter, setProgressFilter] = useState('');
   const [industryFilter, setIndustryFilter] = useState('');
+  const [batchFilter, setBatchFilter] = useState('');
+  const [batches, setBatches] = useState<BatchItem[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkBatchId, setBulkBatchId] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [showBatches, setShowBatches] = useState(false);
+  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -25,19 +34,26 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
     try {
       const qs = new URLSearchParams();
       if (keyword.trim()) qs.set('keyword', keyword.trim());
-      if (statusFilter) qs.set('status', statusFilter);
+      if (progressFilter) qs.set('progress', progressFilter);
       if (industryFilter) qs.set('industryCode', industryFilter);
+      if (batchFilter) qs.set('batchId', batchFilter);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       const data = await apiFetch<any[]>(`/projects${suffix}`);
       setProjects(Array.isArray(data) ? data : []);
+      setSelected(new Set());
     } finally {
       setLoading(false);
     }
   };
 
+  const loadBatches = async () => {
+    const d = await apiFetch<{ batches: BatchItem[] }>('/batches');
+    setBatches(d.batches ?? []);
+  };
+
   useEffect(() => {
     void loadList();
-  }, [statusFilter, industryFilter]);
+  }, [progressFilter, industryFilter, batchFilter]);
 
   useEffect(() => {
     void Promise.all([
@@ -47,16 +63,45 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
       currentUser.platformRole === 'BIZ_ADMIN'
         ? apiFetch<{ items: any[] }>('/admin/users?pageSize=100').then((d) => d.items)
         : Promise.resolve([]),
-    ]).then(([d, i, s, u]) => {
+      apiFetch<{ batches: BatchItem[] }>('/batches').then((d) => d.batches ?? []),
+    ]).then(([d, i, s, u, b]) => {
       setDepts(d);
       setIndustries(i);
       setStages(s);
       setUsers(u);
+      setBatches(b);
     });
   }, [currentUser.platformRole]);
 
   const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
   const indMap = Object.fromEntries(industries.map((i) => [i.code, i.label]));
+  /** 项目状态跟研发阶段走：哪个阶段评审通过，就显示该阶段设定的状态。 */
+  const progressOptions = stages.filter((s) => s.projectStatusLabel);
+
+  const toggle = (id: string, on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const allSelected = projects.length > 0 && projects.every((p) => selected.has(p.id));
+
+  const applyBulkBatch = async () => {
+    setBulkBusy(true);
+    setBulkError(null);
+    try {
+      await apiFetch('/projects/batch', {
+        method: 'PUT',
+        body: JSON.stringify({ projectIds: [...selected], batchId: bulkBatchId || null }),
+      });
+      await Promise.all([loadList(), loadBatches()]);
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : '设置批次失败');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -68,15 +113,25 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
             动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录
           </p>
         </div>
-        {currentUser.platformRole === 'BIZ_ADMIN' && (
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
-          >
-            <FolderPlus className="w-4 h-4" />
-            新建项目
-          </button>
+        {isBizAdmin && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBatches(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Layers className="w-4 h-4" />
+              管理批次
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+            >
+              <FolderPlus className="w-4 h-4" />
+              新建项目
+            </button>
+          </div>
         )}
       </div>
 
@@ -105,27 +160,31 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
             </option>
           ))}
         </select>
-        <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
-          {[
-            { v: '', label: '全部状态' },
-            { v: 'ACTIVE', label: '推进中' },
-            { v: 'COMPLETED', label: '已结项' },
-            { v: 'ARCHIVED', label: '已归档' },
-          ].map((tab) => (
-            <button
-              key={tab.v}
-              type="button"
-              onClick={() => setStatusFilter(tab.v)}
-              className={`px-2.5 py-1 text-xs rounded transition-colors whitespace-nowrap ${
-                statusFilter === tab.v
-                  ? 'bg-white text-slate-900 font-medium shadow-xs'
-                  : 'text-slate-600'
-              }`}
-            >
-              {tab.label}
-            </button>
+        <select
+          value={batchFilter}
+          onChange={(e) => setBatchFilter(e.target.value)}
+          className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
+        >
+          <option value="">全部批次</option>
+          {batches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
           ))}
-        </div>
+        </select>
+        <select
+          value={progressFilter}
+          onChange={(e) => setProgressFilter(e.target.value)}
+          className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
+        >
+          <option value="">全部状态</option>
+          <option value="NONE">{PROJECT_PROGRESS_NOT_STARTED}</option>
+          {progressOptions.map((s) => (
+            <option key={s.stageCode} value={s.stageCode}>
+              {s.projectStatusLabel}（{s.name}评审通过）
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           onClick={() => void loadList()}
@@ -135,18 +194,66 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
         </button>
       </div>
 
+      {isBizAdmin && selected.size > 0 && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-medium text-blue-900">已选 {selected.size} 个项目</span>
+          <select
+            value={bulkBatchId}
+            onChange={(e) => setBulkBatchId(e.target.value)}
+            className="px-3 py-1.5 border border-slate-300 rounded-md bg-white text-slate-700"
+          >
+            <option value="">移出批次</option>
+            {batches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={bulkBusy}
+            onClick={() => void applyBulkBatch()}
+            className="px-3 py-1.5 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+          >
+            {bulkBusy ? '正在设置...' : '设置批次'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelected(new Set())}
+            className="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900"
+          >
+            取消选择
+          </button>
+          {bulkError && <span className="text-red-700">{bulkError}</span>}
+        </div>
+      )}
+
       {/* Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                {isBizAdmin && (
+                  <th className="py-3 pl-4 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="全选"
+                      checked={allSelected}
+                      onChange={(e) =>
+                        setSelected(
+                          e.target.checked ? new Set(projects.map((p) => p.id)) : new Set(),
+                        )
+                      }
+                    />
+                  </th>
+                )}
                 <th className="py-3 px-4">项目编号</th>
                 <th className="py-3 px-4">项目名称</th>
                 <th className="py-3 px-4">部门 / 所属行业</th>
                 <th className="py-3 px-4">负责人</th>
                 <th className="py-3 px-4">当前阶段 / 活动进展</th>
-                <th className="py-3 px-4">状态</th>
+                <th className="py-3 px-4">项目状态</th>
                 <th className="py-3 px-4">可见范围</th>
                 <th className="py-3 px-4 text-right">操作</th>
               </tr>
@@ -154,35 +261,49 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
             <tbody className="divide-y divide-slate-100 text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-xs text-slate-400">
+                  <td
+                    colSpan={isBizAdmin ? 9 : 8}
+                    className="py-8 text-center text-xs text-slate-400"
+                  >
                     正在加载项目列表...
                   </td>
                 </tr>
               ) : projects.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
+                  <td
+                    colSpan={isBizAdmin ? 9 : 8}
+                    className="py-10 text-center text-xs text-slate-500"
+                  >
                     暂无符合条件的项目
                   </td>
                 </tr>
               ) : (
                 projects.map((p) => {
-                  const st = PROJECT_STATUS_META[p.status] ?? {
-                    label: p.status,
-                    tone: 'text-slate-600',
-                  };
+                  const started = Boolean(p.progress?.stageCode);
                   return (
                     <tr
                       key={p.id}
                       onClick={() => onSelectProject(p.id)}
                       className="hover:bg-slate-50 cursor-pointer transition-colors"
                     >
+                      {isBizAdmin && (
+                        <td className="py-3 pl-4" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`选择 ${p.projectCode}`}
+                            checked={selected.has(p.id)}
+                            onChange={(e) => toggle(p.id, e.target.checked)}
+                          />
+                        </td>
+                      )}
                       <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-600 whitespace-nowrap">
                         {p.projectCode}
                       </td>
                       <td className="py-3 px-4 font-medium text-slate-900">
                         <div>{p.name}</div>
                         <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                          创建于 {formatDateTime(p.createdAt)}
+                          {p.batchName ? `${p.batchName} · ` : ''}创建于{' '}
+                          {formatDateTime(p.createdAt)}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
@@ -204,7 +325,11 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
                         </span>
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
-                        <span className={`font-medium ${st.tone}`}>{st.label}</span>
+                        <span
+                          className={`font-medium ${started ? 'text-blue-700' : 'text-slate-500'}`}
+                        >
+                          {p.progress?.label ?? PROJECT_PROGRESS_NOT_STARTED}
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
                         {VISIBILITY_LABELS[p.visibilityScope] ?? p.visibilityScope}
@@ -224,12 +349,23 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
         </div>
       </div>
 
+      {showBatches && (
+        <BatchManageModal
+          batches={batches}
+          onClose={() => setShowBatches(false)}
+          onChanged={async () => {
+            await Promise.all([loadBatches(), loadList()]);
+          }}
+        />
+      )}
+
       {showCreate && (
         <CreateProjectModal
           depts={depts}
           industries={industries}
           users={users}
           stages={stages}
+          batches={batches}
           onClose={() => setShowCreate(false)}
           onCreated={(pid) => {
             setShowCreate(false);
@@ -246,6 +382,7 @@ function CreateProjectModal({
   industries,
   users,
   stages,
+  batches,
   onClose,
   onCreated,
 }: {
@@ -253,6 +390,7 @@ function CreateProjectModal({
   industries: any[];
   users: any[];
   stages: any[];
+  batches: any[];
   onClose: () => void;
   onCreated: (projectId: string) => void;
 }) {
@@ -268,6 +406,7 @@ function CreateProjectModal({
   );
   const [currentStageCode, setCurrentStageCode] = useState(stages[0]?.stageCode ?? 'INITIATION');
   const [visibilityScope, setVisibilityScope] = useState('PUBLIC_INTERNAL');
+  const [batchId, setBatchId] = useState('');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -289,6 +428,7 @@ function CreateProjectModal({
           currentStageCode,
           visibilityScope,
           memberIds,
+          batchId: batchId || null,
         }),
       });
       onCreated(res.id);
@@ -341,6 +481,22 @@ function CreateProjectModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">项目批次</label>
+            <select
+              value={batchId}
+              onChange={(e) => setBatchId(e.target.value)}
+              className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
+            >
+              <option value="">（暂不归入批次）</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

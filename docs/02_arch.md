@@ -28,7 +28,7 @@
      - **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。
      - **`packages/domain/src/activities/review/`**：实现 `REVIEW` 活动插件，内聚封装 `Rubric`、`RetryPolicy`、分支链表 `ReviewExecution`、`ExpertAssignment`、`ReviewSubmission` 与确定性汇总结算。未来扩展 `MONTHLY_AUDIT`（收集 $\rightarrow$ 量化 $\rightarrow$ 通报）或 `CHECKPOINT` 时，仅需新增活动插件模块，骨架零改动。v6 起跨项目的 `Review` 与可配置的 `ReviewKind` 也归属此插件。
      - **`packages/domain/src/tasks/`（v6）**：通用任务子域，包含 `Task`（一位承办人）、`TaskProject`、分派引擎与回避规则库。任务子域**禁止引用** `activities/*`；各任务类型通过 `TaskTypeHandler` 端口注册（评审任务的处理器由 `activities/review/` 提供），由一致性门禁守卫。
-     - **`skeleton/` 的 v6 扩展**：新增 `ProjectBatch`，`Project` 增加 `batchId`，人员增加职级 `jobGrade`（只记录，暂不参与回避或分派）。
+     - **`skeleton/` 的 v6 扩展**：新增 `ProjectBatch`（项目属性，不设停用），`Project` 增加 `batchId` 并去掉手工 `status`（项目状态由评审通过的阶段推出，`StageDefinition` 增加 `projectStatusLabel`），人员增加职级 `jobGrade`（只记录，暂不参与回避或分派）。
 3. **编译期 AI 与执行期确定性引擎物理分离**：
    - AI 仅作用于 **Rubric 编译期**（解析异构 Excel 表格并推断分项类型、比较阈值与多专家聚合策略），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成前端动态评分表；
    - 一旦进入 `SCORING`，校验、汇总、门禁一票否决、阈值比对与结论判定 100% 由 `packages/rubric-core` 确定性执行。

@@ -100,8 +100,8 @@ async function main(): Promise<void> {
     await sql.begin(async (tx) => {
       for (const r of allRows('sys_user')) {
         await tx`
-          INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
-          VALUES (${r.id}, ${r.username}, ${r.password_hash}, ${r.display_name}, ${r.emp_no}, ${r.dept_code}, ${r.industry_code}, ${sqliteIntToBoolean(r.is_expert)}, ${r.platform_role}, ${r.status}, ${r.failed_login_attempts}, ${sqliteTextToPgTimestamp(r.locked_until)}, ${sqliteIntToBoolean(r.must_change_pwd)}, ${sqliteTextToPgTimestamp(r.last_login_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
+          VALUES (${r.id}, ${r.username}, ${r.password_hash}, ${r.display_name}, ${r.emp_no}, ${r.dept_code}, ${r.industry_code}, ${r.job_grade ?? null}, ${sqliteIntToBoolean(r.is_expert)}, ${r.platform_role}, ${r.status}, ${r.failed_login_attempts}, ${sqliteTextToPgTimestamp(r.locked_until)}, ${sqliteIntToBoolean(r.must_change_pwd)}, ${sqliteTextToPgTimestamp(r.last_login_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -142,8 +142,8 @@ async function main(): Promise<void> {
 
       for (const r of allRows('ai_model_config')) {
         await tx`
-          INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, last_tested_at, last_test_status, last_test_latency_ms, created_by, updated_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.display_name}, ${r.provider_type}, ${r.capability_type}, ${r.base_url}, ${r.api_key_encrypted}, ${r.api_key_mask}, ${r.model_name}, ${tx.json(parseJsonSafe(r.default_params_json, {}) as any)}, ${r.timeout_ms}, ${sqliteIntToBoolean(r.is_active)}, ${sqliteTextToPgTimestamp(r.last_tested_at)}, ${r.last_test_status}, ${r.last_test_latency_ms}, ${r.created_by}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, priority, last_tested_at, last_test_status, last_test_latency_ms, created_by, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.display_name}, ${r.provider_type}, ${r.capability_type}, ${r.base_url}, ${r.api_key_encrypted}, ${r.api_key_mask}, ${r.model_name}, ${tx.json(parseJsonSafe(r.default_params_json, {}) as any)}, ${r.timeout_ms}, ${sqliteIntToBoolean(r.is_active)}, ${r.priority ?? 100}, ${sqliteTextToPgTimestamp(r.last_tested_at)}, ${r.last_test_status}, ${r.last_test_latency_ms}, ${r.created_by}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -157,15 +157,22 @@ async function main(): Promise<void> {
       // Domain B
       for (const r of allRows('stage_definition')) {
         await tx`
-          INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, updated_by, updated_at)
-          VALUES (${r.stage_code}, ${r.name}, ${r.sort_order}, ${sqliteIntToBoolean(r.is_active)}, ${r.revision ?? 1}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by, updated_at)
+          VALUES (${r.stage_code}, ${r.name}, ${r.sort_order}, ${sqliteIntToBoolean(r.is_active)}, ${r.revision ?? 1}, ${r.project_status_label ?? null}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+
+      for (const r of allRows('project_batch')) {
+        await tx`
+          INSERT INTO project_batch (id, batch_code, name, description, sort_order, created_at, updated_at)
+          VALUES (${r.id}, ${r.batch_code}, ${r.name}, ${r.description}, ${r.sort_order ?? 1}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
       for (const r of allRows('project')) {
         await tx`
-          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.current_stage_code}, ${r.status}, ${r.visibility_scope}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.current_stage_code}, ${r.visibility_scope}, ${r.batch_id ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -195,6 +202,13 @@ async function main(): Promise<void> {
         await tx`
           INSERT INTO rubric (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by, published_by, published_at, created_at, updated_at)
           VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, ${r.status}, ${r.source_type}, ${tx.json(parseJsonSafe(r.source_meta_json, {}) as any)}, ${r.revision ?? 1}, ${tx.json(parseJsonSafe(r.schema_json, {}) as any)}, ${r.sop_markdown ?? ''}, ${r.created_by}, ${r.published_by}, ${sqliteTextToPgTimestamp(r.published_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+
+      for (const r of allRows('review_kind')) {
+        await tx`
+          INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+          VALUES (${r.kind_code}, ${r.name}, ${r.stage_code}, ${r.default_rubric_id ?? null}, ${tx.json(parseJsonSafe(r.default_retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${sqliteIntToBoolean(r.allow_late_join)}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.revision ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
