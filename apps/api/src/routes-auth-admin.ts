@@ -1,24 +1,14 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Hono } from 'hono';
-import { testModelEndpointConnectivity } from '../../../packages/agent-harness/src/model-router.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
-import type { PlatformRole } from '../../../packages/domain/src/common/types.ts';
-import type { ModelConfigRecord } from '../../../packages/domain/src/ports/repositories.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { parseUserImportFile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
-  decryptSecret,
-  encryptSecret,
   generateSessionToken,
   hashPassword,
-  maskApiKey,
   verifyPassword,
 } from '../../../packages/infrastructure/src/security.ts';
-import { getBackupRoot, getStorageRoot } from '../../../packages/infrastructure/src/storage.ts';
-import { performBackup } from '../../worker/src/worker.ts';
 import {
   type AppEnv,
   authSessionMiddleware,
@@ -31,7 +21,38 @@ import {
   sendError,
   sendOk,
   setSessionCookie,
+  useCaseContext,
 } from './middleware.ts';
+import {
+  changePassword,
+  getCurrentUser,
+  listDictItems,
+} from '../../../packages/application/src/account.ts';
+import { listExperts, setExpertProfile } from '../../../packages/application/src/expert-pool.ts';
+import {
+  createModel,
+  deleteModel,
+  listModels,
+  reorderModels,
+  testModel,
+  updateModel,
+} from '../../../packages/application/src/models.ts';
+import {
+  getSystemHealth,
+  listAuditLogs,
+  listConfigs,
+  setConfig,
+  triggerBackup,
+  upsertDictItem,
+} from '../../../packages/application/src/system.ts';
+import {
+  createUser,
+  importUsers,
+  listRoles,
+  listUsers,
+  resetUserPassword,
+  updateUser,
+} from '../../../packages/application/src/users.ts';
 
 export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
@@ -132,9 +153,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.get('/auth/me', requireAuthAllowPwdChange, async (c) => {
     try {
-      const user = c.get('currentUser')!;
-      const unreadCount = await repos.notifications.countUnreadNotifications(user.id);
-      return sendOk(c, { user, unreadCount });
+      return sendOk(c, await getCurrentUser(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }
@@ -142,25 +161,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/auth/change-password', requireAuthAllowPwdChange, async (c) => {
     try {
-      const user = c.get('currentUser')!;
-      const { oldPassword, newPassword } = await parseJsonBody(c, Req.changePassword);
-      if (
-        typeof oldPassword !== 'string' ||
-        typeof newPassword !== 'string' ||
-        newPassword.length < 8
-      ) {
-        throw new DomainError('VALIDATION_ERROR', '新密码长度至少 8 位');
-      }
-
-      const currentHash = await repos.auth.findUserPasswordHash(user.id);
-      if (!currentHash || !(await verifyPassword(oldPassword, currentHash))) {
-        throw new DomainError('UNAUTHORIZED', '原密码校验失败');
-      }
-
-      const nextHash = await hashPassword(newPassword);
-      await repos.auth.updatePasswordAndClearMustChange(user.id, nextHash);
-
-      return sendOk(c, { changed: true });
+      const body = await parseJsonBody(c, Req.changePassword);
+      return sendOk(c, await changePassword(useCaseContext(c, repos), { body }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -169,11 +171,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   // ==================== 3.2 Dicts, Roles, Users, Experts & Audit ====================
   app.get('/dicts/:dictType', requireAuth, async (c) => {
     try {
-      const dictType = String(c.req.param('dictType')).toUpperCase();
-      const q = parseQuery(c, Query.includeInactive);
-      const includeInactive = q.includeInactive === true;
-      const items = await repos.admin.listDicts(dictType, includeInactive);
-      return sendOk(c, items);
+      const query = parseQuery(c, Query.includeInactive);
+      return sendOk(
+        c,
+        await listDictItems(useCaseContext(c, repos), { dictType: c.req.param('dictType'), query }),
+      );
     } catch (err) {
       return sendError(c, err);
     }
@@ -181,38 +183,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/dicts', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = await parseJsonBody(
-        c,
-        Req.upsertDict,
-      );
-      if (!dictType || !dictCode || !dictLabel) {
-        throw new DomainError('VALIDATION_ERROR', '字典类型、编码与名称不能为空');
-      }
-      const id = crypto.randomUUID();
-      await repos.runInTx(async (tx) => {
-        await tx.admin.upsertDict({
-          id,
-          dictType: String(dictType).toUpperCase(),
-          dictCode: String(dictCode).trim(),
-          dictLabel: String(dictLabel).trim(),
-          sortOrder: Number(sortOrder ?? 0),
-          extra: (extra ?? {}) as Record<string, unknown>,
-          isActive: isActive !== false,
-        });
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'DICT_CHANGED',
-          targetType: 'SYS_DICT',
-          targetId: `${dictType}:${dictCode}`,
-          diffSnapshot: { dictLabel, isActive: isActive !== false },
-          clientIp: c.get('clientIp'),
-        });
-      });
-      return sendOk(c, { saved: true });
+      const body = await parseJsonBody(c, Req.upsertDict);
+      return sendOk(c, await upsertDictItem(useCaseContext(c, repos), { body }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -220,62 +192,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.get('/admin/roles', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const counts: Record<PlatformRole, number> = repos.admin.countUsersByRole
-        ? await repos.admin.countUsersByRole()
-        : { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
-
-      return sendOk(c, [
-        {
-          role: 'SYS_ADMIN',
-          label: '系统管理员',
-          description:
-            '负责用户账号、角色与组织字典、AI 模型端点与路由、全局参数及安全审计（严格执行评审分数盲视隔离）。',
-          scoreBlind: true,
-          userCount: counts.SYS_ADMIN,
-          capabilities: [
-            'USER_MANAGE',
-            'USER_IMPORT',
-            'ROLE_VIEW',
-            'DICT_MANAGE',
-            'MODEL_MANAGE',
-            'SYSTEM_CONFIG',
-            'BACKUP_TRIGGER',
-            'AUDIT_VIEW_MASKED',
-          ],
-        },
-        {
-          role: 'BIZ_ADMIN',
-          label: '业务管理员（PMO）',
-          description:
-            '负责有序阶段维护、评分体系工坊与 Excel AI 编译、项目立项、专家库维护及分支链表评审统筹。',
-          scoreBlind: false,
-          userCount: counts.BIZ_ADMIN,
-          capabilities: [
-            'STAGE_MANAGE',
-            'RUBRIC_MANAGE',
-            'RUBRIC_COMPILE_EXCEL',
-            'PROJECT_MANAGE',
-            'ACTIVITY_MANAGE',
-            'EXPERT_POOL_MANAGE',
-            'EXECUTION_ORCHESTRATE',
-            'AUDIT_VIEW',
-          ],
-        },
-        {
-          role: 'USER',
-          label: '普通用户 / 评审专家',
-          description:
-            '项目团队成员按可见范围查看项目进展与已出分结果；具备专家资格时受邀对获派评审活动独立盲评打分。',
-          scoreBlind: false,
-          userCount: counts.USER,
-          capabilities: [
-            'PROJECT_VIEW_VISIBLE',
-            'ACTIVITY_VIEW_VISIBLE',
-            'EXPERT_SCORE_WHEN_ASSIGNED',
-            'EXECUTION_RESULT_VIEW',
-          ],
-        },
-      ]);
+      return sendOk(c, await listRoles(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }
@@ -283,32 +200,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const q = parseQuery(c, Query.listUsers);
-      const keyword = q.keyword;
-      const deptCode = q.deptCode;
-      const industryCode = q.industryCode;
-      const platformRole = q.platformRole;
-      const isExpert = q.isExpert;
-      const status = q.status;
-      const page = q.page;
-      const pageSize = q.pageSize;
-
-      const result = await repos.admin.listUsers({
-        keyword,
-        deptCode,
-        industryCode,
-        platformRole: platformRole || undefined,
-        isExpert,
-        status,
-        page,
-        pageSize,
-      });
-      return sendOk(c, {
-        items: result.items,
-        total: result.total,
-        page,
-        pageSize,
-      });
+      const query = parseQuery(c, Query.listUsers);
+      return sendOk(c, await listUsers(useCaseContext(c, repos), { query }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -316,67 +209,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const {
-        username,
-        displayName,
-        empNo,
-        deptCode,
-        industryCode,
-        platformRole,
-        isExpert,
-        initPassword,
-      } = await parseJsonBody(c, Req.createUser);
-      if (!username || !displayName || !deptCode || !industryCode || !initPassword) {
-        throw new DomainError('VALIDATION_ERROR', '账号、姓名、部门、行业与初始密码均为必填');
-      }
-      if (String(initPassword).length < 8) {
-        throw new DomainError('VALIDATION_ERROR', '初始密码至少 8 位');
-      }
-      const existing = await repos.admin.findUserIdByUsername(String(username).trim());
-      if (existing) {
-        throw new DomainError('VALIDATION_ERROR', `账号「${username}」已存在`);
-      }
-
-      const userId = crypto.randomUUID();
-      const role: PlatformRole =
-        platformRole === 'SYS_ADMIN' || platformRole === 'BIZ_ADMIN' ? platformRole : 'USER';
-      const pwdHash = await hashPassword(String(initPassword));
-
-      await repos.runInTx(async (tx) => {
-        await tx.admin.createUser({
-          id: userId,
-          username: String(username).trim(),
-          passwordHash: pwdHash,
-          displayName: String(displayName).trim(),
-          empNo: empNo ? String(empNo).trim() : null,
-          deptCode: String(deptCode).trim(),
-          industryCode: String(industryCode).trim(),
-          isExpert: Boolean(isExpert),
-          platformRole: role,
-        });
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'USER_CREATED',
-          targetType: 'SYS_USER',
-          targetId: userId,
-          diffSnapshot: {
-            username,
-            displayName,
-            deptCode,
-            industryCode,
-            platformRole: role,
-            isExpert: Boolean(isExpert),
-          },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      const created = await repos.admin.findUserById(userId);
-      return sendOk(c, created!);
+      const body = await parseJsonBody(c, Req.createUser);
+      return sendOk(c, await createUser(useCaseContext(c, repos), { body }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -384,64 +218,13 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/users/import', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
       const { file, buffer } = await readUploadedFile(c, 20 * 1024 * 1024);
       if (!file || !buffer) {
         throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 或 .csv 文件');
       }
       const ext = file.name.toLowerCase().endsWith('.csv') ? '.csv' : '.xlsx';
-      const parsedRows = await parseUserImportFile(ext, buffer);
-      let imported = 0;
-      const failedRows: Array<{ rowNo: number; username: string; reason: string }> = [];
-
-      for (const r of parsedRows) {
-        if (!r.username || !r.displayName || !r.deptCode || !r.industryCode) {
-          failedRows.push({
-            rowNo: r.rowNo,
-            username: r.username,
-            reason: '账号、姓名、部门或行业缺失',
-          });
-          continue;
-        }
-        const dup = await repos.admin.findUserIdByUsername(r.username);
-        if (dup) {
-          failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
-          continue;
-        }
-        const uid = crypto.randomUUID();
-        const pwdHash = await hashPassword(r.initPassword);
-        await repos.runInTx(async (tx) => {
-          await tx.admin.createUser({
-            id: uid,
-            username: r.username,
-            passwordHash: pwdHash,
-            displayName: r.displayName,
-            empNo: r.empNo ?? null,
-            deptCode: r.deptCode,
-            industryCode: r.industryCode,
-            isExpert: Boolean(r.isExpert),
-            platformRole: r.platformRole,
-          });
-          await tx.audit.recordAuditLog({
-            traceId,
-            actorId: actor.id,
-            actorRole: actor.platformRole,
-            action: 'USER_CREATED',
-            targetType: 'SYS_USER',
-            targetId: uid,
-            diffSnapshot: {
-              source: 'BULK_IMPORT',
-              username: r.username,
-              platformRole: r.platformRole,
-            },
-            clientIp: c.get('clientIp'),
-          });
-        });
-        imported++;
-      }
-
-      return sendOk(c, { total: parsedRows.length, imported, failedRows });
+      const rows = await parseUserImportFile(ext, buffer);
+      return sendOk(c, await importUsers(useCaseContext(c, repos), { rows }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -449,74 +232,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.patch('/admin/users/:userId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const targetId = String(c.req.param('userId'));
-      const target = await repos.admin.findUserById(targetId);
-      if (!target) {
-        throw new DomainError('NOT_FOUND', '未找到指定用户');
-      }
-
-      const { displayName, deptCode, industryCode, platformRole, status, isExpert } =
-        await parseJsonBody(c, Req.updateUser);
-      if (targetId === actor.id && platformRole && platformRole !== actor.platformRole) {
-        throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能修改自己的平台角色');
-      }
-      if (targetId === actor.id && status === 'DISABLED') {
-        throw new DomainError('FORBIDDEN_ROLE', '不能禁用当前登录的管理员账号');
-      }
-
-      if (platformRole && !['SYS_ADMIN', 'BIZ_ADMIN', 'USER'].includes(String(platformRole))) {
-        throw new DomainError('VALIDATION_ERROR', '无效的平台角色');
-      }
-
-      const nextStatus =
-        status === 'DISABLED' ? 'DISABLED' : status === 'ACTIVE' ? 'ACTIVE' : target.status;
-      const nextRole = (platformRole ?? target.platformRole) as PlatformRole;
-
-      await repos.runInTx(async (tx) => {
-        await tx.admin.updateUser(targetId, {
-          displayName: displayName ?? target.displayName,
-          deptCode: deptCode ?? target.deptCode,
-          industryCode: industryCode ?? target.industryCode,
-          platformRole: nextRole,
-          status: nextStatus,
-          isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
-        });
-
-        if (nextStatus === 'DISABLED') {
-          await tx.auth.revokeActiveSessionsForUser(targetId);
-        }
-
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: nextStatus === 'DISABLED' ? 'USER_DISABLED' : 'USER_UPDATED',
-          targetType: 'SYS_USER',
-          targetId,
-          diffSnapshot: {
-            before: {
-              deptCode: target.deptCode,
-              industryCode: target.industryCode,
-              platformRole: target.platformRole,
-              status: target.status,
-              isExpert: target.isExpert,
-            },
-            after: {
-              deptCode: deptCode ?? target.deptCode,
-              industryCode: industryCode ?? target.industryCode,
-              platformRole: nextRole,
-              status: nextStatus,
-              isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
-            },
-          },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      const updated = await repos.admin.findUserById(targetId);
-      return sendOk(c, updated!);
+      const body = await parseJsonBody(c, Req.updateUser);
+      return sendOk(
+        c,
+        await updateUser(useCaseContext(c, repos), { userId: c.req.param('userId'), body }),
+      );
     } catch (err) {
       return sendError(c, err);
     }
@@ -528,35 +248,14 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     requirePlatformRole('SYS_ADMIN'),
     async (c) => {
       try {
-        const actor = c.get('currentUser')!;
-        const traceId = c.get('traceId');
-        const targetId = String(c.req.param('userId'));
-        const { newPassword } = await parseJsonBody(c, Req.resetPassword);
-        if (typeof newPassword !== 'string' || newPassword.length < 8) {
-          throw new DomainError('VALIDATION_ERROR', '重置密码长度至少 8 位');
-        }
-        const target = await repos.admin.findUserById(targetId);
-        if (!target) {
-          throw new DomainError('NOT_FOUND', '未找到目标用户');
-        }
-
-        const pwdHash = await hashPassword(newPassword);
-        await repos.runInTx(async (tx) => {
-          await tx.admin.resetUserPassword(targetId, pwdHash);
-          await tx.auth.revokeActiveSessionsForUser(targetId);
-          await tx.audit.recordAuditLog({
-            traceId,
-            actorId: actor.id,
-            actorRole: actor.platformRole,
-            action: 'USER_PWD_RESET',
-            targetType: 'SYS_USER',
-            targetId,
-            diffSnapshot: { username: target.username, sessionsRevoked: true },
-            clientIp: c.get('clientIp'),
-          });
-        });
-
-        return sendOk(c, { reset: true });
+        const body = await parseJsonBody(c, Req.resetPassword);
+        return sendOk(
+          c,
+          await resetUserPassword(useCaseContext(c, repos), {
+            userId: c.req.param('userId'),
+            body,
+          }),
+        );
       } catch (err) {
         return sendError(c, err);
       }
@@ -566,18 +265,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   // Expert Pool Management
   app.get('/experts', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const q = parseQuery(c, Query.listExperts);
-      const includeNonExperts = q.includeNonExperts === true;
-      const industryCode = q.industryCode;
-      const keyword = q.keyword;
-      const items = repos.admin.listExperts
-        ? await repos.admin.listExperts({
-            includeNonExperts,
-            industryCode: industryCode || undefined,
-            keyword: keyword || undefined,
-          })
-        : [];
-      return sendOk(c, items);
+      const query = parseQuery(c, Query.listExperts);
+      return sendOk(c, await listExperts(useCaseContext(c, repos), { query }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -589,36 +278,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'),
     async (c) => {
       try {
-        const actor = c.get('currentUser')!;
-        const traceId = c.get('traceId');
-        const userId = String(c.req.param('userId'));
-        const { isExpert } = await parseJsonBody(c, Req.setExpert);
-        if (typeof isExpert !== 'boolean') {
-          throw new DomainError('VALIDATION_ERROR', '缺少布尔字段 isExpert');
-        }
-        const target = await repos.admin.findUserById(userId);
-        if (!target) {
-          throw new DomainError('NOT_FOUND', '未找到指定用户');
-        }
-
-        await repos.runInTx(async (tx) => {
-          if (tx.admin.updateExpertStatus) {
-            await tx.admin.updateExpertStatus(userId, isExpert);
-          }
-          await tx.audit.recordAuditLog({
-            traceId,
-            actorId: actor.id,
-            actorRole: actor.platformRole,
-            action: 'EXPERT_POOL_CHANGED',
-            targetType: 'SYS_USER',
-            targetId: userId,
-            diffSnapshot: { before: target.isExpert, after: isExpert, username: target.username },
-            clientIp: c.get('clientIp'),
-          });
-        });
-
-        const updated = await repos.admin.findUserById(userId);
-        return sendOk(c, updated!);
+        const body = await parseJsonBody(c, Req.setExpert);
+        return sendOk(
+          c,
+          await setExpertProfile(useCaseContext(c, repos), { userId: c.req.param('userId'), body }),
+        );
       } catch (err) {
         return sendError(c, err);
       }
@@ -627,8 +291,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.get('/admin/configs', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const rows = await repos.admin.listConfigs();
-      return sendOk(c, rows);
+      return sendOk(c, await listConfigs(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }
@@ -636,30 +299,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.put('/admin/configs/:configKey', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const configKey = String(c.req.param('configKey'));
-      const { value } = await parseJsonBody(c, Req.setConfig);
-      if (value === undefined) {
-        throw new DomainError('VALIDATION_ERROR', '缺少配置值 value');
-      }
-      const prev = await repos.admin.getConfigValue<unknown>(configKey, null);
-
-      await repos.runInTx(async (tx) => {
-        await tx.admin.upsertConfig(configKey, value, actor.id);
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'CONFIG_CHANGED',
-          targetType: 'SYS_CONFIG',
-          targetId: configKey,
-          diffSnapshot: { before: prev, after: value },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      return sendOk(c, { configKey, value });
+      const body = await parseJsonBody(c, Req.setConfig);
+      return sendOk(
+        c,
+        await setConfig(useCaseContext(c, repos), { configKey: c.req.param('configKey'), body }),
+      );
     } catch (err) {
       return sendError(c, err);
     }
@@ -671,36 +315,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'),
     async (c) => {
       try {
-        const actor = c.get('currentUser')!;
-        const q = parseQuery(c, Query.auditLogs);
-        const action = q.action;
-        const targetType = q.targetType;
-        const targetId = q.targetId;
-        const page = q.page;
-        const pageSize = q.pageSize;
-
-        const result = await repos.admin.listAuditLogs({
-          action,
-          targetType,
-          targetId,
-          page,
-          pageSize,
-        });
-        const items = result.items.map((item) => {
-          // Strictly mask any review score/verdict/comment fields from SYS_ADMIN per DOC-03-API §3.1
-          if (
-            actor.platformRole === 'SYS_ADMIN' &&
-            (item.targetType.startsWith('REVIEW_') ||
-              item.action.startsWith('ROUND_') ||
-              item.action.startsWith('EXECUTION_') ||
-              item.action.startsWith('SUBMISSION_'))
-          ) {
-            return { ...item, diffSnapshot: maskScoresRecursively(item.diffSnapshot) };
-          }
-          return item;
-        });
-
-        return sendOk(c, { items, total: result.total, page, pageSize });
+        const query = parseQuery(c, Query.auditLogs);
+        return sendOk(c, await listAuditLogs(useCaseContext(c, repos), { query }));
       } catch (err) {
         return sendError(c, err);
       }
@@ -709,68 +325,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.get('/admin/health', requireAuth, async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const dbLatencyMs = await repos.admin.pingDbLatency();
-      const modelEndpoints = await repos.admin.listModels();
-
-      if (actor.platformRole !== 'SYS_ADMIN') {
-        return sendOk(c, {
-          dbStatus: 'OK',
-          dbLatencyMs,
-          activeModelsCount: modelEndpoints.filter((m) => m.isActive).length,
-          modelEndpoints: modelEndpoints.map((m) => ({
-            id: m.id,
-            displayName: m.displayName,
-            priority: m.priority,
-            isActive: m.isActive,
-            lastTestStatus: m.lastTestStatus ?? null,
-          })),
-        });
-      }
-
-      const backupDir = `${getBackupRoot()}/db`;
-      const backupExt = repos.maintenance.backupFileExtension;
-      let lastBackupAt: string | null = null;
-      if (fs.existsSync(backupDir)) {
-        const files = fs
-          .readdirSync(backupDir)
-          .filter((f) => f.endsWith(backupExt))
-          .sort()
-          .reverse();
-        if (files.length > 0) {
-          lastBackupAt = fs.statSync(`${backupDir}/${files[0]}`).mtime.toISOString();
-        }
-      }
-
-      let diskFreePct = 85;
-      try {
-        const statFs = fs.statfsSync(getStorageRoot());
-        diskFreePct = Math.round((statFs.bavail / Math.max(1, statFs.blocks)) * 100);
-      } catch {
-        diskFreePct = 85;
-      }
-
-      const backupClientAligned = await repos.maintenance.isBackupClientAligned();
-
-      return sendOk(c, {
-        dbStatus: 'OK',
-        dbLatencyMs,
-        backupClientAligned,
-        storageEngine: repos.maintenance.storageEngineLabel,
-        diskFreePct,
-        pendingJobs: 0,
-        failedJobs: 0,
-        lastBackupAt,
-        modelEndpoints: modelEndpoints.map((m) => ({
-          id: m.id,
-          displayName: m.displayName,
-          priority: m.priority,
-          isActive: m.isActive,
-          lastTestedAt: m.lastTestedAt ?? null,
-          lastTestStatus: m.lastTestStatus ?? null,
-          lastTestLatencyMs: m.lastTestLatencyMs ?? null,
-        })),
-      });
+      return sendOk(c, await getSystemHealth(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }
@@ -778,23 +333,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/backups/trigger', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const result = await performBackup(repos);
-      const fileName = path.basename(result.backupFile);
-
-      await repos.audit.recordAuditLog({
-        traceId,
-        actorId: actor.id,
-        actorRole: actor.platformRole,
-        action: 'BACKUP_RUN',
-        targetType: 'SYS_BACKUP',
-        targetId: fileName,
-        diffSnapshot: { source: 'MANUAL_TRIGGER', createdAt: result.createdAt },
-        clientIp: c.get('clientIp'),
-      });
-
-      return sendOk(c, { backupFile: fileName, createdAt: result.createdAt });
+      return sendOk(c, await triggerBackup(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }
@@ -803,8 +342,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   // ==================== 3.3 Models & Agent Routes ====================
   app.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const rows = await repos.admin.listModels();
-      return sendOk(c, rows.map(toPublicModelDto));
+      return sendOk(c, await listModels(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }
@@ -812,46 +350,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs } =
-        await parseJsonBody(c, Req.createModel);
-      if (!displayName || !baseUrl || !apiKey || !modelName) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          '显示名称、接口地址、API Key 与模型标识均不能为空',
-        );
-      }
-      const id = crypto.randomUUID();
-      const enc = String(baseUrl).startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey));
-      const mask = maskApiKey(String(apiKey));
-
-      await repos.runInTx(async (tx) => {
-        await tx.admin.createModel({
-          id,
-          displayName: String(displayName).trim(),
-          baseUrl: String(baseUrl).trim(),
-          apiKeyEncrypted: enc,
-          apiKeyMask: mask,
-          modelName: String(modelName).trim(),
-          defaultParams: defaultParams ?? { temperature: 0.1, max_tokens: 8192 },
-          timeoutMs: Number(timeoutMs ?? 60000),
-          createdBy: actor.id,
-        });
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'MODEL_CONFIG_CHANGED',
-          targetType: 'AI_MODEL_CONFIG',
-          targetId: id,
-          diffSnapshot: { displayName, baseUrl, modelName, apiKeyMask: mask },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      const created = await repos.admin.findModelById(id);
-      return sendOk(c, toPublicModelDto(created!));
+      const body = await parseJsonBody(c, Req.createModel);
+      return sendOk(c, await createModel(useCaseContext(c, repos), { body }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -859,53 +359,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.patch('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const modelId = String(c.req.param('modelId'));
-      const existing = await repos.admin.findModelById(modelId);
-      if (!existing) {
-        throw new DomainError('NOT_FOUND', '未找到模型端点配置');
-      }
-
-      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } =
-        await parseJsonBody(c, Req.updateModel);
-      const nextUrl = baseUrl ? String(baseUrl).trim() : existing.baseUrl;
-      const nextEnc = apiKey
-        ? nextUrl.startsWith('mock://')
-          ? 'mock'
-          : encryptSecret(String(apiKey))
-        : existing.apiKeyEncrypted;
-      const nextMask = apiKey ? maskApiKey(String(apiKey)) : existing.apiKeyMask;
-
-      await repos.runInTx(async (tx) => {
-        await tx.admin.updateModel(modelId, {
-          displayName: displayName ?? existing.displayName,
-          baseUrl: nextUrl,
-          apiKeyEncrypted: nextEnc,
-          apiKeyMask: nextMask,
-          modelName: modelName ?? existing.modelName,
-          defaultParams: defaultParams ?? existing.defaultParams,
-          timeoutMs: timeoutMs ?? existing.timeoutMs,
-          isActive: typeof isActive === 'boolean' ? isActive : existing.isActive,
-          updatedBy: actor.id,
-        });
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'MODEL_CONFIG_CHANGED',
-          targetType: 'AI_MODEL_CONFIG',
-          targetId: modelId,
-          diffSnapshot: {
-            displayName: displayName ?? existing.displayName,
-            isActive: isActive ?? existing.isActive,
-          },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      const updated = await repos.admin.findModelById(modelId);
-      return sendOk(c, toPublicModelDto(updated!));
+      const body = await parseJsonBody(c, Req.updateModel);
+      return sendOk(
+        c,
+        await updateModel(useCaseContext(c, repos), { modelId: c.req.param('modelId'), body }),
+      );
     } catch (err) {
       return sendError(c, err);
     }
@@ -917,31 +375,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     requirePlatformRole('SYS_ADMIN'),
     async (c) => {
       try {
-        const modelId = String(c.req.param('modelId'));
-        const existing = await repos.admin.findModelById(modelId);
-        if (!existing) {
-          throw new DomainError('NOT_FOUND', '未找到模型端点');
-        }
-
         const body = await parseJsonBody(c, Req.testModel);
-        const baseUrl = body.baseUrl ? String(body.baseUrl).trim() : existing.baseUrl;
-        const apiKey = body.apiKey
-          ? String(body.apiKey)
-          : existing.baseUrl.startsWith('mock://')
-            ? 'mock'
-            : decryptSecret(existing.apiKeyEncrypted);
-        const modelName = body.modelName ? String(body.modelName).trim() : existing.modelName;
-
-        const probe = await testModelEndpointConnectivity({
-          baseUrl,
-          apiKey,
-          modelName,
-          timeoutMs: existing.timeoutMs,
-        });
-
-        await repos.admin.recordModelTestResult(modelId, probe.status, probe.latencyMs);
-
-        return sendOk(c, probe);
+        return sendOk(
+          c,
+          await testModel(useCaseContext(c, repos), { modelId: c.req.param('modelId'), body }),
+        );
       } catch (err) {
         return sendError(c, err);
       }
@@ -950,36 +388,10 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.delete('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const modelId = String(c.req.param('modelId'));
-      const existing = await repos.admin.findModelById(modelId);
-      if (!existing) {
-        throw new DomainError('NOT_FOUND', '未找到模型端点');
-      }
-      await repos.runInTx(async (tx) => {
-        await tx.admin.deleteModel(modelId);
-        const rest = await tx.admin.listModels();
-        await tx.admin.reorderModels(
-          rest.map((m) => m.id),
-          actor.id,
-        );
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'MODEL_CONFIG_CHANGED',
-          targetType: 'AI_MODEL_CONFIG',
-          targetId: modelId,
-          diffSnapshot: {
-            deleted: true,
-            displayName: existing.displayName,
-            modelName: existing.modelName,
-          },
-          clientIp: c.get('clientIp'),
-        });
-      });
-      return sendOk(c, { id: modelId, deleted: true });
+      return sendOk(
+        c,
+        await deleteModel(useCaseContext(c, repos), { modelId: c.req.param('modelId') }),
+      );
     } catch (err) {
       return sendError(c, err);
     }
@@ -987,64 +399,10 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.put('/admin/models/order', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const { orderedIds } = await parseJsonBody(c, Req.reorderModels);
-      const existing = await repos.admin.listModels();
-      const known = new Set(existing.map((m) => m.id));
-      if (orderedIds.length !== existing.length || orderedIds.some((id) => !known.has(id))) {
-        throw new DomainError('VALIDATION_ERROR', '排序需要包含全部模型，且不能有未知的模型');
-      }
-      await repos.runInTx(async (tx) => {
-        await tx.admin.reorderModels(orderedIds, actor.id);
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'MODEL_CONFIG_CHANGED',
-          targetType: 'AI_MODEL_CONFIG',
-          targetId: orderedIds[0]!,
-          diffSnapshot: { orderedIds },
-          clientIp: c.get('clientIp'),
-        });
-      });
-      const rows = await repos.admin.listModels();
-      return sendOk(c, rows.map(toPublicModelDto));
+      const body = await parseJsonBody(c, Req.reorderModels);
+      return sendOk(c, await reorderModels(useCaseContext(c, repos), { body }));
     } catch (err) {
       return sendError(c, err);
     }
   });
-}
-
-function toPublicModelDto(m: ModelConfigRecord) {
-  return {
-    id: m.id,
-    displayName: m.displayName,
-    providerType: m.providerType,
-    priority: m.priority,
-    baseUrl: m.baseUrl,
-    apiKeyMask: m.apiKeyMask,
-    modelName: m.modelName,
-    defaultParams: m.defaultParams,
-    timeoutMs: m.timeoutMs,
-    isActive: m.isActive,
-    lastTestedAt: m.lastTestedAt ?? null,
-    lastTestStatus: m.lastTestStatus ?? null,
-    lastTestLatencyMs: m.lastTestLatencyMs ?? null,
-    createdAt: m.createdAt,
-  };
-}
-
-function maskScoresRecursively(obj: unknown): any {
-  if (Array.isArray(obj)) return obj.map(maskScoresRecursively);
-  if (!obj || typeof obj !== 'object') return obj;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (/score|avg|final|pass|comment|verdict|metric/i.test(k)) {
-      out[k] = '[MASKED_FOR_SYS_ADMIN]';
-    } else {
-      out[k] = maskScoresRecursively(v);
-    }
-  }
-  return out;
 }

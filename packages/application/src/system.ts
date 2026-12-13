@@ -1,0 +1,173 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { DomainError } from '../../domain/src/common/errors.ts';
+import { maskScoresRecursively } from './admin-shared.ts';
+import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+
+export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody<'upsertDict'> }) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = input.body;
+  if (!dictType || !dictCode || !dictLabel) {
+    throw new DomainError('VALIDATION_ERROR', '字典类型、编码与名称不能为空');
+  }
+  const id = crypto.randomUUID();
+  await repos.runInTx(async (tx) => {
+    await tx.admin.upsertDict({
+      id,
+      dictType: String(dictType).toUpperCase(),
+      dictCode: String(dictCode).trim(),
+      dictLabel: String(dictLabel).trim(),
+      sortOrder: Number(sortOrder ?? 0),
+      extra: (extra ?? {}) as Record<string, unknown>,
+      isActive: isActive !== false,
+    });
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actor.platformRole,
+      action: 'DICT_CHANGED',
+      targetType: 'SYS_DICT',
+      targetId: `${dictType}:${dictCode}`,
+      diffSnapshot: { dictLabel, isActive: isActive !== false },
+      clientIp: clientIp,
+    });
+  });
+  return { saved: true };
+}
+
+export async function listConfigs(ctx: UseCaseContext) {
+  const { repos } = ctx;
+  const rows = await repos.admin.listConfigs();
+  return rows;
+}
+
+export async function setConfig(
+  ctx: UseCaseContext,
+  input: { configKey: string; body: ReqBody<'setConfig'> },
+) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const configKey = String(input.configKey);
+  const { value } = input.body;
+  if (value === undefined) {
+    throw new DomainError('VALIDATION_ERROR', '缺少配置值 value');
+  }
+  const prev = await repos.admin.getConfigValue<unknown>(configKey, null);
+
+  await repos.runInTx(async (tx) => {
+    await tx.admin.upsertConfig(configKey, value, actor.id);
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actor.platformRole,
+      action: 'CONFIG_CHANGED',
+      targetType: 'SYS_CONFIG',
+      targetId: configKey,
+      diffSnapshot: { before: prev, after: value },
+      clientIp: clientIp,
+    });
+  });
+
+  return { configKey, value };
+}
+
+export async function listAuditLogs(
+  ctx: UseCaseContext,
+  input: { query: QueryInput<'auditLogs'> },
+) {
+  const { repos, actor } = ctx;
+  const q = input.query;
+  const action = q.action;
+  const targetType = q.targetType;
+  const targetId = q.targetId;
+  const page = q.page;
+  const pageSize = q.pageSize;
+
+  const result = await repos.admin.listAuditLogs({
+    action,
+    targetType,
+    targetId,
+    page,
+    pageSize,
+  });
+  const items = result.items.map((item) => {
+    // Strictly mask any review score/verdict/comment fields from SYS_ADMIN per DOC-03-API §3.1
+    if (
+      actor.platformRole === 'SYS_ADMIN' &&
+      (item.targetType.startsWith('REVIEW_') ||
+        item.action.startsWith('ROUND_') ||
+        item.action.startsWith('EXECUTION_') ||
+        item.action.startsWith('SUBMISSION_'))
+    ) {
+      return { ...item, diffSnapshot: maskScoresRecursively(item.diffSnapshot) };
+    }
+    return item;
+  });
+
+  return { items, total: result.total, page, pageSize };
+}
+
+export async function getSystemHealth(ctx: UseCaseContext) {
+  const { repos, services, actor } = ctx;
+  const dbLatencyMs = await repos.admin.pingDbLatency();
+  const modelEndpoints = await repos.admin.listModels();
+
+  if (actor.platformRole !== 'SYS_ADMIN') {
+    return {
+      dbStatus: 'OK',
+      dbLatencyMs,
+      activeModelsCount: modelEndpoints.filter((m) => m.isActive).length,
+      modelEndpoints: modelEndpoints.map((m) => ({
+        id: m.id,
+        displayName: m.displayName,
+        priority: m.priority,
+        isActive: m.isActive,
+        lastTestStatus: m.lastTestStatus ?? null,
+      })),
+    };
+  }
+
+  const { lastBackupAt, diskFreePct } = services.readStorageStatus(
+    repos.maintenance.backupFileExtension,
+  );
+
+  const backupClientAligned = await repos.maintenance.isBackupClientAligned();
+
+  return {
+    dbStatus: 'OK',
+    dbLatencyMs,
+    backupClientAligned,
+    storageEngine: repos.maintenance.storageEngineLabel,
+    diskFreePct,
+    pendingJobs: 0,
+    failedJobs: 0,
+    lastBackupAt,
+    modelEndpoints: modelEndpoints.map((m) => ({
+      id: m.id,
+      displayName: m.displayName,
+      priority: m.priority,
+      isActive: m.isActive,
+      lastTestedAt: m.lastTestedAt ?? null,
+      lastTestStatus: m.lastTestStatus ?? null,
+      lastTestLatencyMs: m.lastTestLatencyMs ?? null,
+    })),
+  };
+}
+
+export async function triggerBackup(ctx: UseCaseContext) {
+  const { repos, services, actor, traceId, clientIp } = ctx;
+  const result = await services.performBackup();
+  const fileName = path.basename(result.backupFile);
+
+  await repos.audit.recordAuditLog({
+    traceId,
+    actorId: actor.id,
+    actorRole: actor.platformRole,
+    action: 'BACKUP_RUN',
+    targetType: 'SYS_BACKUP',
+    targetId: fileName,
+    diffSnapshot: { source: 'MANUAL_TRIGGER', createdAt: result.createdAt },
+    clientIp: clientIp,
+  });
+
+  return { backupFile: fileName, createdAt: result.createdAt };
+}

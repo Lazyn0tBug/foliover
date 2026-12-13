@@ -1,0 +1,47 @@
+import { DomainError } from '../../domain/src/common/errors.ts';
+import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+
+export async function getCurrentUser(ctx: UseCaseContext) {
+  const { repos, actor } = ctx;
+  const user = actor;
+  const unreadCount = await repos.notifications.countUnreadNotifications(user.id);
+  return { user, unreadCount };
+}
+
+export async function changePassword(
+  ctx: UseCaseContext,
+  input: { body: ReqBody<'changePassword'> },
+) {
+  const { repos, services, actor } = ctx;
+  const user = actor;
+  const { oldPassword, newPassword } = input.body;
+  if (
+    typeof oldPassword !== 'string' ||
+    typeof newPassword !== 'string' ||
+    newPassword.length < 8
+  ) {
+    throw new DomainError('VALIDATION_ERROR', '新密码长度至少 8 位');
+  }
+
+  const currentHash = await repos.auth.findUserPasswordHash(user.id);
+  if (!currentHash || !(await services.verifyPassword(oldPassword, currentHash))) {
+    throw new DomainError('UNAUTHORIZED', '原密码校验失败');
+  }
+
+  const nextHash = await services.hashPassword(newPassword);
+  await repos.auth.updatePasswordAndClearMustChange(user.id, nextHash);
+
+  return { changed: true };
+}
+
+export async function listDictItems(
+  ctx: UseCaseContext,
+  input: { dictType: string; query: QueryInput<'includeInactive'> },
+) {
+  const { repos } = ctx;
+  const dictType = String(input.dictType).toUpperCase();
+  const q = input.query;
+  const includeInactive = q.includeInactive === true;
+  const items = await repos.admin.listDicts(dictType, includeInactive);
+  return items;
+}

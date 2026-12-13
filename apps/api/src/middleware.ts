@@ -9,6 +9,9 @@ import type { RepositoryContext } from '../../../packages/domain/src/ports/repos
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { hashSessionToken } from '../../../packages/infrastructure/src/security.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
+import type { UseCaseContext } from '../../../packages/application/src/context.ts';
+import type { PlatformServices } from '../../../packages/domain/src/ports/services.ts';
+import { createPlatformServices } from './platform-services.ts';
 
 export const SESSION_COOKIE_NAME = 'foliover_session';
 
@@ -341,4 +344,20 @@ export async function getSysConfigValue<T>(
   fallback: T,
 ): Promise<T> {
   return repos.admin.getConfigValue(key, fallback);
+}
+
+const servicesByRepos = new WeakMap<RepositoryContext, PlatformServices>();
+
+/** 为用例层组装调用上下文：当前用户、追踪号、客户端 IP 与依赖（仓储、平台服务）。 */
+export function useCaseContext(c: AppContext, repos: RepositoryContext): UseCaseContext {
+  const actor = c.get('currentUser');
+  if (!actor) {
+    throw new DomainError('UNAUTHORIZED', '未登录或会话已失效');
+  }
+  let services = servicesByRepos.get(repos);
+  if (!services) {
+    services = createPlatformServices(repos);
+    servicesByRepos.set(repos, services);
+  }
+  return { repos, services, actor, traceId: c.get('traceId'), clientIp: c.get('clientIp') };
 }
