@@ -1,0 +1,97 @@
+import type { Hono } from 'hono';
+import { Query, Req } from '../../../packages/contracts/src/requests.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
+import {
+  closeReview,
+  createReview,
+  getReview,
+  listReviews,
+  setReviewProjects,
+  updateReview,
+} from '../../../packages/application/src/reviews.ts';
+import {
+  type AppEnv,
+  authSessionMiddleware,
+  parseJsonBody,
+  parseQuery,
+  requirePlatformRole,
+  sendError,
+  sendOk,
+  useCaseContext,
+} from './middleware.ts';
+
+/**
+ * v6 第 3 步：跨项目评审（业务管理员维护）。评审项只能经评审创建，
+ * 评分体系与再评约定在评审层统一设置。
+ */
+export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
+  const requireAuth = authSessionMiddleware(repos);
+  const bizAdmin = requirePlatformRole('BIZ_ADMIN');
+
+  app.get('/reviews', requireAuth, bizAdmin, async (c) => {
+    try {
+      const query = parseQuery(c, Query.listReviews);
+      return sendOk(c, await listReviews(useCaseContext(c, repos), { query }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/reviews', requireAuth, bizAdmin, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.createReview);
+      return sendOk(c, await createReview(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.get('/reviews/:reviewId', requireAuth, bizAdmin, async (c) => {
+    try {
+      return sendOk(
+        c,
+        await getReview(useCaseContext(c, repos), { reviewId: c.req.param('reviewId') }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.patch('/reviews/:reviewId', requireAuth, bizAdmin, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.updateReview);
+      return sendOk(
+        c,
+        await updateReview(useCaseContext(c, repos), { reviewId: c.req.param('reviewId'), body }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.put('/reviews/:reviewId/projects', requireAuth, bizAdmin, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.setReviewProjects);
+      return sendOk(
+        c,
+        await setReviewProjects(useCaseContext(c, repos), {
+          reviewId: c.req.param('reviewId'),
+          body,
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/reviews/:reviewId/close', requireAuth, bizAdmin, async (c) => {
+    try {
+      return sendOk(
+        c,
+        await closeReview(useCaseContext(c, repos), { reviewId: c.req.param('reviewId') }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+}

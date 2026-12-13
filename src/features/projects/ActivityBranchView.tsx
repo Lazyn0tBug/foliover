@@ -351,6 +351,7 @@ export function ActivityBranchView({
           activityId={activityId}
           projectIndustryCode={project.industryCode}
           dependencyPassed={!dependencyActivity || dependencyActivity.status === 'PASSED'}
+          rubricLocked={Boolean(activity.reviewId)}
           rubrics={rubrics}
           candidates={candidates}
           onUpdated={async (msg) => {
@@ -588,12 +589,15 @@ function PreparingExecutionEditor({
   activityId,
   projectIndustryCode,
   dependencyPassed,
+  rubricLocked,
   rubrics,
   candidates,
   onUpdated,
   onError,
 }: {
   execution: any;
+  /** v6：评审项的评分体系在评审中统一设置，执行层只读。 */
+  rubricLocked: boolean;
   activityId: string;
   projectIndustryCode: string;
   dependencyPassed: boolean;
@@ -720,9 +724,10 @@ function PreparingExecutionEditor({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="md:col-span-2">
           <label className="block font-medium text-slate-700 mb-1">
-            选用已发布评分体系（启动后快照固化）
+            {rubricLocked ? '评分体系（在评审中统一设置）' : '选用已发布评分体系（启动后快照固化）'}
           </label>
           <select
+            disabled={rubricLocked}
             value={rubricId}
             onChange={(e) => setRubricId(e.target.value)}
             className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
@@ -864,7 +869,7 @@ function EditActivityModal({
           title: title.trim(),
           description: description.trim() || null,
           dependsOnActivityId: dependsOnActivityId || null,
-          rubricId: rubricId || null,
+          ...(activity.reviewId ? {} : { rubricId: rubricId || null }),
           materials: materials
             .filter((m) => m.title.trim())
             .map((m, i) => ({
@@ -909,8 +914,11 @@ function EditActivityModal({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">关联评分体系</label>
+              <label className="block font-medium text-slate-700 mb-1">
+                {activity.reviewId ? '评分体系（在评审中统一设置）' : '关联评分体系'}
+              </label>
               <select
+                disabled={Boolean(activity.reviewId)}
                 value={rubricId}
                 onChange={(e) => setRubricId(e.target.value)}
                 className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"

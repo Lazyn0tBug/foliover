@@ -9,12 +9,12 @@ import {
   excludeConflictingCandidates,
   rankSuggestedExperts,
 } from '../../domain/src/activities/review/experts.ts';
-import { validateMaterialRefs } from '../../domain/src/skeleton/actions.ts';
 import {
-  type HybridRubricSchemaDTO,
-  type RetryPolicyDTO,
-  validateRetryPolicy,
-} from '../../rubric-core/src/index.ts';
+  assertExecutionKeepsReviewRubric,
+  assertReviewNotClosed,
+} from '../../domain/src/activities/review/reviews.ts';
+import { validateMaterialRefs } from '../../domain/src/skeleton/actions.ts';
+import { type HybridRubricSchemaDTO, validateRetryPolicy } from '../../rubric-core/src/index.ts';
 import {
   defaultRetryPolicy,
   emptyPreparingSchema,
@@ -22,6 +22,7 @@ import {
   sanitizeExecutionForRole,
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
+import { findItemReview, markReviewStarted } from './reviews.ts';
 
 export async function createActivity(
   ctx: UseCaseContext,
@@ -39,10 +40,14 @@ export async function createActivity(
   const stageCode = String(body.stageCode ?? '')
     .trim()
     .toUpperCase();
-  const activityType =
-    body.activityType === 'MONTHLY_AUDIT' || body.activityType === 'CHECKPOINT'
-      ? body.activityType
-      : 'REVIEW';
+  // v6：评审项只能经评审创建（POST /reviews），项目下只新建其他类型的活动。
+  if (body.activityType !== 'MONTHLY_AUDIT' && body.activityType !== 'CHECKPOINT') {
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      '评审项需在「评审」中创建，项目下只能新建月度检查或检查点活动',
+    );
+  }
+  const activityType = body.activityType;
 
   if (!title || !stageCode) {
     throw new DomainError('VALIDATION_ERROR', '活动标题与所属阶段编码不能为空');
@@ -71,31 +76,6 @@ export async function createActivity(
       ? body.sortOrder
       : existingActivities.filter((a) => a.stageCode === stageCode).length + 1;
 
-  let rubricId: string | null = body.rubricId ? String(body.rubricId).trim() : null;
-  let retryPolicy: RetryPolicyDTO = defaultRetryPolicy();
-
-  if (rubricId) {
-    const rubric = await repos.rubrics.findRubricById(rubricId);
-    if (!rubric) {
-      throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
-    }
-    if (rubric.status !== 'PUBLISHED') {
-      throw new DomainError(
-        'INVALID_STATE_TRANSITION',
-        '只能关联已发布 (PUBLISHED) 状态的评分体系',
-      );
-    }
-    retryPolicy = rubric.schemaJson.defaultRetryPolicy ?? defaultRetryPolicy();
-  }
-
-  if (body.retryPolicy !== undefined) {
-    const rpCheck = validateRetryPolicy(body.retryPolicy);
-    if (!rpCheck.valid || !rpCheck.data) {
-      throw new DomainError('VALIDATION_ERROR', `再评规则配置无效：${rpCheck.errors.join('；')}`);
-    }
-    retryPolicy = rpCheck.data;
-  }
-
   const activityId = crypto.randomUUID();
   await repos.runInTx(async (tx) => {
     await tx.activities.createActivity({
@@ -113,14 +93,6 @@ export async function createActivity(
       createdBy: actor.id,
     });
 
-    if (activityType === 'REVIEW') {
-      await tx.executions.upsertReviewSpec({
-        activityId,
-        rubricId,
-        retryPolicy,
-      });
-    }
-
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -128,7 +100,7 @@ export async function createActivity(
       action: 'ACTIVITY_CREATED',
       targetType: 'ACTIVITY',
       targetId: activityId,
-      diffSnapshot: { projectId, activityType, stageCode: stage.stageCode, title, rubricId },
+      diffSnapshot: { projectId, activityType, stageCode: stage.stageCode, title },
       clientIp: clientIp,
     });
   });
@@ -213,6 +185,17 @@ export async function updateActivity(
   }
 
   const body = input.body;
+  if (existing.reviewId) {
+    if (body.rubricId !== undefined || body.retryPolicy !== undefined) {
+      throw new DomainError(
+        'INVALID_STATE_TRANSITION',
+        '评审项的评分体系与再评约定在评审中统一设置',
+      );
+    }
+    if (body.stageCode && body.stageCode.trim().toUpperCase() !== existing.stageCode) {
+      throw new DomainError('INVALID_STATE_TRANSITION', '评审项的阶段由所属评审决定，不能单独修改');
+    }
+  }
   let stagePatch: { stageCode: string; stageName: string; stageOrder: number } | undefined;
   if (body.stageCode) {
     const sc = String(body.stageCode).trim().toUpperCase();
@@ -406,6 +389,15 @@ export async function createExecution(
         : undefined,
     ]);
 
+    const review = await findItemReview(tx, activity);
+    if (review) {
+      assertReviewNotClosed(review);
+      assertExecutionKeepsReviewRubric(review, {
+        rubricId: body.rubricId,
+        rubricSnapshot: body.rubricSnapshot,
+      });
+    }
+
     const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
     const effectiveRubricId =
       body.rubricId !== undefined
@@ -445,7 +437,11 @@ export async function createExecution(
       retryPolicy,
       existingExecutions,
       rubricSnapshot: rubricSnapshot ?? emptyPreparingSchema(),
-      materialsSnapshot: Array.isArray(body.materialsSnapshot) ? body.materialsSnapshot : undefined,
+      materialsSnapshot: Array.isArray(body.materialsSnapshot)
+        ? body.materialsSnapshot
+        : review
+          ? [...review.materials, ...activity.materials]
+          : undefined,
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
       requestedScoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
@@ -479,6 +475,7 @@ export async function createExecution(
     });
 
     await tx.activities.updateActivityProjection(activityId, 'IN_PROGRESS', executionId);
+    if (startImmediately) await markReviewStarted(tx, activity);
 
     if (startImmediately) {
       for (const exp of experts) {

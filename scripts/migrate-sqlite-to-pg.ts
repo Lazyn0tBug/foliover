@@ -212,6 +212,19 @@ async function main(): Promise<void> {
         `;
       }
 
+      // v6：跨项目评审，评审写入后再补上评审项的 review_id
+      for (const r of allRows('review')) {
+        await tx`
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of activityRows) {
+        if (r.review_id) {
+          await tx`UPDATE activity SET review_id = ${r.review_id} WHERE id = ${r.id}`;
+        }
+      }
+
       for (const r of allRows('review_activity_spec')) {
         await tx`
           INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)

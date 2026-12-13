@@ -19,9 +19,10 @@ export const V5_TABLE_TOPOLOGY = [
   'project',
   'project_member',
   'activity',
-  // Domain C: 评审体系、分支链表执行与 AI 编译追踪 (7 tables)
+  // Domain C: 评审体系、分支链表执行与 AI 编译追踪 (7 tables + v6 review_kind、review)
   'rubric',
   'review_kind',
+  'review',
   'review_activity_spec',
   'review_execution',
   'review_execution_expert',

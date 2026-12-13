@@ -22,7 +22,9 @@ import type {
   ExecutionSubmission,
   ReviewActivitySpec,
   ReviewExecution,
+  Review,
   ReviewKind,
+  ReviewStatus,
   RubricRecord,
   RubricSourceType,
   RubricStatus,
@@ -84,6 +86,40 @@ export interface ReviewKindRepository {
     nextRevision: number;
     actorId: string;
   }): Promise<void>;
+}
+
+/** v6：评审列表行，附评审项数量与结果分布。 */
+export interface ReviewListItem extends Review {
+  kindName: string | null;
+  stageName: string | null;
+  itemCount: number;
+  passedCount: number;
+  failedCount: number;
+  inProgressCount: number;
+}
+
+/** v6：跨项目评审。评审项是 activity（review_id 指向评审）。 */
+export interface ReviewRepository {
+  listReviews(filter: {
+    stageCode?: string;
+    kindCode?: string;
+    status?: ReviewStatus;
+    batchId?: string;
+  }): Promise<ReviewListItem[]>;
+  listReviewCodes(): Promise<string[]>;
+  findReviewById(reviewId: string): Promise<Review | undefined>;
+  findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
+  createReview(input: Omit<Review, 'status' | 'createdAt' | 'updatedAt'>): Promise<void>;
+  updateReview(
+    reviewId: string,
+    patch: {
+      title?: string;
+      materials?: Review['materials'];
+      rubricId?: string | null;
+      retryPolicy?: Review['retryPolicy'];
+      status?: ReviewStatus;
+    },
+  ): Promise<void>;
 }
 
 export interface SkeletonProjectListItem {
@@ -157,7 +193,12 @@ export interface ActivityRepository {
     dependsOnActivityId?: string | null;
     materials: MaterialRef[];
     createdBy: string;
+    reviewId?: string | null;
   }): Promise<void>;
+  /** v6：某次评审的全部评审项。 */
+  listActivitiesByReview(reviewId: string): Promise<Activity[]>;
+  /** v6：删除尚未开评的评审项，连同其筹备中的执行与专家安排。调用方先检查。 */
+  deleteUnstartedActivity(activityId: string): Promise<void>;
   updateActivity(
     activityId: string,
     patch: {
@@ -403,6 +444,7 @@ export interface RepositoryBundle {
   stages: StageCatalogRepository;
   batches: ProjectBatchRepository;
   reviewKinds: ReviewKindRepository;
+  reviews: ReviewRepository;
   projects: SkeletonProjectRepository;
   activities: ActivityRepository;
   rubrics: RubricRepository;

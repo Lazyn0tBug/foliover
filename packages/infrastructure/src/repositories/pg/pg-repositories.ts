@@ -15,9 +15,11 @@ import type {
   ExecutionLifecycleStatus,
   ExecutionResultSummary,
   ExecutionSubmission,
+  Review,
   ReviewActivitySpec,
   ReviewExecution,
   ReviewKind,
+  ReviewStatus,
   RubricRecord,
   RubricSourceType,
   RubricStatus,
@@ -56,6 +58,7 @@ import type {
   ProjectBatchRepository,
   ReviewExecutionRepository,
   ReviewKindRepository,
+  ReviewRepository,
   RubricRepository,
   SkeletonProjectListItem,
   SkeletonProjectRepository,
@@ -197,6 +200,27 @@ function mapActivityRow(r: Record<string, any>): Activity {
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ActivityStatus,
     currentExecutionId: r.current_execution_id ?? null,
+    createdBy: r.created_by,
+    createdAt: toIsoStringRequired(r.created_at),
+    updatedAt: toIsoStringRequired(r.updated_at),
+    reviewId: r.review_id ?? null,
+  };
+}
+
+function mapReviewRow(r: Record<string, any>): Review {
+  return {
+    id: r.id,
+    reviewCode: r.review_code,
+    title: r.title,
+    kindCode: r.kind_code,
+    stageCode: r.stage_code,
+    rubricId: r.rubric_id ?? null,
+    retryPolicy: parseJsonSafe<RetryPolicyDTO>(r.retry_policy_json, {
+      allowRetry: true,
+      maxAttempts: 3,
+    }),
+    materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
+    status: r.status as ReviewStatus,
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
@@ -1055,6 +1079,110 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
     };
 
+    const reviews: ReviewRepository = {
+      async listReviews(filter) {
+        const conditions: string[] = [];
+        const args: any[] = [];
+        if (filter.stageCode) {
+          args.push(filter.stageCode);
+          conditions.push(`r.stage_code = $${args.length}`);
+        }
+        if (filter.kindCode) {
+          args.push(filter.kindCode);
+          conditions.push(`r.kind_code = $${args.length}`);
+        }
+        if (filter.status) {
+          args.push(filter.status);
+          conditions.push(`r.status = $${args.length}`);
+        }
+        if (filter.batchId) {
+          args.push(filter.batchId);
+          conditions.push(
+            `EXISTS (SELECT 1 FROM activity a2 JOIN project p2 ON p2.id = a2.project_id
+                     WHERE a2.review_id = r.id AND p2.batch_id = $${args.length})`,
+          );
+        }
+        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+        const rows = await q.unsafe<Record<string, any>[]>(
+          `SELECT r.*, k.name AS kind_name, s.name AS stage_name,
+                  COUNT(a.id)::int AS item_count,
+                  COUNT(a.id) FILTER (WHERE a.status = 'PASSED')::int AS passed_count,
+                  COUNT(a.id) FILTER (WHERE a.status = 'FAILED_FINAL')::int AS failed_count,
+                  COUNT(a.id) FILTER (WHERE a.status IN ('IN_PROGRESS', 'FAILED_RETRYABLE'))::int AS in_progress_count
+           FROM review r
+           LEFT JOIN review_kind k ON k.kind_code = r.kind_code
+           LEFT JOIN stage_definition s ON s.stage_code = r.stage_code
+           LEFT JOIN activity a ON a.review_id = r.id
+           ${where}
+           GROUP BY r.id, k.name, s.name
+           ORDER BY r.created_at DESC, r.review_code DESC`,
+          args,
+        );
+        return rows.map((r) => ({
+          ...mapReviewRow(r),
+          kindName: r.kind_name ?? null,
+          stageName: r.stage_name ?? null,
+          itemCount: Number(r.item_count ?? 0),
+          passedCount: Number(r.passed_count ?? 0),
+          failedCount: Number(r.failed_count ?? 0),
+          inProgressCount: Number(r.in_progress_count ?? 0),
+        }));
+      },
+
+      async listReviewCodes() {
+        const rows = await q<{ review_code: string }[]>`SELECT review_code FROM review`;
+        return rows.map((r) => r.review_code);
+      },
+
+      async findReviewById(reviewId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM review WHERE id = ${reviewId}`;
+        return rows[0] ? mapReviewRow(rows[0]) : undefined;
+      },
+
+      async findReviewByIdForUpdate(reviewId) {
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM review WHERE id = ${reviewId} FOR UPDATE`;
+        return rows[0] ? mapReviewRow(rows[0]) : undefined;
+      },
+
+      async createReview(input) {
+        await q`
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
+          VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.rubricId ?? null}, ${q.json(input.retryPolicy as any)}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${input.createdBy})
+        `;
+      },
+
+      async updateReview(reviewId, patch) {
+        const sets: string[] = [];
+        const args: any[] = [];
+        if (patch.title !== undefined) {
+          args.push(patch.title);
+          sets.push(`title = $${args.length}`);
+        }
+        if (patch.materials !== undefined) {
+          args.push(JSON.stringify(patch.materials));
+          sets.push(`materials_json = $${args.length}::jsonb`);
+        }
+        if (patch.rubricId !== undefined) {
+          args.push(patch.rubricId);
+          sets.push(`rubric_id = $${args.length}`);
+        }
+        if (patch.retryPolicy !== undefined) {
+          args.push(JSON.stringify(patch.retryPolicy));
+          sets.push(`retry_policy_json = $${args.length}::jsonb`);
+        }
+        if (patch.status !== undefined) {
+          args.push(patch.status);
+          sets.push(`status = $${args.length}`);
+        }
+        if (sets.length === 0) return;
+        sets.push('updated_at = NOW()');
+        args.push(reviewId);
+        await q.unsafe(`UPDATE review SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+      },
+    };
+
     const activities: ActivityRepository = {
       async listActivitiesByProject(projectId) {
         const rows = await q<Record<string, any>[]>`
@@ -1082,9 +1210,29 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       async createActivity(input) {
         await q`
           INSERT INTO activity
-            (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
-          VALUES (${input.id}, ${input.projectId}, ${input.activityType}, ${input.stageCode}, ${input.stageName}, ${input.stageOrder}, ${input.title}, ${input.description ?? null}, ${input.sortOrder}, ${input.dependsOnActivityId ?? null}, ${q.json((input.materials ?? []) as any)}, 'PENDING', ${input.createdBy})
+            (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by, review_id)
+          VALUES (${input.id}, ${input.projectId}, ${input.activityType}, ${input.stageCode}, ${input.stageName}, ${input.stageOrder}, ${input.title}, ${input.description ?? null}, ${input.sortOrder}, ${input.dependsOnActivityId ?? null}, ${q.json((input.materials ?? []) as any)}, 'PENDING', ${input.createdBy}, ${input.reviewId ?? null})
         `;
+      },
+
+      async listActivitiesByReview(reviewId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT a.* FROM activity a
+          JOIN project p ON p.id = a.project_id
+          WHERE a.review_id = ${reviewId}
+          ORDER BY p.project_code ASC
+        `;
+        return rows.map(mapActivityRow);
+      },
+
+      async deleteUnstartedActivity(activityId) {
+        await q`
+          DELETE FROM review_execution_expert
+          WHERE execution_id IN (SELECT id FROM review_execution WHERE activity_id = ${activityId})
+        `;
+        await q`DELETE FROM review_execution WHERE activity_id = ${activityId}`;
+        await q`DELETE FROM review_activity_spec WHERE activity_id = ${activityId}`;
+        await q`DELETE FROM activity WHERE id = ${activityId}`;
       },
 
       async updateActivity(activityId, patch) {
@@ -1719,6 +1867,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       stages,
       batches,
       reviewKinds,
+      reviews,
       projects,
       activities,
       rubrics,

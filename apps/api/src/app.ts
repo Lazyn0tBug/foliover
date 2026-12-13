@@ -4,6 +4,7 @@ import { type AppEnv, originCsrfGuard, sendError, sendOk, traceMiddleware } from
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
 import { registerProjectsAndReviewsRoutes } from './routes-projects-reviews.ts';
+import { registerReviewsRoutes } from './routes-reviews.ts';
 import { registerStagesAndRubricsRoutes } from './routes-stages-rubrics.ts';
 
 export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
@@ -23,6 +24,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerStagesAndRubricsRoutes(app, repos);
   registerBatchesAndKindsRoutes(app, repos);
   registerProjectsAndReviewsRoutes(app, repos);
+  registerReviewsRoutes(app, repos);
 
   return app;
 }

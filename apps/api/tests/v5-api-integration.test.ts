@@ -451,11 +451,32 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     const hybridRubric = rubricsRes.json.data.items.find((r) => r.code === 'RUBRIC_DESIGN_HYBRID');
     expect(hybridRubric).toBeTruthy();
 
-    // Create Activity A in INITIATION with offline materials (isOnline: false)
-    const actARes = await reqJson<any>(app, pmoToken, 'POST', `/projects/${projectId}/activities`, {
+    // v6：评审项只能经评审创建，项目下单独新建评审活动被拒绝
+    const oldEntry = await reqJson<any>(
+      app,
+      pmoToken,
+      'POST',
+      `/projects/${projectId}/activities`,
+      {
+        title: '旧入口评审',
+        stageCode: 'INITIATION',
+        activityType: 'REVIEW',
+      },
+    );
+    expect(oldEntry.status).toBe(400);
+
+    const hybridRetry = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] };
+    // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
+    const reviewARes = await reqJson<any>(app, pmoToken, 'POST', '/reviews', {
       title: 'A 阶段架构设计评审',
-      stageCode: 'INITIATION',
+      kindCode: 'INIT_REVIEW',
       rubricId: hybridRubric.id,
+      retryPolicy: hybridRetry,
+      projectIds: [projectId],
+    });
+    expect(reviewARes.status).toBe(200);
+    const actAId = reviewARes.json.data.items[0].activity.id;
+    const matsA = await reqJson<any>(app, pmoToken, 'PATCH', `/activities/${actAId}`, {
       materials: [
         {
           id: 'mat_offline_1',
@@ -465,18 +486,22 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
         },
       ],
     });
-    expect(actARes.status).toBe(200);
-    const actAId = actARes.json.data.id;
+    expect(matsA.status).toBe(200);
 
-    // Create Activity B depending on Activity A (soft dependency)
-    const actBRes = await reqJson<any>(app, pmoToken, 'POST', `/projects/${projectId}/activities`, {
+    // Review B (DESIGN); its item depends on review item A (soft dependency)
+    const reviewBRes = await reqJson<any>(app, pmoToken, 'POST', '/reviews', {
       title: 'B 阶段研发准出评审',
-      stageCode: 'DEVELOPMENT',
+      kindCode: 'DESIGN_REVIEW',
       rubricId: hybridRubric.id,
+      retryPolicy: hybridRetry,
+      projectIds: [projectId],
+    });
+    expect(reviewBRes.status).toBe(200);
+    const actBId = reviewBRes.json.data.items[0].activity.id;
+    const depB = await reqJson<any>(app, pmoToken, 'PATCH', `/activities/${actBId}`, {
       dependsOnActivityId: actAId,
     });
-    expect(actBRes.status).toBe(200);
-    const actBId = actBRes.json.data.id;
+    expect(depB.status).toBe(200);
 
     // Attempting to start execution on Activity B before A passes fails with 409 DEPENDENCY_NOT_SATISFIED
     const blockedStartB = await reqJson(app, pmoToken, 'POST', `/activities/${actBId}/executions`, {

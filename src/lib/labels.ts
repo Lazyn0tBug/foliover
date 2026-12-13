@@ -16,6 +16,13 @@ export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string 
   CLOSED: { label: '已关闭', tone: 'text-slate-500' },
 };
 
+/** v6：跨项目评审的状态。 */
+export const REVIEW_STATUS_META: Record<string, { label: string; tone: string }> = {
+  PLANNING: { label: '筹备中', tone: 'text-slate-700' },
+  IN_PROGRESS: { label: '评审进行中', tone: 'text-blue-700' },
+  CLOSED: { label: '已关闭', tone: 'text-slate-500' },
+};
+
 export const EXECUTION_LIFECYCLE_META: Record<string, { label: string; tone: string }> = {
   PREPARING: { label: '筹备配置中', tone: 'text-slate-700' },
   SCORING: { label: '独立打分中', tone: 'text-amber-700' },
@@ -108,6 +115,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PROJECT_UPDATED: '更新项目信息 / 所处阶段',
   PROJECT_MEMBERS_UPDATED: '变更项目成员',
   ACTIVITY_CREATED: '创建阶段活动',
+  REVIEW_CREATED: '创建跨项目评审',
+  REVIEW_UPDATED: '修改评审信息 / 评分规则',
+  REVIEW_PROJECTS_SET: '调整评审包含的项目',
+  REVIEW_CLOSED: '关闭评审',
   ACTIVITY_UPDATED: '更新活动配置 / 材料说明',
   EXECUTION_CREATED: '新建筹备中评审执行',
   EXECUTION_UPDATED: '更新筹备中评审配置',

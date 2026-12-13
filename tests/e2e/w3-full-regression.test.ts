@@ -238,6 +238,48 @@ function buildHybridResponsesForRubric(
   return { items };
 }
 
+// v6：评审项经「评审」创建（每个评审一项），材料与依赖再经 PATCH /activities 设置
+async function createReviewItem(
+  client: CookieHttpClient,
+  input: {
+    title: string;
+    kindCode: string;
+    projectId: string;
+    rubricId: string;
+    retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
+    materials?: unknown[];
+    dependsOnActivityId?: string;
+  },
+): Promise<string> {
+  const created = await client.json<{ items: Array<{ activity: { id: string } }> }>(
+    '/api/v1/reviews',
+    {
+      jsonBody: {
+        title: input.title,
+        kindCode: input.kindCode,
+        rubricId: input.rubricId,
+        retryPolicy: input.retryPolicy,
+        projectIds: [input.projectId],
+      },
+    },
+  );
+  expect(created.status).toBe(200);
+  const activityId = created.body.data.items[0]!.activity.id;
+  if (input.materials !== undefined || input.dependsOnActivityId !== undefined) {
+    const patched = await client.json(`/api/v1/activities/${activityId}`, {
+      method: 'PATCH',
+      jsonBody: {
+        ...(input.materials !== undefined ? { materials: input.materials } : {}),
+        ...(input.dependsOnActivityId !== undefined
+          ? { dependsOnActivityId: input.dependsOnActivityId }
+          : {}),
+      },
+    });
+    expect(patched.status).toBe(200);
+  }
+  return activityId;
+}
+
 async function buildSampleHybridExcelBuffer(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('混合评审标准');
@@ -749,57 +791,39 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await liClient.json(`/api/v1/projects/${projAId}`)).status).toBe(404);
 
     // Create Activity A1 (INITIATION) and Activity A2 (DESIGN, dependsOn A1) with offline/online MaterialRefs
-    const actA1Res = await pmoClient.json<{ id: string }>(
-      `/api/v1/projects/${projAId}/activities`,
-      {
-        jsonBody: {
-          title: '立项评审活动 A1',
-          stageCode: 'INITIATION',
-          activityType: 'REVIEW',
-          rubricId: SEEDED.rubricInitId,
-          materials: [
-            {
-              id: 'm_offline',
-              title: '线下纸质立项材料包',
-              description: '会议室现场分发',
-              versionTag: 'v1.0',
-              isOnline: false,
-            },
-            {
-              id: 'm_online',
-              title: '内网基准参考文档',
-              versionTag: 'v1.1',
-              isOnline: true,
-              onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
-            },
-          ],
+    actA1Id = await createReviewItem(pmoClient, {
+      title: '立项评审活动 A1',
+      kindCode: 'INIT_REVIEW',
+      projectId: projAId,
+      rubricId: SEEDED.rubricInitId,
+      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
+      materials: [
+        {
+          id: 'm_offline',
+          title: '线下纸质立项材料包',
+          description: '会议室现场分发',
+          versionTag: 'v1.0',
+          isOnline: false,
         },
-      },
-    );
-    expect(actA1Res.status).toBe(200);
-    actA1Id = actA1Res.body.data.id;
+        {
+          id: 'm_online',
+          title: '内网基准参考文档',
+          versionTag: 'v1.1',
+          isOnline: true,
+          onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
+        },
+      ],
+    });
 
-    const actA2Res = await pmoClient.json<{ id: string }>(
-      `/api/v1/projects/${projAId}/activities`,
-      {
-        jsonBody: {
-          title: '设计评审活动 A2（依赖 A1）',
-          stageCode: 'DESIGN',
-          activityType: 'REVIEW',
-          dependsOnActivityId: actA1Id,
-          rubricId: compiledAndPublishedRubricId,
-          materials: [
-            {
-              id: 'm_design',
-              title: '系统设计初稿说明',
-              isOnline: false,
-            },
-          ],
-        },
-      },
-    );
-    expect(actA2Res.status).toBe(200);
-    const actA2Id = actA2Res.body.data.id;
+    const actA2Id = await createReviewItem(pmoClient, {
+      title: '设计评审活动 A2（依赖 A1）',
+      kindCode: 'DESIGN_REVIEW',
+      projectId: projAId,
+      rubricId: compiledAndPublishedRubricId,
+      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
+      dependsOnActivityId: actA1Id,
+      materials: [{ id: 'm_design', title: '系统设计初稿说明', isOnline: false }],
+    });
 
     // Parallel preparation: create PREPARING execution on A2 while A1 is still PENDING!
     const prepA2 = await pmoClient.json<{ execution: { id: string; lifecycleStatus: string } }>(
@@ -834,20 +858,14 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(blockedStartA2.body.code).toBe('DEPENDENCY_NOT_SATISFIED');
 
     // Create & complete Activity B1 on Project B to test SYS_ADMIN blind isolation & audit masking
-    const actB1Res = await pmoClient.json<{ id: string }>(
-      `/api/v1/projects/${projBId}/activities`,
-      {
-        jsonBody: {
-          title: 'B 项目立项评审',
-          stageCode: 'INITIATION',
-          activityType: 'REVIEW',
-          rubricId: SEEDED.rubricInitId,
-          materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
-        },
-      },
-    );
-    expect(actB1Res.status).toBe(200);
-    actB1Id = actB1Res.body.data.id;
+    actB1Id = await createReviewItem(pmoClient, {
+      title: 'B 项目立项评审',
+      kindCode: 'INIT_REVIEW',
+      projectId: projBId,
+      rubricId: SEEDED.rubricInitId,
+      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
+      materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
+    });
 
     const startB1 = await pmoClient.json<{ execution: { id: string } }>(
       `/api/v1/activities/${actB1Id}/executions`,
@@ -944,25 +962,14 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
   test('Scenario 4: Industry avoidance, expert replacement, blind scoring isolation & draft auto-save', async () => {
     // Create a clean activity on Project A (IND_MFG) -> zhao_mfg (IND_MFG) must be excluded everywhere
-    const actAvoidRes = await pmoClient.json<{ id: string }>(
-      `/api/v1/projects/${projAId}/activities`,
-      {
-        jsonBody: {
-          title: '制造行业回避与盲评隔离测试评审',
-          stageCode: 'DEVELOPMENT',
-          activityType: 'REVIEW',
-          rubricId: compiledAndPublishedRubricId,
-          retryPolicy: {
-            allowRetry: true,
-            maxAttempts: 2,
-            attemptScoreCaps: [100, 85],
-          },
-          materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
-        },
-      },
-    );
-    expect(actAvoidRes.status).toBe(200);
-    const actAvoidId = actAvoidRes.body.data.id;
+    const actAvoidId = await createReviewItem(pmoClient, {
+      title: '制造行业回避与盲评隔离测试评审',
+      kindCode: 'DESIGN_REVIEW',
+      projectId: projAId,
+      rubricId: compiledAndPublishedRubricId,
+      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
+      materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
+    });
 
     // 1. Candidates exclude zhao_mfg
     const candRes = await pmoClient.json<Array<{ userId: string }>>(
@@ -1096,22 +1103,14 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
   });
 
   test('Scenario 5: Return submission, Hybrid Veto/Threshold gate, concurrent complete race, Leaf-only Revoke & Retry exhaustion, Export & Worker', async () => {
-    const actRes = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
-      jsonBody: {
-        title: '全链路异构裁决、竞态与分支链表验证活动',
-        stageCode: 'PRE_ACCEPTANCE',
-        activityType: 'REVIEW',
-        rubricId: compiledAndPublishedRubricId,
-        retryPolicy: {
-          allowRetry: true,
-          maxAttempts: 2,
-          attemptScoreCaps: [100, 85],
-        },
-        materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
-      },
+    const actId = await createReviewItem(pmoClient, {
+      title: '全链路异构裁决、竞态与分支链表验证活动',
+      kindCode: 'PRE_ACCEPT_REVIEW',
+      projectId: projAId,
+      rubricId: compiledAndPublishedRubricId,
+      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
+      materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
     });
-    expect(actRes.status).toBe(200);
-    const actId = actRes.body.data.id;
 
     // Start D1#1 (SCORING)
     const d1Start = await pmoClient.json<{ execution: { id: string; depth: number } }>(

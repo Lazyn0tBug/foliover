@@ -21,6 +21,7 @@ import {
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
   SEED_REVIEW_KINDS,
+  SEED_REVIEWS,
   SEED_RUBRICS,
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
@@ -129,6 +130,13 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       await tx`
         INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
         VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricId}, ${tx.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
+      `;
+    }
+
+    for (const r of SEED_REVIEWS) {
+      await tx`
+        INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
+        VALUES (${r.id}, ${r.reviewCode}, ${r.title}, ${r.kindCode}, ${r.stageCode}, ${r.rubricId}, ${tx.json(r.retryPolicy as any)}, ${tx.json([] as any)}, ${r.status}, ${pmoId})
       `;
     }
 
@@ -244,6 +252,12 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
       VALUES (${SEED_ACT4_PROJ2_INIT_ID}, ${initRubric.id}, true, 2, ${tx.json([100, 90] as any)})
     `;
+
+    for (const r of SEED_REVIEWS) {
+      for (const activityId of r.activityIds) {
+        await tx`UPDATE activity SET review_id = ${r.id} WHERE id = ${activityId}`;
+      }
+    }
   });
 
   return { seeded: true };

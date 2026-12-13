@@ -18,6 +18,7 @@ import {
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
   SEED_REVIEW_KINDS,
+  SEED_REVIEWS,
   SEED_RUBRICS,
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
@@ -157,6 +158,24 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         JSON.stringify(k.defaultRetryPolicy),
         k.allowLateJoin ? 1 : 0,
         k.sortOrder,
+        pmoId,
+      );
+    }
+
+    const insReview = db.prepare(
+      `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+    );
+    for (const r of SEED_REVIEWS) {
+      insReview.run(
+        r.id,
+        r.reviewCode,
+        r.title,
+        r.kindCode,
+        r.stageCode,
+        r.rubricId,
+        JSON.stringify(r.retryPolicy),
+        r.status,
         pmoId,
       );
     }
@@ -341,5 +360,10 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
        VALUES (?, ?, 1, 2, '[100, 90]')`,
     ).run(SEED_ACT4_PROJ2_INIT_ID, initRubric.id);
+
+    const linkItem = db.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
+    for (const r of SEED_REVIEWS) {
+      for (const activityId of r.activityIds) linkItem.run(r.id, activityId);
+    }
   });
 }

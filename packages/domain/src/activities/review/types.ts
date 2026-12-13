@@ -121,3 +121,26 @@ export interface ReviewKind {
   isActive: boolean;
   revision: number;
 }
+
+/** v6：跨项目评审的状态。任一评审项开评后进入进行中；全部评审项进入终态后由业务管理员关闭。 */
+export type ReviewStatus = 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
+
+/**
+ * v6：一次评审（如“26 年第一批立项评审”）。属于一个评审种类与研发阶段，
+ * 评分体系与再评约定只在评审层设置，评审内所有评审项共用；每个项目在评审内有一个评审项。
+ */
+export interface Review {
+  id: string;
+  reviewCode: string;
+  title: string;
+  kindCode: string;
+  stageCode: string;
+  rubricId: string | null;
+  retryPolicy: RetryPolicyDTO;
+  /** 各项目通用的材料说明；项目自己的材料仍记在评审项上。 */
+  materials: MaterialRef[];
+  status: ReviewStatus;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import type { RetryPolicyDTO } from '../../../packages/rubric-core/src/index.ts';
 import { apiFetch } from '../../lib/api.ts';
 import {
   ACTIVITY_STATUS_META,
@@ -196,7 +195,16 @@ export function ProjectDetailView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              新建评审活动
+              新建检查活动
+            </button>
+          )}
+          {isBizAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('/reviews')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+            >
+              安排评审
             </button>
           )}
         </div>
@@ -267,7 +275,7 @@ export function ProjectDetailView({
                 </div>
 
                 {stageActs.length === 0 ? (
-                  <div className="px-5 py-4 text-xs text-slate-400">本阶段暂未创建评审活动。</div>
+                  <div className="px-5 py-4 text-xs text-slate-400">本阶段暂无活动。</div>
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {stageActs.map((act: any) => {
@@ -306,6 +314,15 @@ export function ProjectDetailView({
                               <span className={`text-xs font-medium ${aMeta.tone}`}>
                                 {aMeta.label}
                               </span>
+                              {act.reviewId && isBizAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigate(`/reviews/${act.reviewId}`)}
+                                  className="text-[11px] text-blue-700 hover:underline"
+                                >
+                                  所属评审
+                                </button>
+                              )}
                               {act.executionCount > 0 && (
                                 <span className="text-[11px] font-mono tabular-nums text-slate-500">
                                   共 {act.executionCount} 节点（主链 {act.activeChainCount}）
@@ -530,11 +547,7 @@ function CreateActivityModal({
   const [stageCode, setStageCode] = useState(defaultStageCode);
   const [description, setDescription] = useState('');
   const [dependsOnActivityId, setDependsOnActivityId] = useState('');
-  const [rubrics, setRubrics] = useState<any[]>([]);
-  const [rubricId, setRubricId] = useState('');
-  const [allowRetry, setAllowRetry] = useState(true);
-  const [maxAttempts, setMaxAttempts] = useState<string>('3');
-  const [capsText, setCapsText] = useState('100, 90, 85');
+  const [activityType, setActivityType] = useState<'MONTHLY_AUDIT' | 'CHECKPOINT'>('MONTHLY_AUDIT');
   const [materials, setMaterials] = useState<MaterialRef[]>([
     {
       id: `mat_${Date.now()}`,
@@ -547,48 +560,11 @@ function CreateActivityModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    void apiFetch<{ items: any[] }>('/rubrics?status=PUBLISHED&pageSize=100').then((d) => {
-      setRubrics(d.items ?? []);
-      if (d.items?.[0]) {
-        setRubricId(d.items[0].id);
-        const rp = d.items[0].schemaJson?.defaultRetryPolicy;
-        if (rp) {
-          setAllowRetry(Boolean(rp.allowRetry));
-          setMaxAttempts(rp.maxAttempts ? String(rp.maxAttempts) : '');
-          setCapsText((rp.attemptScoreCaps ?? []).join(', '));
-        }
-      }
-    });
-  }, []);
-
-  const onRubricChange = (nextId: string) => {
-    setRubricId(nextId);
-    const found = rubrics.find((r) => r.id === nextId);
-    const rp = found?.schemaJson?.defaultRetryPolicy;
-    if (rp) {
-      setAllowRetry(Boolean(rp.allowRetry));
-      setMaxAttempts(rp.maxAttempts ? String(rp.maxAttempts) : '');
-      setCapsText((rp.attemptScoreCaps ?? []).join(', '));
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const caps = capsText
-        .split(/[,，\s]+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map(Number)
-        .filter((n) => !Number.isNaN(n));
-      const retryPolicy: RetryPolicyDTO = {
-        allowRetry,
-        maxAttempts: allowRetry ? (maxAttempts.trim() ? Number(maxAttempts) : null) : 1,
-        attemptScoreCaps: caps,
-      };
       const cleanMaterials = materials
         .filter((m) => m.title.trim())
         .map((m, idx) => ({
@@ -603,17 +579,15 @@ function CreateActivityModal({
         body: JSON.stringify({
           title: title.trim(),
           stageCode,
-          activityType: 'REVIEW',
+          activityType,
           description: description.trim() || undefined,
           dependsOnActivityId: dependsOnActivityId || null,
-          rubricId: rubricId || null,
-          retryPolicy,
           materials: cleanMaterials,
         }),
       });
       onCreated(res.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建评审活动失败');
+      setError(err instanceof Error ? err.message : '创建活动失败');
     } finally {
       setSubmitting(false);
     }
@@ -623,10 +597,14 @@ function CreateActivityModal({
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900">新建阶段评审活动</h2>
+          <h2 className="text-base font-semibold text-slate-900">新建检查活动</h2>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-900">
+          评审（立项、设计、初验、终验等）在「评审」页统一安排，可一次包含多个项目；这里只建月度检查或检查点。
         </div>
 
         {error && (
@@ -665,20 +643,14 @@ function CreateActivityModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">
-                默认评分体系（仅已发布）
-              </label>
+              <label className="block font-medium text-slate-700 mb-1">活动类型 *</label>
               <select
-                value={rubricId}
-                onChange={(e) => onRubricChange(e.target.value)}
+                value={activityType}
+                onChange={(e) => setActivityType(e.target.value as 'MONTHLY_AUDIT' | 'CHECKPOINT')}
                 className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
               >
-                <option value="">暂不指定（筹备期再选）</option>
-                {rubrics.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} ({r.version})
-                  </option>
-                ))}
+                <option value="MONTHLY_AUDIT">月度检查</option>
+                <option value="CHECKPOINT">检查点</option>
               </select>
             </div>
             <div>
@@ -708,44 +680,6 @@ function CreateActivityModal({
               onChange={(e) => setDescription(e.target.value)}
               className="w-full rounded border border-slate-300 px-3 py-1.5"
             />
-          </div>
-
-          {/* Retry policy */}
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
-            <div className="font-medium text-slate-800">未通过再评与按次封顶规则</div>
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={allowRetry}
-                  onChange={(e) => setAllowRetry(e.target.checked)}
-                />
-                允许未通过后重评
-              </label>
-              {allowRetry && (
-                <>
-                  <label className="inline-flex items-center gap-1.5">
-                    最多次数（留空不限）：
-                    <input
-                      type="number"
-                      min={1}
-                      value={maxAttempts}
-                      onChange={(e) => setMaxAttempts(e.target.value)}
-                      className="w-16 rounded border border-slate-300 bg-white px-2 py-1 font-mono"
-                    />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 flex-1">
-                    各次评审封顶分（逗号分隔）：
-                    <input
-                      value={capsText}
-                      onChange={(e) => setCapsText(e.target.value)}
-                      placeholder="100, 90, 85"
-                      className="flex-1 min-w-32 rounded border border-slate-300 bg-white px-2 py-1 font-mono"
-                    />
-                  </label>
-                </>
-              )}
-            </div>
           </div>
 
           {/* Materials list with isOnline */}

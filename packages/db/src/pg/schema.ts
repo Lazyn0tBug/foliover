@@ -274,8 +274,14 @@ export const activity = pgTable(
       .references(() => sysUser.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    reviewId: uuid('review_id').references(() => review.id),
   },
-  (t) => [index('idx_activity_project_stage').on(t.projectId, t.stageOrder, t.sortOrder)],
+  (t) => [
+    index('idx_activity_project_stage').on(t.projectId, t.stageOrder, t.sortOrder),
+    uniqueIndex('uq_activity_review_project')
+      .on(t.reviewId, t.projectId)
+      .where(sql`${t.reviewId} IS NOT NULL`),
+  ],
 );
 
 // ============================================================
@@ -327,6 +333,31 @@ export const reviewKind = pgTable('review_kind', {
   updatedBy: uuid('updated_by').references(() => sysUser.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const review = pgTable(
+  'review',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reviewCode: varchar('review_code', { length: 32 }).notNull().unique(),
+    title: varchar('title', { length: 128 }).notNull(),
+    kindCode: varchar('kind_code', { length: 32 })
+      .notNull()
+      .references(() => reviewKind.kindCode),
+    stageCode: varchar('stage_code', { length: 32 })
+      .notNull()
+      .references(() => stageDefinition.stageCode),
+    rubricId: uuid('rubric_id').references(() => rubric.id),
+    retryPolicyJson: jsonb('retry_policy_json').notNull(),
+    materialsJson: jsonb('materials_json').notNull().default([]),
+    status: varchar('status', { length: 16 }).notNull().default('PLANNING'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => sysUser.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_review_kind_status').on(t.kindCode, t.status)],
+);
 
 export const reviewActivitySpec = pgTable('review_activity_spec', {
   activityId: uuid('activity_id')
@@ -567,6 +598,7 @@ export const v5PgTables = {
   activity,
   rubric,
   reviewKind,
+  review,
   reviewActivitySpec,
   reviewExecution,
   reviewExecutionExpert,

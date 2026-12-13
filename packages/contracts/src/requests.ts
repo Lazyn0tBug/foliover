@@ -187,8 +187,6 @@ export const Req = {
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
     sortOrder: z.number().int().optional(),
-    rubricId: nullableText('评分体系'),
-    retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
   updateActivity: z.object({
@@ -268,6 +266,31 @@ export const Req = {
     batchId: z.union([z.string().trim().min(1, { error: '项目批次不能为空' }), z.null()], {
       error: 'batchId 必须为字符串或 null',
     }),
+  }),
+  // ---- v6：跨項目評審 ----
+  /** 新建评审：阶段取自种类，未传的评分体系与再评约定取种类默认值；每个项目生成一个评审项。 */
+  createReview: z.object({
+    title: required('评审标题'),
+    kindCode: required('评审种类'),
+    rubricId: nullableText('评分体系'),
+    retryPolicy: RetryPolicyInputSchema.optional(),
+    materials: z
+      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
+      .optional(),
+    projectIds: idList('项目').optional(),
+  }),
+  /** 修改评审：评分体系与再评约定仅在评审尚未开评时可改。 */
+  updateReview: z.object({
+    title: optionalText('评审标题'),
+    rubricId: nullableText('评分体系'),
+    retryPolicy: RetryPolicyInputSchema.optional(),
+    materials: z
+      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
+      .optional(),
+  }),
+  /** 设置评审包含的项目（整表）：新增的项目生成评审项，移出的项目删除尚未开评的评审项。 */
+  setReviewProjects: z.object({
+    projectIds: idList('项目'),
   }),
   replaceReviewKinds: z.object({
     kinds: z.array(domainChecked<ReviewKindInput>('评审种类'), { error: 'kinds 必须为数组' }),
@@ -362,6 +385,12 @@ export const Query = {
     progress: queryText,
     keyword: queryText,
     industryCode: queryText,
+    batchId: queryText,
+  }),
+  listReviews: z.object({
+    stageCode: queryText,
+    kindCode: queryText,
+    status: queryText,
     batchId: queryText,
   }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),

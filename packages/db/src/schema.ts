@@ -254,7 +254,8 @@ export function runMigrations(db: DbClient): void {
       current_execution_id  TEXT,
       created_by            TEXT NOT NULL REFERENCES sys_user(id),
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      review_id             TEXT REFERENCES review(id)
     );
     CREATE INDEX IF NOT EXISTS idx_activity_project_stage ON activity (project_id, stage_order, sort_order);
 
@@ -293,6 +294,23 @@ export function runMigrations(db: DbClient): void {
       updated_by            TEXT REFERENCES sys_user(id),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- v6：跨项目评审（每个项目一个评审项，评审项即 activity.review_id 指向本表）
+    CREATE TABLE IF NOT EXISTS review (
+      id                    TEXT PRIMARY KEY,
+      review_code           TEXT NOT NULL UNIQUE,
+      title                 TEXT NOT NULL,
+      kind_code             TEXT NOT NULL REFERENCES review_kind(kind_code),
+      stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
+      rubric_id             TEXT REFERENCES rubric(id),
+      retry_policy_json     TEXT NOT NULL,
+      materials_json        TEXT NOT NULL DEFAULT '[]',
+      status                TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'IN_PROGRESS', 'CLOSED')),
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_review_kind_status ON review (kind_code, status);
 
     CREATE TABLE IF NOT EXISTS review_activity_spec (
       activity_id           TEXT PRIMARY KEY REFERENCES activity(id) ON DELETE CASCADE,
@@ -417,6 +435,18 @@ export function runMigrations(db: DbClient): void {
   migrateUserJobGrade(db);
   migrateProjectBatch(db);
   migrateDerivedProjectStatus(db);
+  migrateReviewItems(db);
+}
+
+/** v6：评审项挂到跨项目评审；旧库补上 activity.review_id，并保证每次评审内每个项目只有一个评审项。 */
+function migrateReviewItems(db: DbClient): void {
+  const cols = db.prepare('PRAGMA table_info(activity)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'review_id')) {
+    db.exec('ALTER TABLE activity ADD COLUMN review_id TEXT REFERENCES review(id);');
+  }
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS uq_activity_review_project ON activity (review_id, project_id) WHERE review_id IS NOT NULL;',
+  );
 }
 
 /**

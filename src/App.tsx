@@ -6,6 +6,7 @@ import {
   FolderKanban,
   GitBranch,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Shield,
@@ -23,6 +24,7 @@ import { ProjectsView } from './features/projects/ProjectsView.tsx';
 import { ExecutionResultView } from './features/reviews/ExecutionResultView.tsx';
 import { ExecutionScoringView } from './features/reviews/ExecutionScoringView.tsx';
 import { RubricsView } from './features/rubrics/RubricsView.tsx';
+import { ReviewDetailView, ReviewsView } from './features/reviews/ReviewsView.tsx';
 import { apiFetch, setMemorySessionToken } from './lib/api.ts';
 import { PLATFORM_ROLE_LABELS } from './lib/labels.ts';
 
@@ -83,6 +85,7 @@ export default function App() {
       items.push({ path: '/rubrics', label: '评分体系工坊', icon: BookOpenCheck });
     }
     if (role === 'BIZ_ADMIN') {
+      items.push({ path: '/reviews', label: '评审', icon: Layers });
       items.push({ path: '/stages', label: '阶段目录配置', icon: GitBranch });
       items.push({ path: '/review-kinds', label: '评审种类', icon: ClipboardList });
       items.push({ path: '/experts', label: '专家库维护', icon: Users });
@@ -98,6 +101,8 @@ export default function App() {
     if (route === '/') return '工作台与待办';
     if (route === '/projects') return '项目与阶段活动治理';
     if (route.startsWith('/projects/')) return '项目阶段分组看板';
+    if (route === '/reviews') return '评审';
+    if (route.startsWith('/reviews/')) return '评审详情';
     if (route.startsWith('/activities/')) return '活动筹备与分支时间线';
     if (route === '/rubrics') return '评分体系与 AI 编译工坊';
     if (route === '/stages') return '全局有序阶段目录';
@@ -149,6 +154,17 @@ export default function App() {
           projectId={projectMatch[1]}
           currentUser={currentUser}
           onBack={() => navigate('/projects')}
+          onNavigate={navigate}
+        />
+      );
+    }
+
+    const reviewMatch = route.match(/^\/reviews\/([^/]+)$/);
+    if (reviewMatch && currentUser.platformRole === 'BIZ_ADMIN') {
+      return (
+        <ReviewDetailView
+          reviewId={reviewMatch[1]}
+          currentUser={currentUser}
           onNavigate={navigate}
         />
       );
@@ -209,6 +225,9 @@ export default function App() {
           onSelectProject={(pid) => navigate(`/projects/${pid}`)}
         />
       );
+    }
+    if (route === '/reviews' && currentUser.platformRole === 'BIZ_ADMIN') {
+      return <ReviewsView currentUser={currentUser} onNavigate={navigate} />;
     }
     if (route === '/rubrics') {
       return <RubricsView currentUser={currentUser} />;

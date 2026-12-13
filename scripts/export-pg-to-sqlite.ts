@@ -351,6 +351,32 @@ async function main(): Promise<void> {
         );
       }
 
+      // v6：跨项目评审，评审写入后再补上评审项的 review_id
+      const insReview = sqliteDb.prepare(
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('review')) {
+        insReview.run(
+          r.id,
+          r.review_code,
+          r.title,
+          r.kind_code,
+          r.stage_code,
+          r.rubric_id ?? null,
+          jsonValueToSqliteText(r.retry_policy_json, '{"allowRetry":true,"maxAttempts":3}'),
+          jsonValueToSqliteText(r.materials_json, '[]'),
+          r.status,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const updActReview = sqliteDb.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
+      for (const r of actRows) {
+        if (r.review_id) updActReview.run(r.review_id, r.id);
+      }
+
       const insSpec = sqliteDb.prepare(
         `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`,

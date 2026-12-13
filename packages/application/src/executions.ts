@@ -12,6 +12,10 @@ import {
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import { assertExpertsSatisfyAvoidance } from '../../domain/src/activities/review/experts.ts';
+import {
+  assertExecutionKeepsReviewRubric,
+  assertReviewNotClosed,
+} from '../../domain/src/activities/review/reviews.ts';
 import { validateMaterialRefs } from '../../domain/src/skeleton/actions.ts';
 import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
 import {
@@ -26,6 +30,7 @@ import {
   sanitizeExecutionForRole,
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
+import { findItemReview, markReviewStarted, resumeReviewAfterRevoke } from './reviews.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,
@@ -49,6 +54,14 @@ export async function updateExecution(
     if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+    const review = await findItemReview(tx, activity);
+    if (review) {
+      assertReviewNotClosed(review);
+      assertExecutionKeepsReviewRubric(review, {
+        rubricId: body.rubricId,
+        rubricSnapshot: body.rubricSnapshot,
+      });
+    }
 
     let nextRubricId = exec.rubricId ?? null;
     let nextRubricSnapshot: HybridRubricSchemaDTO | undefined;
@@ -186,11 +199,15 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
     });
 
+    const review = await findItemReview(tx, activity);
+    if (review) assertReviewNotClosed(review);
+
     await tx.executions.startExecution(execId, {
       rubricSnapshot: validSchema,
       sopSnapshot: exec.sopSnapshot,
       materialsSnapshot: exec.materialsSnapshot,
     });
+    await markReviewStarted(tx, activity);
 
     for (const exp of experts) {
       await tx.notifications.insertNotification({
@@ -755,6 +772,9 @@ export async function revokeExecution(
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 
+    // 评审关闭后不重新开放；唯一的例外是废止某个评审项的结果，该项随之继续评审。
+    const review = await findItemReview(tx, activity);
+
     const [spec, allExecutions, assignments] = await Promise.all([
       tx.executions.findReviewSpec(exec.activityId),
       tx.executions.listExecutionsByActivity(exec.activityId),
@@ -784,6 +804,9 @@ export async function revokeExecution(
       plan.projectedActivityState.status,
       plan.projectedActivityState.currentExecutionId,
     );
+    const reviewResumed = review
+      ? await resumeReviewAfterRevoke(tx, review, plan.projectedActivityState.status)
+      : false;
 
     const recipientSet = new Set<string>([
       ...(await tx.projects.getProjectMemberIds(project.id)),
@@ -814,6 +837,7 @@ export async function revokeExecution(
         activityId: activity.id,
         projectedActivityStatus: plan.projectedActivityState.status,
         newCurrentExecutionId: plan.projectedActivityState.currentExecutionId,
+        ...(reviewResumed ? { reviewResumedId: review?.id } : {}),
       },
       clientIp: clientIp,
     });

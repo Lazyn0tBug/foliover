@@ -493,6 +493,60 @@ export const SEED_ACT2_DESIGN_ID = '55555555-5555-4555-8555-555555555502';
 export const SEED_ACT3_PRE_ACCEPT_ID = '55555555-5555-4555-8555-555555555503';
 export const SEED_ACT4_PROJ2_INIT_ID = '55555555-5555-4555-8555-555555555504';
 
+/**
+ * v6：种子评审。每个种子评审项都挂在一次评审下（评审项只能经评审创建）；
+ * 评审的评分体系与再评约定和其评审项一致。
+ */
+export const SEED_REVIEW_INIT_ID = '77777777-7777-4777-8777-777777777701';
+export const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';
+export const SEED_REVIEW_PRE_ACCEPT_ID = '77777777-7777-4777-8777-777777777703';
+
+export const SEED_REVIEWS: Array<{
+  id: string;
+  reviewCode: string;
+  title: string;
+  kindCode: string;
+  stageCode: string;
+  rubricId: string;
+  retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
+  status: 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
+  activityIds: string[];
+}> = [
+  {
+    id: SEED_REVIEW_INIT_ID,
+    reviewCode: 'RV-2026-001',
+    title: '26 年第一批立项评审',
+    kindCode: 'INIT_REVIEW',
+    stageCode: 'INITIATION',
+    rubricId: '33333333-3333-4333-8333-333333333301',
+    retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
+    status: 'IN_PROGRESS',
+    activityIds: [SEED_ACT1_INIT_ID, SEED_ACT4_PROJ2_INIT_ID],
+  },
+  {
+    id: SEED_REVIEW_DESIGN_ID,
+    reviewCode: 'RV-2026-002',
+    title: '数字孪生底座系统设计评审',
+    kindCode: 'DESIGN_REVIEW',
+    stageCode: 'DESIGN',
+    rubricId: '33333333-3333-4333-8333-333333333302',
+    retryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] },
+    status: 'IN_PROGRESS',
+    activityIds: [SEED_ACT2_DESIGN_ID],
+  },
+  {
+    id: SEED_REVIEW_PRE_ACCEPT_ID,
+    reviewCode: 'RV-2026-003',
+    title: '数字孪生底座初验评审',
+    kindCode: 'PRE_ACCEPT_REVIEW',
+    stageCode: 'PRE_ACCEPTANCE',
+    rubricId: '33333333-3333-4333-8333-333333333303',
+    retryPolicy: { allowRetry: true, maxAttempts: null, attemptScoreCaps: [] },
+    status: 'PLANNING',
+    activityIds: [SEED_ACT3_PRE_ACCEPT_ID],
+  },
+];
+
 export const SEED_EXEC1_INIT_ID = '88888888-8888-4888-8888-888888888801';
 export const SEED_EXEC2_DESIGN_ID = '88888888-8888-4888-8888-888888888802';
 

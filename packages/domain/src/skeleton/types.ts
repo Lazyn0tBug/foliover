@@ -83,6 +83,8 @@ export interface Activity {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  /** v6：评审项所属的评审；非评审活动为 null。 */
+  reviewId?: string | null;
 }
 
 export interface ActivityProjectionResult {
