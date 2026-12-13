@@ -15,7 +15,6 @@ import type {
 } from '../../../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type {
-  CapabilityType,
   PlatformRole,
   SubmissionStatus,
   UserRecord,
@@ -24,7 +23,6 @@ import type {
 } from '../../../../domain/src/common/types.ts';
 import type {
   AdminRepository,
-  AgentRouteRecord,
   AgentTraceRepository,
   AuditLogItemRecord,
   AuditRepository,
@@ -103,7 +101,7 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     id: m.id,
     displayName: m.display_name,
     providerType: m.provider_type,
-    capabilityType: m.capability_type as CapabilityType,
+    priority: Number(m.priority),
     baseUrl: m.base_url,
     apiKeyEncrypted: m.api_key_encrypted,
     apiKeyMask: m.api_key_mask,
@@ -706,16 +704,10 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       return 0;
     },
 
-    async listModels(capabilityType) {
-      const rows = (
-        capabilityType
-          ? db
-              .prepare(
-                `SELECT * FROM ai_model_config WHERE capability_type = ? ORDER BY created_at DESC`,
-              )
-              .all(capabilityType)
-          : db.prepare(`SELECT * FROM ai_model_config ORDER BY created_at DESC`).all()
-      ) as Array<Record<string, any>>;
+    async listModels() {
+      const rows = db
+        .prepare(`SELECT * FROM ai_model_config ORDER BY priority ASC, created_at ASC`)
+        .all() as Array<Record<string, any>>;
       return rows.map(mapModelRow);
     },
 
@@ -729,12 +721,11 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     async createModel(input) {
       db.prepare(
         `INSERT INTO ai_model_config
-          (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, created_by)
-         VALUES (?, ?, 'OPENAI_COMPATIBLE', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          (id, display_name, provider_type, priority, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, created_by)
+         VALUES (?, ?, 'OPENAI_COMPATIBLE', (SELECT COALESCE(MAX(priority), 0) + 1 FROM ai_model_config), ?, ?, ?, ?, ?, ?, 1, ?)`,
       ).run(
         input.id,
         input.displayName,
-        input.capabilityType,
         input.baseUrl,
         input.apiKeyEncrypted,
         input.apiKeyMask,
@@ -773,37 +764,15 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       ).run(status, latencyMs, modelId);
     },
 
-    async listAgentRoutes() {
-      const rows = db
-        .prepare(`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`)
-        .all() as Array<Record<string, any>>;
-      return rows.map((r): AgentRouteRecord => ({
-        agentType: r.agent_type,
-        description: r.description,
-        primaryModelId: r.primary_model_id ?? null,
-        fallbackModelId: r.fallback_model_id ?? null,
-        updatedAt: r.updated_at,
-      }));
+    async deleteModel(modelId) {
+      db.prepare(`DELETE FROM ai_model_config WHERE id = ?`).run(modelId);
     },
 
-    async findAgentRoute(agentType) {
-      const row = db.prepare(`SELECT * FROM ai_agent_route WHERE agent_type = ?`).get(agentType) as
-        | Record<string, any>
-        | undefined;
-      if (!row) return undefined;
-      return {
-        agentType: row.agent_type,
-        description: row.description,
-        primaryModelId: row.primary_model_id ?? null,
-        fallbackModelId: row.fallback_model_id ?? null,
-        updatedAt: row.updated_at,
-      };
-    },
-
-    async updateAgentRoute(agentType, primaryModelId, fallbackModelId, actorId) {
-      db.prepare(
-        `UPDATE ai_agent_route SET primary_model_id = ?, fallback_model_id = ?, updated_by = ?, updated_at = datetime('now') WHERE agent_type = ?`,
-      ).run(primaryModelId, fallbackModelId, actorId, agentType);
+    async reorderModels(orderedIds, actorId) {
+      const stmt = db.prepare(
+        `UPDATE ai_model_config SET priority = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`,
+      );
+      orderedIds.forEach((id, index) => stmt.run(index + 1, actorId, id));
     },
   };
 
@@ -1839,7 +1808,8 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     async completeRunTrace(traceRecordId, patch) {
       db.prepare(
         `UPDATE agent_run_trace
-         SET status = ?, steps_json = ?, output_json = ?, retry_count = ?, prompt_tokens = ?, completion_tokens = ?, latency_ms = ?
+         SET status = ?, steps_json = ?, output_json = ?, retry_count = ?, prompt_tokens = ?, completion_tokens = ?, latency_ms = ?,
+             model_config_id = COALESCE(?, model_config_id), model_name = COALESCE(?, model_name)
          WHERE id = ?`,
       ).run(
         patch.status,
@@ -1849,6 +1819,8 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         patch.promptTokens,
         patch.completionTokens,
         patch.latencyMs,
+        patch.modelConfigId ?? null,
+        patch.modelName ?? null,
         traceRecordId,
       );
     },

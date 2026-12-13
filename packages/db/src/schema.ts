@@ -161,6 +161,7 @@ export function runMigrations(db: DbClient): void {
       display_name          TEXT NOT NULL,
       provider_type         TEXT NOT NULL DEFAULT 'OPENAI_COMPATIBLE' CHECK (provider_type IN ('OPENAI_COMPATIBLE')),
       capability_type       TEXT NOT NULL DEFAULT 'CHAT' CHECK (capability_type IN ('CHAT', 'VISION', 'EMBEDDING')),
+      priority              INTEGER NOT NULL DEFAULT 100,
       base_url              TEXT NOT NULL,
       api_key_encrypted     TEXT NOT NULL,
       api_key_mask          TEXT NOT NULL,
@@ -383,4 +384,43 @@ export function runMigrations(db: DbClient): void {
     );
     CREATE INDEX IF NOT EXISTS idx_agent_trace_lookup ON agent_run_trace (agent_type, business_ref_id, created_at DESC);
   `);
+
+  migrateModelPriority(db);
+}
+
+/**
+ * 舊資料庫的模型沒有 priority 欄位：補上欄位，並依舊的場景路由排出順序
+ * （評分體系編譯的主模型第 1、備用第 2，其餘依建立時間）。ai_agent_route 之後不再使用。
+ */
+function migrateModelPriority(db: DbClient): void {
+  const cols = db.prepare('PRAGMA table_info(ai_model_config)').all() as Array<{ name: string }>;
+  if (cols.some((c) => c.name === 'priority')) return;
+
+  db.exec('ALTER TABLE ai_model_config ADD COLUMN priority INTEGER NOT NULL DEFAULT 100;');
+  const routes = db
+    .prepare(`SELECT agent_type, primary_model_id, fallback_model_id FROM ai_agent_route`)
+    .all() as Array<{
+    agent_type: string;
+    primary_model_id: string | null;
+    fallback_model_id: string | null;
+  }>;
+  const copilot = routes.find((r) => r.agent_type === 'RUBRIC_COPILOT');
+  const preferred = [
+    copilot?.primary_model_id,
+    copilot?.fallback_model_id,
+    ...routes.flatMap((r) => [r.primary_model_id, r.fallback_model_id]),
+  ].filter((id): id is string => Boolean(id));
+  const models = db
+    .prepare(`SELECT id FROM ai_model_config ORDER BY created_at ASC`)
+    .all() as Array<{
+    id: string;
+  }>;
+  const ordered = [
+    ...new Set([
+      ...preferred.filter((id) => models.some((m) => m.id === id)),
+      ...models.map((m) => m.id),
+    ]),
+  ];
+  const stmt = db.prepare('UPDATE ai_model_config SET priority = ? WHERE id = ?');
+  ordered.forEach((id, index) => stmt.run(index + 1, id));
 }

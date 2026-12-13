@@ -135,6 +135,8 @@ export const aiModelConfig = pgTable('ai_model_config', {
   displayName: varchar('display_name', { length: 128 }).notNull(),
   providerType: varchar('provider_type', { length: 32 }).notNull().default('OPENAI_COMPATIBLE'),
   capabilityType: varchar('capability_type', { length: 24 }).notNull().default('CHAT'),
+  /** 越小越先呼叫：1 是主模型，其餘依序備用。 */
+  priority: integer('priority').notNull().default(100),
   baseUrl: varchar('base_url', { length: 512 }).notNull(),
   apiKeyEncrypted: text('api_key_encrypted').notNull(),
   apiKeyMask: varchar('api_key_mask', { length: 32 }).notNull(),

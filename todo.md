@@ -12,7 +12,7 @@
 
 - [x] 开发入口 `scripts/dev.ts`（Vite 前端 `3000` + Bun 原生 Hono `/api/v1` `3001`，SQLite WAL）与生产单进程入口 `apps/api/src/index.ts`与分层隔离门禁 `scripts/check-consistency.ts`
 - [x] 认证与会话安全：Argon2id 哈希、5 次错密锁定 15 分钟、`HttpOnly; SameSite=Lax` Cookie + 内存 Bearer、Origin CSRF 校验、强制改密与禁用即时吊销
-- [x] 内部模型管理组件：`ai_model_config`（`AES-256-GCM` 静态加密）、连通性探针、`ai_agent_route` 热切换与 `agent_run_trace` 追踪
+- [x] 内部模型管理组件：`ai_model_config`（`AES-256-GCM` 静态加密）、连通性探针、按优先顺序的主备模型清单（全部 AI 工作共用）与 `agent_run_trace` 追踪
 - [x] `exceljs` 表格读取/导出与 `xlsx` 合并单元格/批注提取基础能力
 
 ---

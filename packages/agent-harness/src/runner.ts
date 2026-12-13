@@ -8,7 +8,7 @@ import type {
   RegisteredTool,
   ResolvedModelEndpoint,
 } from './contracts.ts';
-import { invokeOpenAiCompatibleChat, resolveAgentEndpoints } from './model-router.ts';
+import { invokeOpenAiCompatibleChat, resolveModelChain } from './model-router.ts';
 
 export type MockModelResponder = (
   messages: CoreMessage[],
@@ -48,15 +48,13 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     }
   }
 
-  spec.onStageProgress?.('ANALYZING', '正在解析模型路由与装配上下文');
+  spec.onStageProgress?.('ANALYZING', '正在选择模型与装配上下文');
 
-  const { primary, fallback } = await resolveAgentEndpoints(
-    repos,
-    spec.agentType,
-    spec.requiredCapability,
-  );
-  let activeEndpoint: ResolvedModelEndpoint = (primary ?? fallback)!;
-  let fallbackUsed = !primary && Boolean(fallback);
+  // 全應用共用一份模型清單：從主模型開始，失敗或逾時就依序換下一個。
+  const modelChain = await resolveModelChain(repos);
+  let chainIndex = 0;
+  let activeEndpoint: ResolvedModelEndpoint = modelChain[0]!;
+  let fallbackUsed = false;
 
   const assembled = await spec.assembleContext(input, ctx);
   const messages: CoreMessage[] = [
@@ -97,34 +95,32 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
   try {
     for (let step = 0; step < spec.maxSteps; step++) {
       let modelResp;
-      try {
-        if (activeEndpoint.baseUrl.startsWith('mock://') && mockResponder) {
-          const mockRes = await mockResponder(messages, spec.tools, ctx);
-          modelResp = {
-            ...mockRes,
-            promptTokens: 180,
-            completionTokens: 120,
-          };
-        } else {
-          modelResp = await invokeOpenAiCompatibleChat(activeEndpoint, messages, openAiToolDefs);
-        }
-      } catch (err) {
-        if (!fallbackUsed && fallback && fallback.id !== activeEndpoint.id) {
-          fallbackUsed = true;
-          activeEndpoint = fallback;
-          spec.onStageProgress?.(
-            'ANALYZING',
-            `主用模型不可达，自动切换备用模型 ${fallback.displayName}`,
-          );
-          stepsLog.push({ step, event: 'FALLBACK_SWITCH', toModelId: fallback.id });
+      for (;;) {
+        try {
           if (activeEndpoint.baseUrl.startsWith('mock://') && mockResponder) {
             const mockRes = await mockResponder(messages, spec.tools, ctx);
             modelResp = { ...mockRes, promptTokens: 180, completionTokens: 120 };
           } else {
             modelResp = await invokeOpenAiCompatibleChat(activeEndpoint, messages, openAiToolDefs);
           }
-        } else {
-          throw err;
+          break;
+        } catch (err) {
+          const next = modelChain[chainIndex + 1];
+          if (!next) throw err;
+          chainIndex += 1;
+          fallbackUsed = true;
+          stepsLog.push({
+            step,
+            event: 'FALLBACK_SWITCH',
+            fromModelId: activeEndpoint.id,
+            toModelId: next.id,
+            reason: err instanceof Error ? err.message : String(err),
+          });
+          spec.onStageProgress?.(
+            'ANALYZING',
+            `模型 ${activeEndpoint.displayName} 不可用，改用 ${next.displayName}`,
+          );
+          activeEndpoint = next;
         }
       }
 
@@ -249,6 +245,8 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
       promptTokens,
       completionTokens,
       latencyMs,
+      modelConfigId: activeEndpoint.id,
+      modelName: activeEndpoint.modelName,
     });
   }
 

@@ -34,11 +34,11 @@
 
 ---
 
-## 2. 内部模型路由与 Harness 安全护栏
+## 2. 模型优先顺序与 Harness 安全护栏
 
 复用既有的轻量 Model Router 与 Harness 运行底座（`packages/agent-harness`）：
 
-- **OpenAI 兼容热路由**：通过 `ai_model_config`（`apiKey` 经 `APP_MASTER_KEY` 进行 `AES-256-GCM` 静态加密存储）与 `ai_agent_route`（`RUBRIC_COPILOT` 主备端点绑定），支持随时热切换内部模型；
+- **按优先顺序调用**：全部 AI 工作共用 `ai_model_config` 中启用的模型（`apiKey` 经 `APP_MASTER_KEY` 进行 `AES-256-GCM` 静态加密存储），按 `priority` 从主模型开始调用，失败或超时即依次切换下一个备用模型，并在 `agent_run_trace` 记录实际使用的模型；全部不可用时回退确定性离线解析。`ai_agent_route` 已停用；
 - **工具权限物理降级**：Harness 仅开放 `READ_ONLY` 与 `DRAFT_WRITE` 权限工具，**物理上不存在修改正式评审记录、发布模板或篡改分数的工具**；
 - **全链路追溯**：每次 Excel 编译与对话微调均写入 `agent_run_trace`（不含明文 API Key）。
 

@@ -18,7 +18,7 @@ import {
   type RubricItemType,
 } from '../../rubric-core/src/index.ts';
 import type { AgentTaskSpec, CoreMessage, HarnessContext, RegisteredTool } from './contracts.ts';
-import { hasActiveAgentEndpoint } from './model-router.ts';
+import { hasActiveModel } from './model-router.ts';
 import { executeHarnessTask, type MockModelResponder } from './runner.ts';
 
 export interface AiInferenceEntry {
@@ -1367,7 +1367,7 @@ export async function compileExcelToRubric(params: {
   traceRecordId: string | null;
 }> {
   const preCompiled = compileExcelHeuristically(params.extracted, params.rubricName);
-  const modelAvailable = await hasActiveAgentEndpoint(params.repos, 'RUBRIC_COPILOT', 'CHAT');
+  const modelAvailable = await hasActiveModel(params.repos);
 
   if (!modelAvailable) {
     return {
@@ -1375,7 +1375,7 @@ export async function compileExcelToRubric(params: {
       sopMarkdown: preCompiled.sopMarkdown,
       aiInferences: preCompiled.aiInferences,
       warnings: [
-        '当前未配置活跃的 RUBRIC_COPILOT (CHAT) 模型端点，已自动降级使用确定性 Excel 解析器生成草稿（degraded=true）。',
+        '当前没有启用的模型，已自动降级使用确定性 Excel 解析器生成草稿（degraded=true）。',
         ...preCompiled.warnings,
       ],
       degraded: true,
@@ -1400,7 +1400,6 @@ export async function compileExcelToRubric(params: {
     HybridCopilotDraftPayload
   > = {
     agentType: 'RUBRIC_COPILOT',
-    requiredCapability: 'CHAT',
     skillPackageId: params.rubricId,
     businessRefId: params.rubricId,
     maxSteps: 4,
@@ -1507,7 +1506,6 @@ export async function runHybridRubricCopilot(params: {
     HybridCopilotDraftPayload
   > = {
     agentType: 'RUBRIC_COPILOT',
-    requiredCapability: 'CHAT',
     skillPackageId: params.rubricId,
     businessRefId: params.rubricId,
     maxSteps: 6,

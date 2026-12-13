@@ -23,7 +23,6 @@ import type {
 } from '../../../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type {
-  CapabilityType,
   PlatformRole,
   SubmissionStatus,
   UserRecord,
@@ -32,7 +31,6 @@ import type {
 } from '../../../../domain/src/common/types.ts';
 import type {
   AdminRepository,
-  AgentRouteRecord,
   AgentTraceRepository,
   AuditLogItemRecord,
   AuditRepository,
@@ -104,7 +102,7 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     id: m.id,
     displayName: m.display_name,
     providerType: m.provider_type,
-    capabilityType: m.capability_type as CapabilityType,
+    priority: Number(m.priority),
     baseUrl: m.base_url,
     apiKeyEncrypted: m.api_key_encrypted,
     apiKeyMask: m.api_key_mask,
@@ -632,12 +630,10 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
         return 0;
       },
 
-      async listModels(capabilityType) {
-        const rows = capabilityType
-          ? await q<
-              Record<string, any>[]
-            >`SELECT * FROM ai_model_config WHERE capability_type = ${capabilityType} ORDER BY created_at DESC`
-          : await q<Record<string, any>[]>`SELECT * FROM ai_model_config ORDER BY created_at DESC`;
+      async listModels() {
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM ai_model_config ORDER BY priority ASC, created_at ASC`;
         return rows.map(mapModelRow);
       },
 
@@ -651,8 +647,8 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       async createModel(input) {
         await q`
           INSERT INTO ai_model_config
-            (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, created_by)
-          VALUES (${input.id}, ${input.displayName}, 'OPENAI_COMPATIBLE', ${input.capabilityType}, ${input.baseUrl}, ${input.apiKeyEncrypted}, ${input.apiKeyMask}, ${input.modelName}, ${q.json(input.defaultParams as any)}, ${input.timeoutMs}, true, ${input.createdBy})
+            (id, display_name, provider_type, priority, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, created_by)
+          VALUES (${input.id}, ${input.displayName}, 'OPENAI_COMPATIBLE', (SELECT COALESCE(MAX(priority), 0) + 1 FROM ai_model_config), ${input.baseUrl}, ${input.apiKeyEncrypted}, ${input.apiKeyMask}, ${input.modelName}, ${q.json(input.defaultParams as any)}, ${input.timeoutMs}, true, ${input.createdBy})
         `;
       },
 
@@ -681,40 +677,18 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
         `;
       },
 
-      async listAgentRoutes() {
-        const rows = await q<
-          Record<string, any>[]
-        >`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`;
-        return rows.map((r): AgentRouteRecord => ({
-          agentType: r.agent_type,
-          description: r.description,
-          primaryModelId: r.primary_model_id ?? null,
-          fallbackModelId: r.fallback_model_id ?? null,
-          updatedAt: toIsoStringRequired(r.updated_at),
-        }));
+      async deleteModel(modelId) {
+        await q`DELETE FROM ai_model_config WHERE id = ${modelId}`;
       },
 
-      async findAgentRoute(agentType) {
-        const rows = await q<
-          Record<string, any>[]
-        >`SELECT * FROM ai_agent_route WHERE agent_type = ${agentType}`;
-        const row = rows[0];
-        if (!row) return undefined;
-        return {
-          agentType: row.agent_type,
-          description: row.description,
-          primaryModelId: row.primary_model_id ?? null,
-          fallbackModelId: row.fallback_model_id ?? null,
-          updatedAt: toIsoStringRequired(row.updated_at),
-        };
-      },
-
-      async updateAgentRoute(agentType, primaryModelId, fallbackModelId, actorId) {
-        await q`
-          UPDATE ai_agent_route
-          SET primary_model_id = ${primaryModelId}, fallback_model_id = ${fallbackModelId}, updated_by = ${actorId}, updated_at = NOW()
-          WHERE agent_type = ${agentType}
-        `;
+      async reorderModels(orderedIds, actorId) {
+        for (const [index, id] of orderedIds.entries()) {
+          await q`
+            UPDATE ai_model_config
+            SET priority = ${index + 1}, updated_by = ${actorId}, updated_at = NOW()
+            WHERE id = ${id}
+          `;
+        }
       },
     };
 
@@ -1589,7 +1563,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
               retry_count = ${patch.retryCount},
               prompt_tokens = ${patch.promptTokens},
               completion_tokens = ${patch.completionTokens},
-              latency_ms = ${patch.latencyMs}
+              latency_ms = ${patch.latencyMs},
+              model_config_id = COALESCE(${patch.modelConfigId ?? null}, model_config_id),
+              model_name = COALESCE(${patch.modelName ?? null}, model_name)
           WHERE id = ${traceRecordId}
         `;
       },

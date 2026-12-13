@@ -20,9 +20,6 @@ export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], {
   error: '无效的平台角色',
 });
 export const UserStatusSchema = z.enum(['ACTIVE', 'DISABLED'], { error: '无效的账号状态' });
-export const ModelCapabilitySchema = z.enum(['CHAT', 'VISION', 'EMBEDDING'], {
-  error: '无效的模型能力类型',
-});
 export const ProjectStatusSchema = z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED'], {
   error: '无效的项目状态',
 });
@@ -123,7 +120,6 @@ export const Req = {
   }),
   createModel: z.object({
     displayName: required('显示名称'),
-    capabilityType: ModelCapabilitySchema.optional(),
     baseUrl: modelBaseUrl,
     apiKey: required('API Key'),
     modelName: required('模型标识'),
@@ -143,11 +139,13 @@ export const Req = {
     baseUrl: modelBaseUrl.optional(),
     apiKey: z.string().optional(),
     modelName: z.string().optional(),
-    capabilityType: ModelCapabilitySchema.optional(),
   }),
-  setAgentRoute: z.object({
-    primaryModelId: nullableText('主模型'),
-    fallbackModelId: nullableText('备用模型'),
+  /** 全部模型 id，依新的優先順序排列：第 1 個成為主模型。 */
+  reorderModels: z.object({
+    orderedIds: z
+      .array(required('模型 id'), { error: 'orderedIds 必须为数组' })
+      .min(1, { error: '至少需要一个模型' })
+      .refine((ids) => new Set(ids).size === ids.length, { error: '模型 id 不能重复' }),
   }),
 
   // ---- 專案與活動 ----
@@ -334,7 +332,6 @@ export const Query = {
     page: queryPage,
     pageSize: queryPageSize(20),
   }),
-  listModels: z.object({ capabilityType: queryText }),
   listProjects: z.object({ status: queryText, keyword: queryText, industryCode: queryText }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({

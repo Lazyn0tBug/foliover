@@ -4,7 +4,6 @@ import type {
 } from '../../../rubric-core/src/types.ts';
 import type {
   AssignMode,
-  CapabilityType,
   ExpertAssignmentRecord,
   NodeStatus,
   PlatformRole,
@@ -86,11 +85,12 @@ export interface AuditLogItemRecord {
   createdAt: string;
 }
 
+/** 本應用使用的模型端點。priority 越小越先呼叫：第 1 個是主模型，其餘依序備用。 */
 export interface ModelConfigRecord {
   id: string;
   displayName: string;
   providerType: string;
-  capabilityType: CapabilityType;
+  priority: number;
   baseUrl: string;
   apiKeyEncrypted: string;
   apiKeyMask: string;
@@ -102,14 +102,6 @@ export interface ModelConfigRecord {
   lastTestStatus?: 'OK' | 'FAILED' | null;
   lastTestLatencyMs?: number | null;
   createdAt: string;
-}
-
-export interface AgentRouteRecord {
-  agentType: string;
-  description: string;
-  primaryModelId?: string | null;
-  fallbackModelId?: string | null;
-  updatedAt: string;
 }
 
 export interface StageBindingWithName {
@@ -406,12 +398,12 @@ export interface AdminRepository {
   countJobsByStatus(
     statuses: Array<'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'>,
   ): Promise<number>;
-  listModels(capabilityType?: string): Promise<ModelConfigRecord[]>;
+  /** 依優先順序（priority, created_at）排好的全部模型。 */
+  listModels(): Promise<ModelConfigRecord[]>;
   findModelById(modelId: string): Promise<ModelConfigRecord | undefined>;
   createModel(input: {
     id: string;
     displayName: string;
-    capabilityType: CapabilityType;
     baseUrl: string;
     apiKeyEncrypted: string;
     apiKeyMask: string;
@@ -435,14 +427,9 @@ export interface AdminRepository {
     },
   ): Promise<void>;
   recordModelTestResult(modelId: string, status: 'OK' | 'FAILED', latencyMs: number): Promise<void>;
-  listAgentRoutes(): Promise<AgentRouteRecord[]>;
-  findAgentRoute(agentType: string): Promise<AgentRouteRecord | undefined>;
-  updateAgentRoute(
-    agentType: string,
-    primaryModelId: string | null,
-    fallbackModelId: string | null,
-    actorId: string,
-  ): Promise<void>;
+  deleteModel(modelId: string): Promise<void>;
+  /** 依傳入順序重排優先順序（第 1 個成為主模型）；ids 必須剛好是全部模型。 */
+  reorderModels(orderedIds: string[], actorId: string): Promise<void>;
 }
 
 export interface SkillRepository {
@@ -746,6 +733,9 @@ export interface AgentTraceRepository {
       promptTokens: number;
       completionTokens: number;
       latencyMs: number;
+      /** 實際回答的模型（換到備用模型時與建立時不同）。 */
+      modelConfigId?: string;
+      modelName?: string;
     },
   ): Promise<void>;
 }

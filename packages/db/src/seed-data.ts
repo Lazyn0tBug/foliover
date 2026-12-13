@@ -109,17 +109,6 @@ export const SEED_USERS = [
 
 export const SEED_MOCK_MODEL_ID = '22222222-2222-4222-8222-222222222201';
 
-export const SEED_AGENT_ROUTES: Array<[string, string, string | null]> = [
-  [
-    'RUBRIC_COPILOT',
-    '评审体系编译与对话校准助手（Excel 异构解析 -> HybridRubricSchemaDTO）',
-    SEED_MOCK_MODEL_ID,
-  ],
-  ['MATERIAL_PREVIEW', '线上评审材料多模态解析与原文定位参考（未来扩展预留）', null],
-  ['MONTHLY_AUDIT', '研发进度月报防注水交叉核查（未来扩展预留）', null],
-  ['OPINION_SUMMARY', '多专家定性意见聚类草拟（未来扩展预留）', null],
-];
-
 export const SEED_STAGES: Array<{ stageCode: string; name: string; sortOrder: number }> = [
   { stageCode: 'INITIATION', name: '立项', sortOrder: 1 },
   { stageCode: 'DESIGN', name: '设计', sortOrder: 2 },

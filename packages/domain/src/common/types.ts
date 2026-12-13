@@ -23,7 +23,6 @@ export type ReviewerType = 'HUMAN' | 'AI_AGENT';
 export type SubmissionStatus = 'DRAFT' | 'SUBMITTED' | 'DISCARDED';
 export type SkillPackageStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type SkillPackageType = 'SCORING_RUBRIC' | 'AUDIT_POLICY';
-export type CapabilityType = 'CHAT' | 'VISION' | 'EMBEDDING';
 
 export interface UserRecord {
   id: string;

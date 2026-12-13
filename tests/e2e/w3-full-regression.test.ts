@@ -409,7 +409,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(rolesRes.status).toBe(200);
     expect(rolesRes.body.data.map((r) => r.role)).toEqual(['SYS_ADMIN', 'BIZ_ADMIN', 'USER']);
 
-    // Model management + route config
+    // Model management (one prioritized list)
     const modelsBefore =
       await adminClient.json<Array<{ id: string; modelName: string }>>('/api/v1/admin/models');
     expect(modelsBefore.status).toBe(200);
@@ -420,7 +420,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       {
         jsonBody: {
           displayName: 'E2E Mock Chat Endpoint',
-          capabilityType: 'CHAT',
           baseUrl: 'mock://intranet-e2e',
           apiKey: 'sk-e2e-secret-9999',
           modelName: 'foliover-mock-v5',

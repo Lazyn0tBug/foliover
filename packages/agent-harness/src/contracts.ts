@@ -1,5 +1,4 @@
 import type { z } from 'zod';
-import type { CapabilityType } from '../../domain/src/common/types.ts';
 
 export type ToolPermissionLevel = 'READ_ONLY' | 'DRAFT_WRITE';
 
@@ -36,8 +35,8 @@ export interface VerifyResult<TOutput> {
 }
 
 export interface AgentTaskSpec<TInput, TOutput> {
+  /** 只用來標記執行紀錄是哪種工作；選模型一律走全域的優先順序清單。 */
   agentType: string;
-  requiredCapability: CapabilityType;
   skillPackageId?: string;
   businessRefId?: string;
   ontologyVersion?: string;
@@ -59,7 +58,6 @@ export interface AgentTaskSpec<TInput, TOutput> {
 export interface ResolvedModelEndpoint {
   id: string;
   displayName: string;
-  capabilityType: CapabilityType;
   baseUrl: string;
   apiKey: string;
   modelName: string;

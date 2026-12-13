@@ -10,7 +10,6 @@ import {
   SEED_ACT2_DESIGN_ID,
   SEED_ACT3_PRE_ACCEPT_ID,
   SEED_ACT4_PROJ2_INIT_ID,
-  SEED_AGENT_ROUTES,
   SEED_CONFIGS,
   SEED_DESIGN_MATERIALS,
   SEED_DICTS,
@@ -104,16 +103,9 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     await tx`
       INSERT INTO ai_model_config
-        (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, is_active, last_tested_at, last_test_status, last_test_latency_ms, created_by)
-      VALUES (${SEED_MOCK_MODEL_ID}, '内网离线 Mock 模型（内置编译助手）', 'OPENAI_COMPATIBLE', 'CHAT', 'mock://local-rubric-copilot', 'mock', 'mock-****local', 'foliover-copilot-local', true, NOW(), 'OK', 4, ${adminId})
+        (id, display_name, provider_type, capability_type, priority, base_url, api_key_encrypted, api_key_mask, model_name, is_active, last_tested_at, last_test_status, last_test_latency_ms, created_by)
+      VALUES (${SEED_MOCK_MODEL_ID}, '内网离线 Mock 模型（内置编译助手）', 'OPENAI_COMPATIBLE', 'CHAT', 1, 'mock://local-rubric-copilot', 'mock', 'mock-****local', 'foliover-copilot-local', true, NOW(), 'OK', 4, ${adminId})
     `;
-
-    for (const [type, desc, modelId] of SEED_AGENT_ROUTES) {
-      await tx`
-        INSERT INTO ai_agent_route (agent_type, description, primary_model_id)
-        VALUES (${type}, ${desc}, ${modelId})
-      `;
-    }
 
     for (const st of SEED_STAGES) {
       await tx`

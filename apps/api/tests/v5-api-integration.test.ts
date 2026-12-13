@@ -292,12 +292,16 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(pubRes.status).toBe(200);
     expect(pubRes.json.data.status).toBe('PUBLISHED');
 
-    // SYS_ADMIN disables active route for RUBRIC_COPILOT -> Excel compile gracefully degrades (degraded: true)
-    const unbindRes = await reqJson(app, adminToken, 'PUT', '/admin/agent-routes/RUBRIC_COPILOT', {
-      primaryModelId: null,
-      fallbackModelId: null,
+    // SYS_ADMIN disables the only model -> Excel compile gracefully degrades (degraded: true)
+    const modelsRes = await reqJson<any[]>(app, adminToken, 'GET', '/admin/models');
+    expect(modelsRes.status).toBe(200);
+    expect(modelsRes.json.data).toHaveLength(1);
+    const seedModelId = modelsRes.json.data[0].id;
+    expect(modelsRes.json.data[0].priority).toBe(1);
+    const disableRes = await reqJson(app, adminToken, 'PATCH', `/admin/models/${seedModelId}`, {
+      isActive: false,
     });
-    expect(unbindRes.status).toBe(200);
+    expect(disableRes.status).toBe(200);
 
     const form2 = new FormData();
     form2.set('name', '降级兜底编译测试');
@@ -313,26 +317,20 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(c2Json.data.degraded).toBe(true);
     expect(c2Json.data.rubric.schemaJson.verdictRule.evaluationMode).toBe('HYBRID');
 
-    // Restore route & test mock model creation + connectivity probe
-    const modelsRes = await reqJson<any[]>(app, adminToken, 'GET', '/admin/models');
-    expect(modelsRes.status).toBe(200);
-    const seedModelId = modelsRes.json.data[0].id;
-    await reqJson(app, adminToken, 'PUT', '/admin/agent-routes/RUBRIC_COPILOT', {
-      primaryModelId: seedModelId,
-      fallbackModelId: null,
-    });
+    // Re-enable the seed model, then add models: new ones go to the end of the priority list
+    await reqJson(app, adminToken, 'PATCH', `/admin/models/${seedModelId}`, { isActive: true });
 
     const newModel = await reqJson<any>(app, adminToken, 'POST', '/admin/models', {
       displayName: 'Mock Test Endpoint',
-      capabilityType: 'CHAT',
       baseUrl: 'mock://copilot-test',
       apiKey: 'sk-test-secret-12345',
       modelName: 'foliover-mock-v2',
     });
     expect(newModel.status).toBe(200);
     expect(newModel.json.data.apiKeyMask).not.toContain('secret-12345');
+    expect(newModel.json.data.priority).toBe(2);
 
-    const probeRes = await reqJson<{ status: string }>(
+    const probeRes = await reqJson<{ status: string; diagnosticMessage: string }>(
       app,
       adminToken,
       'POST',
@@ -341,6 +339,59 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     );
     expect(probeRes.status).toBe(200);
     expect(probeRes.json.data.status).toBe('OK');
+    expect(probeRes.json.data.diagnosticMessage).toBeTruthy();
+
+    // An unreachable model placed first: the run falls through to the next model in order
+    const deadModel = await reqJson<any>(app, adminToken, 'POST', '/admin/models', {
+      displayName: 'Unreachable Primary',
+      baseUrl: 'http://127.0.0.1:9/v1',
+      apiKey: 'sk-dead-endpoint-0000',
+      modelName: 'nowhere',
+      timeoutMs: 2000,
+    });
+    expect(deadModel.status).toBe(200);
+    const reorderRes = await reqJson<any[]>(app, adminToken, 'PUT', '/admin/models/order', {
+      orderedIds: [deadModel.json.data.id, seedModelId, newModel.json.data.id],
+    });
+    expect(reorderRes.status).toBe(200);
+    expect(reorderRes.json.data.map((m: any) => m.id)).toEqual([
+      deadModel.json.data.id,
+      seedModelId,
+      newModel.json.data.id,
+    ]);
+    expect(reorderRes.json.data.map((m: any) => m.priority)).toEqual([1, 2, 3]);
+
+    const badOrder = await reqJson(app, adminToken, 'PUT', '/admin/models/order', {
+      orderedIds: [seedModelId],
+    });
+    expect(badOrder.status).toBe(400);
+
+    const form3 = new FormData();
+    form3.set('name', '主模型失效切换备用');
+    form3.set('code', 'RUBRIC_XL_FALLBACK');
+    form3.set('file', new File([excelBuffer], 'fallback_test.xlsx'));
+    const compileRes3 = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pmoToken}` },
+      body: form3,
+    });
+    expect(compileRes3.status).toBe(200);
+    const c3Json = (await compileRes3.json()) as ApiEnvelope<{ degraded: boolean }>;
+    expect(c3Json.data.degraded).toBe(false);
+
+    // Deleting the primary closes the gap: the next model becomes priority 1
+    const delRes = await reqJson(
+      app,
+      adminToken,
+      'DELETE',
+      `/admin/models/${deadModel.json.data.id}`,
+    );
+    expect(delRes.status).toBe(200);
+    const afterDelete = await reqJson<any[]>(app, adminToken, 'GET', '/admin/models');
+    expect(afterDelete.json.data.map((m: any) => [m.id, m.priority])).toEqual([
+      [seedModelId, 1],
+      [newModel.json.data.id, 2],
+    ]);
   });
 
   test('3. Ordered Stages, Skeleton Activities, Branching Executions, Return/Replace, Complete, Revoke, Export & Blindness', async () => {

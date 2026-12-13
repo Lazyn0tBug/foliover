@@ -1,77 +1,48 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
-import type { CapabilityType } from '../../domain/src/common/types.ts';
+import type { ModelConfigRecord } from '../../domain/src/ports/repositories.ts';
 import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
 import { decryptSecret } from '../../infrastructure/src/security.ts';
 import type { CoreMessage, ResolvedModelEndpoint } from './contracts.ts';
 
-export async function resolveAgentEndpoints(
-  repos: Pick<V5RepositoryContext, 'admin'>,
-  agentType: string,
-  requiredCapability: CapabilityType,
-): Promise<{ primary?: ResolvedModelEndpoint; fallback?: ResolvedModelEndpoint }> {
-  const route = await repos.admin.findAgentRoute(agentType);
-
-  if (!route) {
-    throw new DomainError('MODEL_GATEWAY_ERROR', `未找到智能体场景路由配置: ${agentType}`);
-  }
-
-  const loadEndpoint = async (
-    id: string | null | undefined,
-  ): Promise<ResolvedModelEndpoint | undefined> => {
-    if (!id) return undefined;
-    const row = await repos.admin.findModelById(id);
-    if (!row || !row.isActive || row.capabilityType !== requiredCapability) {
-      return undefined;
-    }
-    const apiKey = row.baseUrl.startsWith('mock://')
-      ? 'mock-key'
-      : decryptSecret(row.apiKeyEncrypted);
-    return {
-      id: row.id,
-      displayName: row.displayName,
-      capabilityType: row.capabilityType,
-      baseUrl: row.baseUrl.replace(/\/+$/, ''),
-      apiKey,
-      modelName: row.modelName,
-      defaultParams: row.defaultParams,
-      timeoutMs: row.timeoutMs || 60000,
-    };
+function toEndpoint(row: ModelConfigRecord): ResolvedModelEndpoint {
+  return {
+    id: row.id,
+    displayName: row.displayName,
+    baseUrl: row.baseUrl.replace(/\/+$/, ''),
+    apiKey: row.baseUrl.startsWith('mock://') ? 'mock-key' : decryptSecret(row.apiKeyEncrypted),
+    modelName: row.modelName,
+    defaultParams: row.defaultParams,
+    timeoutMs: row.timeoutMs || 60000,
   };
-
-  const primary = await loadEndpoint(route.primaryModelId);
-  const fallback = await loadEndpoint(route.fallbackModelId);
-  if (!primary && !fallback) {
-    throw new DomainError(
-      'MODEL_GATEWAY_ERROR',
-      `场景 ${agentType} 尚未配置可用的 ${requiredCapability} 模型端点，请联系系统管理员配置`,
-    );
-  }
-
-  return { primary, fallback };
 }
 
-export async function hasActiveAgentEndpoint(
+/**
+ * 本應用所有 AI 工作共用的模型清單：只取啟用中的模型，依優先順序排好
+ * （第 1 個是主模型，其餘依序備用）。一個都沒有時丟出錯誤。
+ */
+export async function resolveModelChain(
   repos: Pick<V5RepositoryContext, 'admin'>,
-  agentType: string,
-  requiredCapability: CapabilityType,
-): Promise<boolean> {
-  const route = await repos.admin.findAgentRoute(agentType);
-  if (!route) return false;
-  for (const id of [route.primaryModelId, route.fallbackModelId]) {
-    if (!id) continue;
-    const row = await repos.admin.findModelById(id);
-    if (row && row.isActive && row.capabilityType === requiredCapability) {
-      return true;
-    }
+): Promise<ResolvedModelEndpoint[]> {
+  const rows = await repos.admin.listModels();
+  const chain = rows.filter((row) => row.isActive).map(toEndpoint);
+  if (chain.length === 0) {
+    throw new DomainError(
+      'MODEL_GATEWAY_ERROR',
+      '尚未启用任何模型，请联系系统管理员在「模型」中添加并启用',
+    );
   }
-  return false;
+  return chain;
+}
+
+export async function hasActiveModel(repos: Pick<V5RepositoryContext, 'admin'>): Promise<boolean> {
+  const rows = await repos.admin.listModels();
+  return rows.some((row) => row.isActive);
 }
 
 export async function testModelEndpointConnectivity(params: {
   baseUrl: string;
   apiKey: string;
   modelName: string;
-  capabilityType: CapabilityType;
   timeoutMs?: number;
 }): Promise<{ status: 'OK' | 'FAILED'; latencyMs: number; diagnosticMessage: string }> {
   const start = Date.now();
@@ -88,17 +59,13 @@ export async function testModelEndpointConnectivity(params: {
   const timer = setTimeout(() => controller.abort(), Math.min(params.timeoutMs ?? 15000, 20000));
 
   try {
-    const endpoint =
-      params.capabilityType === 'EMBEDDING' ? `${base}/embeddings` : `${base}/chat/completions`;
-    const body =
-      params.capabilityType === 'EMBEDDING'
-        ? { model: params.modelName, input: 'ping' }
-        : {
-            model: params.modelName,
-            messages: [{ role: 'user', content: 'ping' }],
-            max_tokens: 1,
-            temperature: 0,
-          };
+    const endpoint = `${base}/chat/completions`;
+    const body = {
+      model: params.modelName,
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 1,
+      temperature: 0,
+    };
 
     const res = await fetch(endpoint, {
       method: 'POST',

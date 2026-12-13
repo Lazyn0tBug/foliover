@@ -141,17 +141,17 @@ export interface SubmissionResponsesDTO {
 
 ### 3.1 身份认证与基础支撑（`/api/v1/auth`, `/api/v1/admin`, `/api/v1/dicts`）
 
-| 方法             | 路径                                                              | 权限                              | 说明                                                                                           |
-| :--------------- | :---------------------------------------------------------------- | :-------------------------------- | :--------------------------------------------------------------------------------------------- |
-| `POST`           | `/auth/login`                                                     | 公开                              | 账号密码登录（5 次错密锁 15 分钟），返回 `{ user, mustChangePwd, sessionToken }` 并写 Cookie。 |
-| `POST`           | `/auth/logout`                                                    | 已登录                            | 吊销会话并清 Cookie。                                                                          |
-| `GET`            | `/auth/me`                                                        | 已登录                            | 返回当前用户与未读待办数。                                                                     |
-| `POST`           | `/auth/change-password`                                           | 已登录                            | 修改密码并解除首次登录改密限制。                                                               |
-| `GET/POST/PATCH` | `/admin/users`, `/admin/users/import`                             | `SYS_ADMIN` / `BIZ_ADMIN`（只读） | 人员管理、批量导入（`.xlsx`/`.csv` 含部门与行业）、禁用与重置密码即时踢出。                    |
-| `GET/POST/PATCH` | `/admin/models`, `/admin/models/{id}/test`, `/admin/agent-routes` | `SYS_ADMIN`                       | 内部 OpenAI 兼容模型配置、AES-256-GCM 密钥托管、连通探针与主备热路由。                         |
-| `GET/PUT`        | `/admin/configs`, `/admin/configs/{configKey}`                    | `SYS_ADMIN`                       | 系统全局参数读取与维护。                                                                       |
-| `GET`            | `/admin/health`                                                   | 已登录                            | 服务运行态、数据库与模型路由连通健康探针。                                                     |
-| `GET/PUT/POST`   | `/dicts/{dictType}`, `/admin/dicts`, `/admin/audit-logs`          | 已登录 / 管理员                   | 部门与行业字典；审计日志检索（`SYS_ADMIN` 视图自动脱敏任何分数）。                             |
+| 方法                        | 路径                                                                                    | 权限                              | 说明                                                                                                                |
+| :-------------------------- | :-------------------------------------------------------------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `POST`                      | `/auth/login`                                                                           | 公开                              | 账号密码登录（5 次错密锁 15 分钟），返回 `{ user, mustChangePwd, sessionToken }` 并写 Cookie。                      |
+| `POST`                      | `/auth/logout`                                                                          | 已登录                            | 吊销会话并清 Cookie。                                                                                               |
+| `GET`                       | `/auth/me`                                                                              | 已登录                            | 返回当前用户与未读待办数。                                                                                          |
+| `POST`                      | `/auth/change-password`                                                                 | 已登录                            | 修改密码并解除首次登录改密限制。                                                                                    |
+| `GET/POST/PATCH`            | `/admin/users`, `/admin/users/import`                                                   | `SYS_ADMIN` / `BIZ_ADMIN`（只读） | 人员管理、批量导入（`.xlsx`/`.csv` 含部门与行业）、禁用与重置密码即时踢出。                                         |
+| `GET/POST/PATCH/DELETE/PUT` | `/admin/models`, `/admin/models/{id}`, `/admin/models/{id}/test`, `/admin/models/order` | `SYS_ADMIN`                       | 本应用使用的模型清单：按优先顺序调用（第 1 个为主模型，其余依次备用），AES-256-GCM 密钥托管、连通探针、排序与删除。 |
+| `GET/PUT`                   | `/admin/configs`, `/admin/configs/{configKey}`                                          | `SYS_ADMIN`                       | 系统全局参数读取与维护。                                                                                            |
+| `GET`                       | `/admin/health`                                                                         | 已登录                            | 服务运行态、数据库与模型连通健康探针。                                                                              |
+| `GET/PUT/POST`              | `/dicts/{dictType}`, `/admin/dicts`, `/admin/audit-logs`                                | 已登录 / 管理员                   | 部门与行业字典；审计日志检索（`SYS_ADMIN` 视图自动脱敏任何分数）。                                                  |
 
 ### 3.2 有序阶段词表（`/api/v1/stages`）
 

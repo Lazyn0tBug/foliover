@@ -238,7 +238,6 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
             'ROLE_VIEW',
             'DICT_MANAGE',
             'MODEL_MANAGE',
-            'AGENT_ROUTE_MANAGE',
             'SYSTEM_CONFIG',
             'BACKUP_TRIGGER',
             'AUDIT_VIEW_MASKED',
@@ -722,7 +721,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
           modelEndpoints: modelEndpoints.map((m) => ({
             id: m.id,
             displayName: m.displayName,
-            capabilityType: m.capabilityType,
+            priority: m.priority,
             isActive: m.isActive,
             lastTestStatus: m.lastTestStatus ?? null,
           })),
@@ -765,7 +764,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
         modelEndpoints: modelEndpoints.map((m) => ({
           id: m.id,
           displayName: m.displayName,
-          capabilityType: m.capabilityType,
+          priority: m.priority,
           isActive: m.isActive,
           lastTestedAt: m.lastTestedAt ?? null,
           lastTestStatus: m.lastTestStatus ?? null,
@@ -804,9 +803,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   // ==================== 3.3 Models & Agent Routes ====================
   app.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const q = parseQuery(c, Query.listModels);
-      const capabilityType = q.capabilityType;
-      const rows = await repos.admin.listModels(capabilityType || undefined);
+      const rows = await repos.admin.listModels();
       return sendOk(c, rows.map(toPublicModelDto));
     } catch (err) {
       return sendError(c, err);
@@ -817,7 +814,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const { displayName, capabilityType, baseUrl, apiKey, modelName, defaultParams, timeoutMs } =
+      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs } =
         await parseJsonBody(c, Req.createModel);
       if (!displayName || !baseUrl || !apiKey || !modelName) {
         throw new DomainError(
@@ -825,8 +822,6 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
           '显示名称、接口地址、API Key 与模型标识均不能为空',
         );
       }
-      const cap =
-        capabilityType === 'VISION' || capabilityType === 'EMBEDDING' ? capabilityType : 'CHAT';
       const id = crypto.randomUUID();
       const enc = String(baseUrl).startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey));
       const mask = maskApiKey(String(apiKey));
@@ -835,7 +830,6 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
         await tx.admin.createModel({
           id,
           displayName: String(displayName).trim(),
-          capabilityType: cap,
           baseUrl: String(baseUrl).trim(),
           apiKeyEncrypted: enc,
           apiKeyMask: mask,
@@ -851,7 +845,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
           action: 'MODEL_CONFIG_CHANGED',
           targetType: 'AI_MODEL_CONFIG',
           targetId: id,
-          diffSnapshot: { displayName, capabilityType: cap, baseUrl, modelName, apiKeyMask: mask },
+          diffSnapshot: { displayName, baseUrl, modelName, apiKeyMask: mask },
           clientIp: c.get('clientIp'),
         });
       });
@@ -937,13 +931,11 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
             ? 'mock'
             : decryptSecret(existing.apiKeyEncrypted);
         const modelName = body.modelName ? String(body.modelName).trim() : existing.modelName;
-        const capabilityType = body.capabilityType || existing.capabilityType;
 
         const probe = await testModelEndpointConnectivity({
           baseUrl,
           apiKey,
           modelName,
-          capabilityType,
           timeoutMs: existing.timeoutMs,
         });
 
@@ -956,83 +948,72 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
     },
   );
 
-  app.get('/admin/agent-routes', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.delete('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const rows = await repos.admin.listAgentRoutes();
-      return sendOk(c, rows);
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const modelId = String(c.req.param('modelId'));
+      const existing = await repos.admin.findModelById(modelId);
+      if (!existing) {
+        throw new DomainError('NOT_FOUND', '未找到模型端点');
+      }
+      await repos.runInTx(async (tx) => {
+        await tx.admin.deleteModel(modelId);
+        const rest = await tx.admin.listModels();
+        await tx.admin.reorderModels(
+          rest.map((m) => m.id),
+          actor.id,
+        );
+        await tx.audit.recordAuditLog({
+          traceId,
+          actorId: actor.id,
+          actorRole: actor.platformRole,
+          action: 'MODEL_CONFIG_CHANGED',
+          targetType: 'AI_MODEL_CONFIG',
+          targetId: modelId,
+          diffSnapshot: {
+            deleted: true,
+            displayName: existing.displayName,
+            modelName: existing.modelName,
+          },
+          clientIp: c.get('clientIp'),
+        });
+      });
+      return sendOk(c, { id: modelId, deleted: true });
     } catch (err) {
       return sendError(c, err);
     }
   });
 
-  app.put(
-    '/admin/agent-routes/:agentType',
-    requireAuth,
-    requirePlatformRole('SYS_ADMIN'),
-    async (c) => {
-      try {
-        const actor = c.get('currentUser')!;
-        const traceId = c.get('traceId');
-        const agentType = String(c.req.param('agentType'));
-        const existing = await repos.admin.findAgentRoute(agentType);
-        if (!existing) {
-          throw new DomainError('NOT_FOUND', `未找到智能体场景 ${agentType}`);
-        }
-        const { primaryModelId, fallbackModelId } = await parseJsonBody(c, Req.setAgentRoute);
-        const expectedCap =
-          agentType === 'VISION_PARSER'
-            ? 'VISION'
-            : agentType === 'CAP_EMBEDDING'
-              ? 'EMBEDDING'
-              : 'CHAT';
-
-        const validateModel = async (id: string | null | undefined) => {
-          if (!id) return;
-          const m = await repos.admin.findModelById(id);
-          if (!m) throw new DomainError('NOT_FOUND', `模型端点 ${id} 不存在`);
-          if (m.capabilityType !== expectedCap) {
-            throw new DomainError(
-              'VALIDATION_ERROR',
-              `场景 ${agentType} 需要 ${expectedCap} 模型，当前选定模型为 ${m.capabilityType}`,
-            );
-          }
-        };
-
-        await validateModel(primaryModelId);
-        await validateModel(fallbackModelId);
-
-        await repos.runInTx(async (tx) => {
-          await tx.admin.updateAgentRoute(
-            agentType,
-            primaryModelId ?? null,
-            fallbackModelId ?? null,
-            actor.id,
-          );
-          await tx.audit.recordAuditLog({
-            traceId,
-            actorId: actor.id,
-            actorRole: actor.platformRole,
-            action: 'AGENT_ROUTE_CHANGED',
-            targetType: 'AI_AGENT_ROUTE',
-            targetId: agentType,
-            diffSnapshot: {
-              primaryModelId: primaryModelId ?? null,
-              fallbackModelId: fallbackModelId ?? null,
-            },
-            clientIp: c.get('clientIp'),
-          });
-        });
-
-        return sendOk(c, {
-          agentType,
-          primaryModelId: primaryModelId ?? null,
-          fallbackModelId: fallbackModelId ?? null,
-        });
-      } catch (err) {
-        return sendError(c, err);
+  app.put('/admin/models/order', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+    try {
+      const actor = c.get('currentUser')!;
+      const traceId = c.get('traceId');
+      const { orderedIds } = await parseJsonBody(c, Req.reorderModels);
+      const existing = await repos.admin.listModels();
+      const known = new Set(existing.map((m) => m.id));
+      if (orderedIds.length !== existing.length || orderedIds.some((id) => !known.has(id))) {
+        throw new DomainError('VALIDATION_ERROR', '排序需要包含全部模型，且不能有未知的模型');
       }
-    },
-  );
+      await repos.runInTx(async (tx) => {
+        await tx.admin.reorderModels(orderedIds, actor.id);
+        await tx.audit.recordAuditLog({
+          traceId,
+          actorId: actor.id,
+          actorRole: actor.platformRole,
+          action: 'MODEL_CONFIG_CHANGED',
+          targetType: 'AI_MODEL_CONFIG',
+          targetId: orderedIds[0]!,
+          diffSnapshot: { orderedIds },
+          clientIp: c.get('clientIp'),
+        });
+      });
+      const rows = await repos.admin.listModels();
+      return sendOk(c, rows.map(toPublicModelDto));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
 }
 
 function toPublicModelDto(m: ModelConfigRecord) {
@@ -1040,7 +1021,7 @@ function toPublicModelDto(m: ModelConfigRecord) {
     id: m.id,
     displayName: m.displayName,
     providerType: m.providerType,
-    capabilityType: m.capabilityType,
+    priority: m.priority,
     baseUrl: m.baseUrl,
     apiKeyMask: m.apiKeyMask,
     modelName: m.modelName,
