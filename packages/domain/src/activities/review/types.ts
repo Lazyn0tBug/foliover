@@ -7,10 +7,11 @@ import type {
 } from '../../../../rubric-core/src/hybrid-types.ts';
 import type { SubmissionStatus } from '../../common/types.ts';
 import type { MaterialRef } from '../../skeleton/types.ts';
+import type { DispatchParams } from '../../tasks/types.ts';
 
 export type ExecutionLifecycleStatus = 'PREPARING' | 'SCORING' | 'COMPLETED';
 
-export type ExecutionAssignMode = 'MANUAL' | 'SUGGESTED' | 'CARRY_OVER' | 'REPLACEMENT';
+export type ExecutionAssignMode = 'MANUAL' | 'SUGGESTED' | 'CARRY_OVER' | 'REPLACEMENT' | 'TASK';
 
 export type RubricStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
@@ -140,6 +141,8 @@ export interface Review {
   /** 各项目通用的材料说明；项目自己的材料仍记在评审项上。 */
   materials: MaterialRef[];
   status: ReviewStatus;
+  /** 最近一次确认的分派参数；中途加入项目后重新分派时带出。 */
+  dispatchParams: DispatchParams | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

@@ -53,6 +53,37 @@ async function reqJson<T = any>(
   return { status: res.status, json };
 }
 
+/** v6 P4.4：评审项的专家来自任务。按给定专家生成预案并原样确认。 */
+async function dispatchReview(
+  app: ReturnType<typeof createApiApp>,
+  token: string,
+  reviewId: string,
+  candidateUserIds: string[],
+  expertsPerProject: number,
+) {
+  const preview = await reqJson<any>(app, token, 'POST', '/tasks/dispatch/preview', {
+    sourceRef: { type: 'REVIEW', id: reviewId },
+    candidateUserIds,
+    params: { expertsPerProject, maxProjectsPerExpert: null },
+  });
+  expect(preview.status).toBe(200);
+  expect(preview.json.data.unfilledProjectIds).toEqual([]);
+  const plan = preview.json.data;
+  const confirm = await reqJson<any>(app, token, 'POST', '/tasks/dispatch/confirm', {
+    plan: {
+      sourceRef: plan.sourceRef,
+      params: plan.params,
+      projectIds: plan.projectIds,
+      tasks: plan.tasks.map((t: any) => ({
+        assigneeUserId: t.assigneeUserId,
+        projectIds: t.projectIds,
+      })),
+    },
+  });
+  expect(confirm.status).toBe(200);
+  return confirm.json.data;
+}
+
 async function buildHybridRubricWorkbook(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('架构设计评审表');
@@ -498,6 +529,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     });
     expect(reviewBRes.status).toBe(200);
     const actBId = reviewBRes.json.data.items[0].activity.id;
+    await dispatchReview(app, pmoToken, reviewBRes.json.data.review.id, [expFin.id], 1);
     const depB = await reqJson<any>(app, pmoToken, 'PATCH', `/activities/${actBId}`, {
       dependsOnActivityId: actAId,
     });
@@ -505,13 +537,12 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
 
     // Attempting to start execution on Activity B before A passes fails with 409 DEPENDENCY_NOT_SATISFIED
     const blockedStartB = await reqJson(app, pmoToken, 'POST', `/activities/${actBId}/executions`, {
-      expertUserIds: [expFin.id],
       startImmediately: true,
     });
     expect(blockedStartB.status).toBe(409);
     expect(blockedStartB.json.code).toBe('DEPENDENCY_NOT_SATISFIED');
 
-    // Preparing Execution #1 on Activity A -> assign zhao_mfg (IND_MFG) fails avoidance 422!
+    // Preparing Execution #1 on Activity A; experts come from the review's tasks
     const exec1Prep = await reqJson<{ execution: any }>(
       app,
       pmoToken,
@@ -525,17 +556,33 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     const exec1Id = exec1Prep.json.data.execution.id;
     expect(exec1Prep.json.data.execution.lifecycleStatus).toBe('PREPARING');
 
-    const avoidanceErr = await reqJson(app, pmoToken, 'PATCH', `/executions/${exec1Id}`, {
-      expertUserIds: [expMfg.id, expFin.id],
+    // Manual expert lists are rejected; starting without a dispatched task is not ready yet
+    const manual = await reqJson(app, pmoToken, 'PATCH', `/executions/${exec1Id}`, {
+      expertUserIds: [expFin.id],
     });
-    expect(avoidanceErr.status).toBe(422);
-    expect(avoidanceErr.json.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
+    expect(manual.status).toBe(400);
+    const notReady = await reqJson(app, pmoToken, 'POST', `/executions/${exec1Id}/start`, {});
+    expect(notReady.status).toBe(409);
+    expect(notReady.json.code).toBe('EXECUTION_NOT_READY');
 
-    // Assign non-conflicting experts (expFin, expEng) and start Execution #1
-    const prepOk = await reqJson(app, pmoToken, 'PATCH', `/executions/${exec1Id}`, {
-      expertUserIds: [expFin.id, expEng.id],
+    // A dispatch plan that puts zhao_mfg (same industry IND_MFG) on the project is refused
+    const reviewAId = reviewARes.json.data.review.id;
+    const avoidanceErr = await reqJson(app, pmoToken, 'POST', '/tasks/dispatch/confirm', {
+      plan: {
+        sourceRef: { type: 'REVIEW', id: reviewAId },
+        params: { expertsPerProject: 2, maxProjectsPerExpert: null },
+        projectIds: [projectId],
+        tasks: [
+          { assigneeUserId: expMfg.id, projectIds: [projectId] },
+          { assigneeUserId: expFin.id, projectIds: [projectId] },
+        ],
+      },
     });
-    expect(prepOk.status).toBe(200);
+    expect(avoidanceErr.status).toBe(409);
+    expect(avoidanceErr.json.code).toBe('AVOIDANCE_CONFLICT');
+
+    // Dispatch non-conflicting experts (expFin, expEng); the preparing execution picks them up at start
+    await dispatchReview(app, pmoToken, reviewAId, [expFin.id, expEng.id, expMfg.id], 2);
 
     const start1 = await reqJson<any>(app, pmoToken, 'POST', `/executions/${exec1Id}/start`, {});
     expect(start1.status).toBe(200);
@@ -677,7 +724,6 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       'POST',
       `/activities/${actAId}/executions`,
       {
-        expertUserIds: [expFin.id, expGov.id],
         startImmediately: true,
       },
     );
@@ -713,7 +759,6 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       'POST',
       `/activities/${actAId}/executions`,
       {
-        expertUserIds: [expFin.id, expGov.id],
         startImmediately: true,
       },
     );
@@ -806,7 +851,6 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
 
     // Dependency satisfied: now Activity B can start!
     const startBRes = await reqJson(app, pmoToken, 'POST', `/activities/${actBId}/executions`, {
-      expertUserIds: [expFin.id],
       startImmediately: true,
     });
     expect(startBRes.status).toBe(200);

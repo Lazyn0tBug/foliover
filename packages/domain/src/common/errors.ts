@@ -15,6 +15,8 @@ export type ErrorCode =
   | 'NOT_ALL_SUBMITTED'
   | 'VERSION_CONFLICT'
   | 'EXPERT_AVOIDANCE_CONFLICT'
+  | 'AVOIDANCE_CONFLICT'
+  | 'TASK_LOCKED'
   | 'ACCOUNT_LOCKED'
   | 'MODEL_GATEWAY_ERROR';
 
@@ -53,6 +55,8 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'NOT_LEAF_EXECUTION':
     case 'NOT_ALL_SUBMITTED':
     case 'VERSION_CONFLICT':
+    case 'AVOIDANCE_CONFLICT':
+    case 'TASK_LOCKED':
       return 409;
     case 'EXPERT_AVOIDANCE_CONFLICT':
       return 422;

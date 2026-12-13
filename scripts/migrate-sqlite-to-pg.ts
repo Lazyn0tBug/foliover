@@ -215,8 +215,8 @@ async function main(): Promise<void> {
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       for (const r of allRows('review')) {
         await tx`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of activityRows) {
@@ -268,6 +268,20 @@ async function main(): Promise<void> {
         await tx`
           INSERT INTO agent_run_trace (id, trace_id, agent_type, business_ref_id, triggered_by, model_config_id, model_name, skill_package_id, ontology_version, status, input_snapshot, steps_json, output_json, retry_count, prompt_tokens, completion_tokens, latency_ms, created_at)
           VALUES (${r.id}, ${r.trace_id}, ${r.agent_type}, ${r.business_ref_id}, ${r.triggered_by}, ${r.model_config_id}, ${r.model_name}, ${r.skill_package_id}, ${r.ontology_version}, ${r.status}, ${tx.json(parseJsonSafe(r.input_snapshot, {}) as any)}, ${tx.json(parseJsonSafe(r.steps_json, []) as any)}, ${r.output_json === null ? null : tx.json(parseJsonSafe(r.output_json, null) as any)}, ${r.retry_count}, ${r.prompt_tokens}, ${r.completion_tokens}, ${r.latency_ms}, ${sqliteTextToPgTimestamp(r.created_at)})
+        `;
+      }
+
+      // v6：通用任务与任务内的项目
+      for (const r of allRows('task')) {
+        await tx`
+          INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.task_type}, ${r.title}, ${r.assignee_id}, ${r.assignee_role ?? 'EXPERT'}, ${r.source_type}, ${r.source_id}, ${r.status}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('task_project')) {
+        await tx`
+          INSERT INTO task_project (task_id, project_id, sort_order)
+          VALUES (${r.task_id}, ${r.project_id}, ${r.sort_order ?? 0})
         `;
       }
 

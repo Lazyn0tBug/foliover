@@ -19,6 +19,9 @@ import {
   SEED_PROJ2_ID,
   SEED_REVIEW_KINDS,
   SEED_REVIEWS,
+  SEED_TASKS,
+  SEED_DESIGN_DISPATCH_PARAMS,
+  SEED_REVIEW_DESIGN_ID,
   SEED_RUBRICS,
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
@@ -274,11 +277,11 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     db.prepare(
       `INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
-       VALUES (?, ?, ?, 'SUGGESTED', 'ASSIGNED', ?)`,
+       VALUES (?, ?, ?, 'TASK', 'ASSIGNED', ?)`,
     ).run(crypto.randomUUID(), SEED_EXEC2_DESIGN_ID, zhangId, pmoId);
     db.prepare(
       `INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
-       VALUES (?, ?, ?, 'SUGGESTED', 'ASSIGNED', ?)`,
+       VALUES (?, ?, ?, 'TASK', 'ASSIGNED', ?)`,
     ).run(crypto.randomUUID(), SEED_EXEC2_DESIGN_ID, liId, pmoId);
 
     db.prepare(
@@ -364,6 +367,23 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     const linkItem = db.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
     for (const r of SEED_REVIEWS) {
       for (const activityId of r.activityIds) linkItem.run(r.id, activityId);
+    }
+
+    // v6：评审任务（专家的待评项目来自任务）。
+    db.prepare(`UPDATE review SET dispatch_params_json = ? WHERE id = ?`).run(
+      JSON.stringify(SEED_DESIGN_DISPATCH_PARAMS),
+      SEED_REVIEW_DESIGN_ID,
+    );
+    const insTask = db.prepare(
+      `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+       VALUES (?, 'REVIEW', ?, ?, 'EXPERT', 'REVIEW', ?, 'OPEN', ?)`,
+    );
+    const insTaskProject = db.prepare(
+      `INSERT INTO task_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
+    );
+    for (const t of SEED_TASKS) {
+      insTask.run(t.id, t.title, SEED_USERS[t.assigneeIndex]!.id, t.reviewId, pmoId);
+      t.projectIds.forEach((projectId, i) => insTaskProject.run(t.id, projectId, i));
     }
   });
 }

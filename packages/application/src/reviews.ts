@@ -26,6 +26,7 @@ import type {
 } from '../../domain/src/skeleton/types.ts';
 import { type RetryPolicyDTO, validateRetryPolicy } from '../../rubric-core/src/index.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
+import { detachProjectsFromReviewTasks, listActiveReviewTasks } from './review-tasks.ts';
 
 /**
  * v6 第 3 步：跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
@@ -140,6 +141,22 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
     repos.batches.listBatches(),
   ]);
   const batchNames = new Map(batches.map((b) => [b.id, b.name]));
+  const tasks = await listActiveReviewTasks(repos, review.id);
+  const assigneesByProject = new Map<string, string[]>();
+  for (const task of tasks) {
+    for (const projectId of task.projectIds) {
+      const list = assigneesByProject.get(projectId) ?? [];
+      if (!list.includes(task.assigneeId)) list.push(task.assigneeId);
+      assigneesByProject.set(projectId, list);
+    }
+  }
+  const assigneeIds = [...new Set(tasks.map((t) => t.assigneeId))];
+  const assigneeNames = new Map(
+    (await Promise.all(assigneeIds.map((id) => repos.admin.findUserById(id))))
+      .filter((u): u is NonNullable<typeof u> => !!u)
+      .map((u) => [u.id, u.displayName]),
+  );
+  const expectedPerProject = review.dispatchParams?.expertsPerProject ?? 1;
 
   const itemViews = await Promise.all(
     items.map(async (activity) => {
@@ -148,6 +165,11 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
         repos.executions.listExecutionsByActivity(activity.id),
       ]);
       const current = executions.find((e) => e.id === activity.currentExecutionId);
+      const started = hasReviewItemStarted(executions);
+      const assignees = (assigneesByProject.get(activity.projectId) ?? []).map((userId) => ({
+        userId,
+        displayName: assigneeNames.get(userId) ?? userId,
+      }));
       return {
         activity,
         project: project
@@ -159,7 +181,10 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
             }
           : null,
         executionCount: executions.filter((e) => !e.isRevoked).length,
-        started: hasReviewItemStarted(executions),
+        started,
+        // v6：评审项的专家来自评审任务；未开评且人数不足的需要（重新）分派。
+        assignees,
+        needsDispatch: !started && assignees.length < expectedPerProject,
         currentExecution: current
           ? {
               id: current.id,
@@ -183,6 +208,11 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
       ? { id: rubric.id, code: rubric.code, name: rubric.name, version: rubric.version }
       : null,
     items: itemViews,
+    dispatch: {
+      params: review.dispatchParams,
+      taskCount: tasks.length,
+      needsDispatchCount: itemViews.filter((i) => i.needsDispatch).length,
+    },
   };
 }
 
@@ -349,6 +379,12 @@ export async function setReviewProjects(
       await assertNoDependents(tx, item);
       await tx.activities.deleteUnstartedActivity(item.id);
     }
+    // v6：移出的项目同步从任务里拿掉；新加入的项目不自动分派，由管理员按上次参数确认重新分派。
+    await detachProjectsFromReviewTasks(
+      tx,
+      reviewId,
+      plan.removeItems.map((i) => i.projectId),
+    );
     const stage = await findReviewStage(tx, review.stageCode);
     for (const projectId of plan.addProjectIds) {
       await createReviewItem(tx, { review, stage, projectId, actorId: actor.id });

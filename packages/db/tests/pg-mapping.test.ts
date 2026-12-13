@@ -24,11 +24,11 @@ import {
 } from '../src/seed-data.ts';
 
 describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & converters', () => {
-  it('all 22 tables (19 v5.3 + 3 v6) exist in Drizzle PG schema, PG migrations, and SQLite DDL', () => {
-    expect(V5_TABLE_TOPOLOGY).toHaveLength(22);
+  it('all 24 tables (19 v5.3 + 5 v6) exist in Drizzle PG schema, PG migrations, and SQLite DDL', () => {
+    expect(V5_TABLE_TOPOLOGY).toHaveLength(24);
 
     const drizzleTableNames = new Set(Object.values(v5PgTables).map((t) => getTableName(t)));
-    expect(drizzleTableNames.size).toBe(22);
+    expect(drizzleTableNames.size).toBe(24);
 
     // 所有迁移文件按顺序拼接后，必须建出全部表
     const migrationsDir = path.resolve(process.cwd(), 'packages/db/src/pg/migrations');

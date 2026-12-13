@@ -33,7 +33,6 @@ import type {
   ConfigItemRecord,
   DatabaseMaintenancePort,
   DictItemRecord,
-  ExpertCandidateItem,
   ExpertListItem,
   ModelConfigRecord,
   NotificationRecord,
@@ -56,7 +55,15 @@ import type {
   NotificationRepository,
   RepositoryBundle,
   RepositoryContext,
+  TaskRepository,
 } from '../../../../domain/src/ports/repository-context.ts';
+import type {
+  DispatchParams,
+  Task,
+  TaskSourceType,
+  TaskStatus,
+  TaskType,
+} from '../../../../domain/src/tasks/types.ts';
 import type {
   Activity,
   ActivityStatus,
@@ -220,6 +227,24 @@ function mapReviewRow(r: Record<string, any>): Review {
     }),
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
+    dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function mapTaskRow(r: Record<string, any>, projectIds: string[]): Task {
+  return {
+    id: r.id,
+    taskType: r.task_type as TaskType,
+    title: r.title,
+    assigneeId: r.assignee_id,
+    assigneeRole: r.assignee_role,
+    sourceType: r.source_type as TaskSourceType,
+    sourceId: r.source_id,
+    status: r.status as TaskStatus,
+    projectIds,
     createdBy: r.created_by,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -1329,10 +1354,121 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         sets.push('status = ?');
         args.push(patch.status);
       }
+      if (patch.dispatchParams !== undefined) {
+        sets.push('dispatch_params_json = ?');
+        args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
+      }
       if (sets.length === 0) return;
       sets.push(`updated_at = datetime('now')`);
       args.push(reviewId);
       db.prepare(`UPDATE review SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    },
+  };
+
+  function loadTaskProjectIds(taskIds: string[]): Map<string, string[]> {
+    const map = new Map<string, string[]>(taskIds.map((id) => [id, []]));
+    if (taskIds.length === 0) return map;
+    const rows = db
+      .prepare(
+        `SELECT task_id, project_id FROM task_project
+         WHERE task_id IN (${taskIds.map(() => '?').join(', ')})
+         ORDER BY sort_order, project_id`,
+      )
+      .all(...taskIds) as Array<{ task_id: string; project_id: string }>;
+    for (const r of rows) map.get(r.task_id)?.push(r.project_id);
+    return map;
+  }
+
+  const tasks: TaskRepository = {
+    async listTasks(filter) {
+      const where: string[] = [];
+      const args: any[] = [];
+      if (filter.taskType) {
+        where.push('t.task_type = ?');
+        args.push(filter.taskType);
+      }
+      if (filter.sourceType) {
+        where.push('t.source_type = ?');
+        args.push(filter.sourceType);
+      }
+      if (filter.sourceId) {
+        where.push('t.source_id = ?');
+        args.push(filter.sourceId);
+      }
+      if (filter.assigneeId) {
+        where.push('t.assignee_id = ?');
+        args.push(filter.assigneeId);
+      }
+      if (filter.projectId) {
+        where.push(
+          'EXISTS (SELECT 1 FROM task_project tp WHERE tp.task_id = t.id AND tp.project_id = ?)',
+        );
+        args.push(filter.projectId);
+      }
+      if (filter.statuses && filter.statuses.length > 0) {
+        where.push(`t.status IN (${filter.statuses.map(() => '?').join(', ')})`);
+        args.push(...filter.statuses);
+      }
+      const rows = db
+        .prepare(
+          `SELECT t.* FROM task t
+           ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+           ORDER BY t.created_at DESC, t.id`,
+        )
+        .all(...args) as Array<Record<string, any>>;
+      const projectIds = loadTaskProjectIds(rows.map((r) => r.id));
+      return rows.map((r) => mapTaskRow(r, projectIds.get(r.id) ?? []));
+    },
+
+    async findTaskById(taskId) {
+      const row = db.prepare(`SELECT * FROM task WHERE id = ?`).get(taskId) as
+        | Record<string, any>
+        | undefined;
+      if (!row) return undefined;
+      return mapTaskRow(row, loadTaskProjectIds([row.id]).get(row.id) ?? []);
+    },
+
+    async createTask(input) {
+      db.prepare(
+        `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`,
+      ).run(
+        input.id,
+        input.taskType,
+        input.title,
+        input.assigneeId,
+        input.assigneeRole,
+        input.sourceType,
+        input.sourceId,
+        input.createdBy,
+      );
+      await tasks.setTaskProjects(input.id, input.projectIds);
+    },
+
+    async updateTask(taskId, patch) {
+      const sets: string[] = [];
+      const args: any[] = [];
+      if (patch.title !== undefined) {
+        sets.push('title = ?');
+        args.push(patch.title);
+      }
+      if (patch.status !== undefined) {
+        sets.push('status = ?');
+        args.push(patch.status);
+      }
+      if (sets.length === 0) return;
+      sets.push(`updated_at = datetime('now')`);
+      args.push(taskId);
+      db.prepare(`UPDATE task SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    },
+
+    async setTaskProjects(taskId, projectIds) {
+      db.prepare(`DELETE FROM task_project WHERE task_id = ?`).run(taskId);
+      const ins = db.prepare(
+        `INSERT INTO task_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
+      );
+      projectIds.forEach((projectId, i) => ins.run(taskId, projectId, i + 1));
+      db.prepare(`UPDATE task SET updated_at = datetime('now') WHERE id = ?`).run(taskId);
     },
   };
 
@@ -1552,31 +1688,6 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   };
 
   const executions: ReviewExecutionRepository = {
-    async listExpertCandidates(projectIndustryCode) {
-      const rows = db
-        .prepare(
-          `SELECT u.id, u.display_name, u.dept_code, u.industry_code,
-             (
-               SELECT COUNT(*)
-               FROM review_execution_expert ee
-               JOIN review_execution e ON e.id = ee.execution_id
-               WHERE ee.user_id = u.id AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = 0
-             ) AS pending_count
-           FROM sys_user u
-           WHERE u.is_expert = 1 AND u.status = 'ACTIVE' AND u.industry_code != ?
-           ORDER BY pending_count ASC, u.display_name ASC`,
-        )
-        .all(projectIndustryCode) as Array<Record<string, any>>;
-
-      return rows.map((r): ExpertCandidateItem => ({
-        userId: r.id,
-        displayName: r.display_name,
-        deptCode: r.dept_code,
-        industryCode: r.industry_code,
-        pendingCount: Number(r.pending_count ?? 0),
-      }));
-    },
-
     async findReviewSpec(activityId) {
       const row = db
         .prepare(`SELECT * FROM review_activity_spec WHERE activity_id = ?`)
@@ -2185,6 +2296,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     batches,
     reviewKinds,
     reviews,
+    tasks,
     projects,
     activities,
     rubrics,
@@ -2201,6 +2313,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     batches: guardRepository(batches),
     reviewKinds: guardRepository(reviewKinds),
     reviews: guardRepository(reviews),
+    tasks: guardRepository(tasks),
     projects: guardRepository(projects),
     activities: guardRepository(activities),
     rubrics: guardRepository(rubrics),

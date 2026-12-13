@@ -6,6 +6,7 @@ import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
 import { registerProjectsAndReviewsRoutes } from './routes-projects-reviews.ts';
 import { registerReviewsRoutes } from './routes-reviews.ts';
 import { registerStagesAndRubricsRoutes } from './routes-stages-rubrics.ts';
+import { registerTasksRoutes } from './routes-tasks.ts';
 
 export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>().basePath('/api/v1');
@@ -25,6 +26,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerBatchesAndKindsRoutes(app, repos);
   registerProjectsAndReviewsRoutes(app, repos);
   registerReviewsRoutes(app, repos);
+  registerTasksRoutes(app, repos);
 
   return app;
 }

@@ -239,6 +239,38 @@ function buildHybridResponsesForRubric(
 }
 
 // v6：评审项经「评审」创建（每个评审一项），材料与依赖再经 PATCH /activities 设置
+/** 生成分派预案并原样确认：候选人即给定专家，每个项目的人数等于专家数。 */
+async function dispatchReviewTasks(
+  client: CookieHttpClient,
+  reviewId: string,
+  experts: string[],
+): Promise<void> {
+  const preview = await client.json<any>('/api/v1/tasks/dispatch/preview', {
+    jsonBody: {
+      sourceRef: { type: 'REVIEW', id: reviewId },
+      candidateUserIds: experts,
+      params: { expertsPerProject: experts.length, maxProjectsPerExpert: null },
+    },
+  });
+  expect(preview.status).toBe(200);
+  expect(preview.body.data.unfilledProjectIds).toEqual([]);
+  const plan = preview.body.data;
+  const confirm = await client.json('/api/v1/tasks/dispatch/confirm', {
+    jsonBody: {
+      plan: {
+        sourceRef: plan.sourceRef,
+        params: plan.params,
+        projectIds: plan.projectIds,
+        tasks: plan.tasks.map((t: any) => ({
+          assigneeUserId: t.assigneeUserId,
+          projectIds: t.projectIds,
+        })),
+      },
+    },
+  });
+  expect(confirm.status).toBe(200);
+}
+
 async function createReviewItem(
   client: CookieHttpClient,
   input: {
@@ -249,6 +281,8 @@ async function createReviewItem(
     retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
     materials?: unknown[];
     dependsOnActivityId?: string;
+    /** v6 P4.4：评审项的专家来自任务；给出时按这些专家分派（每个项目全部入选）。 */
+    experts?: string[];
   },
 ): Promise<string> {
   const created = await client.json<{ items: Array<{ activity: { id: string } }> }>(
@@ -265,6 +299,10 @@ async function createReviewItem(
   );
   expect(created.status).toBe(200);
   const activityId = created.body.data.items[0]!.activity.id;
+  if (input.experts) {
+    const reviewId = (created.body.data as any).review.id as string;
+    await dispatchReviewTasks(client, reviewId, input.experts);
+  }
   if (input.materials !== undefined || input.dependsOnActivityId !== undefined) {
     const patched = await client.json(`/api/v1/activities/${activityId}`, {
       method: 'PATCH',
@@ -813,6 +851,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
           onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
         },
       ],
+      experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
     const actA2Id = await createReviewItem(pmoClient, {
@@ -823,6 +862,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
       dependsOnActivityId: actA1Id,
       materials: [{ id: 'm_design', title: '系统设计初稿说明', isOnline: false }],
+      experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
     // Parallel preparation: create PREPARING execution on A2 while A1 is still PENDING!
@@ -831,7 +871,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       {
         jsonBody: {
           startImmediately: false,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
         },
       },
     );
@@ -845,7 +884,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       jsonBody: {
         rubricId: compiledAndPublishedRubricId,
         scoreCap: 95,
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
     });
     expect(patchPrep.status).toBe(200);
@@ -865,6 +903,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       rubricId: SEEDED.rubricInitId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
       materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
+      experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
     const startB1 = await pmoClient.json<{ execution: { id: string } }>(
@@ -872,7 +911,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       {
         jsonBody: {
           startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
         },
       },
     );
@@ -929,7 +967,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       {
         jsonBody: {
           startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
         },
       },
     );
@@ -982,36 +1019,60 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(candIds).toContain(USER_IDS.li_sec);
     expect(candIds).toContain(USER_IDS.wang_qa);
 
-    // 2. Suggestions exclude zhao_mfg
-    const suggestRes = await pmoClient.json<Array<{ userId: string }>>(
-      `/api/v1/activities/${actAvoidId}/expert-suggestions`,
-      { jsonBody: { count: 3 } },
-    );
-    expect(suggestRes.status).toBe(200);
-    expect(suggestRes.body.data.map((s) => s.userId)).not.toContain(USER_IDS.zhao_mfg);
-
-    // 3. Starting execution with zhao_mfg rejected with 422 EXPERT_AVOIDANCE_CONFLICT
-    const badStart = await pmoClient.json(`/api/v1/activities/${actAvoidId}/executions`, {
+    // 2. The dispatch preview leaves zhao_mfg out and lists why
+    const actAvoid = await pmoClient.json<any>(`/api/v1/activities/${actAvoidId}`);
+    const avoidReviewId = actAvoid.body.data.activity.reviewId as string;
+    const previewRes = await pmoClient.json<any>('/api/v1/tasks/dispatch/preview', {
       jsonBody: {
-        startImmediately: true,
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.zhao_mfg],
+        sourceRef: { type: 'REVIEW', id: avoidReviewId },
+        candidateUserIds: [USER_IDS.zhang_arch, USER_IDS.zhao_mfg, USER_IDS.wang_qa],
+        params: { expertsPerProject: 2, maxProjectsPerExpert: null },
       },
     });
-    expect(badStart.status).toBe(422);
-    expect(badStart.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.data.tasks.map((t: any) => t.assigneeUserId)).not.toContain(
+      USER_IDS.zhao_mfg,
+    );
+    const zhaoConflict = previewRes.body.data.conflicts.find(
+      (c: any) => c.userId === USER_IDS.zhao_mfg,
+    );
     // v6: zhao_mfg is both same-industry and a project member of A
-    expect(badStart.body.message).toContain('同行业');
-    expect(badStart.body.message).toContain('项目成员');
+    expect(zhaoConflict.reasons).toContain('SAME_INDUSTRY');
+    expect(zhaoConflict.reasons).toContain('PROJECT_MEMBER');
 
-    // 4. Start with zhang_arch + wang_qa, then test replace validation
-    const goodStart = await pmoClient.json<{ execution: { id: string } }>(
-      `/api/v1/activities/${actAvoidId}/executions`,
-      {
-        jsonBody: {
-          startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.wang_qa],
+    // 3. Confirming a hand-edited plan with zhao_mfg is rejected with 409 AVOIDANCE_CONFLICT
+    const badPlan = await pmoClient.json('/api/v1/tasks/dispatch/confirm', {
+      jsonBody: {
+        plan: {
+          sourceRef: { type: 'REVIEW', id: avoidReviewId },
+          params: { expertsPerProject: 2, maxProjectsPerExpert: null },
+          projectIds: [projAId],
+          tasks: [
+            { assigneeUserId: USER_IDS.zhang_arch, projectIds: [projAId] },
+            { assigneeUserId: USER_IDS.zhao_mfg, projectIds: [projAId] },
+          ],
         },
       },
+    });
+    expect(badPlan.status).toBe(409);
+    expect(badPlan.body.code).toBe('AVOIDANCE_CONFLICT');
+    expect(badPlan.body.message).toContain('同行业');
+    expect(badPlan.body.message).toContain('项目成员');
+
+    // A manual expert list on the execution is no longer accepted
+    const manualExperts = await pmoClient.json(`/api/v1/activities/${actAvoidId}/executions`, {
+      jsonBody: {
+        startImmediately: true,
+        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.wang_qa],
+      },
+    });
+    expect(manualExperts.status).toBe(400);
+
+    // 4. Dispatch zhang_arch + wang_qa, start, then test replace validation
+    await dispatchReviewTasks(pmoClient, avoidReviewId, [USER_IDS.zhang_arch, USER_IDS.wang_qa]);
+    const goodStart = await pmoClient.json<{ execution: { id: string } }>(
+      `/api/v1/activities/${actAvoidId}/executions`,
+      { jsonBody: { startImmediately: true } },
     );
     expect(goodStart.status).toBe(200);
     const execId = goodStart.body.data.execution.id;
@@ -1093,7 +1154,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     }>(`/api/v1/activities/${actAvoidId}/executions`, {
       jsonBody: {
         startImmediately: true,
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
     });
     expect(root2.status).toBe(200);
@@ -1110,6 +1170,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       rubricId: compiledAndPublishedRubricId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
       materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
+      experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
     // Start D1#1 (SCORING)
@@ -1118,7 +1179,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       {
         jsonBody: {
           startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
         },
       },
     );
@@ -1198,7 +1258,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     }>(`/api/v1/activities/${actId}/executions`, {
       jsonBody: {
         startImmediately: true,
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
     });
     expect(d2Start.status).toBe(200);
@@ -1226,7 +1285,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
     // Attempt 3rd execution blocked by MAX_ROUNDS_REACHED (409)
     const d3Blocked = await pmoClient.json(`/api/v1/activities/${actId}/executions`, {
-      jsonBody: { startImmediately: true, expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec] },
+      jsonBody: { startImmediately: true },
     });
     expect(d3Blocked.status).toBe(409);
 
@@ -1248,7 +1307,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     }>(`/api/v1/activities/${actId}/executions`, {
       jsonBody: {
         startImmediately: true,
-        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
     });
     expect(d2Second.status).toBe(200);

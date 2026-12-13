@@ -8,6 +8,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -350,6 +351,7 @@ export const review = pgTable(
     retryPolicyJson: jsonb('retry_policy_json').notNull(),
     materialsJson: jsonb('materials_json').notNull().default([]),
     status: varchar('status', { length: 16 }).notNull().default('PLANNING'),
+    dispatchParamsJson: jsonb('dispatch_params_json'),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => sysUser.id),
@@ -357,6 +359,49 @@ export const review = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('idx_review_kind_status').on(t.kindCode, t.status)],
+);
+
+// v6：通用任务（一位承办人 + 若干项目），评审项的参与专家取自包含该项目的任务
+export const task = pgTable(
+  'task',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    taskType: varchar('task_type', { length: 16 }).notNull(),
+    title: varchar('title', { length: 128 }).notNull(),
+    assigneeId: uuid('assignee_id')
+      .notNull()
+      .references(() => sysUser.id, { onDelete: 'restrict' }),
+    assigneeRole: varchar('assignee_role', { length: 16 }).notNull().default('EXPERT'),
+    sourceType: varchar('source_type', { length: 16 }).notNull(),
+    sourceId: uuid('source_id').notNull(),
+    status: varchar('status', { length: 16 }).notNull().default('OPEN'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => sysUser.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_task_source').on(t.sourceType, t.sourceId),
+    index('idx_task_owner').on(t.assigneeId, t.status),
+  ],
+);
+
+export const taskProject = pgTable(
+  'task_project',
+  {
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => task.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'restrict' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.taskId, t.projectId] }),
+    index('idx_task_project_project').on(t.projectId),
+  ],
 );
 
 export const reviewActivitySpec = pgTable('review_activity_spec', {
@@ -605,4 +650,6 @@ export const v5PgTables = {
   reviewSubmission,
   reviewSubmissionItem,
   agentRunTrace,
+  task,
+  taskProject,
 } as const;

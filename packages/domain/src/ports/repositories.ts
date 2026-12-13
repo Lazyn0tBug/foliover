@@ -95,14 +95,6 @@ export interface ExpertListItem {
   pendingCount: number;
 }
 
-export interface ExpertCandidateItem {
-  userId: string;
-  displayName: string;
-  deptCode: string;
-  industryCode: string;
-  pendingCount: number;
-}
-
 export interface NotificationRecord {
   id: string;
   category: string;

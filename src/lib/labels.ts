@@ -23,6 +23,13 @@ export const REVIEW_STATUS_META: Record<string, { label: string; tone: string }>
   CLOSED: { label: '已关闭', tone: 'text-slate-500' },
 };
 
+/** v6：任务状态。完成由任务内项目的评审结果推出；取消只用于未锁定的任务。 */
+export const TASK_STATUS_META: Record<string, { label: string; tone: string }> = {
+  OPEN: { label: '进行中', tone: 'text-blue-700' },
+  DONE: { label: '已完成', tone: 'text-emerald-700' },
+  CANCELLED: { label: '已取消', tone: 'text-slate-500' },
+};
+
 export const EXECUTION_LIFECYCLE_META: Record<string, { label: string; tone: string }> = {
   PREPARING: { label: '筹备配置中', tone: 'text-slate-700' },
   SCORING: { label: '独立打分中', tone: 'text-amber-700' },
@@ -119,6 +126,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   REVIEW_UPDATED: '修改评审信息 / 评分规则',
   REVIEW_PROJECTS_SET: '调整评审包含的项目',
   REVIEW_CLOSED: '关闭评审',
+  TASK_DISPATCHED: '确认评审任务分派',
+  TASK_UPDATED: '修改评审任务',
+  TASK_CANCELLED: '取消评审任务',
+  TASK_PROJECTS_SET: '调整评审任务包含的项目',
   ACTIVITY_UPDATED: '更新活动配置 / 材料说明',
   EXECUTION_CREATED: '新建筹备中评审执行',
   EXECUTION_UPDATED: '更新筹备中评审配置',

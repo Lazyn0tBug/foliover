@@ -27,9 +27,21 @@ export const VisibilityScopeSchema = z.enum(['PUBLIC_INTERNAL', 'DEPT_ONLY', 'RE
 export const ActivityTypeSchema = z.enum(['REVIEW', 'MONTHLY_AUDIT', 'CHECKPOINT'], {
   error: '无效的活动类型',
 });
-export const AssignModeSchema = z.enum(['MANUAL', 'SUGGESTED', 'CARRY_OVER'], {
-  error: '无效的专家指派方式',
-});
+export const TaskTypeSchema = z.enum(['REVIEW'], { error: '无效的任务类型' });
+const TaskSourceRefSchema = z.object(
+  {
+    type: z.enum(['REVIEW'], { error: '无效的任务来源类型' }),
+    id: required('任务来源'),
+  },
+  { error: 'sourceRef 必须为对象' },
+);
+const DispatchParamsSchema = z.object(
+  {
+    expertsPerProject: z.number({ error: '每个项目的专家人数必须为数字' }),
+    maxProjectsPerExpert: z.number({ error: '每位专家的项目上限必须为数字' }).nullish(),
+  },
+  { error: 'params 必须为对象' },
+);
 
 /** 模型端點只允許 http(s) 與內建 mock://，避免被拿去打 file:// 之類的內部位址。 */
 const modelBaseUrl = required('接口地址').refine((v) => /^(https?|mock):\/\//i.test(v), {
@@ -201,12 +213,8 @@ export const Req = {
     retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
-  expertSuggestions: z.object({
-    count: z.number().int().optional(),
-    excludeUserIds: idList('排除名单').optional(),
-  }),
+  /** v6 起评审专家来自任务分派；仍收下 expertUserIds 只为明确拒绝旧客户端。 */
   createExecution: z.object({
-    assignMode: AssignModeSchema.optional(),
     expertUserIds: idList('专家名单').optional(),
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
@@ -218,7 +226,6 @@ export const Req = {
     startImmediately: z.boolean().optional(),
   }),
   updateExecution: z.object({
-    assignMode: AssignModeSchema.optional(),
     expertUserIds: idList('专家名单').optional(),
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
@@ -290,6 +297,43 @@ export const Req = {
   }),
   /** 设置评审包含的项目（整表）：新增的项目生成评审项，移出的项目删除尚未开评的评审项。 */
   setReviewProjects: z.object({
+    projectIds: idList('项目'),
+  }),
+  // ---- v6：任務與分派 ----
+  /** 分派预案：只计算不写库。未传项目时为评审内全部未开评项目，未传候选人时为全部在职专家。 */
+  dispatchPreview: z.object({
+    taskType: TaskTypeSchema.optional(),
+    sourceRef: TaskSourceRefSchema,
+    projectIds: idList('项目').optional(),
+    candidateUserIds: idList('候选专家').optional(),
+    params: DispatchParamsSchema,
+  }),
+  /** 确认预案（可为人工调整后的）：重新校验回避后生成任务。 */
+  dispatchConfirm: z.object({
+    plan: z.object(
+      {
+        taskType: TaskTypeSchema.optional(),
+        sourceRef: TaskSourceRefSchema,
+        params: DispatchParamsSchema,
+        projectIds: idList('项目'),
+        tasks: z.array(
+          z.object({
+            title: optionalText('任务标题'),
+            assigneeUserId: required('承办人'),
+            projectIds: idList('项目'),
+          }),
+          { error: 'tasks 必须为数组' },
+        ),
+      },
+      { error: 'plan 必须为对象' },
+    ),
+  }),
+  /** 修改任务：改标题，或取消（仅限未锁定的任务）。 */
+  updateTask: z.object({
+    title: optionalText('任务标题'),
+    status: z.enum(['CANCELLED'], { error: '任务只能改为已取消 (CANCELLED)' }).optional(),
+  }),
+  setTaskProjects: z.object({
     projectIds: idList('项目'),
   }),
   replaceReviewKinds: z.object({
@@ -392,6 +436,14 @@ export const Query = {
     kindCode: queryText,
     status: queryText,
     batchId: queryText,
+  }),
+  listTasks: z.object({
+    taskType: queryText,
+    status: queryText,
+    sourceType: queryText,
+    sourceId: queryText,
+    assigneeId: queryText,
+    mine: queryBool,
   }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({

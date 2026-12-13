@@ -29,6 +29,9 @@ export const V5_TABLE_TOPOLOGY = [
   'review_submission',
   'review_submission_item',
   'agent_run_trace',
+  // v6 第 4 步：通用任务与分派
+  'task',
+  'task_project',
 ] as const;
 
 export const SERIAL_IDENTITY_TABLES = ['business_audit_log'] as const;

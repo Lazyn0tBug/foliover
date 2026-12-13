@@ -133,9 +133,14 @@ describe('v6 step 3: cross-project reviews', () => {
     const execOverride = await call(pmo, 'POST', `/activities/${itemId}/executions`, {
       startImmediately: false,
       rubricId: RUBRIC_DESIGN_ID,
-      expertUserIds: [ZHANG_ID, LI_ID],
     });
     expect(execOverride.status).toBe(409);
+    // v6 P4.4：专家只来自评审任务，执行层不接受手工指定
+    const manualExperts = await call(pmo, 'POST', `/activities/${itemId}/executions`, {
+      startImmediately: false,
+      expertUserIds: [ZHANG_ID, LI_ID],
+    });
+    expect(manualExperts.status).toBe(400);
 
     // 未开评的评审项可以移出，移出后活动随之删除
     const removed = await call(pmo, 'PUT', `/reviews/${reviewId}/projects`, { projectIds: [] });

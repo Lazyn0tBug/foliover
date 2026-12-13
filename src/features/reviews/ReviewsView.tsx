@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Info, Lock, Plus, Save, Trash2, X } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import { apiFetch } from '../../lib/api.ts';
+import { DispatchDesk } from './DispatchDesk.tsx';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -64,6 +65,8 @@ interface ReviewDetail {
     project: { id: string; projectCode: string; name: string; batchName: string | null };
     executionCount: number;
     started: boolean;
+    assignees: Array<{ userId: string; displayName: string }>;
+    needsDispatch: boolean;
     currentExecution: {
       id: string;
       depth: number;
@@ -72,6 +75,11 @@ interface ReviewDetail {
       finalScore: number | null;
     } | null;
   }>;
+  dispatch: {
+    params: { expertsPerProject: number; maxProjectsPerExpert: number | null } | null;
+    taskCount: number;
+    needsDispatchCount: number;
+  };
 }
 
 const errText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
@@ -675,14 +683,18 @@ export function ReviewDetailView({
   const canAddProjects = !closed && (planning || kind.allowLateJoin);
   const statusMeta = REVIEW_STATUS_META[review.status];
 
-  const run = async (fn: () => Promise<ReviewDetail | void>, okText: string, failText: string) => {
+  const run = async (
+    fn: () => Promise<ReviewDetail | void>,
+    okText: string | (() => string),
+    failText: string,
+  ) => {
     setBusy(true);
     setBanner(null);
     try {
       const res = await fn();
       if (res) apply(res);
       else await load();
-      setBanner({ type: 'ok', text: okText });
+      setBanner({ type: 'ok', text: typeof okText === 'function' ? okText() : okText });
     } catch (err) {
       setBanner({ type: 'err', text: errText(err, failText) });
     } finally {
@@ -714,19 +726,25 @@ export function ReviewDetailView({
       '保存评审失败',
     );
 
-  const saveProjects = () =>
-    run(
+  const saveProjects = () => {
+    let added = 0;
+    return run(
       async () => {
         const res = await apiFetch<ReviewDetail & { added: number; removed: number }>(
           `/reviews/${reviewId}/projects`,
           { method: 'PUT', body: JSON.stringify({ projectIds: [...selected] }) },
         );
         setEditingProjects(false);
+        added = res.added;
         return res;
       },
-      '参评项目已更新。',
+      () =>
+        added > 0
+          ? `参评项目已更新。新加入的 ${added} 个项目还没有专家，请在下方「任务与分派」生成预案并确认。`
+          : '参评项目已更新。',
       '调整项目失败',
     );
+  };
 
   const closeReview = () => {
     if (!window.confirm(`确认关闭评审「${review.title}」？关闭后不能再调整。`)) return;
@@ -906,6 +924,7 @@ export function ReviewDetailView({
                 <th className="text-left font-medium px-4 py-2">项目</th>
                 <th className="text-left font-medium px-3 py-2">批次</th>
                 <th className="text-left font-medium px-3 py-2">项目材料</th>
+                <th className="text-left font-medium px-3 py-2">专家</th>
                 <th className="text-left font-medium px-3 py-2">评审项状态</th>
                 <th className="text-left font-medium px-3 py-2">当前执行</th>
               </tr>
@@ -930,6 +949,16 @@ export function ReviewDetailView({
                     <td className="px-3 py-2 text-slate-600 tabular-nums">
                       {(i.activity.materials ?? []).length} 份
                     </td>
+                    <td className="px-3 py-2 text-slate-600">
+                      {i.assignees.length > 0
+                        ? i.assignees.map((x) => x.displayName).join('、')
+                        : ''}
+                      {i.needsDispatch && (
+                        <span className="text-amber-700">
+                          {i.assignees.length > 0 ? '（人数不足）' : '待分派'}
+                        </span>
+                      )}
+                    </td>
                     <td className={`px-3 py-2 ${a?.tone ?? ''}`}>
                       {a?.label ?? i.activity.status}
                     </td>
@@ -951,6 +980,14 @@ export function ReviewDetailView({
           </table>
         )}
       </section>
+
+      <DispatchDesk
+        reviewId={reviewId}
+        closed={closed}
+        savedParams={detail.dispatch.params}
+        needsDispatchCount={detail.dispatch.needsDispatchCount}
+        onChanged={() => void load()}
+      />
     </div>
   );
 }

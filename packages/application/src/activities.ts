@@ -6,10 +6,6 @@ import {
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import {
-  excludeConflictingCandidates,
-  rankSuggestedExperts,
-} from '../../domain/src/activities/review/experts.ts';
-import {
   assertExecutionKeepsReviewRubric,
   assertReviewNotClosed,
 } from '../../domain/src/activities/review/reviews.ts';
@@ -23,6 +19,7 @@ import {
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { findItemReview, markReviewStarted } from './reviews.ts';
+import { resolveItemExpertIds } from './review-tasks.ts';
 
 export async function createActivity(
   ctx: UseCaseContext,
@@ -170,7 +167,30 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
         }
       : null,
     executions: sanitizedExecutions,
+    taskExperts: await listTaskExperts(repos, activity),
   };
+}
+
+/** 评审项按任务确定的专家（开评时带入执行）；尚未分派时为空。 */
+async function listTaskExperts(
+  repos: UseCaseContext['repos'],
+  activity: { reviewId?: string | null; projectId: string },
+) {
+  if (!activity.reviewId) return [];
+  const ids = await resolveItemExpertIds(repos, activity.reviewId, activity.projectId);
+  const experts = [];
+  for (const id of ids) {
+    const u = await repos.admin.findUserById(id);
+    if (u) {
+      experts.push({
+        userId: u.id,
+        displayName: u.displayName,
+        deptCode: u.deptCode,
+        industryCode: u.industryCode,
+      });
+    }
+  }
+  return experts;
 }
 
 export async function updateActivity(
@@ -309,55 +329,6 @@ export async function updateActivity(
   return { ...updated!, reviewSpec: spec ?? null };
 }
 
-export async function listExpertCandidates(ctx: UseCaseContext, input: { activityId: string }) {
-  const { repos } = ctx;
-  const activityId = String(input.activityId);
-  const activity = await repos.activities.findActivityById(activityId);
-  if (!activity) {
-    throw new DomainError('NOT_FOUND', '活动不存在');
-  }
-  const project = await repos.projects.findProjectById(activity.projectId);
-  if (!project) {
-    throw new DomainError('NOT_FOUND', '项目不存在');
-  }
-
-  const candidates = await repos.executions.listExpertCandidates(project.industryCode);
-  return excludeConflictingCandidates(candidates, project, {
-    projectMemberIds: new Set(await repos.projects.getProjectMemberIds(project.id)),
-  });
-}
-
-export async function suggestExperts(
-  ctx: UseCaseContext,
-  input: { activityId: string; body: ReqBody<'expertSuggestions'> },
-) {
-  const { repos } = ctx;
-  const activityId = String(input.activityId);
-  const activity = await repos.activities.findActivityById(activityId);
-  if (!activity) {
-    throw new DomainError('NOT_FOUND', '活动不存在');
-  }
-  const project = await repos.projects.findProjectById(activity.projectId);
-  if (!project) {
-    throw new DomainError('NOT_FOUND', '项目不存在');
-  }
-
-  const body = input.body;
-  const count = Math.max(1, Math.min(20, Number(body.count ?? 2)));
-  const excludeSet = new Set(
-    Array.isArray(body.excludeUserIds) ? body.excludeUserIds.map(String) : [],
-  );
-
-  const candidates = excludeConflictingCandidates(
-    await repos.executions.listExpertCandidates(project.industryCode),
-    project,
-    { projectMemberIds: new Set(await repos.projects.getProjectMemberIds(project.id)) },
-  );
-  const suggested = rankSuggestedExperts(candidates, count, excludeSet);
-
-  return suggested;
-}
-
 export async function createExecution(
   ctx: UseCaseContext,
   input: { activityId: string; body: ReqBody<'createExecution'> },
@@ -366,13 +337,7 @@ export async function createExecution(
   const activityId = String(input.activityId);
   const body = input.body;
   const startImmediately = Boolean(body.startImmediately);
-  const assignMode =
-    body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER'
-      ? body.assignMode
-      : 'MANUAL';
-  const expertUserIds: string[] = Array.isArray(body.expertUserIds)
-    ? body.expertUserIds.map((x: unknown) => String(x).trim()).filter(Boolean)
-    : [];
+  assertNoManualExperts(body.expertUserIds);
 
   const createdResult = await repos.runInTx(async (tx) => {
     const activity = await tx.activities.findActivityByIdForUpdate(activityId);
@@ -421,13 +386,19 @@ export async function createExecution(
       if (!body.sopSnapshot) sopSnapshot = rubric.sopMarkdown;
     }
 
+    // v6：评审项的专家来自包含该项目的任务（首次开评带入，再评沿用同一批任务的承办人）。
     const experts: UserRecord[] = [];
-    for (const uid of expertUserIds) {
+    const expertIds = review ? await resolveItemExpertIds(tx, review.id, project.id) : [];
+    for (const uid of expertIds) {
       const u = await tx.admin.findUserById(uid);
-      if (!u) {
-        throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `未找到指定专家 ${uid}`, 422);
-      }
-      experts.push(u);
+      if (u) experts.push(u);
+    }
+    if (startImmediately && experts.length === 0) {
+      throw new DomainError(
+        'EXECUTION_NOT_READY',
+        '该项目尚未分派专家，请先在评审中分派任务后再开评',
+        409,
+      );
     }
 
     const plan = prepareNewExecution({
@@ -469,7 +440,7 @@ export async function createExecution(
       experts: experts.map((exp) => ({
         id: crypto.randomUUID(),
         userId: exp.id,
-        assignMode,
+        assignMode: plan.depth === 1 ? ('TASK' as const) : ('CARRY_OVER' as const),
         assignedBy: actor.id,
       })),
     });
@@ -515,4 +486,14 @@ export async function createExecution(
   });
 
   return createdResult;
+}
+
+/** v6：评审专家只来自任务分派，不再接受手工名单。 */
+export function assertNoManualExperts(expertUserIds: unknown): void {
+  if (Array.isArray(expertUserIds) && expertUserIds.length > 0) {
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      '评审专家来自任务分派，不能在执行中手工指定；请在评审中分派或调整任务',
+    );
+  }
 }

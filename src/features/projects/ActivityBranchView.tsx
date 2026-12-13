@@ -12,7 +12,6 @@ import {
   RotateCcw,
   Save,
   Trash2,
-  Wand2,
   X,
 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
@@ -41,7 +40,6 @@ export function ActivityBranchView({
   const [banner, setBanner] = useState<string | null>(null);
 
   const [rubrics, setRubrics] = useState<any[]>([]);
-  const [candidates, setCandidates] = useState<any[]>([]);
   const [showEditModal, setShowEditModal] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
   const [creatingExec, setCreatingExec] = useState(false);
@@ -56,12 +54,8 @@ export function ActivityBranchView({
       const detail = await apiFetch<any>(`/activities/${activityId}`);
       setData(detail);
       if (isBizAdmin) {
-        const [rubData, candData] = await Promise.all([
-          apiFetch<{ items: any[] }>('/rubrics?status=PUBLISHED&pageSize=100'),
-          apiFetch<any[]>(`/activities/${activityId}/expert-candidates`),
-        ]);
+        const rubData = await apiFetch<{ items: any[] }>('/rubrics?status=PUBLISHED&pageSize=100');
         setRubrics(rubData.items ?? []);
-        setCandidates(Array.isArray(candData) ? candData : []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载活动详情失败');
@@ -108,22 +102,18 @@ export function ActivityBranchView({
     setError(null);
     setBanner(null);
     try {
-      const expertIds = startImmediately
-        ? candidates.slice(0, Math.min(2, candidates.length)).map((c) => c.userId)
-        : [];
+      // v6：专家来自评审任务分派，这里不再选人。
       const res = await apiFetch<any>(`/activities/${activityId}/executions`, {
         method: 'POST',
         body: JSON.stringify({
           startImmediately,
           rubricId: data?.reviewSpec?.rubricId ?? undefined,
-          expertUserIds: expertIds,
-          assignMode: 'MANUAL',
         }),
       });
       setBanner(
         startImmediately
           ? `已创建并正式启动第 ${res.execution.depth} 次评审。`
-          : `已创建第 ${res.execution.depth} 次评审「筹备中 (PREPARING)」节点，可在下方并行编排评分体系、材料与专家。`,
+          : `已创建第 ${res.execution.depth} 次评审「筹备中 (PREPARING)」节点，专家以评审任务的分派为准。`,
       );
       await loadData();
     } catch (err) {
@@ -348,12 +338,12 @@ export function ActivityBranchView({
       {isBizAdmin && preparingExec && (
         <PreparingExecutionEditor
           execution={preparingExec}
-          activityId={activityId}
-          projectIndustryCode={project.industryCode}
           dependencyPassed={!dependencyActivity || dependencyActivity.status === 'PASSED'}
           rubricLocked={Boolean(activity.reviewId)}
           rubrics={rubrics}
-          candidates={candidates}
+          taskExperts={data.taskExperts ?? []}
+          reviewId={activity.reviewId ?? null}
+          onNavigate={onNavigate}
           onUpdated={async (msg) => {
             setBanner(msg);
             await loadData();
@@ -586,23 +576,24 @@ export function ActivityBranchView({
 
 function PreparingExecutionEditor({
   execution,
-  activityId,
-  projectIndustryCode,
   dependencyPassed,
   rubricLocked,
   rubrics,
-  candidates,
+  taskExperts,
+  reviewId,
+  onNavigate,
   onUpdated,
   onError,
 }: {
   execution: any;
   /** v6：评审项的评分体系在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
-  activityId: string;
-  projectIndustryCode: string;
   dependencyPassed: boolean;
   rubrics: any[];
-  candidates: any[];
+  /** v6：评审项的专家来自评审任务（含此项目的未取消任务的承办人），开评时以任务为准。 */
+  taskExperts: any[];
+  reviewId: string | null;
+  onNavigate: (route: string) => void;
   onUpdated: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
@@ -612,41 +603,23 @@ function PreparingExecutionEditor({
       ? String(execution.scoreCap)
       : '',
   );
-  const [selectedExpertIds, setSelectedExpertIds] = useState<string[]>(
-    (execution.experts ?? []).filter((e: any) => e.status === 'ASSIGNED').map((e: any) => e.userId),
-  );
-  const [assignMode, setAssignMode] = useState<'MANUAL' | 'SUGGESTED'>('MANUAL');
-  const [suggestCount, setSuggestCount] = useState(2);
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
 
-  const handleSuggest = async () => {
-    onError('');
-    try {
-      const suggested = await apiFetch<any[]>(`/activities/${activityId}/expert-suggestions`, {
-        method: 'POST',
-        body: JSON.stringify({ count: suggestCount }),
-      });
-      setSelectedExpertIds(suggested.map((s) => s.userId));
-      setAssignMode('SUGGESTED');
-    } catch (err) {
-      onError(err instanceof Error ? err.message : '智能推荐专家失败');
-    }
-  };
+  const savePrep = () =>
+    apiFetch(`/executions/${execution.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        rubricId: rubricId || null,
+        scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
+      }),
+    });
 
   const handleSavePrep = async () => {
     setSaving(true);
     onError('');
     try {
-      await apiFetch(`/executions/${execution.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          rubricId: rubricId || null,
-          scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
-          expertUserIds: selectedExpertIds,
-          assignMode,
-        }),
-      });
+      await savePrep();
       onUpdated('筹备节点配置已保存（尚未向专家派发待办）。');
     } catch (err) {
       onError(err instanceof Error ? err.message : '保存筹备配置失败');
@@ -659,22 +632,13 @@ function PreparingExecutionEditor({
     setStarting(true);
     onError('');
     try {
-      // Save latest selection first then attempt start
-      await apiFetch(`/executions/${execution.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          rubricId: rubricId || null,
-          scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
-          expertUserIds: selectedExpertIds,
-          assignMode,
-        }),
-      });
+      await savePrep();
       await apiFetch(`/executions/${execution.id}/start`, {
         method: 'POST',
         body: JSON.stringify({}),
       });
       onUpdated(
-        `第 ${execution.depth} 次评审已正式启动并向 ${selectedExpertIds.length} 位专家发送待办！`,
+        `第 ${execution.depth} 次评审已正式启动，已向 ${taskExperts.length} 位任务专家发送待办。`,
       );
     } catch (err) {
       onError(err instanceof Error ? err.message : '启动评审失败');
@@ -691,7 +655,7 @@ function PreparingExecutionEditor({
             并行筹备工作区 · D{execution.depth}#{execution.sequenceNo}（筹备中 PREPARING）
           </h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            在前置依赖通过前即可随时调整评分体系、封顶分与跨行业专家名单；点击「正式发起打分」时才校验前置依赖并派发待办
+            在前置依赖通过前即可调整封顶分；点击「正式发起打分」时才校验前置依赖，并按评审任务确定专家、派发待办
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -705,7 +669,7 @@ function PreparingExecutionEditor({
           </button>
           <button
             type="button"
-            disabled={starting}
+            disabled={starting || taskExperts.length === 0}
             onClick={handleStart}
             className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
@@ -757,66 +721,38 @@ function PreparingExecutionEditor({
 
       <div className="space-y-2 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="font-medium text-slate-700">
-            拟指派评审专家（已自动过滤同行业 {projectIndustryCode} 人员，当前已选{' '}
-            {selectedExpertIds.length} 人）
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={1}
-              max={Math.max(1, candidates.length)}
-              value={suggestCount}
-              onChange={(e) => setSuggestCount(Number(e.target.value))}
-              className="w-14 px-2 py-1 rounded border border-slate-300 text-center font-mono"
-            />
+          <span className="font-medium text-slate-700">
+            评审专家（来自评审任务分派，共 {taskExperts.length} 人）
+          </span>
+          {reviewId && (
             <button
               type="button"
-              onClick={handleSuggest}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+              onClick={() => onNavigate(`/reviews/${reviewId}`)}
+              className="text-blue-600 hover:underline"
             >
-              <Wand2 className="w-3.5 h-3.5" /> 智能推荐（低负载优先）
+              去评审分派任务
             </button>
+          )}
+        </div>
+        {taskExperts.length === 0 ? (
+          <div className="p-2.5 rounded border border-amber-200 bg-amber-50 text-amber-800">
+            该项目尚未分派专家，请先在评审中分派任务后再开评。
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {candidates.map((c) => {
-            const checked = selectedExpertIds.includes(c.userId);
-            return (
-              <label
-                key={c.userId}
-                className={`flex items-center justify-between gap-2 px-3 py-2 rounded border cursor-pointer ${
-                  checked ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white'
-                }`}
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {taskExperts.map((e) => (
+              <span
+                key={e.userId}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-200 bg-slate-50"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => {
-                      setAssignMode('MANUAL');
-                      setSelectedExpertIds((prev) =>
-                        e.target.checked
-                          ? [...prev, c.userId]
-                          : prev.filter((id) => id !== c.userId),
-                      );
-                    }}
-                  />
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-900 truncate">{c.displayName}</div>
-                    <div className="text-[11px] text-slate-500 font-mono">
-                      {c.deptCode} · {c.industryCode}
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-                  待评 {c.pendingCount}
+                <span className="font-medium text-slate-900">{e.displayName}</span>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  {e.deptCode} · {e.industryCode}
                 </span>
-              </label>
-            );
-          })}
-        </div>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

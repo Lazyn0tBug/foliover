@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CheckCheck, ClipboardCheck, Inbox } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
-import { SUBMISSION_PROGRESS_LABELS } from '../../lib/labels.ts';
+import {
+  ACTIVITY_STATUS_META,
+  SUBMISSION_PROGRESS_LABELS,
+  TASK_STATUS_META,
+} from '../../lib/labels.ts';
 
 interface TodosDashboardProps {
   currentUser: any;
@@ -17,17 +21,21 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
     scoringInFlight: any[];
   }>({ myScoringExecutions: [], waitingOrPreparing: [], scoringInFlight: [] });
   const [notifications, setNotifications] = useState<any[]>([]);
+  /** v6：分派给我的评审任务（一个任务 = 若干项目），按任务看要评哪些项目、评到哪里。 */
+  const [myTasks, setMyTasks] = useState<any[]>([]);
   const [filterUnread, setFilterUnread] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [todoData, notifData] = await Promise.all([
+      const [todoData, notifData, taskData] = await Promise.all([
         apiFetch<any>('/todos/summary'),
         apiFetch<{ items: any[] }>(
           `/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`,
         ),
+        apiFetch<{ tasks: any[] }>('/tasks?mine=true&status=OPEN').catch(() => ({ tasks: [] })),
       ]);
+      setMyTasks(taskData.tasks ?? []);
       setTodos({
         myScoringExecutions: todoData.myScoringExecutions ?? [],
         waitingOrPreparing: todoData.waitingOrPreparing ?? [],
@@ -72,6 +80,70 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
           进入项目治理台
         </button>
       </div>
+
+      {myTasks.length > 0 && (
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5">
+              <ClipboardCheck className="w-4 h-4 text-blue-600" />
+              我的评审任务
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-slate-500">
+              {myTasks.length} 个任务
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {myTasks.map((t) => {
+              const meta = TASK_STATUS_META[t.task.status];
+              return (
+                <div key={t.task.id} className="p-4 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-medium text-slate-900">{t.task.title}</span>
+                    <span className={`text-xs ${meta?.tone ?? ''}`}>{meta?.label}</span>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      已出结果 {t.finishedCount}/{t.projects.length}
+                    </span>
+                  </div>
+                  <ul className="space-y-1">
+                    {t.projects.map((p: any) => {
+                      const item = p.itemStatus ? ACTIVITY_STATUS_META[p.itemStatus] : null;
+                      const canScore =
+                        p.currentExecution?.lifecycleStatus === 'SCORING' &&
+                        p.assigneeInCurrentExecution;
+                      return (
+                        <li
+                          key={p.projectId}
+                          className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="min-w-0">
+                            <span className="font-mono text-slate-500 mr-2">{p.projectCode}</span>
+                            <span className="text-slate-800">{p.name}</span>
+                            <span className={`ml-2 ${item?.tone ?? 'text-slate-500'}`}>
+                              {p.started ? (item?.label ?? p.itemStatus) : '未开评'}
+                            </span>
+                          </span>
+                          {canScore && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigate(`/executions/${p.currentExecution.id}/score`)
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 font-medium text-blue-700 hover:bg-blue-100"
+                            >
+                              {p.assigneeSubmissionStatus === 'SUBMITTED' ? '已提交' : '去打分'}
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Actionable Todos Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

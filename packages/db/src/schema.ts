@@ -306,6 +306,7 @@ export function runMigrations(db: DbClient): void {
       retry_policy_json     TEXT NOT NULL,
       materials_json        TEXT NOT NULL DEFAULT '[]',
       status                TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'IN_PROGRESS', 'CLOSED')),
+      dispatch_params_json  TEXT,
       created_by            TEXT NOT NULL REFERENCES sys_user(id),
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
@@ -366,7 +367,7 @@ export function runMigrations(db: DbClient): void {
       id                    TEXT PRIMARY KEY,
       execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
       user_id               TEXT NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
-      assign_mode           TEXT NOT NULL CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'CARRY_OVER', 'REPLACEMENT')),
+      assign_mode           TEXT NOT NULL CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'CARRY_OVER', 'REPLACEMENT', 'TASK')),
       status                TEXT NOT NULL DEFAULT 'ASSIGNED' CHECK (status IN ('ASSIGNED', 'REPLACED')),
       replaced_by_user_id   TEXT REFERENCES sys_user(id),
       replace_reason        TEXT,
@@ -429,6 +430,31 @@ export function runMigrations(db: DbClient): void {
       created_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_agent_trace_lookup ON agent_run_trace (agent_type, business_ref_id, created_at DESC);
+
+    -- v6：通用任务（一位承办人 + 若干项目），不设截止时间：催办在线下进行
+    CREATE TABLE IF NOT EXISTS task (
+      id                    TEXT PRIMARY KEY,
+      task_type             TEXT NOT NULL CHECK (task_type IN ('REVIEW')),
+      title                 TEXT NOT NULL,
+      assignee_id           TEXT NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
+      assignee_role         TEXT NOT NULL DEFAULT 'EXPERT',
+      source_type           TEXT NOT NULL CHECK (source_type IN ('REVIEW')),
+      source_id             TEXT NOT NULL,
+      status                TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'DONE', 'CANCELLED')),
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_source ON task (source_type, source_id);
+    CREATE INDEX IF NOT EXISTS idx_task_owner ON task (assignee_id, status);
+
+    CREATE TABLE IF NOT EXISTS task_project (
+      task_id               TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+      project_id            TEXT NOT NULL REFERENCES project(id) ON DELETE RESTRICT,
+      sort_order            INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (task_id, project_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_project_project ON task_project (project_id);
   `);
 
   migrateModelPriority(db);
@@ -436,6 +462,42 @@ export function runMigrations(db: DbClient): void {
   migrateProjectBatch(db);
   migrateDerivedProjectStatus(db);
   migrateReviewItems(db);
+  migrateTaskDispatch(db);
+}
+
+/**
+ * v6：任务分派。旧库补上评审的分派参数，并放宽专家安排方式，允许来自任务（'TASK'）。
+ * SQLite 不能改 CHECK 约束，只能重建 review_execution_expert（没有别的表引用它）。
+ */
+function migrateTaskDispatch(db: DbClient): void {
+  const reviewCols = db.prepare('PRAGMA table_info(review)').all() as Array<{ name: string }>;
+  if (!reviewCols.some((c) => c.name === 'dispatch_params_json')) {
+    db.exec('ALTER TABLE review ADD COLUMN dispatch_params_json TEXT;');
+  }
+  const ddl = db
+    .prepare(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_execution_expert'`,
+    )
+    .get() as { sql: string } | undefined;
+  if (!ddl || ddl.sql.includes("'TASK'")) return;
+  db.exec(`
+    CREATE TABLE review_execution_expert_v6 (
+      id                    TEXT PRIMARY KEY,
+      execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
+      user_id               TEXT NOT NULL REFERENCES sys_user(id) ON DELETE RESTRICT,
+      assign_mode           TEXT NOT NULL CHECK (assign_mode IN ('MANUAL', 'SUGGESTED', 'CARRY_OVER', 'REPLACEMENT', 'TASK')),
+      status                TEXT NOT NULL DEFAULT 'ASSIGNED' CHECK (status IN ('ASSIGNED', 'REPLACED')),
+      replaced_by_user_id   TEXT REFERENCES sys_user(id),
+      replace_reason        TEXT,
+      assigned_by           TEXT NOT NULL REFERENCES sys_user(id),
+      assigned_at           TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (execution_id, user_id)
+    );
+    INSERT INTO review_execution_expert_v6 SELECT * FROM review_execution_expert;
+    DROP TABLE review_execution_expert;
+    ALTER TABLE review_execution_expert_v6 RENAME TO review_execution_expert;
+    CREATE INDEX IF NOT EXISTS idx_exec_expert_user ON review_execution_expert (user_id, status);
+  `);
 }
 
 /** v6：评审项挂到跨项目评审；旧库补上 activity.review_id，并保证每次评审内每个项目只有一个评审项。 */

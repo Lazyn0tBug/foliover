@@ -10,3 +10,5 @@ export * from './activities/review/experts.ts';
 export * from './activities/review/kinds.ts';
 export * from './activities/review/reviews.ts';
 export * from './tasks/avoidance.ts';
+export * from './tasks/types.ts';
+export * from './tasks/dispatch.ts';

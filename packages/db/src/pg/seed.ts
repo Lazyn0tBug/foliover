@@ -22,6 +22,9 @@ import {
   SEED_PROJ2_ID,
   SEED_REVIEW_KINDS,
   SEED_REVIEWS,
+  SEED_TASKS,
+  SEED_DESIGN_DISPATCH_PARAMS,
+  SEED_REVIEW_DESIGN_ID,
   SEED_RUBRICS,
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
@@ -193,12 +196,29 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     `;
     await tx`
       INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
-      VALUES (${crypto.randomUUID()}, ${SEED_EXEC2_DESIGN_ID}, ${zhangId}, 'SUGGESTED', 'ASSIGNED', ${pmoId})
+      VALUES (${crypto.randomUUID()}, ${SEED_EXEC2_DESIGN_ID}, ${zhangId}, 'TASK', 'ASSIGNED', ${pmoId})
     `;
     await tx`
       INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
-      VALUES (${crypto.randomUUID()}, ${SEED_EXEC2_DESIGN_ID}, ${liId}, 'SUGGESTED', 'ASSIGNED', ${pmoId})
+      VALUES (${crypto.randomUUID()}, ${SEED_EXEC2_DESIGN_ID}, ${liId}, 'TASK', 'ASSIGNED', ${pmoId})
     `;
+
+    // v6：评审任务（专家的待评项目来自任务）。
+    await tx`
+      UPDATE review SET dispatch_params_json = ${tx.json(SEED_DESIGN_DISPATCH_PARAMS as any)}
+      WHERE id = ${SEED_REVIEW_DESIGN_ID}
+    `;
+    for (const t of SEED_TASKS) {
+      await tx`
+        INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+        VALUES (${t.id}, 'REVIEW', ${t.title}, ${SEED_USERS[t.assigneeIndex]!.id}, 'EXPERT', 'REVIEW', ${t.reviewId}, 'OPEN', ${pmoId})
+      `;
+      for (const [i, projectId] of t.projectIds.entries()) {
+        await tx`
+          INSERT INTO task_project (task_id, project_id, sort_order) VALUES (${t.id}, ${projectId}, ${i})
+        `;
+      }
+    }
 
     await tx`
       INSERT INTO review_submission (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at)

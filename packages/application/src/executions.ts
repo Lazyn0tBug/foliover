@@ -11,7 +11,7 @@ import {
 } from '../../domain/src/activities/review/actions.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
-import { assertExpertsSatisfyAvoidance } from '../../domain/src/activities/review/experts.ts';
+import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import {
   assertExecutionKeepsReviewRubric,
   assertReviewNotClosed,
@@ -30,6 +30,12 @@ import {
   sanitizeExecutionForRole,
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
+import { assertNoManualExperts } from './activities.ts';
+import {
+  moveProjectOnReplacement,
+  refreshReviewTaskStatuses,
+  resolveItemExpertIds,
+} from './review-tasks.ts';
 import { findItemReview, markReviewStarted, resumeReviewAfterRevoke } from './reviews.ts';
 
 export async function updateExecution(
@@ -39,6 +45,7 @@ export async function updateExecution(
   const { repos, actor, traceId, clientIp } = ctx;
   const execId = String(input.execId);
   const body = input.body;
+  assertNoManualExperts(body.expertUserIds);
 
   const updatedResult = await repos.runInTx(async (tx) => {
     const exec = await tx.executions.findExecutionByIdForUpdate(execId);
@@ -99,50 +106,12 @@ export async function updateExecution(
         ? validateMaterialRefs(body.materialsSnapshot)
         : undefined;
 
-    let expertsPatch:
-      | Array<{
-          id: string;
-          userId: string;
-          assignMode: 'MANUAL' | 'SUGGESTED' | 'CARRY_OVER';
-          assignedBy: string;
-        }>
-      | undefined;
-    if (Array.isArray(body.expertUserIds)) {
-      const assignMode =
-        body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER'
-          ? body.assignMode
-          : 'MANUAL';
-      const userIds = body.expertUserIds.map((x: unknown) => String(x).trim()).filter(Boolean);
-      const uniqueSet = new Set(userIds);
-      if (uniqueSet.size !== userIds.length) {
-        throw new DomainError('VALIDATION_ERROR', '专家名单存在重复人员');
-      }
-      const loadedExperts: UserRecord[] = [];
-      for (const uid of userIds) {
-        const u = await tx.admin.findUserById(uid);
-        if (!u) throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `未找到指定专家 ${uid}`, 422);
-        loadedExperts.push(u);
-      }
-      if (loadedExperts.length > 0) {
-        assertExpertsSatisfyAvoidance(loadedExperts, project, {
-          projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
-        });
-      }
-      expertsPatch = loadedExperts.map((u) => ({
-        id: crypto.randomUUID(),
-        userId: u.id,
-        assignMode,
-        assignedBy: actor.id,
-      }));
-    }
-
     await tx.executions.updatePreparingExecution(execId, {
       rubricId: nextRubricId,
       rubricSnapshot: nextRubricSnapshot,
       sopSnapshot: nextSopSnapshot,
       materialsSnapshot: nextMaterials,
       scoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
-      experts: expertsPatch,
     });
 
     await tx.audit.recordAuditLog({
@@ -154,7 +123,6 @@ export async function updateExecution(
       targetId: execId,
       diffSnapshot: {
         rubricId: nextRubricId,
-        expertCount: expertsPatch?.length,
       },
       clientIp: clientIp,
     });
@@ -183,11 +151,29 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       ? await tx.activities.findActivityById(activity.dependsOnActivityId)
       : undefined;
 
+    const review = await findItemReview(tx, activity);
+    if (review) {
+      assertReviewNotClosed(review);
+      await syncPreparingExpertsFromTasks(tx, {
+        execution: exec,
+        reviewId: review.id,
+        projectId: project.id,
+        actorId: actor.id,
+      });
+    }
+
     const assignments = await tx.executions.listExecutionAssignments(execId);
     const experts: UserRecord[] = [];
     for (const a of assignments.filter((x) => x.status === 'ASSIGNED')) {
       const u = await tx.admin.findUserById(a.userId);
       if (u) experts.push(u);
+    }
+    if (review && experts.length === 0) {
+      throw new DomainError(
+        'EXECUTION_NOT_READY',
+        '该项目尚未分派专家，请先在评审中分派任务后再开评',
+        409,
+      );
     }
 
     const validSchema = assertCanStartExecution({
@@ -198,9 +184,6 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
     });
-
-    const review = await findItemReview(tx, activity);
-    if (review) assertReviewNotClosed(review);
 
     await tx.executions.startExecution(execId, {
       rubricSnapshot: validSchema,
@@ -627,6 +610,19 @@ export async function replaceExecutionExpert(
       discardSubmissionId: oldSubmission?.id,
     });
 
+    // v6：更换专家是锁定任务唯一允许的调整——项目从原专家的任务移到新专家的任务。
+    const review = await findItemReview(tx, activity);
+    if (review) {
+      await moveProjectOnReplacement(tx, {
+        review,
+        projectId: project.id,
+        oldUserId,
+        newUserId,
+        actorId: actor.id,
+      });
+      await refreshReviewTaskStatuses(tx, review.id);
+    }
+
     await tx.notifications.insertNotification({
       id: crypto.randomUUID(),
       recipientId: oldUserId,
@@ -711,6 +707,7 @@ export async function completeExecution(
       plan.projectedActivityState.status,
       plan.projectedActivityState.currentExecutionId,
     );
+    if (activity.reviewId) await refreshReviewTaskStatuses(tx, activity.reviewId);
 
     for (const uid of await tx.projects.getProjectMemberIds(project.id)) {
       await tx.notifications.insertNotification({
@@ -807,6 +804,7 @@ export async function revokeExecution(
     const reviewResumed = review
       ? await resumeReviewAfterRevoke(tx, review, plan.projectedActivityState.status)
       : false;
+    if (review) await refreshReviewTaskStatuses(tx, review.id);
 
     const recipientSet = new Set<string>([
       ...(await tx.projects.getProjectMemberIds(project.id)),
@@ -953,4 +951,36 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
   });
 
   return { fileName: `${project.projectCode}_${activity.title}_D${exec.depth}.xlsx`, workbook };
+}
+
+/**
+ * 筹备中的执行在开评前按任务刷新专家：筹备之后才分派或调整任务的，开评时以任务为准。
+ * 首次开评记为来自任务（TASK），再评记为沿用（CARRY_OVER）。
+ */
+async function syncPreparingExpertsFromTasks(
+  tx: RepositoryBundle,
+  params: {
+    execution: { id: string; depth: number; lifecycleStatus: string; isRevoked: boolean };
+    reviewId: string;
+    projectId: string;
+    actorId: string;
+  },
+): Promise<void> {
+  const { execution, reviewId, projectId, actorId } = params;
+  if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') return;
+  const taskExpertIds = await resolveItemExpertIds(tx, reviewId, projectId);
+  const current = (await tx.executions.listExecutionAssignments(execution.id))
+    .filter((a) => a.status === 'ASSIGNED')
+    .map((a) => a.userId);
+  const same =
+    current.length === taskExpertIds.length && taskExpertIds.every((id) => current.includes(id));
+  if (same) return;
+  await tx.executions.updatePreparingExecution(execution.id, {
+    experts: taskExpertIds.map((userId) => ({
+      id: crypto.randomUUID(),
+      userId,
+      assignMode: execution.depth === 1 ? 'TASK' : 'CARRY_OVER',
+      assignedBy: actorId,
+    })),
+  });
 }

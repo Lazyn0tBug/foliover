@@ -5,6 +5,7 @@ import type {
   SubmissionResponsesDTO,
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { VisibilityScope } from '../common/types.ts';
+import type { DispatchParams, Task, TaskSourceType, TaskStatus, TaskType } from '../tasks/types.ts';
 import type {
   Activity,
   ActivityStatus,
@@ -35,7 +36,6 @@ import type {
   AuditRepository,
   AuthRepository,
   DatabaseMaintenancePort,
-  ExpertCandidateItem,
   NotificationRecord,
   ProjectMemberDetail,
 } from './repositories.ts';
@@ -109,7 +109,9 @@ export interface ReviewRepository {
   listReviewCodes(): Promise<string[]>;
   findReviewById(reviewId: string): Promise<Review | undefined>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
-  createReview(input: Omit<Review, 'status' | 'createdAt' | 'updatedAt'>): Promise<void>;
+  createReview(
+    input: Omit<Review, 'status' | 'dispatchParams' | 'createdAt' | 'updatedAt'>,
+  ): Promise<void>;
   updateReview(
     reviewId: string,
     patch: {
@@ -118,8 +120,26 @@ export interface ReviewRepository {
       rubricId?: string | null;
       retryPolicy?: Review['retryPolicy'];
       status?: ReviewStatus;
+      dispatchParams?: DispatchParams | null;
     },
   ): Promise<void>;
+}
+
+/** v6：通用任务。任务内项目的先后顺序随任务保存。 */
+export interface TaskRepository {
+  listTasks(filter: {
+    taskType?: TaskType;
+    sourceType?: TaskSourceType;
+    sourceId?: string;
+    assigneeId?: string;
+    projectId?: string;
+    statuses?: TaskStatus[];
+  }): Promise<Task[]>;
+  findTaskById(taskId: string): Promise<Task | undefined>;
+  createTask(input: Omit<Task, 'status' | 'createdAt' | 'updatedAt'>): Promise<void>;
+  updateTask(taskId: string, patch: { title?: string; status?: TaskStatus }): Promise<void>;
+  /** 整表替换任务内的项目（按给定顺序）。 */
+  setTaskProjects(taskId: string, projectIds: string[]): Promise<void>;
 }
 
 export interface SkeletonProjectListItem {
@@ -295,7 +315,6 @@ export interface AdminExecutionTodo {
 }
 
 export interface ReviewExecutionRepository {
-  listExpertCandidates(projectIndustryCode: string): Promise<ExpertCandidateItem[]>;
   findReviewSpec(activityId: string): Promise<ReviewActivitySpec | undefined>;
   upsertReviewSpec(spec: {
     activityId: string;
@@ -445,6 +464,7 @@ export interface RepositoryBundle {
   batches: ProjectBatchRepository;
   reviewKinds: ReviewKindRepository;
   reviews: ReviewRepository;
+  tasks: TaskRepository;
   projects: SkeletonProjectRepository;
   activities: ActivityRepository;
   rubrics: RubricRepository;

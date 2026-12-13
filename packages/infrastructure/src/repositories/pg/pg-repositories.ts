@@ -41,7 +41,6 @@ import type {
   ConfigItemRecord,
   DatabaseMaintenancePort,
   DictItemRecord,
-  ExpertCandidateItem,
   ExpertListItem,
   ModelConfigRecord,
   NotificationRecord,
@@ -66,7 +65,15 @@ import type {
   NotificationRepository,
   RepositoryBundle,
   RepositoryContext,
+  TaskRepository,
 } from '../../../../domain/src/ports/repository-context.ts';
+import type {
+  DispatchParams,
+  Task,
+  TaskSourceType,
+  TaskStatus,
+  TaskType,
+} from '../../../../domain/src/tasks/types.ts';
 import type {
   Activity,
   ActivityStatus,
@@ -221,6 +228,24 @@ function mapReviewRow(r: Record<string, any>): Review {
     }),
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
+    dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
+    createdBy: r.created_by,
+    createdAt: toIsoStringRequired(r.created_at),
+    updatedAt: toIsoStringRequired(r.updated_at),
+  };
+}
+
+function mapTaskRow(r: Record<string, any>, projectIds: string[]): Task {
+  return {
+    id: r.id,
+    taskType: r.task_type as TaskType,
+    title: r.title,
+    assigneeId: r.assignee_id,
+    assigneeRole: r.assignee_role,
+    sourceType: r.source_type as TaskSourceType,
+    sourceId: r.source_id,
+    status: r.status as TaskStatus,
+    projectIds,
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
@@ -1176,10 +1201,109 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           args.push(patch.status);
           sets.push(`status = $${args.length}`);
         }
+        if (patch.dispatchParams !== undefined) {
+          args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
+          sets.push(`dispatch_params_json = $${args.length}::jsonb`);
+        }
         if (sets.length === 0) return;
         sets.push('updated_at = NOW()');
         args.push(reviewId);
         await q.unsafe(`UPDATE review SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+      },
+    };
+
+    const loadTaskProjectIds = async (taskIds: string[]): Promise<Map<string, string[]>> => {
+      const map = new Map<string, string[]>(taskIds.map((id) => [id, []]));
+      if (taskIds.length === 0) return map;
+      const rows = await q<{ task_id: string; project_id: string }[]>`
+        SELECT task_id, project_id FROM task_project
+        WHERE task_id = ANY(${taskIds}::uuid[])
+        ORDER BY sort_order, project_id
+      `;
+      for (const r of rows) map.get(r.task_id)?.push(r.project_id);
+      return map;
+    };
+
+    const tasks: TaskRepository = {
+      async listTasks(filter) {
+        const conditions: string[] = [];
+        const args: any[] = [];
+        if (filter.taskType) {
+          args.push(filter.taskType);
+          conditions.push(`t.task_type = $${args.length}`);
+        }
+        if (filter.sourceType) {
+          args.push(filter.sourceType);
+          conditions.push(`t.source_type = $${args.length}`);
+        }
+        if (filter.sourceId) {
+          args.push(filter.sourceId);
+          conditions.push(`t.source_id = $${args.length}`);
+        }
+        if (filter.assigneeId) {
+          args.push(filter.assigneeId);
+          conditions.push(`t.assignee_id = $${args.length}`);
+        }
+        if (filter.projectId) {
+          args.push(filter.projectId);
+          conditions.push(
+            `EXISTS (SELECT 1 FROM task_project tp WHERE tp.task_id = t.id AND tp.project_id = $${args.length})`,
+          );
+        }
+        if (filter.statuses && filter.statuses.length > 0) {
+          args.push(filter.statuses);
+          conditions.push(`t.status = ANY($${args.length}::text[])`);
+        }
+        const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+        const rows = await q.unsafe<Record<string, any>[]>(
+          `SELECT t.* FROM task t ${where} ORDER BY t.created_at DESC, t.id`,
+          args,
+        );
+        const projectIds = await loadTaskProjectIds(rows.map((r) => r.id));
+        return rows.map((r) => mapTaskRow(r, projectIds.get(r.id) ?? []));
+      },
+
+      async findTaskById(taskId) {
+        const rows = await q<Record<string, any>[]>`SELECT * FROM task WHERE id = ${taskId}`;
+        if (!rows[0]) return undefined;
+        const projectIds = await loadTaskProjectIds([rows[0].id]);
+        return mapTaskRow(rows[0], projectIds.get(rows[0].id) ?? []);
+      },
+
+      async createTask(input) {
+        await q`
+          INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+          VALUES (${input.id}, ${input.taskType}, ${input.title}, ${input.assigneeId}, ${input.assigneeRole}, ${input.sourceType}, ${input.sourceId}, 'OPEN', ${input.createdBy})
+        `;
+        await tasks.setTaskProjects(input.id, input.projectIds);
+      },
+
+      async updateTask(taskId, patch) {
+        const sets: string[] = [];
+        const args: any[] = [];
+        if (patch.title !== undefined) {
+          args.push(patch.title);
+          sets.push(`title = $${args.length}`);
+        }
+        if (patch.status !== undefined) {
+          args.push(patch.status);
+          sets.push(`status = $${args.length}`);
+        }
+        if (sets.length === 0) return;
+        sets.push('updated_at = NOW()');
+        args.push(taskId);
+        await q.unsafe(`UPDATE task SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+      },
+
+      async setTaskProjects(taskId, projectIds) {
+        await q`DELETE FROM task_project WHERE task_id = ${taskId}`;
+        for (const [i, projectId] of projectIds.entries()) {
+          await q`
+            INSERT INTO task_project (task_id, project_id, sort_order)
+            VALUES (${taskId}, ${projectId}, ${i + 1})
+          `;
+        }
+        await q`UPDATE task SET updated_at = NOW() WHERE id = ${taskId}`;
       },
     };
 
@@ -1377,28 +1501,6 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     };
 
     const executions: ReviewExecutionRepository = {
-      async listExpertCandidates(projectIndustryCode) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT u.id, u.display_name, u.dept_code, u.industry_code,
-            (
-              SELECT COUNT(*)::int
-              FROM review_execution_expert ee
-              JOIN review_execution e ON e.id = ee.execution_id
-              WHERE ee.user_id = u.id AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
-            ) AS pending_count
-          FROM sys_user u
-          WHERE u.is_expert = true AND u.status = 'ACTIVE' AND u.industry_code <> ${projectIndustryCode}
-          ORDER BY pending_count ASC, u.display_name ASC
-        `;
-        return rows.map((r): ExpertCandidateItem => ({
-          userId: r.id,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-          pendingCount: Number(r.pending_count ?? 0),
-        }));
-      },
-
       async findReviewSpec(activityId) {
         const rows = await q<
           Record<string, any>[]
@@ -1868,6 +1970,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       batches,
       reviewKinds,
       reviews,
+      tasks,
       projects,
       activities,
       rubrics,

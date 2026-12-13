@@ -353,8 +353,8 @@ async function main(): Promise<void> {
 
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -367,6 +367,9 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.retry_policy_json, '{"allowRetry":true,"maxAttempts":3}'),
           jsonValueToSqliteText(r.materials_json, '[]'),
           r.status,
+          r.dispatch_params_json === null || r.dispatch_params_json === undefined
+            ? null
+            : jsonValueToSqliteText(r.dispatch_params_json, 'null'),
           r.created_by,
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
@@ -524,6 +527,33 @@ async function main(): Promise<void> {
           r.latency_ms ?? null,
           pgTimestampToSqliteUtc(r.created_at),
         );
+      }
+
+      // v6：通用任务与任务内的项目
+      const insTask = sqliteDb.prepare(
+        `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('task')) {
+        insTask.run(
+          r.id,
+          r.task_type,
+          r.title,
+          r.assignee_id,
+          r.assignee_role ?? 'EXPERT',
+          r.source_type,
+          r.source_id,
+          r.status,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insTaskProject = sqliteDb.prepare(
+        `INSERT INTO task_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
+      );
+      for (const r of rowsOf('task_project')) {
+        insTaskProject.run(r.task_id, r.project_id, Number(r.sort_order ?? 0));
       }
     });
 

@@ -16,29 +16,6 @@ export interface ExpertCandidateDTO {
   pendingCount: number;
 }
 
-/**
- * 按待评负荷推荐专家（DOC-01 规则 4）：待评数少者优先，同负荷按姓名稳定排序，
- * 保证同一输入得到同一推荐结果。候选人数不足时返回全部可用候选。
- */
-export function rankSuggestedExperts(
-  candidates: ExpertCandidateDTO[],
-  count: number,
-  excludeUserIds: ReadonlySet<string> = new Set(),
-): ExpertCandidateDTO[] {
-  if (!Number.isInteger(count) || count < 1) {
-    throw new DomainError('VALIDATION_ERROR', '推荐人数必须为正整数');
-  }
-  return candidates
-    .filter((c) => !excludeUserIds.has(c.userId))
-    .sort(
-      (a, b) =>
-        a.pendingCount - b.pendingCount ||
-        a.displayName.localeCompare(b.displayName, 'zh-Hans-CN') ||
-        a.userId.localeCompare(b.userId),
-    )
-    .slice(0, count);
-}
-
 /** 从候选专家中排除与项目命中任一回避规则的人员（DOC-00 §2.9）。 */
 export function excludeConflictingCandidates<T extends ExpertCandidateDTO>(
   candidates: T[],

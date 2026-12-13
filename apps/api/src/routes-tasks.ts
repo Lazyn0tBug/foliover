@@ -1,0 +1,110 @@
+import type { Hono } from 'hono';
+import { Query, Req } from '../../../packages/contracts/src/requests.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
+import {
+  confirmDispatch,
+  getTask,
+  listReplacementCandidates,
+  listTasks,
+  previewDispatch,
+  setTaskProjects,
+  updateTask,
+} from '../../../packages/application/src/tasks.ts';
+import {
+  type AppEnv,
+  authSessionMiddleware,
+  parseJsonBody,
+  parseQuery,
+  requirePlatformRole,
+  sendError,
+  sendOk,
+  useCaseContext,
+} from './middleware.ts';
+
+/**
+ * v6：任务与分派。
+ * 任务 = 分派给一位专家的若干项目（来源目前只有评审）。专家只看自己的任务；
+ * 业务管理员看全部、生成分派预案、确认分派、调整未锁定的任务。
+ * /tasks/dispatch/* 必须先于 /tasks/:taskId 注册，避免被参数路由吞掉。
+ */
+export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
+  const requireAuth = authSessionMiddleware(repos);
+
+  app.post('/tasks/dispatch/preview', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.dispatchPreview);
+      return sendOk(c, await previewDispatch(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/tasks/dispatch/confirm', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.dispatchConfirm);
+      return sendOk(c, await confirmDispatch(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  // 执行中更换专家的候选人（回避已过滤，按进行中任务的项目数从少到多）。
+  app.get(
+    '/activities/:activityId/expert-candidates',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        return sendOk(
+          c,
+          await listReplacementCandidates(useCaseContext(c, repos), {
+            activityId: c.req.param('activityId'),
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.get('/tasks', requireAuth, async (c) => {
+    try {
+      const query = parseQuery(c, Query.listTasks);
+      return sendOk(c, await listTasks(useCaseContext(c, repos), { query }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.get('/tasks/:taskId', requireAuth, async (c) => {
+    try {
+      return sendOk(c, await getTask(useCaseContext(c, repos), { taskId: c.req.param('taskId') }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.patch('/tasks/:taskId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.updateTask);
+      return sendOk(
+        c,
+        await updateTask(useCaseContext(c, repos), { taskId: c.req.param('taskId'), body }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.put('/tasks/:taskId/projects', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.setTaskProjects);
+      return sendOk(
+        c,
+        await setTaskProjects(useCaseContext(c, repos), { taskId: c.req.param('taskId'), body }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+}

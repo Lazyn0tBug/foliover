@@ -15,8 +15,6 @@ import {
   createActivity,
   createExecution,
   getActivity,
-  listExpertCandidates,
-  suggestExperts,
   updateActivity,
 } from '../../../packages/application/src/activities.ts';
 import {
@@ -161,45 +159,7 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  // ==================== 3.5 Expert Candidates & Branching Review Executions ====================
-  app.get(
-    '/activities/:activityId/expert-candidates',
-    requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
-    async (c) => {
-      try {
-        return sendOk(
-          c,
-          await listExpertCandidates(useCaseContext(c, repos), {
-            activityId: c.req.param('activityId'),
-          }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
-  app.post(
-    '/activities/:activityId/expert-suggestions',
-    requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
-    async (c) => {
-      try {
-        const body = await parseJsonBody(c, Req.expertSuggestions);
-        return sendOk(
-          c,
-          await suggestExperts(useCaseContext(c, repos), {
-            activityId: c.req.param('activityId'),
-            body,
-          }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
+  // ==================== 3.5 Branching Review Executions（专家来自评审任务） ====================
   app.post(
     '/activities/:activityId/executions',
     requireAuth,

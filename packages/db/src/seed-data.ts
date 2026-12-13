@@ -547,6 +547,40 @@ export const SEED_REVIEWS: Array<{
   },
 ];
 
+/**
+ * v6：种子评审任务。设计评审的两位专家各有一个任务（项目已开评，任务锁定）；
+ * 立项评审不预置任务，留给演示「分派台」：数字孪生已通过，二号项目待分派。
+ */
+export const SEED_TASK_DESIGN_ZHANG_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01';
+export const SEED_TASK_DESIGN_LI_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02';
+
+export const SEED_TASKS: Array<{
+  id: string;
+  title: string;
+  /** SEED_USERS 的下标。 */
+  assigneeIndex: number;
+  reviewId: string;
+  projectIds: string[];
+}> = [
+  {
+    id: SEED_TASK_DESIGN_ZHANG_ID,
+    title: 'RV-2026-002 数字孪生底座系统设计评审',
+    assigneeIndex: 2,
+    reviewId: SEED_REVIEW_DESIGN_ID,
+    projectIds: [SEED_PROJ1_ID],
+  },
+  {
+    id: SEED_TASK_DESIGN_LI_ID,
+    title: 'RV-2026-002 数字孪生底座系统设计评审',
+    assigneeIndex: 3,
+    reviewId: SEED_REVIEW_DESIGN_ID,
+    projectIds: [SEED_PROJ1_ID],
+  },
+];
+
+/** 设计评审上次确认分派的参数（每个项目 2 位专家、不设上限）。 */
+export const SEED_DESIGN_DISPATCH_PARAMS = { expertsPerProject: 2, maxProjectsPerExpert: null };
+
 export const SEED_EXEC1_INIT_ID = '88888888-8888-4888-8888-888888888801';
 export const SEED_EXEC2_DESIGN_ID = '88888888-8888-4888-8888-888888888802';
 
