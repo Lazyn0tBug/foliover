@@ -3,6 +3,7 @@ import type { RepositoryContext } from '../../../packages/domain/src/ports/repos
 import { type AppEnv, originCsrfGuard, sendError, sendOk, traceMiddleware } from './middleware.ts';
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
+import { registerDashboardRoutes } from './routes-dashboard.ts';
 import { registerProjectsAndReviewsRoutes } from './routes-projects-reviews.ts';
 import { registerReviewsRoutes } from './routes-reviews.ts';
 import { registerStagesAndRubricsRoutes } from './routes-stages-rubrics.ts';
@@ -27,6 +28,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerProjectsAndReviewsRoutes(app, repos);
   registerReviewsRoutes(app, repos);
   registerTasksRoutes(app, repos);
+  registerDashboardRoutes(app, repos);
 
   return app;
 }

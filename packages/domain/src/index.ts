@@ -12,3 +12,4 @@ export * from './activities/review/reviews.ts';
 export * from './tasks/avoidance.ts';
 export * from './tasks/types.ts';
 export * from './tasks/dispatch.ts';
+export * from './activities/review/dashboard.ts';

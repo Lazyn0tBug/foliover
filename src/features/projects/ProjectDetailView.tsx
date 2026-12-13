@@ -198,6 +198,15 @@ export function ProjectDetailView({
               新建检查活动
             </button>
           )}
+          {(isBizAdmin || myMember) && (
+            <button
+              type="button"
+              onClick={() => onNavigate(`/dashboard/projects/${projectId}`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              结果看板
+            </button>
+          )}
           {isBizAdmin && (
             <button
               type="button"

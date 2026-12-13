@@ -1,0 +1,263 @@
+/**
+ * v6 P4.5：结果看板（规则统计）。
+ * 看板只读，不改变任何业务状态：整体视图用仓储的只读聚合查询取评审项行，再由领域纯函数分组汇总；
+ * 单项目视图读取项目各研发阶段的评审项与执行节点，意见按轮次汇总（每轮只含本轮）。
+ * 打分中的轮次也给出已提交专家的明细（用户确认：看板放宽盲评，已提交的可看，未提交的看不到；
+ * 但本轮的同组专家不可看，只给提交人数）；
+ * 已废止的轮次只给状态与原因。明细不署名，按提交先后编号；整体视图不提供按专家统计的打分，提交进度只含人数。
+ */
+import { DomainError } from '../../domain/src/common/errors.ts';
+import {
+  type DashboardGroupStats,
+  groupDashboardItems,
+  summarizeDashboardItems,
+} from '../../domain/src/activities/review/dashboard.ts';
+import { sortActivitiesByStageAndOrder } from '../../domain/src/skeleton/actions.ts';
+import type { HybridVerdictResultDTO } from '../../rubric-core/src/index.ts';
+import type { QueryInput, UseCaseContext } from './context.ts';
+import { loadProjectProgress } from './projects.ts';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 筛选里的 id 必须是有效的 id，否则按“不存在”处理（避免把无效值交给数据库）。 */
+function assertIdShape(value: string, what: string): void {
+  if (!UUID_RE.test(value)) throw new DomainError('NOT_FOUND', `${what}不存在`);
+}
+
+export async function getDashboardOverview(
+  ctx: UseCaseContext,
+  input: { query: QueryInput<'dashboardOverview'> },
+) {
+  const { repos } = ctx;
+  const batchId = input.query.batchId || undefined;
+  const stageCode = input.query.stageCode ? input.query.stageCode.toUpperCase() : undefined;
+  const reviewId = input.query.reviewId || undefined;
+
+  const [stages, batches, reviews] = await Promise.all([
+    repos.stages.listStageDefinitions(true),
+    repos.batches.listBatches(),
+    repos.reviews.listReviews({}),
+  ]);
+  if (batchId) {
+    assertIdShape(batchId, '项目批次');
+    if (!batches.some((b) => b.id === batchId)) {
+      throw new DomainError('NOT_FOUND', '项目批次不存在');
+    }
+  }
+  if (stageCode && !stages.some((s) => s.stageCode === stageCode)) {
+    throw new DomainError('NOT_FOUND', `研发阶段 ${stageCode} 不存在`);
+  }
+  if (reviewId) {
+    assertIdShape(reviewId, '评审');
+    if (!reviews.some((r) => r.id === reviewId)) {
+      throw new DomainError('NOT_FOUND', '评审不存在');
+    }
+  }
+
+  const rows = await repos.dashboard.listDashboardItems({ batchId, stageCode, reviewId });
+
+  const stageOrder = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
+  const stageByCode = new Map(stages.map((s) => [s.stageCode, s]));
+  const batchOrder = [...batches].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.batchCode.localeCompare(b.batchCode),
+  );
+  const batchById = new Map(batches.map((b) => [b.id, b]));
+  const reviewById = new Map(reviews.map((r) => [r.id, r]));
+  // 评审按创建先后倒序（与评审列表一致）
+  const reviewOrder = reviews.map((r) => r.id);
+
+  const withStats = <T extends object>(base: T, stats: DashboardGroupStats) => ({
+    ...base,
+    ...stats,
+  });
+
+  return {
+    filters: { batchId: batchId ?? null, stageCode: stageCode ?? null, reviewId: reviewId ?? null },
+    totals: summarizeDashboardItems(rows),
+    byBatch: groupDashboardItems(rows, (r) => r.batchId, [
+      ...batchOrder.map((b) => b.id as string | null),
+      null,
+    ]).map(({ key, stats }) =>
+      withStats(
+        {
+          batchId: key,
+          batchCode: key ? (batchById.get(key)?.batchCode ?? null) : null,
+          batchName: key ? (batchById.get(key)?.name ?? key) : '未分批',
+        },
+        stats,
+      ),
+    ),
+    byStage: groupDashboardItems(
+      rows,
+      (r) => r.stageCode,
+      stageOrder.map((s) => s.stageCode),
+    ).map(({ key, stats }) =>
+      withStats({ stageCode: key, stageName: stageByCode.get(key)?.name ?? key }, stats),
+    ),
+    byReview: groupDashboardItems(rows, (r) => r.reviewId, reviewOrder).map(({ key, stats }) => {
+      const review = reviewById.get(key);
+      return withStats(
+        {
+          reviewId: key,
+          reviewCode: review?.reviewCode ?? null,
+          title: review?.title ?? key,
+          status: review?.status ?? null,
+          kindName: review?.kindName ?? null,
+          stageCode: review?.stageCode ?? null,
+          stageName: review?.stageName ?? null,
+        },
+        stats,
+      );
+    }),
+    // 选定一次评审时给出各评审项的进度（只含人数）。
+    items: reviewId
+      ? rows.map((r) => ({
+          activityId: r.activityId,
+          projectId: r.projectId,
+          projectCode: r.projectCode,
+          projectName: r.projectName,
+          batchName: r.batchId ? (batchById.get(r.batchId)?.name ?? null) : null,
+          status: r.status,
+          roundCount: r.roundCount,
+          scoringAssigned: r.scoringAssigned,
+          scoringSubmitted: r.scoringSubmitted,
+        }))
+      : null,
+  };
+}
+
+export async function getProjectDashboard(ctx: UseCaseContext, input: { projectId: string }) {
+  const { repos, actor } = ctx;
+  if (actor.platformRole === 'SYS_ADMIN') {
+    throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能查看评审结果与专家意见');
+  }
+  const projectId = String(input.projectId);
+  assertIdShape(projectId, '项目');
+  const project = await repos.projects.findProjectById(projectId);
+  if (!project) throw new DomainError('NOT_FOUND', '项目不存在或无访问权限');
+  if (actor.platformRole !== 'BIZ_ADMIN') {
+    const role = await repos.projects.getProjectMemberRole(projectId, actor.id);
+    if (!role) throw new DomainError('NOT_FOUND', '项目不存在或无访问权限');
+  }
+
+  const [stages, batch, activities, reviews, progressOf] = await Promise.all([
+    repos.stages.listStageDefinitions(true),
+    project.batchId ? repos.batches.findBatchById(project.batchId) : undefined,
+    repos.activities.listActivitiesByProject(projectId),
+    repos.reviews.listReviews({}),
+    loadProjectProgress(repos, [projectId]),
+  ]);
+  const reviewById = new Map(reviews.map((r) => [r.id, r]));
+  const stageByCode = new Map(stages.map((s) => [s.stageCode, s]));
+
+  const reviewItems = sortActivitiesByStageAndOrder(
+    activities.filter((a) => a.activityType === 'REVIEW'),
+  );
+
+  const items = await Promise.all(
+    reviewItems.map(async (activity) => {
+      const executions = (await repos.executions.listExecutionsByActivity(activity.id)).sort(
+        (a, b) => a.sequenceNo - b.sequenceNo,
+      );
+      const rounds = await Promise.all(
+        executions
+          .filter((e) => e.lifecycleStatus !== 'PREPARING')
+          .map(async (e) => {
+            // 已出分的轮次给出本轮结论；打分中的轮次给出已提交专家的明细与提交人数；已废止的只给状态与原因。
+            const released = e.lifecycleStatus === 'COMPLETED' && !e.isRevoked;
+            const scoring = e.lifecycleStatus === 'SCORING';
+            const verdict =
+              released && e.resultSummary && !('abortedBeforeCompletion' in e.resultSummary)
+                ? (e.resultSummary as HybridVerdictResultDTO)
+                : null;
+            let assignedCount: number | null = null;
+            let submittedCount = 0;
+            let details: Array<{
+              no: number;
+              totalScore: number | null;
+              comment: string;
+              submittedAt: string | null;
+            }> = [];
+            if (released || scoring) {
+              const [assignments, submitted] = await Promise.all([
+                repos.executions.listExecutionAssignments(e.id),
+                repos.executions.listSubmittedExecutionSubmissionsWithUsers(e.id),
+              ]);
+              const active = new Set(
+                assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
+              );
+              if (scoring) assignedCount = active.size;
+              submittedCount = submitted.filter((s) => active.has(s.expertId)).length;
+              // 打分中的轮次，本轮的专家（含被更换的）不能经看板看到同组专家的明细。
+              const inSameGroup = scoring && assignments.some((a) => a.userId === actor.id);
+              // 只计本轮有效分配专家的提交；被更换的专家不计。不署名，按提交先后编号。
+              details = submitted
+                .filter((s) => active.has(s.expertId))
+                .filter(() => !inSameGroup)
+                .map((s, idx) => ({
+                  no: idx + 1,
+                  totalScore: s.computedTotalScore ?? null,
+                  comment: s.overallComment.trim(),
+                  submittedAt: s.submittedAt ?? null,
+                }));
+            }
+            return {
+              executionId: e.id,
+              depth: e.depth,
+              lifecycleStatus: e.lifecycleStatus,
+              isRevoked: e.isRevoked,
+              revokeReason: e.isRevoked ? (e.revokeReason ?? null) : null,
+              outcome: released ? (e.outcome ?? null) : null,
+              finalScore: released ? (e.finalScore ?? null) : null,
+              passScore: verdict?.passScore ?? null,
+              completedAt: e.completedAt ?? null,
+              summaryComment: released ? (e.summaryComment ?? null) : null,
+              /** 打分中的轮次：有效分配的专家人数与已提交人数（同组专家也可见人数）；其他轮次为 null。 */
+              progress: scoring
+                ? { assigned: assignedCount ?? 0, submitted: submittedCount }
+                : null,
+              /** 本轮已提交专家的明细（不署名）。 */
+              details,
+              /** 本轮意见汇编：已提交专家的总体意见。 */
+              opinions: details.map((d) => d.comment).filter((c) => c.length > 0),
+            };
+          }),
+      );
+      const review = activity.reviewId ? reviewById.get(activity.reviewId) : undefined;
+      return {
+        activityId: activity.id,
+        stageCode: activity.stageCode,
+        title: activity.title,
+        status: activity.status,
+        review: review
+          ? { id: review.id, reviewCode: review.reviewCode, title: review.title }
+          : null,
+        rounds,
+      };
+    }),
+  );
+
+  // 按研发阶段分组成时间线（阶段顺序，阶段内按评审项顺序）。
+  const stageCodes = [...new Set(reviewItems.map((a) => a.stageCode))];
+  const timeline = stageCodes.map((code) => {
+    const stage = stageByCode.get(code);
+    const first = reviewItems.find((a) => a.stageCode === code)!;
+    return {
+      stageCode: code,
+      stageName: stage?.name ?? first.stageName,
+      sortOrder: stage?.sortOrder ?? first.stageOrder,
+      items: items.filter((i) => i.stageCode === code),
+    };
+  });
+
+  return {
+    project: {
+      id: project.id,
+      projectCode: project.projectCode,
+      name: project.name,
+      batchName: batch?.name ?? null,
+    },
+    progress: progressOf(projectId),
+    stages: timeline,
+  };
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
   Bell,
   BookOpenCheck,
   ClipboardList,
@@ -15,6 +16,8 @@ import {
 } from 'lucide-react';
 import { AdminConsoleView, ExpertsPoolView } from './features/admin/AdminViews.tsx';
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
+import { ProjectDashboardView } from './features/dashboard/ProjectDashboardView.tsx';
+import { ResultsDashboardView } from './features/dashboard/ResultsDashboardView.tsx';
 import { TodosDashboard } from './features/dashboard/TodosDashboard.tsx';
 import { StageCatalogView } from './features/stages/StageCatalogView.tsx';
 import { ReviewKindsView } from './features/review-kinds/ReviewKindsView.tsx';
@@ -86,6 +89,7 @@ export default function App() {
     }
     if (role === 'BIZ_ADMIN') {
       items.push({ path: '/reviews', label: '评审', icon: Layers });
+      items.push({ path: '/dashboard', label: '结果看板', icon: BarChart3 });
       items.push({ path: '/stages', label: '阶段目录配置', icon: GitBranch });
       items.push({ path: '/review-kinds', label: '评审种类', icon: ClipboardList });
       items.push({ path: '/experts', label: '专家库维护', icon: Users });
@@ -103,6 +107,8 @@ export default function App() {
     if (route.startsWith('/projects/')) return '项目阶段分组看板';
     if (route === '/reviews') return '评审';
     if (route.startsWith('/reviews/')) return '评审详情';
+    if (route === '/dashboard') return '结果看板';
+    if (route.startsWith('/dashboard/projects/')) return '项目结果看板';
     if (route.startsWith('/activities/')) return '活动筹备与分支时间线';
     if (route === '/rubrics') return '评分体系与 AI 编译工坊';
     if (route === '/stages') return '全局有序阶段目录';
@@ -159,6 +165,18 @@ export default function App() {
       );
     }
 
+    const projectDashboardMatch = route.match(/^\/dashboard\/projects\/([^/]+)$/);
+    if (projectDashboardMatch) {
+      return (
+        <ProjectDashboardView
+          projectId={projectDashboardMatch[1]}
+          onBack={() => window.history.back()}
+        />
+      );
+    }
+    if (route === '/dashboard' && currentUser.platformRole === 'BIZ_ADMIN') {
+      return <ResultsDashboardView onNavigate={navigate} />;
+    }
     const reviewMatch = route.match(/^\/reviews\/([^/]+)$/);
     if (reviewMatch && currentUser.platformRole === 'BIZ_ADMIN') {
       return (

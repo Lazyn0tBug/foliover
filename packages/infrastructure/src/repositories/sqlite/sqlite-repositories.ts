@@ -56,6 +56,7 @@ import type {
   RepositoryBundle,
   RepositoryContext,
   TaskRepository,
+  DashboardRepository,
 } from '../../../../domain/src/ports/repository-context.ts';
 import type {
   DispatchParams,
@@ -2289,6 +2290,62 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
   };
 
+  const dashboard: DashboardRepository = {
+    async listDashboardItems(filter) {
+      const conditions: string[] = ['a.review_id IS NOT NULL'];
+      const args: any[] = [];
+      if (filter.batchId) {
+        conditions.push('p.batch_id = ?');
+        args.push(filter.batchId);
+      }
+      if (filter.stageCode) {
+        conditions.push('a.stage_code = ?');
+        args.push(filter.stageCode);
+      }
+      if (filter.reviewId) {
+        conditions.push('a.review_id = ?');
+        args.push(filter.reviewId);
+      }
+      const where = `WHERE ${conditions.join(' AND ')}`;
+      const rows = db
+        .prepare(
+          `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status,
+                  p.id AS project_id, p.project_code, p.name AS project_name, p.batch_id,
+                  (SELECT COUNT(*) FROM review_execution e
+                    WHERE e.activity_id = a.id AND e.is_revoked = 0
+                      AND e.lifecycle_status <> 'PREPARING') AS round_count,
+                  (SELECT COUNT(*) FROM review_execution_expert x
+                     JOIN review_execution e ON e.id = x.execution_id
+                    WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING'
+                      AND x.status = 'ASSIGNED') AS scoring_assigned,
+                  (SELECT COUNT(*) FROM review_submission s
+                     JOIN review_execution e ON e.id = s.execution_id
+                     JOIN review_execution_expert x
+                       ON x.execution_id = e.id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
+                    WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING'
+                      AND s.status = 'SUBMITTED') AS scoring_submitted
+           FROM activity a
+           JOIN project p ON p.id = a.project_id
+           ${where}
+           ORDER BY a.stage_order, p.project_code, a.sort_order`,
+        )
+        .all(...args) as Array<Record<string, any>>;
+      return rows.map((r) => ({
+        activityId: String(r.activity_id),
+        reviewId: String(r.review_id),
+        stageCode: String(r.stage_code),
+        projectId: String(r.project_id),
+        projectCode: String(r.project_code),
+        projectName: String(r.project_name),
+        batchId: r.batch_id ? String(r.batch_id) : null,
+        status: r.status as ActivityStatus,
+        roundCount: Number(r.round_count ?? 0),
+        scoringAssigned: Number(r.scoring_assigned ?? 0),
+        scoringSubmitted: Number(r.scoring_submitted ?? 0),
+      }));
+    },
+  };
+
   const bundle: RepositoryBundle = {
     auth,
     admin,
@@ -2304,6 +2361,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     notifications,
     audit,
     traces,
+    dashboard,
   };
 
   return {
@@ -2321,6 +2379,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     notifications: guardRepository(notifications),
     audit: guardRepository(audit),
     traces: guardRepository(traces),
+    dashboard: guardRepository(dashboard),
     maintenance: guardRepository(maintenance),
     runInTx,
   };

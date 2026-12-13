@@ -445,6 +445,12 @@ export const Query = {
     assigneeId: queryText,
     mine: queryBool,
   }),
+  /** v6：结果看板整体视图的筛选；条件之间为“与”。 */
+  dashboardOverview: z.object({
+    batchId: queryText,
+    stageCode: queryText,
+    reviewId: queryText,
+  }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({
     status: queryText,

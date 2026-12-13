@@ -5,6 +5,7 @@ import type {
   SubmissionResponsesDTO,
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { VisibilityScope } from '../common/types.ts';
+import type { DashboardItemRow } from '../activities/review/dashboard.ts';
 import type { DispatchParams, Task, TaskSourceType, TaskStatus, TaskType } from '../tasks/types.ts';
 import type {
   Activity,
@@ -457,6 +458,19 @@ export interface NotificationRepository {
   markAllNotificationsRead(recipientId: string): Promise<void>;
 }
 
+/** v6：结果看板的只读聚合查询。只读，不改变任何业务状态。 */
+export interface DashboardRepository {
+  /**
+   * 列出评审项（挂在评审下的评审活动）及其轮次数、当前打分进度人数。
+   * 过滤条件之间为“与”；batchId 按项目所属批次，stageCode 按评审项的研发阶段。
+   */
+  listDashboardItems(filter: {
+    batchId?: string;
+    stageCode?: string;
+    reviewId?: string;
+  }): Promise<DashboardItemRow[]>;
+}
+
 export interface RepositoryBundle {
   auth: AuthRepository;
   admin: AdminRepository;
@@ -472,6 +486,7 @@ export interface RepositoryBundle {
   notifications: NotificationRepository;
   audit: AuditRepository;
   traces: AgentTraceRepository;
+  dashboard: DashboardRepository;
 }
 
 export interface RepositoryContext extends RepositoryBundle {
