@@ -39,14 +39,15 @@ cp .env.example .env
 bun install
 
 # 2. 类型检查、架构一致性校验与测试
-bun run lint
+bun run lint               # tsc --noEmit + oxlint
 bun run check:consistency
 bun run test
 bun run test:e2e
 
-# 3. 本地单进程启动（Bun + SQLite WAL + Hono /api/v1 + Vite 前端，端口 3000）
+# 3. 本地开发启动：Vite 前端开发服务器（端口 3000）+ Bun 原生 Hono API（端口 3001，含嵌入式 Worker）
+#    浏览器只开 http://localhost:3000，/api 由 Vite 转发给 API
 bun run dev
-# 或生产构建启动：
+# 或生产构建后单进程启动（Bun 同时托管 dist/ 与 /api/v1，端口 3000）：
 bun run build && bun run start
 
 # 4. PostgreSQL 17 / 独立 API & Worker 运行支持命令（目标部署拓扑）

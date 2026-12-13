@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "no-debugger": "error",
+    "no-unsafe-finally": "error",
+    "no-unreachable": "error"
+  },
+  "ignorePatterns": ["dist/**", "data/**", "coverage/**", "node_modules/**"]
+}

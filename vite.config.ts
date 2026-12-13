@@ -37,11 +37,31 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // 前端開發伺服器固定在 3000 埠；/api 轉給 Bun 上的 Hono API（scripts/dev.ts 一起啟動）。
+      host: '0.0.0.0',
+      port: Number(process.env.WEB_PORT ?? 3000),
+      strictPort: true,
+      proxy: {
+        '/api': {
+          target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`,
+          changeOrigin: false,
+        },
+      },
+      // 先把首頁入口轉譯好，瀏覽器第一次打開不用等。
+      warmup: {clientFiles: ['./src/main.tsx']},
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // data/ 底下的 SQLite、日誌與備份一直在寫，docs/、apps/ 與測試不屬於前端，
+      // 一併排除在監看之外，避免 Windows 上大量檔案事件拖慢開發伺服器。
+      watch:
+        process.env.DISABLE_HMR === 'true'
+          ? null
+          : {ignored: ['**/data/**', '**/docs/**', '**/apps/**', '**/tests/**', '**/packages/*/tests/**']},
+    },
+    preview: {
+      port: Number(process.env.WEB_PORT ?? 3000),
+      proxy: {
+        '/api': {target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`, changeOrigin: false},
+      },
     },
   };
 });

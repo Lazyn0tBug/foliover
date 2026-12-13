@@ -44,10 +44,11 @@ bun -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 # 1. 安装依赖
 bun install
 
-# 2. 开发模式启动（Bun + Hono /api/v1 + 嵌入式 Worker + Vite 前端中间件，端口 3000）
+# 2. 开发模式启动：Vite 前端开发服务器（端口 3000）+ Bun 原生 Hono API（端口 3001，含嵌入式 Worker）
+#    浏览器只开 http://localhost:3000，/api 由 Vite 转发给 API
 bun run dev
 
-# 3. 生产构建并单进程启动（构建前端 dist/ 后由 server.ts 托管）
+# 3. 生产构建并单进程启动（构建前端 dist/ 后由 apps/api/src/index.ts 在 Bun 上托管）
 bun run build
 bun run start
 ```
@@ -55,7 +56,7 @@ bun run start
 全量门禁与验证命令：
 
 ```bash
-bun run lint               # TypeScript 全量类型检查 (tsc --noEmit)
+bun run lint               # TypeScript 全量类型检查 (tsc --noEmit) + oxlint
 bun run check:consistency  # 领域隔离、仓储边界、Hono 网关与配置一致性检查
 bun run test               # 全量核心域与接口单元测试
 bun run test:e2e           # 全链路 HTTP + SQLite E2E 回归测试

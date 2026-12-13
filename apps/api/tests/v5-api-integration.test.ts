@@ -327,7 +327,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     const { token: adminToken } = await loginAs(app, 'admin', 'Foliover@2026');
     const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
     const { token: expFinToken, user: expFin } = await loginAs(app, 'zhang_arch', 'Foliover@2026');
-    const { token: expEngToken, user: expEng } = await loginAs(app, 'li_sec', 'Foliover@2026');
+    const { user: expEng } = await loginAs(app, 'li_sec', 'Foliover@2026');
     const { token: expGovToken, user: expGov } = await loginAs(app, 'wang_qa', 'Foliover@2026');
     const { user: expMfg } = await loginAs(app, 'zhao_mfg', 'Foliover@2026');
 

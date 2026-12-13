@@ -37,7 +37,7 @@ if (pkg.name !== 'foliover') {
 if (pkg.dependencies?.['@google/genai'] || pkg.devDependencies?.['@google/genai']) {
   failures.push('package.json still contains unused scaffold dependency "@google/genai"');
 }
-for (const legacyDep of ['multer', 'cookie-parser', 'tsx', '@types/multer', '@types/cookie-parser']) {
+for (const legacyDep of ['multer', 'cookie-parser', 'tsx', '@types/multer', '@types/cookie-parser', 'express', '@types/express', '@hono/node-server']) {
   if (pkg.dependencies?.[legacyDep] || pkg.devDependencies?.[legacyDep]) {
     failures.push(`package.json still contains unused legacy dependency "${legacyDep}"`);
   }
@@ -82,9 +82,8 @@ for (const scanDir of ['packages', 'apps', 'src']) {
     }
   }
 }
-const serverContent = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
-if (serverContent.includes('@google/genai') || serverContent.includes('GEMINI_API_KEY')) {
-  failures.push('Scaffold reference found in server.ts');
+if (fs.existsSync(path.join(ROOT, 'server.ts'))) {
+  failures.push('Legacy Express entry server.ts is back; dev runs through scripts/dev.ts, production through apps/api/src/index.ts');
 }
 
 // 4. No external Google Fonts links in index.html
@@ -103,7 +102,7 @@ const documentedEnv = new Set(
 );
 const allowedImplicitEnv = new Set(['NODE_ENV', 'DISABLE_HMR']);
 
-for (const file of [...walkTsFiles(path.join(ROOT, 'packages')), ...walkTsFiles(path.join(ROOT, 'apps')), path.join(ROOT, 'server.ts')]) {
+for (const file of [...walkTsFiles(path.join(ROOT, 'packages')), ...walkTsFiles(path.join(ROOT, 'apps')), path.join(ROOT, 'scripts/dev.ts')]) {
   const content = fs.readFileSync(file, 'utf8');
   for (const m of content.matchAll(/process\.env\.([A-Z][A-Z0-9_]+)/g)) {
     const key = m[1];
@@ -125,7 +124,7 @@ for (const docName of ['README.md', 'tutorial.md']) {
   }
 }
 
-// 7. Phase 1 repository boundary check: apps/, agent-harness, and server.ts must stay DB-driver agnostic
+// 7. Phase 1 repository boundary check: apps/, agent-harness, and scripts/dev.ts must stay DB-driver agnostic
 const forbiddenRuntimeDbPatterns = [
   /from\s+['"][^'"]*node:sqlite[^'"]*['"]/,
   /from\s+['"][^'"]*packages\/db\/[^'"]*['"]/,
@@ -135,7 +134,7 @@ const forbiddenRuntimeDbPatterns = [
 for (const file of [
   ...walkTsFiles(path.join(ROOT, 'apps')),
   ...walkTsFiles(path.join(ROOT, 'packages/agent-harness')),
-  path.join(ROOT, 'server.ts'),
+  path.join(ROOT, 'scripts/dev.ts'),
 ]) {
   const content = fs.readFileSync(file, 'utf8');
   for (const rx of forbiddenRuntimeDbPatterns) {

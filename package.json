@@ -4,15 +4,17 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "PORT=3000 bun run server.ts",
-    "build": "bun --bun vite build",
-    "start": "bun run server.ts",
+    "dev": "bun scripts/dev.ts",
+    "dev:web": "vite",
+    "dev:api": "bun --watch apps/api/src/index.ts",
+    "build": "vite build",
+    "start": "NODE_ENV=production EMBEDDED_WORKER=true bun apps/api/src/index.ts",
     "api:bun": "bun run apps/api/src/index.ts",
     "worker": "bun run apps/worker/src/index.ts",
     "worker:bun": "bun run apps/worker/src/index.ts",
-    "preview": "bun --bun vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
+    "preview": "vite preview",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit && oxlint --deny-warnings",
     "test": "bun test packages/ apps/",
     "test:e2e": "bun test tests/e2e/",
     "check:consistency": "bun run scripts/check-consistency.ts",
@@ -22,14 +24,12 @@
     "db:export:pg-to-sqlite": "bun run scripts/export-pg-to-sqlite.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "argon2": "^0.45.2",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
-    "express": "^4.21.2",
     "hono": "^4.13.23",
     "lucide-react": "^0.546.0",
     "mammoth": "^1.13.0",
@@ -47,8 +47,8 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "oxlint": "1.89.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

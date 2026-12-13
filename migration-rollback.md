@@ -53,7 +53,7 @@ V0（`Node 22 + node:sqlite (WAL) + Express + Vite/React 19`）不仅用于当�
      * 执行逆向类型转换：`JSONB` $\rightarrow$ `JSON.stringify` 文本、`BOOLEAN` $\rightarrow$ `1/0`、`TIMESTAMPTZ` $\rightarrow$ UTC `YYYY-MM-DD HH:MM:SS`（对齐 SQLite `datetime('now')` 习惯）、保留原自增序列 `id`（`business_audit_log`、`review_score_item`、`async_job`、`domain_event_outbox`）与 `sqlite_sequence` 同步；
      * 导出完成后重新挂载 SQLite `trg_audit_no_update` / `trg_audit_no_delete` 防篡改触发器并开启 `PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;`。
    * ③ 自动执行 `PRAGMA integrity_check;`、`PRAGMA foreign_key_check;` 及 26 张表行数与 `review_round.final_score` 汇总核对。
-   * ④ 切换 `DB_DRIVER=sqlite` 与 `DB_PATH`，启动 `node server.ts` 恢复业务。
+   * ④ 切换 `DB_DRIVER=sqlite` 与 `DB_PATH`，启动 `bun run start` 恢复业务。
 2. **回退局限声明**：V0 回退仅覆盖 V1/V2 关系数据域（26 张核心表）；一旦系统正式进入 V3 并大量写入 `capability_asset`（`pgvector`）与 `entity_link` 后，若回退 V0 仅能保核心项目评审闭环，能力向量检索与血缘图谱功能需降级关闭。
 
 ---

@@ -42,7 +42,7 @@ class CookieHttpClient {
     } = {},
   ): Promise<Response> {
     const headers: Record<string, string> = {
-      ...(init.headers ?? {}),
+      ...init.headers,
     };
     const method = init.method ?? 'GET';
     const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
@@ -84,7 +84,7 @@ class CookieHttpClient {
       omitDefaultOrigin?: boolean;
     } = {},
   ): Promise<{ status: number; body: ApiEnvelope<T>; res: Response }> {
-    const headers: Record<string, string> = { ...(init.headers ?? {}) };
+    const headers: Record<string, string> = { ...init.headers };
     let body: string | undefined;
     if (init.jsonBody !== undefined) {
       headers['Content-Type'] = 'application/json';

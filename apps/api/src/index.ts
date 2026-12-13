@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
@@ -55,6 +54,14 @@ function createRootHonoApp(apiApp: ReturnType<typeof createApiApp>, serveStatic:
   return root;
 }
 
+type BunRuntime = {
+  serve: (opts: {
+    port: number;
+    hostname: string;
+    fetch: (req: Request) => Response | Promise<Response>;
+  }) => { stop: (closeActiveConnections?: boolean) => Promise<void> | void };
+};
+
 async function main(): Promise<void> {
   const repos = await createRepositoryContext();
   const apiApp = createApiApp(repos);
@@ -67,33 +74,23 @@ async function main(): Promise<void> {
   }
 
   const port = Number(process.env.PORT ?? 3000);
-  const bunRuntime = (globalThis as { Bun?: { serve: (opts: { port: number; hostname: string; fetch: (req: Request) => Response | Promise<Response> }) => { stop: (closeActive?: boolean) => void } } }).Bun;
-
-  let closeServer: () => Promise<void>;
-  if (bunRuntime?.serve) {
-    const server = bunRuntime.serve({
-      port,
-      hostname: '0.0.0.0',
-      fetch: rootApp.fetch,
-    });
-    logger.info({ port, runtime: 'bun', driver: repos.maintenance.driver, embeddedWorker }, 'foliover Hono API listening on Bun');
-    console.log(`foliover Hono API listening on http://0.0.0.0:${port} (runtime=bun, driver=${repos.maintenance.driver})`);
-    closeServer = async () => {
-      server.stop(false);
-    };
-  } else {
-    const server = serve({
-      fetch: rootApp.fetch,
-      port,
-      hostname: '0.0.0.0',
-    });
-    logger.info({ port, runtime: 'node', driver: repos.maintenance.driver, embeddedWorker }, 'foliover Hono API listening on Node');
-    console.log(`foliover Hono API listening on http://0.0.0.0:${port} (runtime=node, driver=${repos.maintenance.driver})`);
-    closeServer = () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-      });
+  // 只跑在 Bun 上：直接用 Bun 原生伺服器，不再經過 Node 相容層。
+  const bun = (globalThis as { Bun?: BunRuntime }).Bun;
+  if (!bun) {
+    throw new Error('foliover API 需要用 Bun 啟動（bun apps/api/src/index.ts）');
   }
+  const server = bun.serve({
+    port,
+    hostname: '0.0.0.0',
+    fetch: rootApp.fetch,
+  });
+  logger.info({ port, runtime: 'bun', driver: repos.maintenance.driver, embeddedWorker, serveStatic }, 'foliover Hono API listening on Bun');
+  console.log(
+    `foliover Hono API listening on http://0.0.0.0:${port} (driver=${repos.maintenance.driver}, worker=${embeddedWorker}, static=${serveStatic})`,
+  );
+  const closeServer = async (): Promise<void> => {
+    await server.stop(false);
+  };
 
   let shuttingDown = false;
   const shutdown = (signal: string) => {

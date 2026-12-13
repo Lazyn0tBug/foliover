@@ -155,5 +155,5 @@ function projectReviewActivityState(
 
 ## 4. 部署拓扑与演进定位
 
-* **原型运行期（`only-review` 默认开箱即用）**：单进程运行 `bun server.ts`（Bun 1.4+ + SQLite WAL + Hono `/api/v1` + React 19 Vite 中间件，监听 `3000` 端口），Excel 解析与出分全流程同步闭环，无需启动外部队列、Python 或 Docker 即可完成开发与演示验证。
+* **原型运行期（`only-review` 默认开箱即用）**：`bun run dev` 同时启动 Vite 前端开发服务器（`3000` 端口）与 Bun 原生 Hono `/api/v1`（`3001` 端口，Bun 1.4+ + SQLite WAL + 嵌入式 Worker），生产则由 `bun run start` 单进程托管 `dist/` 与 `/api/v1`，Excel 解析与出分全流程同步闭环，无需启动外部队列、Python 或 Docker 即可完成开发与演示验证。
 * **生产兼容演进**：保持 `RepositoryContext` 异步仓储抽象，完整兼容后续切换至 `DB_DRIVER=postgres`（PostgreSQL 17）与独立 `Bun` API 进程。

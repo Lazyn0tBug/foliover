@@ -664,7 +664,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         await tx.activities.updateActivity(activityId, {
           title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
           description: body.description !== undefined ? (body.description ? String(body.description).trim() : null) : undefined,
-          ...(stagePatch ?? {}),
+          ...stagePatch,
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
           dependsOnActivityId,
           materials,
