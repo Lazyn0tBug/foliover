@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pino from 'pino';
+import { readEnv } from './env.ts';
 
-const logDir = process.env.LOG_DIR ?? path.resolve(process.cwd(), 'data', 'logs');
+const env = readEnv();
+
+const logDir = env.LOG_DIR ?? path.resolve(process.cwd(), 'data', 'logs');
 let destination: pino.DestinationStream | undefined;
 
 try {
@@ -16,7 +19,7 @@ try {
 
 export const logger = pino(
   {
-    level: process.env.LOG_LEVEL ?? 'info',
+    level: env.LOG_LEVEL,
     base: { service: 'foliover' },
     redact: {
       paths: ['password', 'apiKey', 'api_key', 'token', 'authorization', 'req.headers.cookie', 'req.headers.authorization'],

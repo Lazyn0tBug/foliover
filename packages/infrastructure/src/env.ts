@@ -1,0 +1,89 @@
+// 伺服器端環境變數的唯一入口：用 zod 檢查並轉成正確型別。
+// 每次呼叫都重新讀 process.env（測試會在執行中改環境變數），成本很低。
+// 啟動時呼叫 assertEnv()，設定錯了就直接報出所有問題，而不是跑到一半才出錯。
+import { z } from 'zod';
+
+/** .env 裡寫成 `KEY=` 的空值視為沒設定。 */
+const unset = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+
+const text = () => z.preprocess(unset, z.string().trim().optional());
+
+const flag = (name: string, fallback: boolean) =>
+  z.preprocess(
+    (v) => {
+      const raw = unset(v);
+      return typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
+    },
+    z
+      .enum(['true', 'false'], { error: `${name} 只能是 true 或 false` })
+      .optional()
+      .transform((v) => (v === undefined ? fallback : v === 'true')),
+  );
+
+const int = (name: string, fallback: number, min: number, max: number) =>
+  z.preprocess(
+    unset,
+    z.coerce
+      .number({ error: `${name} 必须是数字` })
+      .int({ error: `${name} 必须是整数` })
+      .min(min, { error: `${name} 不能小于 ${min}` })
+      .max(max, { error: `${name} 不能大于 ${max}` })
+      .default(fallback),
+  );
+
+export const EnvSchema = z.object({
+  NODE_ENV: text(),
+  PORT: int('PORT', 3000, 1, 65535),
+
+  DB_DRIVER: z.preprocess(
+    (v) => {
+      const raw = unset(v);
+      return typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
+    },
+    z.enum(['sqlite', 'postgres'], { error: 'DB_DRIVER 只能是 sqlite 或 postgres' }).default('sqlite'),
+  ),
+  DB_PATH: text(),
+  DATABASE_URL: text(),
+  PG_POOL_MAX: int('PG_POOL_MAX', 15, 1, 500),
+  PG_AUTO_MIGRATE: flag('PG_AUTO_MIGRATE', false),
+
+  APP_MASTER_KEY: text(),
+  COOKIE_SECURE: flag('COOKIE_SECURE', false),
+
+  STORAGE_ROOT: text(),
+  BACKUP_DIR: text(),
+  LOG_DIR: text(),
+  LOG_LEVEL: z.preprocess(
+    unset,
+    z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], {
+        error: 'LOG_LEVEL 只能是 fatal、error、warn、info、debug、trace 或 silent',
+      })
+      .default('info'),
+  ),
+
+  SERVE_STATIC: flag('SERVE_STATIC', false),
+  EMBEDDED_WORKER: flag('EMBEDDED_WORKER', false),
+  DAILY_MAINTENANCE_ENABLED: flag('DAILY_MAINTENANCE_ENABLED', true),
+  MAINTENANCE_CRON_HOUR: int('MAINTENANCE_CRON_HOUR', 2, 0, 23),
+});
+
+export type AppEnv = z.output<typeof EnvSchema>;
+
+function formatIssues(error: z.ZodError): string {
+  return error.issues.map((issue) => `- ${issue.path.join('.') || '(env)'}: ${issue.message}`).join('\n');
+}
+
+/** 讀取並檢查目前的環境變數；設定有誤時丟出列出所有問題的錯誤。 */
+export function readEnv(source: Record<string, string | undefined> = process.env): AppEnv {
+  const result = EnvSchema.safeParse(source);
+  if (!result.success) {
+    throw new Error(`环境变量配置有误（参考 .env.example）：\n${formatIssues(result.error)}`);
+  }
+  return result.data;
+}
+
+/** 啟動時呼叫一次，讓錯誤設定立刻失敗。 */
+export function assertEnv(): AppEnv {
+  return readEnv();
+}

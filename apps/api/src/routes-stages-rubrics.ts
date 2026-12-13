@@ -7,6 +7,7 @@ import {
 } from '../../../packages/agent-harness/src/rubric-copilot.ts';
 import { assertCanPublishHybridRubric } from '../../../packages/domain/src/activities/review/actions.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
+import { Query, Req, UploadFields } from '../../../packages/contracts/src/requests.ts';
 import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
 import { validateOrderedStages } from '../../../packages/domain/src/skeleton/actions.ts';
 import { extractExcelForRubricCompile } from '../../../packages/infrastructure/src/doc-extract.ts';
@@ -19,7 +20,9 @@ import {
 import {
   type AppEnv,
   authSessionMiddleware,
-  readJsonBody,
+  parseJsonBody,
+  parseFormFields,
+  parseQuery,
   readUploadedFile,
   requirePlatformRole,
   sendError,
@@ -108,7 +111,8 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
   // ==================== 3.2 Ordered Stage Catalog ====================
   app.get('/stages', requireAuth, async (c) => {
     try {
-      const includeInactive = c.req.query('includeInactive') === 'true';
+      const q = parseQuery(c, Query.includeInactive);
+      const includeInactive = q.includeInactive === true;
       const [stages, usedCodes] = await Promise.all([
         repos.stages.listStageDefinitions(includeInactive),
         repos.stages.listUsedStageCodes(),
@@ -132,7 +136,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.replaceStages);
       const rawStages = Array.isArray(body.stages) ? body.stages : [];
 
       const [existingStages, usedCodes] = await Promise.all([
@@ -175,12 +179,13 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
       if (actor.platformRole !== 'BIZ_ADMIN' && !actor.isExpert) {
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或评审专家可查看评分体系目录');
       }
-      const statusRaw = String(c.req.query('status') ?? '').trim().toUpperCase();
+      const q = parseQuery(c, Query.listRubrics);
+      const statusRaw = q.status.toUpperCase();
       const status =
         statusRaw === 'DRAFT' || statusRaw === 'PUBLISHED' || statusRaw === 'ARCHIVED' ? statusRaw : undefined;
-      const keyword = String(c.req.query('keyword') ?? '').trim();
-      const page = Math.max(1, Number(c.req.query('page') ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 50)));
+      const keyword = q.keyword;
+      const page = q.page;
+      const pageSize = q.pageSize;
 
       const result = await repos.rubrics.listRubrics({
         status,
@@ -220,7 +225,8 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const { file, buffer, fields } = await readUploadedFile(c, 20 * 1024 * 1024);
+      const { file, buffer, fields: rawFields } = await readUploadedFile(c, 20 * 1024 * 1024);
+      const fields = parseFormFields(rawFields, UploadFields.compileRubricExcel);
       if (!file || !buffer) {
         throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 评分表文件');
       }
@@ -307,7 +313,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const { name, code, version, cloneFromId, schemaJson, sopMarkdown } = await readJsonBody(c);
+      const { name, code, version, cloneFromId, schemaJson, sopMarkdown } = await parseJsonBody(c, Req.createRubric);
       if (!name || typeof name !== 'string' || !name.trim()) {
         throw new DomainError('VALIDATION_ERROR', '评分体系名称不能为空');
       }
@@ -393,7 +399,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
         throw new DomainError('INVALID_STATE_TRANSITION', '已发布或已归档的评分体系不可原地修改，请克隆创建新草稿');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.updateRubric);
       const expectedRevision = Number(body.revision ?? body.expectedRevision ?? existing.revision);
       const nextSchemaRaw = body.schemaJson ?? existing.schemaJson;
       const check = HybridRubricSchema.safeParse(nextSchemaRaw);
@@ -438,7 +444,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
         throw new DomainError('NOT_FOUND', '未找到评分体系');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.simulateRubric);
       const schemaRaw = body.schemaJson ?? existing.schemaJson;
       const check = HybridRubricSchema.safeParse(schemaRaw);
       if (!check.valid || !check.data) {
@@ -465,7 +471,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
         throw new DomainError('NOT_FOUND', '未找到评分体系');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.rubricCopilotChat);
       const message = String(body.message ?? '').trim();
       if (!message) {
         throw new DomainError('VALIDATION_ERROR', '对话指令不能为空');

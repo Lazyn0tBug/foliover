@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
+import { readEnv } from '../../../infrastructure/src/env.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
@@ -43,7 +44,7 @@ export async function runPgMigrations(sql: Sql): Promise<{ applied: string[]; sk
 }
 
 async function main(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = readEnv().DATABASE_URL;
   if (!databaseUrl) {
     throw new Error('DATABASE_URL 环境变量未设置，无法执行 PostgreSQL 迁移（参考 .env.example）');
   }

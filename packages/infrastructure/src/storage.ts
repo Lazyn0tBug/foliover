@@ -2,13 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DomainError } from '../../domain/src/common/errors.ts';
+import { readEnv } from './env.ts';
 
 export function getStorageRoot(): string {
-  return path.resolve(process.env.STORAGE_ROOT ?? path.resolve(process.cwd(), 'data', 'artifacts'));
+  return path.resolve(readEnv().STORAGE_ROOT ?? path.resolve(process.cwd(), 'data', 'artifacts'));
 }
 
 export function getBackupRoot(): string {
-  return path.resolve(process.env.BACKUP_DIR ?? path.resolve(process.cwd(), 'data', 'backups'));
+  return path.resolve(readEnv().BACKUP_DIR ?? path.resolve(process.cwd(), 'data', 'backups'));
 }
 
 export function detectFileSignatureValid(ext: string, buffer: Buffer): boolean {

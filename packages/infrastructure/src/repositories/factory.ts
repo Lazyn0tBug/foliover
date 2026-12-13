@@ -7,6 +7,7 @@ import type { V5RepositoryContext } from '../../../domain/src/ports/v5-repositor
 import { assertMasterKeyConfigured } from '../security.ts';
 import { createPgV5RepositoryContext } from './pg/pg-repositories.ts';
 import { createSqliteV5RepositoryContext } from './sqlite/sqlite-repositories.ts';
+import { readEnv } from '../env.ts';
 
 export type DbDriver = 'sqlite' | 'postgres';
 
@@ -15,7 +16,8 @@ export async function createRepositoryContext(opts?: {
   dbPath?: string;
   databaseUrl?: string;
 }): Promise<V5RepositoryContext> {
-  const driverRaw = (opts?.driver ?? process.env.DB_DRIVER ?? 'sqlite').trim().toLowerCase();
+  const env = readEnv();
+  const driverRaw = (opts?.driver ?? env.DB_DRIVER).trim().toLowerCase();
   assertMasterKeyConfigured({ driver: driverRaw });
 
   if (driverRaw === 'sqlite') {
@@ -26,13 +28,13 @@ export async function createRepositoryContext(opts?: {
   }
 
   if (driverRaw === 'postgres') {
-    const databaseUrl = opts?.databaseUrl ?? process.env.DATABASE_URL;
+    const databaseUrl = opts?.databaseUrl ?? env.DATABASE_URL;
     if (!databaseUrl) {
       throw new Error('DB_DRIVER=postgres 需要配置 DATABASE_URL（参考 .env.example）');
     }
-    const maxPool = Math.max(1, Number(process.env.PG_POOL_MAX ?? 15) || 15);
+    const maxPool = env.PG_POOL_MAX;
     const sql = postgres(databaseUrl, { max: maxPool });
-    if (process.env.PG_AUTO_MIGRATE === 'true') {
+    if (env.PG_AUTO_MIGRATE) {
       await runPgMigrations(sql);
       await seedPgDatabase(sql);
     }

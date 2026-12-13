@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Hono } from 'hono';
 import { testModelEndpointConnectivity } from '../../../packages/agent-harness/src/model-router.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
+import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { PlatformRole } from '../../../packages/domain/src/common/types.ts';
 import type { ModelConfigRecord } from '../../../packages/domain/src/ports/repositories.ts';
 import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
@@ -23,7 +24,8 @@ import {
   authSessionMiddleware,
   clearSessionCookie,
   getSysConfigValue,
-  readJsonBody,
+  parseJsonBody,
+  parseQuery,
   readUploadedFile,
   requirePlatformRole,
   sendError,
@@ -38,7 +40,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   // ==================== 3.1 Auth ====================
   app.post('/auth/login', async (c) => {
     try {
-      const { username, password } = await readJsonBody(c);
+      const { username, password } = await parseJsonBody(c, Req.login);
       if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
         throw new DomainError('VALIDATION_ERROR', '请输入账号和密码');
       }
@@ -125,7 +127,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   app.post('/auth/change-password', requireAuthAllowPwdChange, async (c) => {
     try {
       const user = c.get('currentUser')!;
-      const { oldPassword, newPassword } = await readJsonBody(c);
+      const { oldPassword, newPassword } = await parseJsonBody(c, Req.changePassword);
       if (typeof oldPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length < 8) {
         throw new DomainError('VALIDATION_ERROR', '新密码长度至少 8 位');
       }
@@ -148,7 +150,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   app.get('/dicts/:dictType', requireAuth, async (c) => {
     try {
       const dictType = String(c.req.param('dictType')).toUpperCase();
-      const includeInactive = c.req.query('includeInactive') === 'true';
+      const q = parseQuery(c, Query.includeInactive);
+      const includeInactive = q.includeInactive === true;
       const items = await repos.admin.listDicts(dictType, includeInactive);
       return sendOk(c, items);
     } catch (err) {
@@ -160,7 +163,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = await readJsonBody(c);
+      const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = await parseJsonBody(c, Req.upsertDict);
       if (!dictType || !dictCode || !dictLabel) {
         throw new DomainError('VALIDATION_ERROR', '字典类型、编码与名称不能为空');
       }
@@ -255,15 +258,15 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
 
   app.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const keyword = String(c.req.query('keyword') ?? '').trim();
-      const deptCode = String(c.req.query('deptCode') ?? '').trim();
-      const industryCode = String(c.req.query('industryCode') ?? '').trim();
-      const platformRole = String(c.req.query('platformRole') ?? '').trim();
-      const isExpertRaw = c.req.query('isExpert');
-      const isExpert = isExpertRaw === 'true' ? true : isExpertRaw === 'false' ? false : undefined;
-      const status = String(c.req.query('status') ?? '').trim();
-      const page = Math.max(1, Number(c.req.query('page') ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
+      const q = parseQuery(c, Query.listUsers);
+      const keyword = q.keyword;
+      const deptCode = q.deptCode;
+      const industryCode = q.industryCode;
+      const platformRole = q.platformRole;
+      const isExpert = q.isExpert;
+      const status = q.status;
+      const page = q.page;
+      const pageSize = q.pageSize;
 
       const result = await repos.admin.listUsers({
         keyword,
@@ -291,7 +294,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const { username, displayName, empNo, deptCode, industryCode, platformRole, isExpert, initPassword } =
-        await readJsonBody(c);
+        await parseJsonBody(c, Req.createUser);
       if (!username || !displayName || !deptCode || !industryCode || !initPassword) {
         throw new DomainError('VALIDATION_ERROR', '账号、姓名、部门、行业与初始密码均为必填');
       }
@@ -405,7 +408,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
         throw new DomainError('NOT_FOUND', '未找到指定用户');
       }
 
-      const { displayName, deptCode, industryCode, platformRole, status, isExpert } = await readJsonBody(c);
+      const { displayName, deptCode, industryCode, platformRole, status, isExpert } = await parseJsonBody(c, Req.updateUser);
       if (targetId === actor.id && platformRole && platformRole !== actor.platformRole) {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能修改自己的平台角色');
       }
@@ -473,7 +476,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const targetId = String(c.req.param('userId'));
-      const { newPassword } = await readJsonBody(c);
+      const { newPassword } = await parseJsonBody(c, Req.resetPassword);
       if (typeof newPassword !== 'string' || newPassword.length < 8) {
         throw new DomainError('VALIDATION_ERROR', '重置密码长度至少 8 位');
       }
@@ -507,9 +510,10 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   // Expert Pool Management
   app.get('/experts', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
-      const includeNonExperts = c.req.query('includeNonExperts') === 'true';
-      const industryCode = String(c.req.query('industryCode') ?? '').trim();
-      const keyword = String(c.req.query('keyword') ?? '').trim();
+      const q = parseQuery(c, Query.listExperts);
+      const includeNonExperts = q.includeNonExperts === true;
+      const industryCode = q.industryCode;
+      const keyword = q.keyword;
       const items = repos.admin.listExperts
         ? await repos.admin.listExperts({
             includeNonExperts,
@@ -528,7 +532,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const userId = String(c.req.param('userId'));
-      const { isExpert } = await readJsonBody(c);
+      const { isExpert } = await parseJsonBody(c, Req.setExpert);
       if (typeof isExpert !== 'boolean') {
         throw new DomainError('VALIDATION_ERROR', '缺少布尔字段 isExpert');
       }
@@ -574,7 +578,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const configKey = String(c.req.param('configKey'));
-      const { value } = await readJsonBody(c);
+      const { value } = await parseJsonBody(c, Req.setConfig);
       if (value === undefined) {
         throw new DomainError('VALIDATION_ERROR', '缺少配置值 value');
       }
@@ -603,11 +607,12 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   app.get('/admin/audit-logs', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
     try {
       const actor = c.get('currentUser')!;
-      const action = String(c.req.query('action') ?? '').trim();
-      const targetType = String(c.req.query('targetType') ?? '').trim();
-      const targetId = String(c.req.query('targetId') ?? '').trim();
-      const page = Math.max(1, Number(c.req.query('page') ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
+      const q = parseQuery(c, Query.auditLogs);
+      const action = q.action;
+      const targetType = q.targetType;
+      const targetId = q.targetId;
+      const page = q.page;
+      const pageSize = q.pageSize;
 
       const result = await repos.admin.listAuditLogs({ action, targetType, targetId, page, pageSize });
       const items = result.items.map((item) => {
@@ -722,7 +727,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
   // ==================== 3.3 Models & Agent Routes ====================
   app.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const capabilityType = String(c.req.query('capabilityType') ?? '').trim();
+      const q = parseQuery(c, Query.listModels);
+      const capabilityType = q.capabilityType;
       const rows = await repos.admin.listModels(capabilityType || undefined);
       return sendOk(c, rows.map(toPublicModelDto));
     } catch (err) {
@@ -734,7 +740,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const { displayName, capabilityType, baseUrl, apiKey, modelName, defaultParams, timeoutMs } = await readJsonBody(c);
+      const { displayName, capabilityType, baseUrl, apiKey, modelName, defaultParams, timeoutMs } = await parseJsonBody(c, Req.createModel);
       if (!displayName || !baseUrl || !apiKey || !modelName) {
         throw new DomainError('VALIDATION_ERROR', '显示名称、接口地址、API Key 与模型标识均不能为空');
       }
@@ -785,7 +791,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
         throw new DomainError('NOT_FOUND', '未找到模型端点配置');
       }
 
-      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } = await readJsonBody(c);
+      const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } = await parseJsonBody(c, Req.updateModel);
       const nextUrl = baseUrl ? String(baseUrl).trim() : existing.baseUrl;
       const nextEnc = apiKey ? (nextUrl.startsWith('mock://') ? 'mock' : encryptSecret(String(apiKey))) : existing.apiKeyEncrypted;
       const nextMask = apiKey ? maskApiKey(String(apiKey)) : existing.apiKeyMask;
@@ -829,7 +835,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
         throw new DomainError('NOT_FOUND', '未找到模型端点');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.testModel);
       const baseUrl = body.baseUrl ? String(body.baseUrl).trim() : existing.baseUrl;
       const apiKey = body.apiKey
         ? String(body.apiKey)
@@ -873,7 +879,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5Repositor
       if (!existing) {
         throw new DomainError('NOT_FOUND', `未找到智能体场景 ${agentType}`);
       }
-      const { primaryModelId, fallbackModelId } = await readJsonBody(c);
+      const { primaryModelId, fallbackModelId } = await parseJsonBody(c, Req.setAgentRoute);
       const expectedCap = agentType === 'VISION_PARSER' ? 'VISION' : agentType === 'CAP_EMBEDDING' ? 'EMBEDDING' : 'CHAT';
 
       const validateModel = async (id: string | null | undefined) => {

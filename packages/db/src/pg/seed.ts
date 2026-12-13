@@ -26,6 +26,7 @@ import {
   SEED_ZHANG_DESIGN_RESPONSES,
   resolveSeedCredentialPolicy,
 } from '../seed-data.ts';
+import { readEnv } from '../../../infrastructure/src/env.ts';
 
 export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
   const existing = await sql<{ cnt: number }[]>`SELECT COUNT(*)::int AS cnt FROM sys_user`;
@@ -229,7 +230,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 }
 
 async function main(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = readEnv().DATABASE_URL;
   if (!databaseUrl) {
     throw new Error('DATABASE_URL 环境变量未设置，无法执行 PostgreSQL 数据引导（参考 .env.example）');
   }

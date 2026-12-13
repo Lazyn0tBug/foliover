@@ -1,0 +1,311 @@
+// /api/v1 請求的 zod 結構：後端在入口檢查，前端可直接拿 z.infer 當請求型別。
+// 只檢查「形狀」（型別、必填、列舉、長度）；跨資料的業務規則（評分體系、階段順序、
+// 專家迴避等）仍由 domain / rubric-core 負責，這裡不重複。
+import { z } from 'zod';
+import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
+import type { OrderedStageInput } from '../../domain/src/skeleton/actions.ts';
+import type { HybridRubricSchemaDTO, HybridSimulationCaseInput } from '../../rubric-core/src/hybrid-types.ts';
+
+const trimmed = (label: string) => z.string({ error: `${label}必须为字符串` }).trim();
+const required = (label: string) => trimmed(label).min(1, { error: `${label}不能为空` });
+const optionalText = (label: string) => z.string({ error: `${label}必须为字符串` }).optional();
+const nullableText = (label: string) => z.string({ error: `${label}必须为字符串` }).nullish();
+const idList = (label: string) => z.array(z.union([z.string(), z.number()]), { error: `${label}必须为数组` });
+
+export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], { error: '无效的平台角色' });
+export const UserStatusSchema = z.enum(['ACTIVE', 'DISABLED'], { error: '无效的账号状态' });
+export const ModelCapabilitySchema = z.enum(['CHAT', 'VISION', 'EMBEDDING'], { error: '无效的模型能力类型' });
+export const ProjectStatusSchema = z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED'], { error: '无效的项目状态' });
+export const VisibilityScopeSchema = z.enum(['PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED'], { error: '无效的可见范围' });
+export const ActivityTypeSchema = z.enum(['REVIEW', 'MONTHLY_AUDIT', 'CHECKPOINT'], { error: '无效的活动类型' });
+export const AssignModeSchema = z.enum(['MANUAL', 'SUGGESTED', 'CARRY_OVER'], { error: '无效的专家指派方式' });
+
+/** 模型端點只允許 http(s) 與內建 mock://，避免被拿去打 file:// 之類的內部位址。 */
+const modelBaseUrl = required('接口地址').refine((v) => /^(https?|mock):\/\//i.test(v), {
+  error: '接口地址必须以 http://、https:// 或 mock:// 开头',
+});
+
+/** 由 domain 層逐項檢查的物件（材料、階段、評分體系等），入口只確認它是物件。 */
+const looseObject = (label: string) => z.looseObject({}, { error: `${label}必须为对象` });
+/** 同上，但交給 domain 時標成它預期的型別；欄位內容仍由 domain 驗證器檢查。 */
+const domainChecked = <T>(label: string) => looseObject(label).transform((v) => v as unknown as T);
+/** 前端可能送 null 表示「未填」，domain DTO 只認 undefined，這裡統一轉換。 */
+const nullToUndefined = <T extends z.ZodType>(schema: T) =>
+  schema.nullish().transform((v) => (v ?? undefined) as Exclude<z.output<T>, null> | undefined);
+
+export const RetryPolicyInputSchema = z.looseObject(
+  {
+    allowRetry: z.boolean({ error: 'retryPolicy.allowRetry 必须为布尔值' }),
+    maxAttempts: z.number().int().min(1).max(20).nullish(),
+    attemptScoreCaps: z.array(z.number().positive()).optional(),
+  },
+  { error: 'retryPolicy 必须为对象' },
+);
+
+export const SubmissionItemResponseSchema = z.looseObject({
+  itemId: required('评分项 itemId'),
+  scoreValue: nullToUndefined(z.number().finite()),
+  passedValue: nullToUndefined(z.boolean()),
+  metricValue: nullToUndefined(z.number().finite()),
+  comment: z.string().optional().default(''),
+});
+
+export const SubmissionResponsesSchema = z.object({
+  items: z.array(SubmissionItemResponseSchema, { error: 'responses.items 必须为数组' }),
+});
+
+export const Req = {
+  // ---- 認證 ----
+  login: z.object({
+    username: required('账号'),
+    password: z.string({ error: '请输入账号和密码' }).min(1, { error: '请输入账号和密码' }),
+  }),
+  changePassword: z.object({
+    oldPassword: z.string({ error: '请输入原密码' }),
+    newPassword: z.string({ error: '新密码长度至少 8 位' }).min(8, { error: '新密码长度至少 8 位' }),
+  }),
+
+  // ---- 系統管理 ----
+  upsertDict: z.object({
+    dictType: required('字典类型'),
+    dictCode: required('字典编码'),
+    dictLabel: required('字典名称'),
+    sortOrder: z.number().int().optional(),
+    extra: z.record(z.string(), z.unknown()).nullish(),
+    isActive: z.boolean().optional(),
+  }),
+  createUser: z.object({
+    username: required('账号'),
+    displayName: required('姓名'),
+    empNo: nullableText('工号'),
+    deptCode: required('部门'),
+    industryCode: required('行业'),
+    platformRole: PlatformRoleSchema.optional(),
+    isExpert: z.boolean().optional(),
+    initPassword: z.string({ error: '初始密码至少 8 位' }).min(8, { error: '初始密码至少 8 位' }),
+  }),
+  updateUser: z.object({
+    displayName: required('姓名').optional(),
+    deptCode: required('部门').optional(),
+    industryCode: required('行业').optional(),
+    platformRole: PlatformRoleSchema.optional(),
+    status: UserStatusSchema.optional(),
+    isExpert: z.boolean().optional(),
+  }),
+  resetPassword: z.object({
+    newPassword: z.string({ error: '重置密码长度至少 8 位' }).min(8, { error: '重置密码长度至少 8 位' }),
+  }),
+  setExpert: z.object({
+    isExpert: z.boolean({ error: '缺少布尔字段 isExpert' }),
+  }),
+  setConfig: z.object({
+    value: z.unknown().refine((v) => v !== undefined, { error: '缺少配置值 value' }),
+  }),
+  createModel: z.object({
+    displayName: required('显示名称'),
+    capabilityType: ModelCapabilitySchema.optional(),
+    baseUrl: modelBaseUrl,
+    apiKey: required('API Key'),
+    modelName: required('模型标识'),
+    defaultParams: z.record(z.string(), z.unknown()).nullish(),
+    timeoutMs: z.number().int().min(1000).max(600_000).optional(),
+  }),
+  updateModel: z.object({
+    displayName: required('显示名称').optional(),
+    baseUrl: modelBaseUrl.optional(),
+    apiKey: z.string().optional(),
+    modelName: required('模型标识').optional(),
+    defaultParams: z.record(z.string(), z.unknown()).nullish(),
+    timeoutMs: z.number().int().min(1000).max(600_000).optional(),
+    isActive: z.boolean().optional(),
+  }),
+  testModel: z.object({
+    baseUrl: modelBaseUrl.optional(),
+    apiKey: z.string().optional(),
+    modelName: z.string().optional(),
+    capabilityType: ModelCapabilitySchema.optional(),
+  }),
+  setAgentRoute: z.object({
+    primaryModelId: nullableText('主模型'),
+    fallbackModelId: nullableText('备用模型'),
+  }),
+
+  // ---- 專案與活動 ----
+  createProject: z.object({
+    projectCode: optionalText('项目编号'),
+    name: optionalText('项目名称'),
+    deptCode: optionalText('部门'),
+    industryCode: optionalText('行业'),
+    ownerId: optionalText('负责人'),
+    currentStageCode: nullableText('当前阶段'),
+    visibilityScope: VisibilityScopeSchema.optional(),
+    memberIds: idList('成员').optional(),
+    description: nullableText('项目描述'),
+  }),
+  updateProject: z.object({
+    currentStageCode: nullableText('当前阶段'),
+    status: ProjectStatusSchema.optional(),
+    visibilityScope: VisibilityScopeSchema.optional(),
+    name: optionalText('项目名称'),
+    description: nullableText('项目描述'),
+  }),
+  setProjectMembers: z.object({
+    members: z.array(
+      z.looseObject({
+        userId: z.union([z.string(), z.number()], { error: '成员 userId 必须为字符串' }),
+        role: z.enum(['OWNER', 'MEMBER'], { error: '成员角色必须为 OWNER 或 MEMBER' }).optional(),
+      }),
+      { error: 'members 必须为数组' },
+    ),
+  }),
+  createActivity: z.object({
+    title: optionalText('活动标题'),
+    stageCode: optionalText('所属阶段'),
+    activityType: ActivityTypeSchema.optional(),
+    dependsOnActivityId: nullableText('前置活动'),
+    materials: z.array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' }).optional(),
+    sortOrder: z.number().int().optional(),
+    rubricId: nullableText('评分体系'),
+    retryPolicy: RetryPolicyInputSchema.optional(),
+    description: nullableText('活动描述'),
+  }),
+  updateActivity: z.object({
+    title: optionalText('活动标题'),
+    stageCode: optionalText('所属阶段'),
+    dependsOnActivityId: nullableText('前置活动'),
+    materials: z.array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' }).optional(),
+    sortOrder: z.number().int().optional(),
+    rubricId: nullableText('评分体系'),
+    retryPolicy: RetryPolicyInputSchema.optional(),
+    description: nullableText('活动描述'),
+  }),
+  expertSuggestions: z.object({
+    count: z.number().int().optional(),
+    excludeUserIds: idList('排除名单').optional(),
+  }),
+  createExecution: z.object({
+    assignMode: AssignModeSchema.optional(),
+    expertUserIds: idList('专家名单').optional(),
+    materialsSnapshot: z.array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' }).optional(),
+    rubricId: nullableText('评分体系'),
+    rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
+    scoreCap: z.number().finite().positive().nullish(),
+    sopSnapshot: nullableText('SOP 快照'),
+    startImmediately: z.boolean().optional(),
+  }),
+  updateExecution: z.object({
+    assignMode: AssignModeSchema.optional(),
+    expertUserIds: idList('专家名单').optional(),
+    materialsSnapshot: z.array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' }).optional(),
+    rubricId: nullableText('评分体系'),
+    rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
+    scoreCap: z.number().finite().positive().nullish(),
+    sopSnapshot: nullableText('SOP 快照'),
+  }),
+  submission: z.object({
+    overallComment: optionalText('总体评语'),
+    responses: SubmissionResponsesSchema.optional(),
+  }),
+  reason: z.object({
+    reason: optionalText('原因'),
+  }),
+  replaceExpert: z.object({
+    newUserId: required('替换专家'),
+    reason: optionalText('原因'),
+  }),
+  completeExecution: z.object({
+    summaryComment: nullableText('结论评语'),
+  }),
+
+  // ---- 階段與評分體系 ----
+  replaceStages: z.object({
+    stages: z.array(domainChecked<OrderedStageInput>('阶段'), { error: 'stages 必须为数组' }),
+  }),
+  createRubric: z.object({
+    name: required('评分体系名称'),
+    code: optionalText('评分体系编码'),
+    version: optionalText('版本'),
+    cloneFromId: nullableText('复制来源'),
+    schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
+    sopMarkdown: optionalText('SOP'),
+  }),
+  updateRubric: z.object({
+    revision: z.number().int().optional(),
+    expectedRevision: z.number().int().optional(),
+    name: optionalText('评分体系名称'),
+    schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
+    sopMarkdown: optionalText('SOP'),
+    sourceMetaJson: nullToUndefined(z.record(z.string(), z.unknown())),
+  }),
+  simulateRubric: z.object({
+    schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
+    sampleCases: z
+      .array(domainChecked<HybridSimulationCaseInput>('模拟案例'), { error: 'sampleCases 必须为数组' })
+      .optional(),
+  }),
+  rubricCopilotChat: z.object({
+    message: required('对话内容'),
+    currentSchemaJson: domainChecked<HybridRubricSchemaDTO>('currentSchemaJson').optional(),
+    currentSopMarkdown: optionalText('当前 SOP'),
+    historyMessages: z
+      .array(
+        z.looseObject({
+          role: z.enum(['user', 'assistant'], { error: '对话角色必须为 user 或 assistant' }),
+          content: z.string({ error: '对话内容必须为字符串' }),
+        }),
+        { error: 'historyMessages 必须为数组' },
+      )
+      .optional(),
+  }),
+} as const;
+
+// ---- 查詢參數（一律是字串，這裡轉成實際型別）----
+const queryText = z.string().optional().transform((v) => (v ?? '').trim());
+const queryBool = z
+  .enum(['true', 'false'], { error: '布尔参数只能是 true 或 false' })
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === 'true'));
+const queryPage = z.coerce.number({ error: 'page 必须为数字' }).int().optional().transform((v) => Math.max(1, v ?? 1));
+const queryPageSize = (fallback: number) =>
+  z.coerce
+    .number({ error: 'pageSize 必须为数字' })
+    .int()
+    .optional()
+    .transform((v) => Math.min(100, Math.max(1, v ?? fallback)));
+
+export const Query = {
+  includeInactive: z.object({ includeInactive: queryBool }),
+  listUsers: z.object({
+    keyword: queryText,
+    deptCode: queryText,
+    industryCode: queryText,
+    platformRole: queryText,
+    isExpert: queryBool,
+    status: queryText,
+    page: queryPage,
+    pageSize: queryPageSize(20),
+  }),
+  listExperts: z.object({ includeNonExperts: queryBool, industryCode: queryText, keyword: queryText }),
+  auditLogs: z.object({
+    action: queryText,
+    targetType: queryText,
+    targetId: queryText,
+    page: queryPage,
+    pageSize: queryPageSize(20),
+  }),
+  listModels: z.object({ capabilityType: queryText }),
+  listProjects: z.object({ status: queryText, keyword: queryText, industryCode: queryText }),
+  notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
+  listRubrics: z.object({ status: queryText, keyword: queryText, page: queryPage, pageSize: queryPageSize(50) }),
+} as const;
+
+// ---- 上傳表單欄位 ----
+export const UploadFields = {
+  compileRubricExcel: z.object({
+    name: z.string().optional(),
+    code: z.string().optional(),
+    version: z.string().optional(),
+  }),
+} as const;
+
+export type RequestBody<K extends keyof typeof Req> = z.input<(typeof Req)[K]>;

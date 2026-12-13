@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import { logger } from './logger.ts';
+import { readEnv } from './env.ts';
 
 let cachedMasterKey: Buffer | null = null;
 
@@ -12,8 +13,9 @@ const HEX_MASTER_KEY = /^[0-9a-fA-F]{64}$/;
  * back to a passphrase-derived or ephemeral key.
  */
 function isStrictMasterKeyMode(driver?: string): boolean {
-  const effectiveDriver = (driver ?? process.env.DB_DRIVER ?? 'sqlite').trim().toLowerCase();
-  return process.env.NODE_ENV === 'production' || effectiveDriver === 'postgres';
+  const env = readEnv();
+  const effectiveDriver = (driver ?? env.DB_DRIVER).trim().toLowerCase();
+  return env.NODE_ENV === 'production' || effectiveDriver === 'postgres';
 }
 
 /** Fail fast at startup instead of silently encrypting with a key that is lost on restart. */
@@ -21,7 +23,7 @@ export function assertMasterKeyConfigured(opts?: { driver?: string }): void {
   if (!isStrictMasterKeyMode(opts?.driver)) {
     return;
   }
-  const raw = process.env.APP_MASTER_KEY?.trim();
+  const raw = readEnv().APP_MASTER_KEY;
   if (!raw || !HEX_MASTER_KEY.test(raw)) {
     throw new Error(
       'APP_MASTER_KEY 必须配置为 64 位十六进制字符串（32 字节）：生产环境或 DB_DRIVER=postgres 时不允许缺省或弱密钥。可用 `openssl rand -hex 32` 生成。',
@@ -34,7 +36,7 @@ function getMasterKey(): Buffer {
     return cachedMasterKey;
   }
   assertMasterKeyConfigured();
-  const raw = process.env.APP_MASTER_KEY?.trim();
+  const raw = readEnv().APP_MASTER_KEY;
   if (raw && HEX_MASTER_KEY.test(raw)) {
     cachedMasterKey = Buffer.from(raw, 'hex');
     return cachedMasterKey;

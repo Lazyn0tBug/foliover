@@ -6,6 +6,7 @@ import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { startWorkerLoop, stopWorkerLoop } from '../../worker/src/worker.ts';
 import { createApiApp } from './app.ts';
+import { assertEnv } from '../../../packages/infrastructure/src/env.ts';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -63,17 +64,18 @@ type BunRuntime = {
 };
 
 async function main(): Promise<void> {
+  const env = assertEnv();
   const repos = await createRepositoryContext();
   const apiApp = createApiApp(repos);
-  const serveStatic = process.env.SERVE_STATIC === 'true' || process.env.NODE_ENV === 'production';
+  const serveStatic = env.SERVE_STATIC || env.NODE_ENV === 'production';
   const rootApp = createRootHonoApp(apiApp, serveStatic);
 
-  const embeddedWorker = process.env.EMBEDDED_WORKER === 'true';
+  const embeddedWorker = env.EMBEDDED_WORKER;
   if (embeddedWorker) {
     startWorkerLoop(repos);
   }
 
-  const port = Number(process.env.PORT ?? 3000);
+  const port = env.PORT;
   // 只跑在 Bun 上：直接用 Bun 原生伺服器，不再經過 Node 相容層。
   const bun = (globalThis as { Bun?: BunRuntime }).Bun;
   if (!bun) {

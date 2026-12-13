@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { getBackupRoot } from '../../../packages/infrastructure/src/storage.ts';
+import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 
 export async function performBackup(
   repos: V5RepositoryContext,
@@ -35,12 +36,12 @@ export async function maybeEnqueueDailyMaintenance(
   now: Date = new Date(),
 ): Promise<{ backupEnqueued: boolean; backupRan: boolean; scheduledDate: string }> {
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  if (process.env.DAILY_MAINTENANCE_ENABLED === 'false') {
+  const env = readEnv();
+  if (!env.DAILY_MAINTENANCE_ENABLED) {
     return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
   }
 
-  const rawHour = Number(process.env.MAINTENANCE_CRON_HOUR ?? 2);
-  const cronHour = Number.isFinite(rawHour) ? Math.min(23, Math.max(0, Math.floor(rawHour))) : 2;
+  const cronHour = env.MAINTENANCE_CRON_HOUR;
   if (now.getHours() < cronHour) {
     return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
   }

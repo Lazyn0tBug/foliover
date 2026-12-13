@@ -14,6 +14,7 @@ import {
 } from '../../../packages/domain/src/activities/review/actions.ts';
 import type { ReviewExecution } from '../../../packages/domain/src/activities/review/types.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
+import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { UserRecord, VisibilityScope } from '../../../packages/domain/src/common/types.ts';
 import type {
   AdminExecutionTodo,
@@ -39,7 +40,8 @@ import {
 import {
   type AppEnv,
   authSessionMiddleware,
-  readJsonBody,
+  parseJsonBody,
+  parseQuery,
   requirePlatformRole,
   sendError,
   sendOk,
@@ -120,9 +122,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
   app.get('/projects', requireAuth, async (c) => {
     try {
       const actor = c.get('currentUser')!;
-      const statusFilter = String(c.req.query('status') ?? '').trim().toUpperCase();
-      const keyword = String(c.req.query('keyword') ?? '').trim().toLowerCase();
-      const industryCode = String(c.req.query('industryCode') ?? '').trim();
+      const q = parseQuery(c, Query.listProjects);
+      const statusFilter = q.status.toUpperCase();
+      const keyword = q.keyword.toLowerCase();
+      const industryCode = q.industryCode;
 
       const validStatus =
         statusFilter === 'ACTIVE' || statusFilter === 'COMPLETED' || statusFilter === 'ARCHIVED'
@@ -177,7 +180,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.createProject);
       const projectCode = String(body.projectCode ?? '').trim();
       const name = String(body.name ?? '').trim();
       const deptCode = String(body.deptCode ?? '').trim();
@@ -322,7 +325,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或项目负责人可更新项目信息');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.updateProject);
       let nextStageCode = body.currentStageCode;
       if (nextStageCode !== undefined && nextStageCode !== null) {
         nextStageCode = String(nextStageCode).trim().toUpperCase();
@@ -387,7 +390,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或项目负责人可维护项目成员');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.setProjectMembers);
       const rawMembers = Array.isArray(body.members) ? body.members : [];
       if (rawMembers.length === 0) {
         throw new DomainError('VALIDATION_ERROR', '项目至少需要保留 1 位负责人');
@@ -443,7 +446,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         throw new DomainError('NOT_FOUND', '项目不存在');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.createActivity);
       const title = String(body.title ?? '').trim();
       const stageCode = String(body.stageCode ?? '').trim().toUpperCase();
       const activityType =
@@ -604,7 +607,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         throw new DomainError('NOT_FOUND', '活动不存在');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.updateActivity);
       let stagePatch: { stageCode: string; stageName: string; stageOrder: number } | undefined;
       if (body.stageCode) {
         const sc = String(body.stageCode).trim().toUpperCase();
@@ -735,7 +738,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         throw new DomainError('NOT_FOUND', '项目不存在');
       }
 
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.expertSuggestions);
       const count = Math.max(1, Math.min(20, Number(body.count ?? 2)));
       const excludeSet = new Set(Array.isArray(body.excludeUserIds) ? body.excludeUserIds.map(String) : []);
 
@@ -756,7 +759,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const activityId = String(c.req.param('activityId'));
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.createExecution);
       const startImmediately = Boolean(body.startImmediately);
       const assignMode =
         body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER' ? body.assignMode : 'MANUAL';
@@ -891,7 +894,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const execId = String(c.req.param('execId'));
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.updateExecution);
 
       const updatedResult = await repos.runInTx(async (tx) => {
         const exec = await tx.executions.findExecutionByIdForUpdate(execId);
@@ -1169,7 +1172,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
     try {
       const actor = c.get('currentUser')!;
       const execId = String(c.req.param('execId'));
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.submission);
       const responses: SubmissionResponsesDTO = body.responses ?? { items: [] };
       const overallComment = typeof body.overallComment === 'string' ? body.overallComment : '';
 
@@ -1210,7 +1213,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const execId = String(c.req.param('execId'));
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.submission);
       const responses: SubmissionResponsesDTO = body.responses ?? { items: [] };
       const overallComment = typeof body.overallComment === 'string' ? body.overallComment : '';
 
@@ -1375,7 +1378,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         const traceId = c.get('traceId');
         const execId = String(c.req.param('execId'));
         const subId = String(c.req.param('subId'));
-        const body = await readJsonBody(c);
+        const body = await parseJsonBody(c, Req.reason);
         const reason = String(body.reason ?? '').trim();
 
         await repos.runInTx(async (tx) => {
@@ -1429,7 +1432,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         const traceId = c.get('traceId');
         const execId = String(c.req.param('execId'));
         const oldUserId = String(c.req.param('userId'));
-        const body = await readJsonBody(c);
+        const body = await parseJsonBody(c, Req.replaceExpert);
         const newUserId = String(body.newUserId ?? '').trim();
         const reason = String(body.reason ?? '').trim();
 
@@ -1519,7 +1522,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const execId = String(c.req.param('execId'));
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.completeExecution);
       const summaryComment = typeof body.summaryComment === 'string' && body.summaryComment.trim() ? body.summaryComment.trim() : null;
 
       const completed = await repos.runInTx(async (tx) => {
@@ -1610,7 +1613,7 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
       const execId = String(c.req.param('execId'));
-      const body = await readJsonBody(c);
+      const body = await parseJsonBody(c, Req.reason);
       const reason = String(body.reason ?? '').trim();
 
       const revoked = await repos.runInTx(async (tx) => {
@@ -1814,10 +1817,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
   app.get('/notifications', requireAuth, async (c) => {
     try {
       const actor = c.get('currentUser')!;
-      const isReadParam = c.req.query('isRead');
-      const isReadFilter = isReadParam === 'true' ? true : isReadParam === 'false' ? false : undefined;
-      const page = Math.max(1, Number(c.req.query('page') ?? 1));
-      const pageSize = Math.min(100, Math.max(1, Number(c.req.query('pageSize') ?? 20)));
+      const q = parseQuery(c, Query.notifications);
+      const isReadFilter = q.isRead;
+      const page = q.page;
+      const pageSize = q.pageSize;
 
       const result = await repos.notifications.listNotifications(actor.id, isReadFilter, page, pageSize);
       return sendOk(c, { items: result.items, total: result.total, page, pageSize });

@@ -111,6 +111,16 @@ for (const file of [...walkTsFiles(path.join(ROOT, 'packages')), ...walkTsFiles(
     }
   }
 }
+// 伺服器環境變數集中在 packages/infrastructure/src/env.ts 的 zod 結構，裡面每個鍵也要寫進 .env.example
+const envModule = path.join(ROOT, 'packages/infrastructure/src/env.ts');
+const envModuleText = fs.readFileSync(envModule, 'utf8');
+const envSchemaBody = envModuleText.slice(envModuleText.indexOf('export const EnvSchema'));
+for (const m of envSchemaBody.matchAll(/^\s{2}([A-Z][A-Z0-9_]+):/gm)) {
+  const key = m[1];
+  if (!documentedEnv.has(key) && !allowedImplicitEnv.has(key)) {
+    failures.push(`Undocumented env var ${key} in ${rel(envModule)} (missing from .env.example)`);
+  }
+}
 
 // 6. bun/npm scripts referenced in README.md / tutorial.md exist in package.json
 const definedScripts = new Set(Object.keys(pkg.scripts ?? {}));
@@ -156,10 +166,30 @@ for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   }
 }
 
+// 9. 伺服器程式只透過 readEnv()/assertEnv() 讀環境變數（測試與 seed 的預設參數除外）
+const envReadAllowList = new Set([rel(envModule), 'packages/db/src/seed-data.ts']);
+for (const file of [...walkTsFiles(path.join(ROOT, 'apps')), ...walkTsFiles(path.join(ROOT, 'packages'))]) {
+  const relative = rel(file);
+  if (envReadAllowList.has(relative) || /\/tests\//.test(relative)) continue;
+  if (/process\.env\b/.test(fs.readFileSync(file, 'utf8'))) {
+    failures.push(`Direct process.env access in ${relative}; read it through packages/infrastructure/src/env.ts`);
+  }
+}
+
+// 10. API 路由的請求內容與查詢參數都要經過 zod（middleware 的 parseJsonBody / parseQuery / parseFormFields）
+for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
+  const relative = rel(file);
+  if (relative === 'apps/api/src/middleware.ts') continue;
+  const content = fs.readFileSync(file, 'utf8');
+  if (/c\.req\.(json|query|queries|parseBody)\(|readJsonBody\(/.test(content)) {
+    failures.push(`Unvalidated request read in ${relative}; use parseJsonBody/parseQuery/parseFormFields with a schema from packages/contracts`);
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
-console.log('foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, doc scripts).');
+console.log('foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, doc scripts).');
 

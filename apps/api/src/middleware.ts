@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import type { z } from 'zod';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../../packages/domain/src/common/types.ts';
 import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { hashSessionToken } from '../../../packages/infrastructure/src/security.ts';
+import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 
 export const SESSION_COOKIE_NAME = 'foliover_session';
 
@@ -63,16 +65,50 @@ export function sendError(c: AppContext, err: unknown): Response {
   );
 }
 
-export async function readJsonBody<T = Record<string, any>>(c: AppContext): Promise<T> {
+function toValidationError(error: z.ZodError, where: string): DomainError {
+  const issues = error.issues.map((i) => ({
+    path: i.path.map(String).join('.') || where,
+    message: i.message,
+  }));
+  const first = issues[0];
+  const message = first ? (first.path === where ? first.message : `${first.path}：${first.message}`) : '请求参数无效';
+  return new DomainError('VALIDATION_ERROR', message, 400, { issues });
+}
+
+/** 讀取 JSON 請求體並用 zod 檢查；空請求體視為 {}，不合法時回 400。 */
+export async function parseJsonBody<S extends z.ZodType>(c: AppContext, schema: S): Promise<z.output<S>> {
   const raw = await c.req.text();
-  if (!raw || !raw.trim()) {
-    return {} as T;
+  let data: unknown = {};
+  if (raw && raw.trim()) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new DomainError('VALIDATION_ERROR', '请求体 JSON 格式无效');
+    }
   }
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    throw new DomainError('VALIDATION_ERROR', '请求体 JSON 格式无效');
+  const result = schema.safeParse(data);
+  if (!result.success) {
+    throw toValidationError(result.error, 'body');
   }
+  return result.data;
+}
+
+/** 用 zod 檢查上傳表單中的文字欄位。 */
+export function parseFormFields<S extends z.ZodType>(fields: Record<string, string>, schema: S): z.output<S> {
+  const result = schema.safeParse(fields);
+  if (!result.success) {
+    throw toValidationError(result.error, 'form');
+  }
+  return result.data;
+}
+
+/** 用 zod 檢查查詢參數，並把字串轉成實際型別。 */
+export function parseQuery<S extends z.ZodType>(c: AppContext, schema: S): z.output<S> {
+  const result = schema.safeParse(c.req.query());
+  if (!result.success) {
+    throw toValidationError(result.error, 'query');
+  }
+  return result.data;
 }
 
 export function getClientIp(c: AppContext): string | null {
@@ -239,7 +275,7 @@ export function requirePlatformRole(...roles: PlatformRole[]): MiddlewareHandler
 
 function resolveCookieSecurity(c: AppContext): boolean {
   const fwdProto = c.req.header('x-forwarded-proto');
-  return fwdProto === 'https' || c.req.url.startsWith('https://') || process.env.COOKIE_SECURE === 'true';
+  return fwdProto === 'https' || c.req.url.startsWith('https://') || readEnv().COOKIE_SECURE;
 }
 
 export function setSessionCookie(c: AppContext, rawToken: string): void {

@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { readEnv } from '../../infrastructure/src/env.ts';
 
 export type DbClient = DatabaseSync;
 
 export function openDatabase(dbPath?: string): DbClient {
-  const target = dbPath ?? process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
+  const target = dbPath ?? readEnv().DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
   if (target !== ':memory:') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
   }
