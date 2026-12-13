@@ -52,7 +52,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               企业研发项目全生命周期治理与评审平台
             </h1>
             <p className="text-xs text-slate-400 leading-relaxed">
-              面向内网私有化环境构建，实现项目流程推进与评审模板解耦、专家按行业回避独立打分、可配置满分截断及全链路审计留痕。
+              面向内网私有化环境构建，实现项目流程推进与评审模板解耦、专家按回避规则独立打分、可配置满分截断及全链路审计留痕。
             </p>
           </div>
 

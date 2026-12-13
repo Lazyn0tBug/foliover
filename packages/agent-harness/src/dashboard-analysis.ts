@@ -165,7 +165,11 @@ export const dashboardAnalysisMockResponder: MockModelResponder = async (message
     )
     .slice(0, 3);
   const details = toolResults(messages, 'get_project_detail');
-  if (needsLook.length > 0 && details.length === 0) {
+  // 已经读过明细（含读取出错）就不再重复读取，避免在步数内反复调用同一工具。
+  const detailRequested = messages.some(
+    (m) => m.role === 'tool' && m.name === 'get_project_detail',
+  );
+  if (needsLook.length > 0 && !detailRequested) {
     return {
       content: '',
       toolCalls: needsLook.map((p, idx) => ({

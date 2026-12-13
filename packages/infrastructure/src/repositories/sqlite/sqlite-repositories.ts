@@ -1927,7 +1927,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
            FROM review_submission s
            JOIN sys_user u ON u.id = s.expert_id
            WHERE s.execution_id = ? AND s.status = 'SUBMITTED'
-           ORDER BY s.submitted_at ASC`,
+           ORDER BY s.submitted_at ASC, s.id ASC`,
         )
         .all(executionId) as Array<Record<string, any>>;
       return rows.map((r): ExecutionSubmissionWithUser => ({

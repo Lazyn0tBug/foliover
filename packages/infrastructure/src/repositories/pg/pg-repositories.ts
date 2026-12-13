@@ -1709,7 +1709,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           FROM review_submission s
           JOIN sys_user u ON u.id = s.expert_id
           WHERE s.execution_id = ${executionId} AND s.status = 'SUBMITTED'
-          ORDER BY s.submitted_at ASC
+          ORDER BY s.submitted_at ASC, s.id ASC
         `;
         return rows.map((r): ExecutionSubmissionWithUser => ({
           ...mapSubmissionRow(r),

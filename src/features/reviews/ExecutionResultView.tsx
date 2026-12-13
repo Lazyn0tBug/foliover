@@ -826,7 +826,7 @@ function ReplaceExpertModal({
         <form onSubmit={handleReplace} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              选择替补专家（已过滤同行业人员）
+              选择替补专家（已按回避规则过滤）
             </label>
             <select
               value={newUserId}

@@ -217,6 +217,12 @@ export function DispatchDesk({
     return (id: string) => m.get(id) ?? id;
   }, [preview, tasks]);
 
+  /** 预案中要回避的「专家:项目」组合；手动加项目时不列出，回避的专家不会被派出。 */
+  const avoided = useMemo(
+    () => new Set((preview?.conflicts ?? []).map((c) => `${c.userId}:${c.projectId}`)),
+    [preview],
+  );
+
   /** 每个范围内项目在预案中的人数（含锁定任务中的专家）。 */
   const coverage = useMemo(() => {
     const m = new Map<string, number>();
@@ -411,7 +417,10 @@ export function DispatchDesk({
               <ul className="space-y-1.5">
                 {[...draft.entries()].map(([userId, ids]) => {
                   const addable = preview.projects.filter(
-                    (p) => !ids.includes(p.projectId) && !p.lockedAssigneeIds.includes(userId),
+                    (p) =>
+                      !ids.includes(p.projectId) &&
+                      !p.lockedAssigneeIds.includes(userId) &&
+                      !avoided.has(`${userId}:${p.projectId}`),
                   );
                   return (
                     <li key={userId} className="flex flex-wrap items-center gap-2">

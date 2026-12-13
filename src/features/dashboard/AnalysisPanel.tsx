@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { History, Loader2, Sparkles } from 'lucide-react';
 import { apiFetch, apiSsePost } from '../../lib/api.ts';
 
@@ -106,24 +106,32 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  /** 当前范围；切换筛选后，旧范围迟到的结果不再显示。 */
+  const currentQuery = useRef(query);
+  currentQuery.current = query;
 
-  const load = async () => {
+  const load = async (forQuery: string) => {
     try {
-      const s = await apiFetch<AnalysisState>(`/dashboard/analyses?${query}`);
+      const s = await apiFetch<AnalysisState>(`/dashboard/analyses?${forQuery}`);
+      if (currentQuery.current !== forQuery) return;
       setState(s);
       setShown(s.latest);
     } catch (err) {
+      if (currentQuery.current !== forQuery) return;
       setError(err instanceof Error ? err.message : '加载分析失败');
     }
   };
 
   useEffect(() => {
+    setState(null);
+    setShown(null);
     setError(null);
     setShowHistory(false);
-    void load();
+    void load(query);
   }, [query]);
 
   const run = async () => {
+    const forQuery = query;
     setRunning(true);
     setError(null);
     setStage('准备数据');
@@ -133,13 +141,19 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
         { scope },
         {
           onStage: (d) => setStage(stageText(d)),
-          onDone: (d) => setShown(d.analysis as Analysis),
-          onError: (msg) => setError(msg),
+          onDone: (d) => {
+            if (currentQuery.current === forQuery) setShown(d.analysis as Analysis);
+          },
+          onError: (msg) => {
+            if (currentQuery.current === forQuery) setError(msg);
+          },
         },
       );
-      await load();
+      await load(forQuery);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '分析未能生成');
+      if (currentQuery.current === forQuery) {
+        setError(err instanceof Error ? err.message : '分析未能生成');
+      }
     } finally {
       setRunning(false);
       setStage(null);
