@@ -14,8 +14,17 @@ const trimmed = (label: string) => z.string({ error: `${label}必须为字符串
 const required = (label: string) => trimmed(label).min(1, { error: `${label}不能为空` });
 const optionalText = (label: string) => z.string({ error: `${label}必须为字符串` }).optional();
 const nullableText = (label: string) => z.string({ error: `${label}必须为字符串` }).nullish();
-const idList = (label: string) =>
-  z.array(z.union([z.string(), z.number()]), { error: `${label}必须为数组` });
+/** 系统里的编号都是 UUID（不限版本）；先在入口挡下格式不对的值，PostgreSQL 的 uuid 列才不会报错。 */
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 必填编号。 */
+export const uuidId = (label: string) =>
+  z
+    .string({ error: `${label}编号必须为字符串` })
+    .trim()
+    .regex(UUID_RE, { error: `${label}编号格式无效` });
+/** 可不填的编号：保留 null 与空字符串原有含义（不填、清空），其余必须是 UUID。 */
+const optionalId = (label: string) => z.union([z.literal(''), uuidId(label)]).nullish();
+const idList = (label: string) => z.array(uuidId(label), { error: `${label}必须为数组` });
 
 export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], {
   error: '无效的平台角色',
@@ -31,7 +40,7 @@ export const TaskTypeSchema = z.enum(['REVIEW'], { error: '无效的任务类型
 const TaskSourceRefSchema = z.object(
   {
     type: z.enum(['REVIEW'], { error: '无效的任务来源类型' }),
-    id: required('任务来源'),
+    id: uuidId('任务来源'),
   },
   { error: 'sourceRef 必须为对象' },
 );
@@ -155,7 +164,7 @@ export const Req = {
   /** 全部模型 id，依新的優先順序排列：第 1 個成為主模型。 */
   reorderModels: z.object({
     orderedIds: z
-      .array(required('模型 id'), { error: 'orderedIds 必须为数组' })
+      .array(uuidId('模型'), { error: 'orderedIds 必须为数组' })
       .min(1, { error: '至少需要一个模型' })
       .refine((ids) => new Set(ids).size === ids.length, { error: '模型 id 不能重复' }),
   }),
@@ -166,12 +175,12 @@ export const Req = {
     name: optionalText('项目名称'),
     deptCode: optionalText('部门'),
     industryCode: optionalText('行业'),
-    ownerId: optionalText('负责人'),
+    ownerId: optionalId('负责人'),
     currentStageCode: nullableText('当前阶段'),
     visibilityScope: VisibilityScopeSchema.optional(),
     memberIds: idList('成员').optional(),
     description: nullableText('项目描述'),
-    batchId: nullableText('项目批次'),
+    batchId: optionalId('项目批次'),
   }),
   updateProject: z.object({
     currentStageCode: nullableText('当前阶段'),
@@ -179,12 +188,12 @@ export const Req = {
     name: optionalText('项目名称'),
     description: nullableText('项目描述'),
     /** null 表示移出批次；不传表示不变。 */
-    batchId: nullableText('项目批次'),
+    batchId: optionalId('项目批次'),
   }),
   setProjectMembers: z.object({
     members: z.array(
       z.looseObject({
-        userId: z.union([z.string(), z.number()], { error: '成员 userId 必须为字符串' }),
+        userId: uuidId('成员'),
         role: z.enum(['OWNER', 'MEMBER'], { error: '成员角色必须为 OWNER 或 MEMBER' }).optional(),
       }),
       { error: 'members 必须为数组' },
@@ -194,7 +203,7 @@ export const Req = {
     title: optionalText('活动标题'),
     stageCode: optionalText('所属阶段'),
     activityType: ActivityTypeSchema.optional(),
-    dependsOnActivityId: nullableText('前置活动'),
+    dependsOnActivityId: optionalId('前置活动'),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
@@ -204,12 +213,12 @@ export const Req = {
   updateActivity: z.object({
     title: optionalText('活动标题'),
     stageCode: optionalText('所属阶段'),
-    dependsOnActivityId: nullableText('前置活动'),
+    dependsOnActivityId: optionalId('前置活动'),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
     sortOrder: z.number().int().optional(),
-    rubricId: nullableText('评分体系'),
+    rubricId: optionalId('评分体系'),
     retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
@@ -219,7 +228,7 @@ export const Req = {
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
       .optional(),
-    rubricId: nullableText('评分体系'),
+    rubricId: optionalId('评分体系'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
@@ -230,7 +239,7 @@ export const Req = {
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
       .optional(),
-    rubricId: nullableText('评分体系'),
+    rubricId: optionalId('评分体系'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
@@ -243,7 +252,7 @@ export const Req = {
     reason: optionalText('原因'),
   }),
   replaceExpert: z.object({
-    newUserId: required('替换专家'),
+    newUserId: uuidId('替换专家'),
     reason: optionalText('原因'),
   }),
   completeExecution: z.object({
@@ -270,8 +279,8 @@ export const Req = {
   /** 批量设置项目批次；batchId 为 null 表示移出批次。 */
   setProjectsBatch: z.object({
     projectIds: idList('项目').refine((ids) => ids.length > 0, { error: '至少选择一个项目' }),
-    batchId: z.union([z.string().trim().min(1, { error: '项目批次不能为空' }), z.null()], {
-      error: 'batchId 必须为字符串或 null',
+    batchId: z.union([uuidId('项目批次'), z.null()], {
+      error: 'batchId 必须为项目批次编号或 null',
     }),
   }),
   // ---- v6：跨項目評審 ----
@@ -279,7 +288,7 @@ export const Req = {
   createReview: z.object({
     title: required('评审标题'),
     kindCode: required('评审种类'),
-    rubricId: nullableText('评分体系'),
+    rubricId: optionalId('评分体系'),
     retryPolicy: RetryPolicyInputSchema.optional(),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
@@ -289,7 +298,7 @@ export const Req = {
   /** 修改评审：评分体系与再评约定仅在评审尚未开评时可改。 */
   updateReview: z.object({
     title: optionalText('评审标题'),
-    rubricId: nullableText('评分体系'),
+    rubricId: optionalId('评分体系'),
     retryPolicy: RetryPolicyInputSchema.optional(),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
@@ -319,7 +328,7 @@ export const Req = {
         tasks: z.array(
           z.object({
             title: optionalText('任务标题'),
-            assigneeUserId: required('承办人'),
+            assigneeUserId: uuidId('承办人'),
             projectIds: idList('项目'),
           }),
           { error: 'tasks 必须为数组' },
@@ -343,7 +352,7 @@ export const Req = {
     name: required('评分体系名称'),
     code: optionalText('评分体系编码'),
     version: optionalText('版本'),
-    cloneFromId: nullableText('复制来源'),
+    cloneFromId: optionalId('复制来源'),
     schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
     sopMarkdown: optionalText('SOP'),
   }),
@@ -384,11 +393,11 @@ export const Req = {
       [
         z.object({
           type: z.literal('OVERVIEW'),
-          batchId: nullableText('批次'),
+          batchId: optionalId('批次'),
           stageCode: nullableText('研发阶段'),
-          reviewId: nullableText('评审'),
+          reviewId: optionalId('评审'),
         }),
-        z.object({ type: z.literal('PROJECT'), projectId: required('项目') }),
+        z.object({ type: z.literal('PROJECT'), projectId: uuidId('项目') }),
       ],
       { error: '分析范围必须为 OVERVIEW（整体）或 PROJECT（单项目）' },
     ),
@@ -400,6 +409,9 @@ const queryText = z
   .string()
   .optional()
   .transform((v) => (v ?? '').trim());
+/** 查询里的编号筛选：不填为空字符串，填了必须是 UUID。 */
+const queryId = (label: string) =>
+  queryText.refine((v) => v === '' || UUID_RE.test(v), { error: `${label}编号格式无效` });
 const queryBool = z
   .enum(['true', 'false'], { error: '布尔参数只能是 true 或 false' })
   .optional()
@@ -445,35 +457,35 @@ export const Query = {
     progress: queryText,
     keyword: queryText,
     industryCode: queryText,
-    batchId: queryText,
+    batchId: queryId('项目批次'),
   }),
   listReviews: z.object({
     stageCode: queryText,
     kindCode: queryText,
     status: queryText,
-    batchId: queryText,
+    batchId: queryId('项目批次'),
   }),
   listTasks: z.object({
     taskType: queryText,
     status: queryText,
     sourceType: queryText,
-    sourceId: queryText,
-    assigneeId: queryText,
+    sourceId: queryId('任务来源'),
+    assigneeId: queryId('承办人'),
     mine: queryBool,
   }),
   /** v6：结果看板整体视图的筛选；条件之间为“与”。 */
   dashboardOverview: z.object({
-    batchId: queryText,
+    batchId: queryId('项目批次'),
     stageCode: queryText,
-    reviewId: queryText,
+    reviewId: queryId('评审'),
   }),
   /** v6 P4.6：某个范围已保存的 AI 分析（整体视图带筛选，单项目带 projectId）。 */
   dashboardAnalyses: z.object({
     scope: z.enum(['OVERVIEW', 'PROJECT'], { error: '分析范围必须为 OVERVIEW 或 PROJECT' }),
-    batchId: queryText,
+    batchId: queryId('项目批次'),
     stageCode: queryText,
-    reviewId: queryText,
-    projectId: queryText,
+    reviewId: queryId('评审'),
+    projectId: queryId('项目'),
   }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({
@@ -482,6 +494,29 @@ export const Query = {
     page: queryPage,
     pageSize: queryPageSize(50),
   }),
+} as const;
+
+// ---- 路徑參數 ----
+/** 路径上的编号：名称对应路由里的 :参数，label 用于“××不存在”。 */
+export const PathId = {
+  userId: { label: '用户', schema: uuidId('用户') },
+  modelId: { label: '模型', schema: uuidId('模型') },
+  projectId: { label: '项目', schema: uuidId('项目') },
+  activityId: { label: '活动', schema: uuidId('活动') },
+  execId: { label: '评审执行记录', schema: uuidId('评审执行记录') },
+  subId: { label: '提交记录', schema: uuidId('提交记录') },
+  id: { label: '通知', schema: uuidId('通知') },
+  reviewId: { label: '评审', schema: uuidId('评审') },
+  rubricId: { label: '评分体系', schema: uuidId('评分体系') },
+  batchId: { label: '项目批次', schema: uuidId('项目批次') },
+  taskId: { label: '任务', schema: uuidId('任务') },
+  analysisId: { label: '分析记录', schema: uuidId('分析记录') },
+} as const;
+
+/** 路径上的编码（不是编号）。 */
+export const PathText = {
+  dictType: required('字典类型').max(64, { error: '字典类型过长' }),
+  configKey: required('配置键').max(128, { error: '配置键过长' }),
 } as const;
 
 // ---- 上傳表單欄位 ----

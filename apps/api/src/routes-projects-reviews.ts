@@ -6,6 +6,7 @@ import {
   authSessionMiddleware,
   parseJsonBody,
   parseQuery,
+  pathId,
   requirePlatformRole,
   sendError,
   sendOk,
@@ -75,7 +76,7 @@ export function registerProjectsAndReviewsRoutes(
     try {
       return sendOk(
         c,
-        await getProject(useCaseContext(c, repos), { projectId: c.req.param('projectId') }),
+        await getProject(useCaseContext(c, repos), { projectId: pathId(c, 'projectId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -88,7 +89,7 @@ export function registerProjectsAndReviewsRoutes(
       return sendOk(
         c,
         await updateProject(useCaseContext(c, repos), {
-          projectId: c.req.param('projectId'),
+          projectId: pathId(c, 'projectId'),
           body,
         }),
       );
@@ -103,7 +104,7 @@ export function registerProjectsAndReviewsRoutes(
       return sendOk(
         c,
         await setProjectMembers(useCaseContext(c, repos), {
-          projectId: c.req.param('projectId'),
+          projectId: pathId(c, 'projectId'),
           body,
         }),
       );
@@ -123,7 +124,7 @@ export function registerProjectsAndReviewsRoutes(
         return sendOk(
           c,
           await createActivity(useCaseContext(c, repos), {
-            projectId: c.req.param('projectId'),
+            projectId: pathId(c, 'projectId'),
             body,
           }),
         );
@@ -137,7 +138,7 @@ export function registerProjectsAndReviewsRoutes(
     try {
       return sendOk(
         c,
-        await getActivity(useCaseContext(c, repos), { activityId: c.req.param('activityId') }),
+        await getActivity(useCaseContext(c, repos), { activityId: pathId(c, 'activityId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -150,7 +151,7 @@ export function registerProjectsAndReviewsRoutes(
       return sendOk(
         c,
         await updateActivity(useCaseContext(c, repos), {
-          activityId: c.req.param('activityId'),
+          activityId: pathId(c, 'activityId'),
           body,
         }),
       );
@@ -170,7 +171,7 @@ export function registerProjectsAndReviewsRoutes(
         return sendOk(
           c,
           await createExecution(useCaseContext(c, repos), {
-            activityId: c.req.param('activityId'),
+            activityId: pathId(c, 'activityId'),
             body,
           }),
         );
@@ -185,7 +186,7 @@ export function registerProjectsAndReviewsRoutes(
       const body = await parseJsonBody(c, Req.updateExecution);
       return sendOk(
         c,
-        await updateExecution(useCaseContext(c, repos), { execId: c.req.param('execId'), body }),
+        await updateExecution(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -200,7 +201,7 @@ export function registerProjectsAndReviewsRoutes(
       try {
         return sendOk(
           c,
-          await startExecution(useCaseContext(c, repos), { execId: c.req.param('execId') }),
+          await startExecution(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
         );
       } catch (err) {
         return sendError(c, err);
@@ -212,7 +213,7 @@ export function registerProjectsAndReviewsRoutes(
     try {
       return sendOk(
         c,
-        await getExecution(useCaseContext(c, repos), { execId: c.req.param('execId') }),
+        await getExecution(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -224,7 +225,7 @@ export function registerProjectsAndReviewsRoutes(
     try {
       return sendOk(
         c,
-        await getMySubmission(useCaseContext(c, repos), { execId: c.req.param('execId') }),
+        await getMySubmission(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -236,7 +237,7 @@ export function registerProjectsAndReviewsRoutes(
       const body = await parseJsonBody(c, Req.submission);
       return sendOk(
         c,
-        await saveMyDraft(useCaseContext(c, repos), { execId: c.req.param('execId'), body }),
+        await saveMyDraft(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -248,7 +249,7 @@ export function registerProjectsAndReviewsRoutes(
       const body = await parseJsonBody(c, Req.submission);
       return sendOk(
         c,
-        await submitMySubmission(useCaseContext(c, repos), { execId: c.req.param('execId'), body }),
+        await submitMySubmission(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -264,7 +265,7 @@ export function registerProjectsAndReviewsRoutes(
       try {
         return sendOk(
           c,
-          await getExecutionProgress(useCaseContext(c, repos), { execId: c.req.param('execId') }),
+          await getExecutionProgress(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
         );
       } catch (err) {
         return sendError(c, err);
@@ -282,8 +283,8 @@ export function registerProjectsAndReviewsRoutes(
         return sendOk(
           c,
           await returnSubmission(useCaseContext(c, repos), {
-            execId: c.req.param('execId'),
-            subId: c.req.param('subId'),
+            execId: pathId(c, 'execId'),
+            subId: pathId(c, 'subId'),
             body,
           }),
         );
@@ -303,8 +304,8 @@ export function registerProjectsAndReviewsRoutes(
         return sendOk(
           c,
           await replaceExecutionExpert(useCaseContext(c, repos), {
-            execId: c.req.param('execId'),
-            userId: c.req.param('userId'),
+            execId: pathId(c, 'execId'),
+            userId: pathId(c, 'userId'),
             body,
           }),
         );
@@ -324,7 +325,7 @@ export function registerProjectsAndReviewsRoutes(
         return sendOk(
           c,
           await completeExecution(useCaseContext(c, repos), {
-            execId: c.req.param('execId'),
+            execId: pathId(c, 'execId'),
             body,
           }),
         );
@@ -343,7 +344,7 @@ export function registerProjectsAndReviewsRoutes(
         const body = await parseJsonBody(c, Req.reason);
         return sendOk(
           c,
-          await revokeExecution(useCaseContext(c, repos), { execId: c.req.param('execId'), body }),
+          await revokeExecution(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
         );
       } catch (err) {
         return sendError(c, err);
@@ -355,7 +356,7 @@ export function registerProjectsAndReviewsRoutes(
     try {
       return sendOk(
         c,
-        await getExecutionResult(useCaseContext(c, repos), { execId: c.req.param('execId') }),
+        await getExecutionResult(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -365,7 +366,7 @@ export function registerProjectsAndReviewsRoutes(
   app.get('/executions/:execId/export', requireAuth, async (c) => {
     try {
       const { fileName, workbook } = await exportExecutionWorkbook(useCaseContext(c, repos), {
-        execId: c.req.param('execId'),
+        execId: pathId(c, 'execId'),
       });
       return new Response(workbook, {
         status: 200,
@@ -394,7 +395,7 @@ export function registerProjectsAndReviewsRoutes(
     try {
       return sendOk(
         c,
-        await markNotificationRead(useCaseContext(c, repos), { id: c.req.param('id') }),
+        await markNotificationRead(useCaseContext(c, repos), { id: pathId(c, 'id') }),
       );
     } catch (err) {
       return sendError(c, err);

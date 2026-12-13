@@ -15,6 +15,7 @@ import {
   authSessionMiddleware,
   parseJsonBody,
   parseQuery,
+  pathId,
   requirePlatformRole,
   sendError,
   sendOk,
@@ -58,7 +59,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
         return sendOk(
           c,
           await listReplacementCandidates(useCaseContext(c, repos), {
-            activityId: c.req.param('activityId'),
+            activityId: pathId(c, 'activityId'),
           }),
         );
       } catch (err) {
@@ -78,7 +79,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
 
   app.get('/tasks/:taskId', requireAuth, async (c) => {
     try {
-      return sendOk(c, await getTask(useCaseContext(c, repos), { taskId: c.req.param('taskId') }));
+      return sendOk(c, await getTask(useCaseContext(c, repos), { taskId: pathId(c, 'taskId') }));
     } catch (err) {
       return sendError(c, err);
     }
@@ -89,7 +90,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
       const body = await parseJsonBody(c, Req.updateTask);
       return sendOk(
         c,
-        await updateTask(useCaseContext(c, repos), { taskId: c.req.param('taskId'), body }),
+        await updateTask(useCaseContext(c, repos), { taskId: pathId(c, 'taskId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -101,7 +102,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
       const body = await parseJsonBody(c, Req.setTaskProjects);
       return sendOk(
         c,
-        await setTaskProjects(useCaseContext(c, repos), { taskId: c.req.param('taskId'), body }),
+        await setTaskProjects(useCaseContext(c, repos), { taskId: pathId(c, 'taskId'), body }),
       );
     } catch (err) {
       return sendError(c, err);

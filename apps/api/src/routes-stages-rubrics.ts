@@ -13,9 +13,10 @@ import type { HybridRubricSchemaDTO } from '../../../packages/rubric-core/src/in
 import {
   type AppEnv,
   authSessionMiddleware,
-  parseJsonBody,
   parseFormFields,
+  parseJsonBody,
   parseQuery,
+  pathId,
   readUploadedFile,
   requirePlatformRole,
   sendError,
@@ -69,7 +70,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     try {
       return sendOk(
         c,
-        await getRubric(useCaseContext(c, repos), { rubricId: c.req.param('rubricId') }),
+        await getRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -181,7 +182,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
       const body = await parseJsonBody(c, Req.updateRubric);
       return sendOk(
         c,
-        await updateRubric(useCaseContext(c, repos), { rubricId: c.req.param('rubricId'), body }),
+        await updateRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -198,7 +199,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
         return sendOk(
           c,
           await simulateRubric(useCaseContext(c, repos), {
-            rubricId: c.req.param('rubricId'),
+            rubricId: pathId(c, 'rubricId'),
             body,
           }),
         );
@@ -216,7 +217,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
       try {
         const actor = c.get('currentUser')!;
         const traceId = c.get('traceId');
-        const rubricId = String(c.req.param('rubricId'));
+        const rubricId = String(pathId(c, 'rubricId'));
         const rubric = await repos.rubrics.findRubricById(rubricId);
         if (!rubric) {
           throw new DomainError('NOT_FOUND', '未找到评分体系');
@@ -301,7 +302,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
       try {
         return sendOk(
           c,
-          await publishRubric(useCaseContext(c, repos), { rubricId: c.req.param('rubricId') }),
+          await publishRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
         );
       } catch (err) {
         return sendError(c, err);
@@ -317,7 +318,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
       try {
         return sendOk(
           c,
-          await archiveRubric(useCaseContext(c, repos), { rubricId: c.req.param('rubricId') }),
+          await archiveRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
         );
       } catch (err) {
         return sendError(c, err);

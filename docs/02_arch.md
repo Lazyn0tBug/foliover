@@ -22,7 +22,7 @@
    - 遵循 **Interface (`apps/api`, `src/`) $\rightarrow$ Application (`packages/application` 用例编排；`packages/agent-harness` AI 编译) $\rightarrow$ Domain (`packages/domain`, `packages/rubric-core`) $\leftarrow$ Infrastructure (`packages/infrastructure`, `packages/db`)**；
    - `packages/domain` 与 `packages/rubric-core` 零外部框架/数据库驱动依赖，由 `scripts/check-consistency.ts` 静态门禁强制守卫。
    - **用例层 `packages/application`**：每个业务动作一个用例函数（如 `createProject`、`startExecution`、`submitMySubmission`、`revokeExecution`），接收 `UseCaseContext`（仓储、平台服务端口、当前用户、追踪号、客户端 IP）与已校验的请求数据，负责权限判定、事务（`runInTx`）、审计与通知编排。用例只依赖 domain / contracts / rubric-core 与 `packages/domain/src/ports` 中的端口（`RepositoryContext`、`PlatformServices`），**不得引用** Hono、数据库驱动或 `packages/infrastructure`；端口由 `apps/api/src/platform-services.ts` 注入实现。
-   - **接口层路由只做三件事**：鉴权与角色守卫、用 zod 解析请求、调用用例并返回统一响应。仅与协议强相关的端点（登录/登出的会话 Cookie、Copilot SSE 流式对话、Excel 上传编译）保留在路由中。以上边界同样由一致性门禁守卫。
+   - **接口层路由只做三件事**：鉴权与角色守卫、用 zod 解析请求（请求体、查询参数与路径参数；系统里的编号都是 UUID，入口先检查格式：路径上的不对回 `404`，请求体与查询里的不对回 `400`）、调用用例并返回统一响应。仅与协议强相关的端点（登录/登出的会话 Cookie、Copilot SSE 流式对话、Excel 上传编译）保留在路由中。以上边界同样由一致性门禁守卫。
 2. **极简骨架与多态活动隔离（Skeleton vs Activity Plugin）**：
    - 领域层严格拆分为两个内聚子域：
      - **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。

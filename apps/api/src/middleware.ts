@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../../packages/domain/src/common/types.ts';
@@ -12,6 +12,7 @@ import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 import type { UseCaseContext } from '../../../packages/application/src/context.ts';
 import type { PlatformServices } from '../../../packages/domain/src/ports/services.ts';
 import { createPlatformServices } from './platform-services.ts';
+import { PathId, PathText } from '../../../packages/contracts/src/requests.ts';
 
 export const SESSION_COOKIE_NAME = 'foliover_session';
 
@@ -121,6 +122,25 @@ export function parseQuery<S extends z.ZodType>(c: AppContext, schema: S): z.out
   if (!result.success) {
     throw toValidationError(result.error, 'query');
   }
+  return result.data;
+}
+
+/**
+ * 读取路径上的编号并用 zod 检查。系统里的编号都是 UUID，格式不对的编号当作“不存在”回 404，
+ * 与查不到记录时一致，也避免 PostgreSQL 的 uuid 列报错。
+ */
+export function pathId(c: AppContext, name: keyof typeof PathId): string {
+  const result = PathId[name].schema.safeParse(c.req.param(name));
+  if (!result.success) {
+    throw new DomainError('NOT_FOUND', `${PathId[name].label}不存在`, 404);
+  }
+  return result.data;
+}
+
+/** 读取路径上的编码（字典类型、配置键等非编号参数）并用 zod 检查，不合法回 400。 */
+export function pathText(c: AppContext, name: keyof typeof PathText): string {
+  const result = PathText[name].safeParse(c.req.param(name));
+  if (!result.success) throw toValidationError(result.error, name);
   return result.data;
 }
 

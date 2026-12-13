@@ -323,13 +323,23 @@ describe('v6 step 6: dashboard AI analysis', () => {
       expect((await generate(token, { type: 'OVERVIEW' })).status).toBe(403);
     }
     const pmo = tokens.get('pmo')!;
-    expect((await generate(pmo, { type: 'PROJECT', projectId: 'nope' })).status).toBe(404);
+    // 编号格式不对在入口回 400；格式对但不存在回 404。
+    expect((await generate(pmo, { type: 'PROJECT', projectId: 'nope' })).status).toBe(400);
     expect(
       (await generate(pmo, { type: 'PROJECT', projectId: '99999999-9999-4999-8999-999999999999' }))
         .status,
     ).toBe(404);
     expect(
       (await call(pmo, 'GET', '/dashboard/analyses?scope=OVERVIEW&reviewId=nope')).status,
+    ).toBe(400);
+    expect(
+      (
+        await call(
+          pmo,
+          'GET',
+          '/dashboard/analyses?scope=OVERVIEW&reviewId=99999999-9999-4999-8999-999999999999',
+        )
+      ).status,
     ).toBe(404);
     expect((await call(pmo, 'GET', '/dashboard/analyses/nope')).status).toBe(404);
     expect((await generate(pmo, { type: 'OTHER' })).status).toBe(400);

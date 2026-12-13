@@ -17,6 +17,7 @@ import {
   authSessionMiddleware,
   parseJsonBody,
   parseQuery,
+  pathId,
   requirePlatformRole,
   sendError,
   sendOk,
@@ -52,7 +53,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
       const body = await parseJsonBody(c, Req.updateBatch);
       return sendOk(
         c,
-        await updateBatch(useCaseContext(c, repos), { batchId: c.req.param('batchId'), body }),
+        await updateBatch(useCaseContext(c, repos), { batchId: pathId(c, 'batchId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -63,7 +64,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
     try {
       return sendOk(
         c,
-        await deleteBatch(useCaseContext(c, repos), { batchId: c.req.param('batchId') }),
+        await deleteBatch(useCaseContext(c, repos), { batchId: pathId(c, 'batchId') }),
       );
     } catch (err) {
       return sendError(c, err);

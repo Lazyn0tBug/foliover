@@ -17,6 +17,7 @@ import {
   authSessionMiddleware,
   parseJsonBody,
   parseQuery,
+  pathId,
   requirePlatformRole,
   sendError,
   sendOk,
@@ -46,7 +47,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryCont
       return sendOk(
         c,
         await getProjectDashboard(useCaseContext(c, repos), {
-          projectId: c.req.param('projectId'),
+          projectId: pathId(c, 'projectId'),
         }),
       );
     } catch (err) {
@@ -73,7 +74,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryCont
         return sendOk(
           c,
           await getDashboardAnalysisById(useCaseContext(c, repos), {
-            analysisId: c.req.param('analysisId'),
+            analysisId: pathId(c, 'analysisId'),
           }),
         );
       } catch (err) {

@@ -16,6 +16,8 @@ import {
   getSysConfigValue,
   parseJsonBody,
   parseQuery,
+  pathId,
+  pathText,
   readUploadedFile,
   requirePlatformRole,
   sendError,
@@ -174,7 +176,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       const query = parseQuery(c, Query.includeInactive);
       return sendOk(
         c,
-        await listDictItems(useCaseContext(c, repos), { dictType: c.req.param('dictType'), query }),
+        await listDictItems(useCaseContext(c, repos), { dictType: pathText(c, 'dictType'), query }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -235,7 +237,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       const body = await parseJsonBody(c, Req.updateUser);
       return sendOk(
         c,
-        await updateUser(useCaseContext(c, repos), { userId: c.req.param('userId'), body }),
+        await updateUser(useCaseContext(c, repos), { userId: pathId(c, 'userId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -252,7 +254,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         return sendOk(
           c,
           await resetUserPassword(useCaseContext(c, repos), {
-            userId: c.req.param('userId'),
+            userId: pathId(c, 'userId'),
             body,
           }),
         );
@@ -281,7 +283,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         const body = await parseJsonBody(c, Req.setExpert);
         return sendOk(
           c,
-          await setExpertProfile(useCaseContext(c, repos), { userId: c.req.param('userId'), body }),
+          await setExpertProfile(useCaseContext(c, repos), { userId: pathId(c, 'userId'), body }),
         );
       } catch (err) {
         return sendError(c, err);
@@ -302,7 +304,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       const body = await parseJsonBody(c, Req.setConfig);
       return sendOk(
         c,
-        await setConfig(useCaseContext(c, repos), { configKey: c.req.param('configKey'), body }),
+        await setConfig(useCaseContext(c, repos), { configKey: pathText(c, 'configKey'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -362,7 +364,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       const body = await parseJsonBody(c, Req.updateModel);
       return sendOk(
         c,
-        await updateModel(useCaseContext(c, repos), { modelId: c.req.param('modelId'), body }),
+        await updateModel(useCaseContext(c, repos), { modelId: pathId(c, 'modelId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -378,7 +380,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         const body = await parseJsonBody(c, Req.testModel);
         return sendOk(
           c,
-          await testModel(useCaseContext(c, repos), { modelId: c.req.param('modelId'), body }),
+          await testModel(useCaseContext(c, repos), { modelId: pathId(c, 'modelId'), body }),
         );
       } catch (err) {
         return sendError(c, err);
@@ -390,7 +392,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     try {
       return sendOk(
         c,
-        await deleteModel(useCaseContext(c, repos), { modelId: c.req.param('modelId') }),
+        await deleteModel(useCaseContext(c, repos), { modelId: pathId(c, 'modelId') }),
       );
     } catch (err) {
       return sendError(c, err);

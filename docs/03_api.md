@@ -20,27 +20,27 @@
 
 ### 标准 HTTP 状态码与业务错误码
 
-| HTTP  | `code`                      | 触发场景                                                                          |
-| :---- | :-------------------------- | :-------------------------------------------------------------------------------- |
-| `200` | `OK`                        | 同步请求成功                                                                      |
-| `400` | `VALIDATION_ERROR`          | DTO、Excel 格式或异构评分表单校验失败（附 `details[]`）                           |
-| `401` | `UNAUTHORIZED`              | 未登录、会话失效或已被吊销                                                        |
-| `403` | `MUST_CHANGE_PASSWORD`      | 首次登录或重置密码后未改密前访问业务接口                                          |
-| `403` | `FORBIDDEN_ROLE`            | 角色权限不足，或 `SYS_ADMIN` 试图访问评审分数接口                                 |
-| `403` | `SCORING_IN_PROGRESS`       | 执行节点处于 `SCORING` 期间请求汇总结果或导出                                     |
-| `404` | `NOT_FOUND`                 | 对象不存在或无权可见                                                              |
-| `409` | `INVALID_STATE_TRANSITION`  | 非法状态流转（如非末端节点撤回、已存在进行中评审、对非 `SCORING` 节点提交）       |
-| `409` | `RETRY_NOT_ALLOWED`         | 活动已处于 `PASSED` 或 `FAILED_FINAL`（不允许再评或已达有效上限），拒绝发起新执行 |
-| `409` | `DEPENDENCY_NOT_SATISFIED`  | 显式声明了 `dependsOnActivityId` 的活动前置依赖尚未 `PASSED`                      |
-| `409` | `EXECUTION_NOT_READY`       | 发起专家评审时，评分体系未确认或有效专家数 `< 1`（v6：该项目尚未分派任务）        |
-| `409` | `AVOIDANCE_CONFLICT`        | 确认分派时预案命中回避规则，`data.details.conflicts` 返回冲突明细                 |
-| `409` | `TASK_LOCKED`               | 任务内已有评审项开评，不能再调整项目或取消                                        |
-| `409` | `NOT_ALL_SUBMITTED`         | 汇总出分时仍有有效专家未提交                                                      |
-| `409` | `NOT_LEAF_EXECUTION`        | 试图撤回非有效主链最末端的历史节点                                                |
-| `409` | `VERSION_CONFLICT`          | 草稿保存 `revision` 并发冲突                                                      |
-| `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、同部门或为项目成员，不在专家库或账号已停用                      |
-| `423` | `ACCOUNT_LOCKED`            | 连续 5 次密码错误触发 15 分钟锁定                                                 |
-| `502` | `MODEL_GATEWAY_ERROR`       | 内部模型网关不可达或返回协议异常（Excel 编译接口可按配置降级）                    |
+| HTTP  | `code`                      | 触发场景                                                                                   |
+| :---- | :-------------------------- | :----------------------------------------------------------------------------------------- |
+| `200` | `OK`                        | 同步请求成功                                                                               |
+| `400` | `VALIDATION_ERROR`          | DTO、Excel 格式或异构评分表单校验失败（附 `details[]`）；请求体或查询参数里的编号不是 UUID |
+| `401` | `UNAUTHORIZED`              | 未登录、会话失效或已被吊销                                                                 |
+| `403` | `MUST_CHANGE_PASSWORD`      | 首次登录或重置密码后未改密前访问业务接口                                                   |
+| `403` | `FORBIDDEN_ROLE`            | 角色权限不足，或 `SYS_ADMIN` 试图访问评审分数接口                                          |
+| `403` | `SCORING_IN_PROGRESS`       | 执行节点处于 `SCORING` 期间请求汇总结果或导出                                              |
+| `404` | `NOT_FOUND`                 | 对象不存在或无权可见；路径上的编号不是 UUID 也按不存在处理                                 |
+| `409` | `INVALID_STATE_TRANSITION`  | 非法状态流转（如非末端节点撤回、已存在进行中评审、对非 `SCORING` 节点提交）                |
+| `409` | `RETRY_NOT_ALLOWED`         | 活动已处于 `PASSED` 或 `FAILED_FINAL`（不允许再评或已达有效上限），拒绝发起新执行          |
+| `409` | `DEPENDENCY_NOT_SATISFIED`  | 显式声明了 `dependsOnActivityId` 的活动前置依赖尚未 `PASSED`                               |
+| `409` | `EXECUTION_NOT_READY`       | 发起专家评审时，评分体系未确认或有效专家数 `< 1`（v6：该项目尚未分派任务）                 |
+| `409` | `AVOIDANCE_CONFLICT`        | 确认分派时预案命中回避规则，`data.details.conflicts` 返回冲突明细                          |
+| `409` | `TASK_LOCKED`               | 任务内已有评审项开评，不能再调整项目或取消                                                 |
+| `409` | `NOT_ALL_SUBMITTED`         | 汇总出分时仍有有效专家未提交                                                               |
+| `409` | `NOT_LEAF_EXECUTION`        | 试图撤回非有效主链最末端的历史节点                                                         |
+| `409` | `VERSION_CONFLICT`          | 草稿保存 `revision` 并发冲突                                                               |
+| `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、同部门或为项目成员，不在专家库或账号已停用                               |
+| `423` | `ACCOUNT_LOCKED`            | 连续 5 次密码错误触发 15 分钟锁定                                                          |
+| `502` | `MODEL_GATEWAY_ERROR`       | 内部模型网关不可达或返回协议异常（Excel 编译接口可按配置降级）                             |
 
 ---
 
@@ -230,11 +230,11 @@ export interface SubmissionResponsesDTO {
 | `GET`          | `/tasks`                           | `BIZ_ADMIN` / 本人     | （已实现）任务列表，可按 `taskType`、`status`（逗号分隔）、`sourceType`/`sourceId`、`assigneeId`、`mine` 过滤；普通用户只返回自己承办的任务。每项含 `locked`、承办人、来源评审、各项目状态与 `finishedCount`。                                                                                                                                                                             |
 | `GET/PATCH`    | `/tasks/{taskId}`                  | 承办人 / `BIZ_ADMIN`   | （已实现）任务详情（承办人、项目、类型投影状态）；`PATCH` 由 `BIZ_ADMIN` 修改标题或取消任务，已锁定任务不能取消（`409 TASK_LOCKED`）。                                                                                                                                                                                                                                                     |
 | `PUT`          | `/tasks/{taskId}/projects`         | `BIZ_ADMIN`            | （已实现）调整任务内的项目，逐个校验回避，评审记有分派参数时同样校验人数与每人上限；任务内任一评审项已开评时 `409 TASK_LOCKED`。                                                                                                                                                                                                                                                           |
-| `GET`          | `/dashboard/overview`              | `BIZ_ADMIN`            | （已实现）整体视图，可按 `batchId`、`stageCode`、`reviewId` 过滤（条件为“与”，不存在的批次、阶段或评审返回 `404`）：`totals` 与 `byBatch`、`byStage`、`byReview` 分组，每组含结果分布、再评次数、进行中评审的提交进度（只含人数）；指定 `reviewId` 时 `items` 给出各评审项进度。                                                                                                           |
+| `GET`          | `/dashboard/overview`              | `BIZ_ADMIN`            | （已实现）整体视图，可按 `batchId`、`stageCode`、`reviewId` 过滤（条件为“与”，编号格式不对返回 `400`，不存在的批次、阶段或评审返回 `404`）：`totals` 与 `byBatch`、`byStage`、`byReview` 分组，每组含结果分布、再评次数、进行中评审的提交进度（只含人数）；指定 `reviewId` 时 `items` 给出各评审项进度。                                                                                   |
 | `GET`          | `/dashboard/projects/{projectId}`  | `BIZ_ADMIN` / 项目成员 | （已实现）单项目视图：各研发阶段评审结果时间线（每个评审项的各轮次），意见按轮次汇总；每轮 `details` 为本轮已提交专家的明细（总分与总体意见，按提交先后编号、不署名），打分中的轮次另给 `progress`（有效专家人数与已提交人数），未提交的看不到；本轮分配的专家（同组）查看时该轮 `details`、`opinions` 为空，只有 `progress`；已废止的轮次只给状态与原因。系统管理员 `403`，非成员 `404`。 |
 | `GET`          | `/dashboard/analyses`              | `BIZ_ADMIN`            | （已实现）某范围的 AI 分析：`?scope=OVERVIEW`（可加 `batchId`、`stageCode`、`reviewId`，校验同整体视图）或 `?scope=PROJECT&projectId=`。返回 `{ scope, scopeLabel, modelAvailable, latest, stale, history[] }`：`latest` 为最近一次分析，`stale` 为底层数据是否在其后变动（无分析时为 `null`），`history` 为最近 10 次（时间与模型）。                                                     |
 | `GET`          | `/dashboard/analyses/{analysisId}` | `BIZ_ADMIN`            | （已实现）读取一次保存的分析：`{ id, scopeType, scope, scopeLabel, output: { summary, findings[], watchItems[] }, modelName, toolsUsed[], createdAt }`，要点为 `{ title, detail, refs[] }`，`refs` 为项目或评审编号。不存在 `404`。                                                                                                                                                        |
-| `POST`         | `/dashboard/analyses`              | `BIZ_ADMIN`            | （已实现）生成分析 `{ scope: { type: 'OVERVIEW', batchId?, stageCode?, reviewId? } \| { type: 'PROJECT', projectId } }`。范围不存在 `404`，没有启用的模型 `409 MODEL_GATEWAY_ERROR`（推送开始前按普通接口返回）。之后以 SSE 返回：`progress { stage, detail }`、`done { analysis }`（已保存的分析）或 `error { message }`（模型未给出合格结果，本次不保存）。                              |
+| `POST`         | `/dashboard/analyses`              | `BIZ_ADMIN`            | （已实现）生成分析 `{ scope: { type: 'OVERVIEW', batchId?, stageCode?, reviewId? } \| { type: 'PROJECT', projectId } }`。编号格式不对 `400`，范围不存在 `404`，没有启用的模型 `409 MODEL_GATEWAY_ERROR`（推送开始前按普通接口返回）。之后以 SSE 返回：`progress { stage, detail }`、`done { analysis }`（已保存的分析）或 `error { message }`（模型未给出合格结果，本次不保存）。          |
 
 ```typescript
 type AvoidanceReason = 'SAME_INDUSTRY' | 'SAME_DEPT' | 'PROJECT_MEMBER';

@@ -14,6 +14,7 @@ import {
   authSessionMiddleware,
   parseJsonBody,
   parseQuery,
+  pathId,
   requirePlatformRole,
   sendError,
   sendOk,
@@ -50,7 +51,7 @@ export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContex
     try {
       return sendOk(
         c,
-        await getReview(useCaseContext(c, repos), { reviewId: c.req.param('reviewId') }),
+        await getReview(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -62,7 +63,7 @@ export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContex
       const body = await parseJsonBody(c, Req.updateReview);
       return sendOk(
         c,
-        await updateReview(useCaseContext(c, repos), { reviewId: c.req.param('reviewId'), body }),
+        await updateReview(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -75,7 +76,7 @@ export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContex
       return sendOk(
         c,
         await setReviewProjects(useCaseContext(c, repos), {
-          reviewId: c.req.param('reviewId'),
+          reviewId: pathId(c, 'reviewId'),
           body,
         }),
       );
@@ -88,7 +89,7 @@ export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContex
     try {
       return sendOk(
         c,
-        await closeReview(useCaseContext(c, repos), { reviewId: c.req.param('reviewId') }),
+        await closeReview(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
       );
     } catch (err) {
       return sendError(c, err);

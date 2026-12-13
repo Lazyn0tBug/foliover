@@ -122,7 +122,12 @@ describe('v6 step 5: results dashboard', () => {
     expect((await call(tokens.get('chen_dev')!, 'GET', '/dashboard/overview')).status).toBe(403);
     expect((await call(tokens.get('zhang_arch')!, 'GET', '/dashboard/overview')).status).toBe(403);
     expect((await call(tokens.get('admin')!, 'GET', '/dashboard/overview')).status).toBe(403);
-    expect((await call(pmo, 'GET', '/dashboard/overview?reviewId=nope')).status).toBe(404);
+    // 编号格式不对在入口回 400；格式对但不存在回 404。
+    expect((await call(pmo, 'GET', '/dashboard/overview?reviewId=nope')).status).toBe(400);
+    expect(
+      (await call(pmo, 'GET', '/dashboard/overview?reviewId=99999999-9999-4999-8999-999999999999'))
+        .status,
+    ).toBe(404);
     expect(
       (await call(pmo, 'GET', '/dashboard/overview?batchId=99999999-9999-4999-8999-999999999999'))
         .status,

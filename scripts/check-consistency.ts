@@ -198,14 +198,14 @@ for (const file of [
   }
 }
 
-// 10. API 路由的請求內容與查詢參數都要經過 zod（middleware 的 parseJsonBody / parseQuery / parseFormFields）
+// 10. API 路由的請求內容、查詢參數與路徑參數都要經過 zod（middleware 的 parseJsonBody / parseQuery / parseFormFields / pathId / pathText）
 for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   const relative = rel(file);
   if (relative === 'apps/api/src/middleware.ts') continue;
   const content = fs.readFileSync(file, 'utf8');
-  if (/c\.req\.(json|query|queries|parseBody)\(|readJsonBody\(/.test(content)) {
+  if (/c\.req\.(json|query|queries|parseBody|param)\(|readJsonBody\(/.test(content)) {
     failures.push(
-      `Unvalidated request read in ${relative}; use parseJsonBody/parseQuery/parseFormFields with a schema from packages/contracts`,
+      `Unvalidated request read in ${relative}; use parseJsonBody/parseQuery/parseFormFields/pathId/pathText with a schema from packages/contracts`,
     );
   }
 }
