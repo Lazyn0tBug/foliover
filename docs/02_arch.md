@@ -2,7 +2,9 @@
 
 > **文档编号**：DOC-02-ARCH
 >
-> **文档版本**：v5.3-only-review（极简三元骨架 + 插件化活动 + 分支链表执行架构）
+> **文档版本**：v6.0（四维正交：骨架 + 评审活动插件 + 通用任务与分派 + 结果看板读模型）
+>
+> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的目标设计，尚未实现；未标注部分与当前代码一致。
 >
 > **上游依据**：领域本体 `DOC-00-ONTOLOGY` $\cdot$ 业务需求 `DOC-01-PRD`
 >
@@ -24,10 +26,13 @@
 2. **极简骨架与多态活动隔离（Skeleton vs Activity Plugin）**：
    - 领域层严格拆分为两个内聚子域：
      - **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。
-     - **`packages/domain/src/activities/review/`**：实现 `REVIEW` 活动插件，内聚封装 `Rubric`、`RetryPolicy`、分支链表 `ReviewExecution`、`ExpertAssignment`、`ReviewSubmission` 与确定性汇总结算。未来扩展 `MONTHLY_AUDIT`（收集 $\rightarrow$ 量化 $\rightarrow$ 通报）或 `CHECKPOINT` 时，仅需新增活动插件模块，骨架零改动。
+     - **`packages/domain/src/activities/review/`**：实现 `REVIEW` 活动插件，内聚封装 `Rubric`、`RetryPolicy`、分支链表 `ReviewExecution`、`ExpertAssignment`、`ReviewSubmission` 与确定性汇总结算。未来扩展 `MONTHLY_AUDIT`（收集 $\rightarrow$ 量化 $\rightarrow$ 通报）或 `CHECKPOINT` 时，仅需新增活动插件模块，骨架零改动。v6 起跨项目的 `Review` 与可配置的 `ReviewKind` 也归属此插件。
+     - **`packages/domain/src/tasks/`（v6）**：通用任务子域，包含 `Task`（一位承办人）、`TaskProject`、分派引擎与回避规则库。任务子域**禁止引用** `activities/*`；各任务类型通过 `TaskTypeHandler` 端口注册（评审任务的处理器由 `activities/review/` 提供），由一致性门禁守卫。
+     - **`skeleton/` 的 v6 扩展**：新增 `ProjectBatch`，`Project` 增加 `batchId`，人员增加职级 `jobGrade`（只记录，暂不参与回避或分派）。
 3. **编译期 AI 与执行期确定性引擎物理分离**：
    - AI 仅作用于 **Rubric 编译期**（解析异构 Excel 表格并推断分项类型、比较阈值与多专家聚合策略），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成前端动态评分表；
    - 一旦进入 `SCORING`，校验、汇总、门禁一票否决、阈值比对与结论判定 100% 由 `packages/rubric-core` 确定性执行。
+   - v6：结果看板先用规则统计实现；之后引入 AI 做增强分析，作用范围不预先设限。评审判定仍由上述确定性引擎产生。
 4. **纯内网零多余中间件基线（统一 Bun 运行时）**：
    - 保留零外部依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19；开发期 Vite `3000` + API `3001`，生产 `bun run start` 单进程），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
 
@@ -47,8 +52,9 @@
 ├────────────────────────────────────────┬─────────────────────────────────────────┤
 │                                        ▼ 执行纯领域逻辑 (Pure Domain Logic)        │
 │ 3. 核心业务层 (Domain & Core — 零外部依赖)                                         │
-│    ├── skeleton/        : Project, StageDefinition(有序), Activity, MaterialRef   │
-│    ├── activities/review: 分支链表投影, 行业回避, 盲评隔离, Leaf-only Revoke, Retry   │
+│    ├── skeleton/        : Project, ProjectBatch(v6), StageDefinition, Activity    │
+│    ├── activities/review: Review/ReviewKind(v6), 分支链表投影, 盲评隔离, Revoke     │
+│    ├── tasks/ (v6)      : Task, 分派引擎, 回避规则库（不依赖 activities）           │
 │    └── rubric-core/     : 异构 Schema 校验, 整数精度算分, 门禁/阈值聚合与总判定       │
 ├────────────────────────────────────────▲─────────────────────────────────────────┤
 │                                        │ 实现仓储与网关端口 (Adapters)              │
@@ -143,6 +149,24 @@ function projectReviewActivityState(
 ```
 
 ---
+
+### 2.5 分派与回避引擎（v6，`packages/domain/src/tasks/`）
+
+- **回避规则库**：每条规则是纯函数 `(person, project, ctx) => AvoidanceReason | null`，`ctx` 提供项目成员。内置三条：`SAME_INDUSTRY`、`SAME_DEPT`、`PROJECT_MEMBER`。任务类型处理器声明自己使用哪些规则；评审任务使用全部三条。规则库可扩展，职级 `jobGrade` 暂不参与任何规则。
+- **分派引擎** `planDispatch(input) => DispatchPlan`：
+  1. 对“项目 × 候选人”逐对运行规则，得到冲突矩阵与原因；
+  2. 以每个项目所需人数为约束，优先选在办负荷最低且与项目不冲突的候选人，并遵守每人最多承担的项目数；每位候选人分到的项目合成他的一个任务；
+  3. 输出任务列表、被排除组合及原因、未能满足人数的项目。引擎为纯函数，不写库。
+- **确认**：用例 `confirmDispatch` 在单事务内重新运行回避校验（防止预案生成后人员或项目信息变化），写入 `task`、`task_project`，并通知承办人。
+- **与评审执行的衔接**：评审项开评时，`review_execution_expert` 由包含该项目的全部评审任务的承办人生成（`assign_mode = 'TASK'`）；再评时沿用前一执行节点的专家集合与评分体系快照，不接受改动；专家异常更换时，把该项目移到新专家的任务（没有则新建），并再次校验回避。
+
+### 2.6 结果看板读模型（v6）
+
+- 看板只读，不改变任何业务状态。用例层 `dashboard` 通过仓储端口的只读聚合查询计算，不在领域对象上增加统计字段。
+- **整体视图**：按项目批次、研发阶段、评审维度统计评审项的结果分布（通过 / 未通过可再评 / 未通过不可再评 / 进行中 / 未开评）、再评次数、进行中评审的专家提交进度（只含人数，不含分数）。
+- **单项目视图**：项目在各研发阶段的评审结果时间线与已出分结果的专家意见汇编。
+- **可见性**：整体视图仅 `BIZ_ADMIN`；单项目视图对 `BIZ_ADMIN` 与该项目成员开放，且只含已出分结果。不提供按专家统计的打分数据。
+- **AI 增强分析（第二步）**：以看板聚合结果和已出分结果为输入，经模型优先顺序调用生成分析，结果作为附加内容展示。
 
 ## 3. 安全基线与工程内建支撑
 
