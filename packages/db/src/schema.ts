@@ -455,6 +455,22 @@ export function runMigrations(db: DbClient): void {
       PRIMARY KEY (task_id, project_id)
     );
     CREATE INDEX IF NOT EXISTS idx_task_project_project ON task_project (project_id);
+
+    -- v6 第 6 步：看板 AI 分析存档（只追加；成功生成的分析才保存）
+    CREATE TABLE IF NOT EXISTS dashboard_analysis (
+      id                    TEXT PRIMARY KEY,
+      scope_type            TEXT NOT NULL CHECK (scope_type IN ('OVERVIEW', 'PROJECT')),
+      scope_key             TEXT NOT NULL,
+      scope_json            TEXT NOT NULL,
+      data_fingerprint      TEXT NOT NULL,
+      input_snapshot_json   TEXT NOT NULL DEFAULT '{}',
+      output_json           TEXT NOT NULL,
+      model_name            TEXT NOT NULL,
+      trace_record_id       TEXT REFERENCES agent_run_trace(id) ON DELETE SET NULL,
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      created_at            TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_dashboard_analysis_scope ON dashboard_analysis (scope_key, created_at DESC);
   `);
 
   migrateModelPriority(db);

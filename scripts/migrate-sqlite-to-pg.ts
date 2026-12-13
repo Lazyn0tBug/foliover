@@ -285,6 +285,14 @@ async function main(): Promise<void> {
         `;
       }
 
+      // v6 第 6 步：看板 AI 分析存档
+      for (const r of allRows('dashboard_analysis')) {
+        await tx`
+          INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, input_snapshot_json, output_json, model_name, trace_record_id, created_by, created_at)
+          VALUES (${r.id}, ${r.scope_type}, ${r.scope_key}, ${tx.json(parseJsonSafe(r.scope_json, {}) as any)}, ${r.data_fingerprint}, ${tx.json(parseJsonSafe(r.input_snapshot_json, {}) as any)}, ${tx.json(parseJsonSafe(r.output_json, {}) as any)}, ${r.model_name}, ${r.trace_record_id}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)})
+        `;
+      }
+
       for (const seqTbl of SERIAL_IDENTITY_TABLES) {
         await tx.unsafe(
           `SELECT setval(pg_get_serial_sequence('${seqTbl}', 'id'), COALESCE((SELECT MAX(id) FROM ${seqTbl}), 1), (SELECT COUNT(*) > 0 FROM ${seqTbl}))`,

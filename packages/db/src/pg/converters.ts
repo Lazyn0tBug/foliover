@@ -32,6 +32,8 @@ export const V5_TABLE_TOPOLOGY = [
   // v6 第 4 步：通用任务与分派
   'task',
   'task_project',
+  // v6 第 6 步：看板 AI 分析存档
+  'dashboard_analysis',
 ] as const;
 
 export const SERIAL_IDENTITY_TABLES = ['business_audit_log'] as const;

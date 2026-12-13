@@ -404,6 +404,29 @@ export const taskProject = pgTable(
   ],
 );
 
+// v6 第 6 步：看板 AI 分析存档（只追加；成功生成的分析才保存）
+export const dashboardAnalysis = pgTable(
+  'dashboard_analysis',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    scopeType: varchar('scope_type', { length: 16 }).notNull(),
+    scopeKey: varchar('scope_key', { length: 255 }).notNull(),
+    scopeJson: jsonb('scope_json').notNull(),
+    dataFingerprint: varchar('data_fingerprint', { length: 64 }).notNull(),
+    inputSnapshotJson: jsonb('input_snapshot_json').notNull().default({}),
+    outputJson: jsonb('output_json').notNull(),
+    modelName: varchar('model_name', { length: 128 }).notNull(),
+    traceRecordId: uuid('trace_record_id').references(() => agentRunTrace.id, {
+      onDelete: 'set null',
+    }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => sysUser.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_dashboard_analysis_scope').on(t.scopeKey, t.createdAt)],
+);
+
 export const reviewActivitySpec = pgTable('review_activity_spec', {
   activityId: uuid('activity_id')
     .primaryKey()
@@ -652,4 +675,5 @@ export const v5PgTables = {
   agentRunTrace,
   task,
   taskProject,
+  dashboardAnalysis,
 } as const;

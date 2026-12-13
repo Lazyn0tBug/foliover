@@ -6,10 +6,12 @@ import {
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
 } from '../../lib/labels.ts';
+import { AnalysisPanel } from './AnalysisPanel.tsx';
 
 /**
  * v6 P4.5：单项目结果看板。按研发阶段列出评审结果时间线，意见按轮次汇总（每轮只含本轮）。
  * 打分中的轮次也列出已提交专家的明细，未提交的不显示；已废止的轮次只显示原因。明细不署名。
+ * P4.6：业务管理员可在此生成本项目的 AI 分析。
  */
 
 interface Round {
@@ -110,9 +112,12 @@ function RoundCard({ round }: { round: Round }) {
 
 export function ProjectDashboardView({
   projectId,
+  canAnalyze,
   onBack,
 }: {
   projectId: string;
+  /** 业务管理员可生成本项目的 AI 分析。 */
+  canAnalyze: boolean;
   onBack: () => void;
 }) {
   const [data, setData] = useState<ProjectDashboard | null>(null);
@@ -156,6 +161,9 @@ export function ProjectDashboardView({
           </div>
           {data.stages.length === 0 && (
             <p className="text-xs text-slate-500">这个项目还没有评审。</p>
+          )}
+          {canAnalyze && data.stages.length > 0 && (
+            <AnalysisPanel scope={{ type: 'PROJECT', projectId }} />
           )}
           <ol className="space-y-4">
             {data.stages.map((stage) => (

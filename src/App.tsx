@@ -170,6 +170,7 @@ export default function App() {
       return (
         <ProjectDashboardView
           projectId={projectDashboardMatch[1]}
+          canAnalyze={currentUser.platformRole === 'BIZ_ADMIN'}
           onBack={() => window.history.back()}
         />
       );

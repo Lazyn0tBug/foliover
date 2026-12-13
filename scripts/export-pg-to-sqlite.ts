@@ -555,6 +555,27 @@ async function main(): Promise<void> {
       for (const r of rowsOf('task_project')) {
         insTaskProject.run(r.task_id, r.project_id, Number(r.sort_order ?? 0));
       }
+
+      // v6 第 6 步：看板 AI 分析存档
+      const insAnalysis = sqliteDb.prepare(
+        `INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, input_snapshot_json, output_json, model_name, trace_record_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('dashboard_analysis')) {
+        insAnalysis.run(
+          r.id,
+          r.scope_type,
+          r.scope_key,
+          jsonValueToSqliteText(r.scope_json, '{}'),
+          r.data_fingerprint,
+          jsonValueToSqliteText(r.input_snapshot_json, '{}'),
+          jsonValueToSqliteText(r.output_json, '{}'),
+          r.model_name,
+          r.trace_record_id ?? null,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+        );
+      }
     });
 
     const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as {

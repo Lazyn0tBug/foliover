@@ -28,6 +28,8 @@ export interface HarnessRunResult<TOutput> {
   fallbackUsed: boolean;
   stepsCount: number;
   appliedTools: string[];
+  /** 最后实际使用的模型（换过备用模型时为备用模型）。 */
+  modelName: string;
 }
 
 export async function executeHarnessTask<TInput, TOutput>(params: {
@@ -259,5 +261,6 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     fallbackUsed,
     stepsCount: stepsLog.length,
     appliedTools,
+    modelName: activeEndpoint.modelName,
   };
 }

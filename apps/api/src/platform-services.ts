@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { runDashboardAnalysisAgent } from '../../../packages/agent-harness/src/dashboard-analysis.ts';
 import { testModelEndpointConnectivity } from '../../../packages/agent-harness/src/model-router.ts';
 import { buildHybridExecutionExportWorkbook } from '../../../packages/infrastructure/src/doc-extract.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
@@ -49,6 +50,7 @@ export function createPlatformServices(repos: RepositoryContext): PlatformServic
     performBackup: () => performBackup(repos),
     buildExecutionExportWorkbook: async (input) =>
       new Uint8Array(await buildHybridExecutionExportWorkbook(input)),
+    runDashboardAnalysis: (input) => runDashboardAnalysisAgent({ repos, ...input }),
     readStorageStatus,
   };
 }

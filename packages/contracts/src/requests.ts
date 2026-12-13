@@ -377,6 +377,22 @@ export const Req = {
       )
       .optional(),
   }),
+  /** v6 P4.6：生成一次看板 AI 分析。范围为整体视图（当前筛选）或单个项目。 */
+  dashboardAnalysisRun: z.object({
+    scope: z.discriminatedUnion(
+      'type',
+      [
+        z.object({
+          type: z.literal('OVERVIEW'),
+          batchId: nullableText('批次'),
+          stageCode: nullableText('研发阶段'),
+          reviewId: nullableText('评审'),
+        }),
+        z.object({ type: z.literal('PROJECT'), projectId: required('项目') }),
+      ],
+      { error: '分析范围必须为 OVERVIEW（整体）或 PROJECT（单项目）' },
+    ),
+  }),
 } as const;
 
 // ---- 查詢參數（一律是字串，這裡轉成實際型別）----
@@ -450,6 +466,14 @@ export const Query = {
     batchId: queryText,
     stageCode: queryText,
     reviewId: queryText,
+  }),
+  /** v6 P4.6：某个范围已保存的 AI 分析（整体视图带筛选，单项目带 projectId）。 */
+  dashboardAnalyses: z.object({
+    scope: z.enum(['OVERVIEW', 'PROJECT'], { error: '分析范围必须为 OVERVIEW 或 PROJECT' }),
+    batchId: queryText,
+    stageCode: queryText,
+    reviewId: queryText,
+    projectId: queryText,
   }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({

@@ -16,6 +16,11 @@ import type {
   RubricSourceType,
   RubricStatus,
 } from '../../../../domain/src/activities/review/types.ts';
+import type {
+  DashboardAnalysisOutput,
+  DashboardAnalysisRecord,
+  DashboardAnalysisScope,
+} from '../../../../domain/src/activities/review/dashboard-analysis.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type {
   PlatformRole,
@@ -56,6 +61,7 @@ import type {
   RepositoryBundle,
   RepositoryContext,
   TaskRepository,
+  DashboardAnalysisRepository,
   DashboardRepository,
 } from '../../../../domain/src/ports/repository-context.ts';
 import type {
@@ -2309,7 +2315,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       const where = `WHERE ${conditions.join(' AND ')}`;
       const rows = db
         .prepare(
-          `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status,
+          `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status, a.current_execution_id,
                   p.id AS project_id, p.project_code, p.name AS project_name, p.batch_id,
                   (SELECT COUNT(*) FROM review_execution e
                     WHERE e.activity_id = a.id AND e.is_revoked = 0
@@ -2339,10 +2345,65 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         projectName: String(r.project_name),
         batchId: r.batch_id ? String(r.batch_id) : null,
         status: r.status as ActivityStatus,
+        currentExecutionId: r.current_execution_id ? String(r.current_execution_id) : null,
         roundCount: Number(r.round_count ?? 0),
         scoringAssigned: Number(r.scoring_assigned ?? 0),
         scoringSubmitted: Number(r.scoring_submitted ?? 0),
       }));
+    },
+  };
+
+  const toAnalysis = (r: Record<string, any>): DashboardAnalysisRecord => ({
+    id: String(r.id),
+    scopeType: r.scope_type,
+    scopeKey: String(r.scope_key),
+    scope: parseJsonSafe(r.scope_json, { type: 'OVERVIEW' } as DashboardAnalysisScope),
+    dataFingerprint: String(r.data_fingerprint),
+    inputSnapshot: parseJsonSafe(r.input_snapshot_json, {} as Record<string, unknown>),
+    output: parseJsonSafe(r.output_json, {
+      summary: '',
+      findings: [],
+      watchItems: [],
+    } as DashboardAnalysisOutput),
+    modelName: String(r.model_name),
+    traceRecordId: r.trace_record_id ? String(r.trace_record_id) : null,
+    createdBy: String(r.created_by),
+    createdAt: r.created_at,
+  });
+
+  const dashboardAnalyses: DashboardAnalysisRepository = {
+    async createAnalysis(record) {
+      db.prepare(
+        `INSERT INTO dashboard_analysis
+          (id, scope_type, scope_key, scope_json, data_fingerprint, input_snapshot_json, output_json, model_name, trace_record_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        record.scopeType,
+        record.scopeKey,
+        JSON.stringify(record.scope),
+        record.dataFingerprint,
+        JSON.stringify(record.inputSnapshot),
+        JSON.stringify(record.output),
+        record.modelName,
+        record.traceRecordId,
+        record.createdBy,
+      );
+    },
+    async listAnalyses(scopeKey, limit) {
+      const rows = db
+        .prepare(
+          `SELECT * FROM dashboard_analysis WHERE scope_key = ?
+           ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+        )
+        .all(scopeKey, limit) as Array<Record<string, any>>;
+      return rows.map(toAnalysis);
+    },
+    async findAnalysisById(analysisId) {
+      const row = db.prepare('SELECT * FROM dashboard_analysis WHERE id = ?').get(analysisId) as
+        | Record<string, any>
+        | undefined;
+      return row ? toAnalysis(row) : undefined;
     },
   };
 
@@ -2362,6 +2423,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     audit,
     traces,
     dashboard,
+    dashboardAnalyses,
   };
 
   return {
@@ -2380,6 +2442,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     audit: guardRepository(audit),
     traces: guardRepository(traces),
     dashboard: guardRepository(dashboard),
+    dashboardAnalyses: guardRepository(dashboardAnalyses),
     maintenance: guardRepository(maintenance),
     runInTx,
   };

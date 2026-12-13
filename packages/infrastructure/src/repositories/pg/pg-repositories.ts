@@ -24,6 +24,11 @@ import type {
   RubricSourceType,
   RubricStatus,
 } from '../../../../domain/src/activities/review/types.ts';
+import type {
+  DashboardAnalysisOutput,
+  DashboardAnalysisRecord,
+  DashboardAnalysisScope,
+} from '../../../../domain/src/activities/review/dashboard-analysis.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type {
   PlatformRole,
@@ -66,6 +71,7 @@ import type {
   RepositoryBundle,
   RepositoryContext,
   TaskRepository,
+  DashboardAnalysisRepository,
   DashboardRepository,
 } from '../../../../domain/src/ports/repository-context.ts';
 import type {
@@ -1986,7 +1992,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         }
         const where = `WHERE ${conditions.join(' AND ')}`;
         const rows = await q.unsafe<Record<string, any>[]>(
-          `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status,
+          `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status, a.current_execution_id,
                   p.id AS project_id, p.project_code, p.name AS project_name, p.batch_id,
                   (SELECT COUNT(*)::int FROM review_execution e
                     WHERE e.activity_id = a.id AND NOT e.is_revoked
@@ -2016,10 +2022,52 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           projectName: String(r.project_name),
           batchId: r.batch_id ? String(r.batch_id) : null,
           status: r.status as ActivityStatus,
+          currentExecutionId: r.current_execution_id ? String(r.current_execution_id) : null,
           roundCount: Number(r.round_count ?? 0),
           scoringAssigned: Number(r.scoring_assigned ?? 0),
           scoringSubmitted: Number(r.scoring_submitted ?? 0),
         }));
+      },
+    };
+
+    const toAnalysis = (r: Record<string, any>): DashboardAnalysisRecord => ({
+      id: String(r.id),
+      scopeType: r.scope_type,
+      scopeKey: String(r.scope_key),
+      scope: parseJsonSafe(r.scope_json, { type: 'OVERVIEW' } as DashboardAnalysisScope),
+      dataFingerprint: String(r.data_fingerprint),
+      inputSnapshot: parseJsonSafe(r.input_snapshot_json, {} as Record<string, unknown>),
+      output: parseJsonSafe(r.output_json, {
+        summary: '',
+        findings: [],
+        watchItems: [],
+      } as DashboardAnalysisOutput),
+      modelName: String(r.model_name),
+      traceRecordId: r.trace_record_id ? String(r.trace_record_id) : null,
+      createdBy: String(r.created_by),
+      createdAt: toIsoStringRequired(r.created_at),
+    });
+
+    const dashboardAnalyses: DashboardAnalysisRepository = {
+      async createAnalysis(record) {
+        await q`
+          INSERT INTO dashboard_analysis
+            (id, scope_type, scope_key, scope_json, data_fingerprint, input_snapshot_json, output_json, model_name, trace_record_id, created_by)
+          VALUES (${record.id}, ${record.scopeType}, ${record.scopeKey}, ${q.json(record.scope as any)}, ${record.dataFingerprint}, ${q.json(record.inputSnapshot as any)}, ${q.json(record.output as any)}, ${record.modelName}, ${record.traceRecordId}, ${record.createdBy})
+        `;
+      },
+      async listAnalyses(scopeKey, limit) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM dashboard_analysis WHERE scope_key = ${scopeKey}
+          ORDER BY created_at DESC, id DESC LIMIT ${limit}
+        `;
+        return rows.map(toAnalysis);
+      },
+      async findAnalysisById(analysisId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM dashboard_analysis WHERE id = ${analysisId}
+        `;
+        return rows[0] ? toAnalysis(rows[0]) : undefined;
       },
     };
 
@@ -2039,6 +2087,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       audit,
       traces,
       dashboard,
+      dashboardAnalyses,
     };
   };
 

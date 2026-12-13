@@ -28,6 +28,8 @@ export interface DashboardItemRow {
   projectName: string;
   batchId: string | null;
   status: ActivityStatus;
+  /** 评审项当前指向的执行节点（换轮、废止后会变；用于判断底层数据是否有变动）。 */
+  currentExecutionId?: string | null;
   /** 已开评且未废止的评审轮次数（首评 + 再评）；筹备中的执行节点不计。 */
   roundCount: number;
   /** 当前执行节点处于打分中时：有效分配的专家人数；否则为 0。 */

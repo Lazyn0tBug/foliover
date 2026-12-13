@@ -6,6 +6,7 @@ import type {
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { VisibilityScope } from '../common/types.ts';
 import type { DashboardItemRow } from '../activities/review/dashboard.ts';
+import type { DashboardAnalysisRecord } from '../activities/review/dashboard-analysis.ts';
 import type { DispatchParams, Task, TaskSourceType, TaskStatus, TaskType } from '../tasks/types.ts';
 import type {
   Activity,
@@ -471,6 +472,14 @@ export interface DashboardRepository {
   }): Promise<DashboardItemRow[]>;
 }
 
+/** v6 P4.6：看板 AI 分析的存档。每次成功生成的分析都保存，之后查看不必重新调用模型。 */
+export interface DashboardAnalysisRepository {
+  createAnalysis(record: Omit<DashboardAnalysisRecord, 'createdAt'>): Promise<void>;
+  /** 同一范围的分析，按生成时间倒序。 */
+  listAnalyses(scopeKey: string, limit: number): Promise<DashboardAnalysisRecord[]>;
+  findAnalysisById(analysisId: string): Promise<DashboardAnalysisRecord | undefined>;
+}
+
 export interface RepositoryBundle {
   auth: AuthRepository;
   admin: AdminRepository;
@@ -487,6 +496,7 @@ export interface RepositoryBundle {
   audit: AuditRepository;
   traces: AgentTraceRepository;
   dashboard: DashboardRepository;
+  dashboardAnalyses: DashboardAnalysisRepository;
 }
 
 export interface RepositoryContext extends RepositoryBundle {

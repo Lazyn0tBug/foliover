@@ -8,6 +8,11 @@ import type {
   HybridVerdictResultDTO,
   SubmissionResponsesDTO,
 } from '../../../rubric-core/src/index.ts';
+import type {
+  DashboardAnalysisDataSource,
+  DashboardAnalysisOutput,
+  DashboardAnalysisScopeType,
+} from '../activities/review/dashboard-analysis.ts';
 
 export interface ExecutionExportInput {
   projectName: string;
@@ -39,6 +44,28 @@ export interface ModelProbeResult {
   diagnosticMessage: string;
 }
 
+/** v6 P4.6：看板 AI 分析的一次调用。模型按全局优先顺序调用，只能通过数据源读取数据。 */
+export interface DashboardAnalysisRunInput {
+  traceId: string;
+  actorId: string;
+  scopeType: DashboardAnalysisScopeType;
+  /** 给模型看的范围说明，例如“批次：26 年第一批”。 */
+  scopeLabel: string;
+  dataSource: DashboardAnalysisDataSource;
+  /** 结论可引用的编号（范围内的项目编号与评审编号）。 */
+  allowedRefs: string[];
+  onStageProgress?: (stage: string, detail?: string) => void;
+}
+
+export interface DashboardAnalysisRunResult {
+  status: 'SUCCEEDED' | 'DEGRADED' | 'FAILED';
+  traceRecordId: string;
+  output?: DashboardAnalysisOutput;
+  errors: string[];
+  modelName: string;
+  toolsUsed: string[];
+}
+
 export interface PlatformServices {
   hashPassword(plainPassword: string): Promise<string>;
   verifyPassword(plainPassword: string, storedHash: string): Promise<boolean>;
@@ -48,6 +75,7 @@ export interface PlatformServices {
   testModelEndpointConnectivity(params: ModelProbeInput): Promise<ModelProbeResult>;
   performBackup(): Promise<{ backupFile: string; createdAt: string }>;
   buildExecutionExportWorkbook(input: ExecutionExportInput): Promise<Uint8Array<ArrayBuffer>>;
+  runDashboardAnalysis(input: DashboardAnalysisRunInput): Promise<DashboardAnalysisRunResult>;
   readStorageStatus(backupFileExtension: string): {
     lastBackupAt: string | null;
     diskFreePct: number;
