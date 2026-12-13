@@ -6,13 +6,13 @@ import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx
 import { apiFetch } from '../../lib/api.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 
-interface RoundScoringViewProps {
+interface ExecutionScoringViewProps {
   execId: string;
   onBack: () => void;
   onNavigate?: (route: string) => void;
 }
 
-export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringViewProps) {
+export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionScoringViewProps) {
   const [execution, setExecution] = useState<any | null>(null);
   const [activity, setActivity] = useState<any | null>(null);
   const [project, setProject] = useState<any | null>(null);
@@ -172,7 +172,7 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
               {execution.isRevoked ? '已撤回作废' : lifeMeta.label}
             </span>
             <span aria-hidden="true">·</span>
-            <span>本轮封顶 {execution.scoreCap ?? '不封顶'}</span>
+            <span>本次封顶 {execution.scoreCap ?? '不封顶'}</span>
             {execution.rubricSnapshot.verdictRule.passScore !== undefined && (
               <>
                 <span aria-hidden="true">·</span>

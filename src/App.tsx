@@ -14,12 +14,12 @@ import {
 import { AdminConsoleView, ExpertsPoolView } from './features/admin/AdminViews.tsx';
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
 import { TodosDashboard } from './features/dashboard/TodosDashboard.tsx';
-import { StageFlowView } from './features/process/StageFlowView.tsx';
+import { StageCatalogView } from './features/stages/StageCatalogView.tsx';
 import { ActivityBranchView } from './features/projects/ActivityBranchView.tsx';
 import { ProjectDetailView } from './features/projects/ProjectDetailView.tsx';
 import { ProjectsView } from './features/projects/ProjectsView.tsx';
-import { RoundManageResultView } from './features/reviews/RoundManageResultView.tsx';
-import { RoundScoringView } from './features/reviews/RoundScoringView.tsx';
+import { ExecutionResultView } from './features/reviews/ExecutionResultView.tsx';
+import { ExecutionScoringView } from './features/reviews/ExecutionScoringView.tsx';
 import { RubricsView } from './features/rubrics/RubricsView.tsx';
 import { apiFetch, setMemorySessionToken } from './lib/api.ts';
 import { PLATFORM_ROLE_LABELS } from './lib/labels.ts';
@@ -164,7 +164,7 @@ export default function App() {
     const execScoreMatch = route.match(/^\/executions\/([^/]+)\/score$/);
     if (execScoreMatch) {
       return (
-        <RoundScoringView
+        <ExecutionScoringView
           execId={execScoreMatch[1]}
           onBack={() => navigate('/')}
           onNavigate={navigate}
@@ -175,7 +175,7 @@ export default function App() {
     const execManageMatch = route.match(/^\/executions\/([^/]+)\/manage$/);
     if (execManageMatch) {
       return (
-        <RoundManageResultView
+        <ExecutionResultView
           execId={execManageMatch[1]}
           mode="manage"
           currentUser={currentUser}
@@ -188,7 +188,7 @@ export default function App() {
     const execResultMatch = route.match(/^\/executions\/([^/]+)\/result$/);
     if (execResultMatch) {
       return (
-        <RoundManageResultView
+        <ExecutionResultView
           execId={execResultMatch[1]}
           mode="result"
           currentUser={currentUser}
@@ -210,7 +210,7 @@ export default function App() {
       return <RubricsView currentUser={currentUser} />;
     }
     if (route === '/stages' && currentUser.platformRole === 'BIZ_ADMIN') {
-      return <StageFlowView currentUser={currentUser} />;
+      return <StageCatalogView currentUser={currentUser} />;
     }
     if (route === '/experts' && currentUser.platformRole === 'BIZ_ADMIN') {
       return <ExpertsPoolView currentUser={currentUser} />;

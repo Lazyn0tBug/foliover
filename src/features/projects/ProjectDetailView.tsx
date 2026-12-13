@@ -711,7 +711,7 @@ function CreateActivityModal({
 
           {/* Retry policy */}
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
-            <div className="font-medium text-slate-800">不通过重评与逐轮封顶规则</div>
+            <div className="font-medium text-slate-800">未通过再评与按次封顶规则</div>
             <div className="flex flex-wrap items-center gap-4">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -734,7 +734,7 @@ function CreateActivityModal({
                     />
                   </label>
                   <label className="inline-flex items-center gap-1.5 flex-1">
-                    各轮封顶分（逗号分隔）：
+                    各次评审封顶分（逗号分隔）：
                     <input
                       value={capsText}
                       onChange={(e) => setCapsText(e.target.value)}

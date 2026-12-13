@@ -111,7 +111,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                         <span>{r.stageName}</span>
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums font-mono">
-                          第 {r.depth} 轮（封顶 {r.scoreCap ?? '不限'}）
+                          第 {r.depth} 次评审（封顶 {r.scoreCap ?? '不限'}）
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className={subMeta.tone}>{subMeta.label}</span>
@@ -163,7 +163,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="text-sm font-medium text-slate-900 truncate">
-                          {e.projectName} · {e.activityTitle}（第 {e.depth} 轮）
+                          {e.projectName} · {e.activityTitle}（第 {e.depth} 次评审）
                         </div>
                         <div className="text-xs text-slate-500 tabular-nums">
                           {e.stageName} · 专家进度 {e.expertSubmitted} / {e.expertTotal}
@@ -192,7 +192,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-slate-900 truncate">
-                        筹备中节点：{e.projectName} · {e.activityTitle}（第 {e.depth} 轮）
+                        筹备中节点：{e.projectName} · {e.activityTitle}（第 {e.depth} 次评审）
                       </div>
                       <div className="text-xs text-slate-500">
                         阶段 {e.stageName} · 已选专家 {e.expertTotal} 位

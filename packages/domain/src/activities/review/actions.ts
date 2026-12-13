@@ -12,7 +12,7 @@ import {
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../common/types.ts';
-import { assertExpertsSatisfyAvoidance } from '../../review/actions.ts';
+import { assertExpertsSatisfyAvoidance } from './experts.ts';
 import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../skeleton/actions.ts';
 import type {
   Activity,

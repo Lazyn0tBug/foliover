@@ -8,7 +8,7 @@ import {
 import { assertCanPublishHybridRubric } from '../../../packages/domain/src/activities/review/actions.ts';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { Query, Req, UploadFields } from '../../../packages/contracts/src/requests.ts';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { validateOrderedStages } from '../../../packages/domain/src/skeleton/actions.ts';
 import { extractExcelForRubricCompile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
@@ -117,10 +117,7 @@ function defaultHybridSopMarkdown(): string {
   return sop;
 }
 
-export function registerStagesAndRubricsRoutes(
-  app: Hono<AppEnv>,
-  repos: V5RepositoryContext,
-): void {
+export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
   // ==================== 3.2 Ordered Stage Catalog ====================

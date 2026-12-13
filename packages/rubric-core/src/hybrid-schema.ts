@@ -12,8 +12,8 @@ import type {
   SubmissionResponsesDTO,
   VerdictRuleDTO,
 } from './hybrid-types.ts';
-import type { SubmissionValidationResult, ValidationIssue } from './types.ts';
-import { isStepMultiple } from './schema.ts';
+import type { SubmissionValidationResult, ValidationIssue } from './hybrid-types.ts';
+import { isStepMultiple } from './numeric.ts';
 
 const ITEM_ID_REGEX = /^[a-z0-9_]+$/;
 const EPSILON = 1e-6;

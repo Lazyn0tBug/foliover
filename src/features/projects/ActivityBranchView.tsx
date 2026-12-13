@@ -122,8 +122,8 @@ export function ActivityBranchView({
       });
       setBanner(
         startImmediately
-          ? `已创建并正式启动第 ${res.execution.depth} 轮评审。`
-          : `已创建第 ${res.execution.depth} 轮「筹备中 (PREPARING)」节点，可在下方并行编排评分体系、材料与专家。`,
+          ? `已创建并正式启动第 ${res.execution.depth} 次评审。`
+          : `已创建第 ${res.execution.depth} 次评审「筹备中 (PREPARING)」节点，可在下方并行编排评分体系、材料与专家。`,
       );
       await loadData();
     } catch (err) {
@@ -333,7 +333,7 @@ export function ActivityBranchView({
               </span>
             </div>
             <div>
-              逐轮封顶分阈值：
+              按评审次数封顶：
               <span className="font-mono font-medium text-slate-900">
                 {retryPolicy?.attemptScoreCaps?.length
                   ? retryPolicy.attemptScoreCaps.join(' → ')
@@ -444,7 +444,7 @@ export function ActivityBranchView({
                           0}{' '}
                         项
                       </span>
-                      <span>本轮封顶：{exec.scoreCap ?? '不封顶'}</span>
+                      <span>本次封顶：{exec.scoreCap ?? '不封顶'}</span>
                       {!isSysAdmin && exec.finalScore !== null && exec.finalScore !== undefined && (
                         <span className="font-mono font-semibold text-slate-900">
                           均分 {exec.avgScore ?? '—'} → 最终 {exec.finalScore} 分
@@ -670,7 +670,7 @@ function PreparingExecutionEditor({
         body: JSON.stringify({}),
       });
       onUpdated(
-        `第 ${execution.depth} 轮评审已正式启动并向 ${selectedExpertIds.length} 位专家发送待办！`,
+        `第 ${execution.depth} 次评审已正式启动并向 ${selectedExpertIds.length} 位专家发送待办！`,
       );
     } catch (err) {
       onError(err instanceof Error ? err.message : '启动评审失败');
@@ -737,7 +737,7 @@ function PreparingExecutionEditor({
         </div>
         <div>
           <label className="block font-medium text-slate-700 mb-1">
-            本轮满分封顶（留空不封顶）
+            本次满分封顶（留空不封顶）
           </label>
           <input
             type="number"

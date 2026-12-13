@@ -18,10 +18,13 @@ import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { UserRecord, VisibilityScope } from '../../../packages/domain/src/common/types.ts';
 import type {
   AdminExecutionTodo,
-  V5RepositoryBundle,
-  V5RepositoryContext,
-} from '../../../packages/domain/src/ports/v5-repositories.ts';
-import { assertExpertsSatisfyAvoidance } from '../../../packages/domain/src/review/actions.ts';
+  RepositoryBundle,
+  RepositoryContext,
+} from '../../../packages/domain/src/ports/repository-context.ts';
+import {
+  assertExpertsSatisfyAvoidance,
+  rankSuggestedExperts,
+} from '../../../packages/domain/src/activities/review/experts.ts';
 import {
   canViewSkeletonProject,
   sortActivitiesByStageAndOrder,
@@ -73,7 +76,7 @@ function emptyPreparingSchema(): HybridRubricSchemaDTO {
 }
 
 async function assertCanViewProject(
-  repos: V5RepositoryBundle,
+  repos: RepositoryBundle,
   actor: UserRecord,
   projectId: string,
 ): Promise<SkeletonProject> {
@@ -117,7 +120,7 @@ function sanitizeExecutionForRole(exec: ReviewExecution, actor: UserRecord): Rev
 
 export function registerProjectsAndReviewsRoutes(
   app: Hono<AppEnv>,
-  repos: V5RepositoryContext,
+  repos: RepositoryContext,
 ): void {
   const requireAuth = authSessionMiddleware(repos);
 
@@ -840,12 +843,7 @@ export function registerProjectsAndReviewsRoutes(
         );
 
         const candidates = await repos.executions.listExpertCandidates(project.industryCode);
-        const suggested = candidates
-          .filter((cand) => !excludeSet.has(cand.userId))
-          .sort(
-            (a, b) => a.pendingCount - b.pendingCount || a.displayName.localeCompare(b.displayName),
-          )
-          .slice(0, count);
+        const suggested = rankSuggestedExperts(candidates, count, excludeSet);
 
         return sendOk(c, suggested);
       } catch (err) {

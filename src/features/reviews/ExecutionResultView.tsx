@@ -23,7 +23,7 @@ import {
   SUBMISSION_PROGRESS_LABELS,
 } from '../../lib/labels.ts';
 
-export function RoundManageResultView({
+export function ExecutionResultView({
   execId,
   mode,
   currentUser,
@@ -174,7 +174,7 @@ export function RoundManageResultView({
               onClick={() => setShowRevokeModal('ABORT')}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> 中止并撤回本轮
+              <RotateCcw className="w-3.5 h-3.5" /> 中止并撤回本次评审
             </button>
           )}
           {resultData && !resultData.abortedBeforeCompletion && (
@@ -328,7 +328,7 @@ export function RoundManageResultView({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <span className="text-xs text-slate-500">
-                确定性引擎将逐项聚合分数、红线一票否决与数值阈值并按当前轮次封顶分裁决
+                确定性引擎将逐项聚合分数、红线一票否决与数值阈值并按本次评审的封顶分裁决
               </span>
               <button
                 type="button"

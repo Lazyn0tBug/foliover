@@ -7,7 +7,7 @@ import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { PlatformRole } from '../../../packages/domain/src/common/types.ts';
 import type { ModelConfigRecord } from '../../../packages/domain/src/ports/repositories.ts';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { parseUserImportFile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
   decryptSecret,
@@ -33,7 +33,7 @@ import {
   setSessionCookie,
 } from './middleware.ts';
 
-export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: V5RepositoryContext): void {
+export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
   const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
 

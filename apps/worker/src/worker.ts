@@ -1,13 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { getBackupRoot } from '../../../packages/infrastructure/src/storage.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 
 export async function performBackup(
-  repos: V5RepositoryContext,
+  repos: RepositoryContext,
 ): Promise<{ backupFile: string; createdAt: string }> {
   const backupRoot = getBackupRoot();
   const dbBackupDir = path.join(backupRoot, 'db');
@@ -32,7 +32,7 @@ export async function performBackup(
 }
 
 export async function maybeEnqueueDailyMaintenance(
-  repos: V5RepositoryContext,
+  repos: RepositoryContext,
   now: Date = new Date(),
 ): Promise<{ backupEnqueued: boolean; backupRan: boolean; scheduledDate: string }> {
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -79,7 +79,7 @@ export async function maybeEnqueueDailyMaintenance(
   return { backupEnqueued: true, backupRan: true, scheduledDate: todayKey };
 }
 
-export async function runWorkerTick(repos: V5RepositoryContext): Promise<void> {
+export async function runWorkerTick(repos: RepositoryContext): Promise<void> {
   await maybeEnqueueDailyMaintenance(repos);
 }
 
@@ -88,7 +88,7 @@ let startupTimer: NodeJS.Timeout | null = null;
 let stopRequested = false;
 let activeTickPromise: Promise<void> | null = null;
 
-async function executeScheduledTick(repos: V5RepositoryContext): Promise<void> {
+async function executeScheduledTick(repos: RepositoryContext): Promise<void> {
   if (stopRequested || activeTickPromise) return;
   const promise = (async () => {
     try {
@@ -103,7 +103,7 @@ async function executeScheduledTick(repos: V5RepositoryContext): Promise<void> {
   await promise;
 }
 
-export function startWorkerLoop(repos: V5RepositoryContext): void {
+export function startWorkerLoop(repos: RepositoryContext): void {
   if (workerTimer) return;
   stopRequested = false;
   workerTimer = setInterval(() => {

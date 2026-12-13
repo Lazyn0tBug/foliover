@@ -151,3 +151,13 @@ export interface HybridSimulationCaseResult {
   depth: number;
   verdict: HybridVerdictResultDTO;
 }
+
+export interface ValidationIssue {
+  field: string;
+  message: string;
+}
+
+export interface SubmissionValidationResult {
+  valid: boolean;
+  issues: ValidationIssue[];
+}

@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { type AppEnv, originCsrfGuard, sendError, sendOk, traceMiddleware } from './middleware.ts';
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerProjectsAndReviewsRoutes } from './routes-projects-reviews.ts';
 import { registerStagesAndRubricsRoutes } from './routes-stages-rubrics.ts';
 
-export function createApiApp(repos: V5RepositoryContext): Hono<AppEnv> {
+export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>().basePath('/api/v1');
 
   app.use('*', traceMiddleware);

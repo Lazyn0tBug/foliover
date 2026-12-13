@@ -57,10 +57,10 @@ import type {
   SkeletonProjectListItem,
   SkeletonProjectRepository,
   StageCatalogRepository,
-  V5NotificationRepository,
-  V5RepositoryBundle,
-  V5RepositoryContext,
-} from '../../../../domain/src/ports/v5-repositories.ts';
+  NotificationRepository,
+  RepositoryBundle,
+  RepositoryContext,
+} from '../../../../domain/src/ports/repository-context.ts';
 import type {
   Activity,
   ActivityStatus,
@@ -266,8 +266,8 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
   };
 }
 
-export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5RepositoryContext {
-  const buildBundle = (q: Sql): V5RepositoryBundle => {
+export function createPgRepositoryContext(sql: Sql, databaseUrl: string): RepositoryContext {
+  const buildBundle = (q: Sql): RepositoryBundle => {
     const auth: AuthRepository = {
       async findSessionWithUserByTokenHash(tokenHash): Promise<SessionWithUserRecord | undefined> {
         const rows = await q<Record<string, any>[]>`
@@ -624,10 +624,6 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
         const start = Date.now();
         await q`SELECT 1 AS ok`;
         return Date.now() - start;
-      },
-
-      async countJobsByStatus() {
-        return 0;
       },
 
       async listModels() {
@@ -1472,7 +1468,7 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
     };
 
-    const notifications: V5NotificationRepository = {
+    const notifications: NotificationRepository = {
       async insertNotification(input) {
         await q`
           INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id)
@@ -1539,9 +1535,6 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
             (trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, client_ip)
           VALUES (${entry.traceId}, ${entry.actorId ?? null}, ${entry.actorRole}, ${entry.action}, ${entry.targetType}, ${entry.targetId}, ${entry.reason ?? null}, ${q.json((entry.diffSnapshot ?? {}) as any)}, ${entry.clientIp ?? null})
         `;
-      },
-      async enqueueOutboxEvent() {
-        // v5.3 dispatches notifications synchronously via V5NotificationRepository inside transactions
       },
     };
 
@@ -1618,7 +1611,7 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
 
   const rootBundle = buildBundle(sql);
 
-  const runInTx = async <T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T> => {
+  const runInTx = async <T>(fn: (txRepos: RepositoryBundle) => Promise<T>): Promise<T> => {
     const res = await sql.begin(async (tx) => fn(buildBundle(tx as unknown as Sql)));
     return res as T;
   };

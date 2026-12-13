@@ -14,7 +14,7 @@ import type {
   SubmissionResponsesDTO,
 } from './hybrid-types.ts';
 import { compareThresholdValue } from './hybrid-schema.ts';
-import { roundHalfUp2 } from './calculator.ts';
+import { roundHalfUp2 } from './numeric.ts';
 
 function roundMetric4(value: number): number {
   return Math.round((value + 1e-12) * 10000) / 10000;

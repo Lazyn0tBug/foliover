@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import type {
   ExcelExtractedMatrix,
   ExcelExtractedRow,
@@ -1351,7 +1351,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
 };
 
 export async function compileExcelToRubric(params: {
-  repos: Pick<V5RepositoryContext, 'admin' | 'traces'>;
+  repos: Pick<RepositoryContext, 'admin' | 'traces'>;
   rubricId: string;
   traceId: string;
   actorId: string;
@@ -1479,7 +1479,7 @@ export async function compileExcelToRubric(params: {
 }
 
 export async function runHybridRubricCopilot(params: {
-  repos: Pick<V5RepositoryContext, 'admin' | 'traces'>;
+  repos: Pick<RepositoryContext, 'admin' | 'traces'>;
   rubricId: string;
   traceId: string;
   actorId: string;

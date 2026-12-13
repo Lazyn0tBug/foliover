@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../../packages/domain/src/common/types.ts';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { hashSessionToken } from '../../../packages/infrastructure/src/security.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
@@ -246,7 +246,7 @@ export const originCsrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
 };
 
 export function authSessionMiddleware(
-  repos: V5RepositoryContext,
+  repos: RepositoryContext,
   opts?: { allowMustChangePwd?: boolean },
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
@@ -336,7 +336,7 @@ export function clearSessionCookie(c: AppContext): void {
 }
 
 export async function getSysConfigValue<T>(
-  repos: V5RepositoryContext,
+  repos: RepositoryContext,
   key: string,
   fallback: T,
 ): Promise<T> {

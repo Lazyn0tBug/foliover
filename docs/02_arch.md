@@ -27,7 +27,7 @@
    - AI 仅作用于 **Rubric 编译期**（解析异构 Excel 表格并推断分项类型、比较阈值与多专家聚合策略），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成前端动态评分表；
    - 一旦进入 `SCORING`，校验、汇总、门禁一票否决、阈值比对与结论判定 100% 由 `packages/rubric-core` 确定性执行。
 4. **纯内网零多余中间件基线（统一 Bun 运行时）**：
-   - 保留 V0 单进程零依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19，端口 `3000`），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
+   - 保留零外部依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19；开发期 Vite `3000` + API `3001`，生产 `bun run start` 单进程），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
 
 ### 1.2 四层逻辑架构图
 

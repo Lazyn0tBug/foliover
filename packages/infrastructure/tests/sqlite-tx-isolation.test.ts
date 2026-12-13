@@ -3,14 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SEED_USERS } from '../../db/src/seed-data.ts';
-import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../src/repositories/factory.ts';
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
 
 describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
   let tmpDir: string;
-  let repos: V5RepositoryContext;
+  let repos: RepositoryContext;
   const actorId = SEED_USERS[0].id;
 
   beforeAll(async () => {

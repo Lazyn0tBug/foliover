@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
-import type { V5RepositoryContext } from '../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../packages/domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../../packages/infrastructure/src/repositories/factory.ts';
 import type {
   HybridRubricSchemaDTO,
@@ -282,7 +282,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
   let tmpDir: string;
   let prevStorage: string | undefined;
   let prevBackup: string | undefined;
-  let repos: V5RepositoryContext;
+  let repos: RepositoryContext;
   let server: ReturnType<typeof Bun.serve>;
   let baseUrl: string;
 

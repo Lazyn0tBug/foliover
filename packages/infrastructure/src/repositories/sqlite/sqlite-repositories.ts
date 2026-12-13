@@ -47,10 +47,10 @@ import type {
   SkeletonProjectListItem,
   SkeletonProjectRepository,
   StageCatalogRepository,
-  V5NotificationRepository,
-  V5RepositoryBundle,
-  V5RepositoryContext,
-} from '../../../../domain/src/ports/v5-repositories.ts';
+  NotificationRepository,
+  RepositoryBundle,
+  RepositoryContext,
+} from '../../../../domain/src/ports/repository-context.ts';
 import type {
   Activity,
   ActivityStatus,
@@ -265,7 +265,7 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
   };
 }
 
-export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryContext {
+export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   // A single DatabaseSync handle is shared by every request. While an explicit transaction is open
   // (and awaiting inside its callback), any other request's statement on the same handle would run
   // INSIDE that transaction: it would see uncommitted rows and be rolled back with it. So every
@@ -289,7 +289,7 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     }
   };
 
-  const runInTx = async <T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T> => {
+  const runInTx = async <T>(fn: (txRepos: RepositoryBundle) => Promise<T>): Promise<T> => {
     if (txContext.getStore()) {
       // Nested call from inside an open transaction: join it.
       return fn(bundle);
@@ -698,10 +698,6 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       const start = Date.now();
       db.prepare(`SELECT 1 AS ok`).get();
       return Date.now() - start;
-    },
-
-    async countJobsByStatus() {
-      return 0;
     },
 
     async listModels() {
@@ -1697,7 +1693,7 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
   };
 
-  const notifications: V5NotificationRepository = {
+  const notifications: NotificationRepository = {
     async insertNotification(input) {
       db.prepare(
         `INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id)
@@ -1780,9 +1776,6 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     async recordAuditLog(entry) {
       recordAuditLog(db, entry);
     },
-    async enqueueOutboxEvent() {
-      // v5.3 dispatches notifications synchronously via V5NotificationRepository inside transactions
-    },
   };
 
   const traces: AgentTraceRepository = {
@@ -1841,7 +1834,7 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
   };
 
-  const bundle: V5RepositoryBundle = {
+  const bundle: RepositoryBundle = {
     auth,
     admin,
     stages,

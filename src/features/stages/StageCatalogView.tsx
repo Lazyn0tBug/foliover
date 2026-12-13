@@ -10,7 +10,7 @@ interface StageItem {
   isUsed: boolean;
 }
 
-export function StageFlowView({ currentUser }: { currentUser: any }) {
+export function StageCatalogView({ currentUser }: { currentUser: any }) {
   const [revision, setRevision] = useState(1);
   const [stages, setStages] = useState<StageItem[]>([]);
   const [loading, setLoading] = useState(true);

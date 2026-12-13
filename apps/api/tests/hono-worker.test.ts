@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { maybeEnqueueDailyMaintenance, runWorkerTick } from '../../worker/src/worker.ts';
 import { createApiApp } from '../src/app.ts';
@@ -11,7 +11,7 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
   let tmpDir: string;
   let prevBackup: string | undefined;
   let prevCronHour: string | undefined;
-  let repos: V5RepositoryContext;
+  let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
 
   beforeAll(async () => {

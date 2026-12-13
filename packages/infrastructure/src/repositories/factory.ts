@@ -3,10 +3,10 @@ import { runPgMigrations } from '../../../db/src/pg/migrate.ts';
 import { seedPgDatabase } from '../../../db/src/pg/seed.ts';
 import { openDatabase, runMigrations } from '../../../db/src/schema.ts';
 import { seedDatabase } from '../../../db/src/seed.ts';
-import type { V5RepositoryContext } from '../../../domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../domain/src/ports/repository-context.ts';
 import { assertMasterKeyConfigured } from '../security.ts';
-import { createPgV5RepositoryContext } from './pg/pg-repositories.ts';
-import { createSqliteV5RepositoryContext } from './sqlite/sqlite-repositories.ts';
+import { createPgRepositoryContext } from './pg/pg-repositories.ts';
+import { createSqliteRepositoryContext } from './sqlite/sqlite-repositories.ts';
 import { readEnv } from '../env.ts';
 
 export type DbDriver = 'sqlite' | 'postgres';
@@ -15,7 +15,7 @@ export async function createRepositoryContext(opts?: {
   driver?: string;
   dbPath?: string;
   databaseUrl?: string;
-}): Promise<V5RepositoryContext> {
+}): Promise<RepositoryContext> {
   const env = readEnv();
   const driverRaw = (opts?.driver ?? env.DB_DRIVER).trim().toLowerCase();
   assertMasterKeyConfigured({ driver: driverRaw });
@@ -24,7 +24,7 @@ export async function createRepositoryContext(opts?: {
     const db = openDatabase(opts?.dbPath);
     runMigrations(db);
     await seedDatabase(db);
-    return createSqliteV5RepositoryContext(db);
+    return createSqliteRepositoryContext(db);
   }
 
   if (driverRaw === 'postgres') {
@@ -38,7 +38,7 @@ export async function createRepositoryContext(opts?: {
       await runPgMigrations(sql);
       await seedPgDatabase(sql);
     }
-    return createPgV5RepositoryContext(sql, databaseUrl);
+    return createPgRepositoryContext(sql, databaseUrl);
   }
 
   throw new Error(`不支持的 DB_DRIVER="${driverRaw}"，允许值为 sqlite 或 postgres`);

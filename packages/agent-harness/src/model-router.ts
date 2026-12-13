@@ -1,6 +1,6 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { ModelConfigRecord } from '../../domain/src/ports/repositories.ts';
-import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { decryptSecret } from '../../infrastructure/src/security.ts';
 import type { CoreMessage, ResolvedModelEndpoint } from './contracts.ts';
 
@@ -21,7 +21,7 @@ function toEndpoint(row: ModelConfigRecord): ResolvedModelEndpoint {
  * （第 1 個是主模型，其餘依序備用）。一個都沒有時丟出錯誤。
  */
 export async function resolveModelChain(
-  repos: Pick<V5RepositoryContext, 'admin'>,
+  repos: Pick<RepositoryContext, 'admin'>,
 ): Promise<ResolvedModelEndpoint[]> {
   const rows = await repos.admin.listModels();
   const chain = rows.filter((row) => row.isActive).map(toEndpoint);
@@ -34,7 +34,7 @@ export async function resolveModelChain(
   return chain;
 }
 
-export async function hasActiveModel(repos: Pick<V5RepositoryContext, 'admin'>): Promise<boolean> {
+export async function hasActiveModel(repos: Pick<RepositoryContext, 'admin'>): Promise<boolean> {
   const rows = await repos.admin.listModels();
   return rows.some((row) => row.isActive);
 }

@@ -330,7 +330,7 @@ export interface ReviewExecutionRepository {
   listInFlightExecutionsForAdmin(): Promise<AdminExecutionTodo[]>;
 }
 
-export interface V5NotificationRepository {
+export interface NotificationRepository {
   insertNotification(input: {
     id: string;
     recipientId: string;
@@ -352,7 +352,7 @@ export interface V5NotificationRepository {
   markAllNotificationsRead(recipientId: string): Promise<void>;
 }
 
-export interface V5RepositoryBundle {
+export interface RepositoryBundle {
   auth: AuthRepository;
   admin: AdminRepository;
   stages: StageCatalogRepository;
@@ -360,12 +360,12 @@ export interface V5RepositoryBundle {
   activities: ActivityRepository;
   rubrics: RubricRepository;
   executions: ReviewExecutionRepository;
-  notifications: V5NotificationRepository;
+  notifications: NotificationRepository;
   audit: AuditRepository;
   traces: AgentTraceRepository;
 }
 
-export interface V5RepositoryContext extends V5RepositoryBundle {
+export interface RepositoryContext extends RepositoryBundle {
   maintenance: DatabaseMaintenancePort;
-  runInTx<T>(fn: (txRepos: V5RepositoryBundle) => Promise<T>): Promise<T>;
+  runInTx<T>(fn: (txRepos: RepositoryBundle) => Promise<T>): Promise<T>;
 }

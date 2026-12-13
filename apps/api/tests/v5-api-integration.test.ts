@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
-import type { V5RepositoryContext } from '../../../packages/domain/src/ports/v5-repositories.ts';
+import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { createApiApp } from '../src/app.ts';
 
@@ -108,7 +108,7 @@ async function buildHybridRubricWorkbook(): Promise<Buffer> {
 describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile + Branching Execution)', () => {
   let tmpDir: string;
   let prevBackup: string | undefined;
-  let repos: V5RepositoryContext;
+  let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
 
   beforeAll(async () => {
