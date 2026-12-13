@@ -93,6 +93,12 @@ export async function listUsers(ctx: UseCaseContext, input: { query: QueryInput<
   };
 }
 
+/** 职级只记录不参与规则：去掉首尾空白，空串视为未填。 */
+function normalizeJobGrade(value: string | null | undefined): string | null {
+  const v = value?.trim();
+  return v ? v : null;
+}
+
 export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'createUser'> }) {
   const { repos, services, actor, traceId, clientIp } = ctx;
   const {
@@ -101,6 +107,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
     empNo,
     deptCode,
     industryCode,
+    jobGrade,
     platformRole,
     isExpert,
     initPassword,
@@ -130,6 +137,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
       empNo: empNo ? String(empNo).trim() : null,
       deptCode: String(deptCode).trim(),
       industryCode: String(industryCode).trim(),
+      jobGrade: normalizeJobGrade(jobGrade),
       isExpert: Boolean(isExpert),
       platformRole: role,
     });
@@ -145,6 +153,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
         displayName,
         deptCode,
         industryCode,
+        jobGrade: normalizeJobGrade(jobGrade),
         platformRole: role,
         isExpert: Boolean(isExpert),
       },
@@ -167,7 +176,10 @@ export async function updateUser(
     throw new DomainError('NOT_FOUND', '未找到指定用户');
   }
 
-  const { displayName, deptCode, industryCode, platformRole, status, isExpert } = input.body;
+  const { displayName, deptCode, industryCode, jobGrade, platformRole, status, isExpert } =
+    input.body;
+  const nextJobGrade =
+    jobGrade === undefined ? (target.jobGrade ?? null) : normalizeJobGrade(jobGrade);
   if (targetId === actor.id && platformRole && platformRole !== actor.platformRole) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能修改自己的平台角色');
   }
@@ -188,6 +200,7 @@ export async function updateUser(
       displayName: displayName ?? target.displayName,
       deptCode: deptCode ?? target.deptCode,
       industryCode: industryCode ?? target.industryCode,
+      jobGrade: nextJobGrade,
       platformRole: nextRole,
       status: nextStatus,
       isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
@@ -208,6 +221,7 @@ export async function updateUser(
         before: {
           deptCode: target.deptCode,
           industryCode: target.industryCode,
+          jobGrade: target.jobGrade ?? null,
           platformRole: target.platformRole,
           status: target.status,
           isExpert: target.isExpert,
@@ -215,6 +229,7 @@ export async function updateUser(
         after: {
           deptCode: deptCode ?? target.deptCode,
           industryCode: industryCode ?? target.industryCode,
+          jobGrade: nextJobGrade,
           platformRole: nextRole,
           status: nextStatus,
           isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,

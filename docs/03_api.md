@@ -36,7 +36,7 @@
 | `409` | `NOT_ALL_SUBMITTED`         | 汇总出分时仍有有效专家未提交                                                      |
 | `409` | `NOT_LEAF_EXECUTION`        | 试图撤回非有效主链最末端的历史节点                                                |
 | `409` | `VERSION_CONFLICT`          | 草稿保存 `revision` 并发冲突                                                      |
-| `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、不在专家库或账号已停用                                          |
+| `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、同部门或为项目成员，不在专家库或账号已停用                      |
 | `423` | `ACCOUNT_LOCKED`            | 连续 5 次密码错误触发 15 分钟锁定                                                 |
 | `502` | `MODEL_GATEWAY_ERROR`       | 内部模型网关不可达或返回协议异常（Excel 编译接口可按配置降级）                    |
 

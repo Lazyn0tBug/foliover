@@ -7,3 +7,4 @@ export * from './skeleton/actions.ts';
 export * from './activities/review/types.ts';
 export * from './activities/review/actions.ts';
 export * from './activities/review/experts.ts';
+export * from './tasks/avoidance.ts';

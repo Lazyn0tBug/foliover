@@ -12,6 +12,7 @@ import {
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../common/types.ts';
+import type { AvoidanceProject } from '../../tasks/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from './experts.ts';
 import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../skeleton/actions.ts';
 import type {
@@ -107,6 +108,8 @@ export function prepareNewExecution(params: {
   rubricSnapshot: HybridRubricSchemaDTO;
   materialsSnapshot?: MaterialRef[];
   experts: UserRecord[];
+  /** 项目成员（含负责人）的人员 id，用于“项目成员”回避规则。 */
+  projectMemberIds: ReadonlySet<string>;
   requestedScoreCap?: number | null;
   startImmediately?: boolean;
 }): {
@@ -127,6 +130,7 @@ export function prepareNewExecution(params: {
     rubricSnapshot,
     materialsSnapshot,
     experts,
+    projectMemberIds,
     requestedScoreCap,
     startImmediately = false,
   } = params;
@@ -188,7 +192,7 @@ export function prepareNewExecution(params: {
     if (uniqueIds.size !== experts.length) {
       throw new DomainError('VALIDATION_ERROR', '专家名单中存在重复人员');
     }
-    assertExpertsSatisfyAvoidance(experts, project.industryCode);
+    assertExpertsSatisfyAvoidance(experts, project, { projectMemberIds });
   } else if (startImmediately) {
     throw new DomainError('EXECUTION_NOT_READY', '直接发起专家评审至少需要分配 1 位合规专家');
   }
@@ -215,8 +219,9 @@ export function assertCanStartExecution(params: {
   dependencyActivity?: Activity;
   execution: ReviewExecution;
   experts: UserRecord[];
+  projectMemberIds: ReadonlySet<string>;
 }): HybridRubricSchemaDTO {
-  const { project, activity, dependencyActivity, execution, experts } = params;
+  const { project, activity, dependencyActivity, execution, experts, projectMemberIds } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
@@ -242,7 +247,7 @@ export function assertCanStartExecution(params: {
   if (uniqueIds.size !== experts.length) {
     throw new DomainError('VALIDATION_ERROR', '专家名单中存在重复人员');
   }
-  assertExpertsSatisfyAvoidance(experts, project.industryCode);
+  assertExpertsSatisfyAvoidance(experts, project, { projectMemberIds });
 
   return schemaCheck.data;
 }
@@ -337,7 +342,8 @@ export function assertCanReplaceExecutionExpert(params: {
   oldAssignment: ExecutionExpertAssignment | undefined;
   oldSubmission: ExecutionSubmission | undefined;
   newExpert: UserRecord | undefined;
-  projectIndustryCode: string;
+  project: AvoidanceProject;
+  projectMemberIds: ReadonlySet<string>;
   activeExpertIds: Set<string>;
   reason: string;
 }): void {
@@ -346,7 +352,8 @@ export function assertCanReplaceExecutionExpert(params: {
     oldAssignment,
     oldSubmission,
     newExpert,
-    projectIndustryCode,
+    project,
+    projectMemberIds,
     activeExpertIds,
     reason,
   } = params;
@@ -371,7 +378,7 @@ export function assertCanReplaceExecutionExpert(params: {
   if (activeExpertIds.has(newExpert.id)) {
     throw new DomainError('VALIDATION_ERROR', '新专家已在本次评审名单中');
   }
-  assertExpertsSatisfyAvoidance([newExpert], projectIndustryCode);
+  assertExpertsSatisfyAvoidance([newExpert], project, { projectMemberIds });
 }
 
 export function completeReviewExecution(params: {

@@ -66,6 +66,7 @@ export function runMigrations(db: DbClient): void {
       emp_no                TEXT,
       dept_code             TEXT NOT NULL,
       industry_code         TEXT NOT NULL,
+      job_grade             TEXT,
       is_expert             INTEGER NOT NULL DEFAULT 0,
       platform_role         TEXT NOT NULL DEFAULT 'USER' CHECK (platform_role IN ('SYS_ADMIN', 'BIZ_ADMIN', 'USER')),
       status                TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISABLED')),
@@ -386,6 +387,14 @@ export function runMigrations(db: DbClient): void {
   `);
 
   migrateModelPriority(db);
+  migrateUserJobGrade(db);
+}
+
+/** v6：人员增加职级（只记录，不参与回避或分派）；旧库补上可空欄位。 */
+function migrateUserJobGrade(db: DbClient): void {
+  const cols = db.prepare('PRAGMA table_info(sys_user)').all() as Array<{ name: string }>;
+  if (cols.some((c) => c.name === 'job_grade')) return;
+  db.exec('ALTER TABLE sys_user ADD COLUMN job_grade TEXT;');
 }
 
 /**

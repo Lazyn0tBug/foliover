@@ -176,6 +176,7 @@ export interface AdminRepository {
     empNo?: string | null;
     deptCode: string;
     industryCode: string;
+    jobGrade?: string | null;
     isExpert: boolean;
     platformRole: PlatformRole;
   }): Promise<void>;
@@ -185,6 +186,7 @@ export interface AdminRepository {
       displayName: string;
       deptCode: string;
       industryCode: string;
+      jobGrade: string | null;
       platformRole: PlatformRole;
       status: UserStatus;
       isExpert: boolean;

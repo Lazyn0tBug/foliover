@@ -111,7 +111,9 @@ export async function updateExecution(
         loadedExperts.push(u);
       }
       if (loadedExperts.length > 0) {
-        assertExpertsSatisfyAvoidance(loadedExperts, project.industryCode);
+        assertExpertsSatisfyAvoidance(loadedExperts, project, {
+          projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
+        });
       }
       expertsPatch = loadedExperts.map((u) => ({
         id: crypto.randomUUID(),
@@ -181,6 +183,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       dependencyActivity,
       execution: exec,
       experts,
+      projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
     });
 
     await tx.executions.startExecution(execId, {
@@ -591,7 +594,8 @@ export async function replaceExecutionExpert(
       oldAssignment,
       oldSubmission,
       newExpert,
-      projectIndustryCode: project.industryCode,
+      project,
+      projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
       activeExpertIds,
       reason,
     });

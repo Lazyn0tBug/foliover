@@ -61,6 +61,8 @@ const baseRubric: HybridRubricSchemaDTO = {
   ],
 };
 
+const noMembers: ReadonlySet<string> = new Set();
+
 const project: SkeletonProject = {
   id: 'prj_1',
   projectCode: 'PRJ-V5-01',
@@ -236,6 +238,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
         existingExecutions: [e1, e2, e3],
         rubricSnapshot: baseRubric,
         experts: [makeExpert('u1')],
+        projectMemberIds: noMembers,
         startImmediately: true,
       }),
     ).toThrow(DomainError);
@@ -308,6 +311,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       existingExecutions: [e1, e2, e3aRevoked],
       rubricSnapshot: baseRubric,
       experts: [makeExpert('exp1')],
+      projectMemberIds: noMembers,
       startImmediately: true,
     });
     expect(prep3b.parentExecutionId).toBe('e2');
@@ -479,6 +483,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       existingExecutions: [e1Aborted],
       rubricSnapshot: baseRubric,
       experts: [makeExpert('exp1')],
+      projectMemberIds: noMembers,
       startImmediately: false,
     });
     expect(restartPrep.parentExecutionId).toBeNull();
@@ -500,6 +505,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
         activity: makeActivity(),
         execution: preparingExec,
         experts: [],
+        projectMemberIds: noMembers,
       }),
     ).toThrow(DomainError);
 
@@ -510,6 +516,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
         activity: makeActivity(),
         execution: preparingExec,
         experts: [makeExpert('e_same', 'IND_FIN')],
+        projectMemberIds: noMembers,
       }),
     ).toThrow(DomainError);
 
@@ -519,6 +526,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       activity: makeActivity(),
       execution: preparingExec,
       experts: [makeExpert('e_ok', 'IND_TECH')],
+      projectMemberIds: noMembers,
     });
 
     // Replace expert blocks replacing SUBMITTED expert, allows DRAFT replacement with non-same-industry expert
@@ -548,7 +556,8 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
           updatedAt: '',
         },
         newExpert: makeExpert('e_new', 'IND_ENERGY'),
-        projectIndustryCode: 'IND_FIN',
+        project,
+        projectMemberIds: noMembers,
         activeExpertIds: new Set(['e_ok']),
         reason: '更换测试',
       }),
@@ -559,7 +568,8 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       oldAssignment: oldAssign,
       oldSubmission: undefined,
       newExpert: makeExpert('e_new', 'IND_ENERGY'),
-      projectIndustryCode: 'IND_FIN',
+      project,
+      projectMemberIds: noMembers,
       activeExpertIds: new Set(['e_ok']),
       reason: '原专家出差无法参评',
     });

@@ -96,8 +96,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     for (const u of SEED_USERS) {
       await tx`
-        INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, must_change_pwd)
-        VALUES (${u.id}, ${u.username}, ${defaultPwdHash}, ${u.displayName}, ${u.empNo}, ${u.deptCode}, ${u.industryCode}, ${u.isExpert}, ${u.role}, 'ACTIVE', ${credentialPolicy.mustChangePwd})
+        INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, must_change_pwd)
+        VALUES (${u.id}, ${u.username}, ${defaultPwdHash}, ${u.displayName}, ${u.empNo}, ${u.deptCode}, ${u.industryCode}, ${u.jobGrade}, ${u.isExpert}, ${u.role}, 'ACTIVE', ${credentialPolicy.mustChangePwd})
       `;
     }
 

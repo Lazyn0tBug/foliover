@@ -5,7 +5,10 @@ import {
 } from '../../domain/src/activities/review/actions.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
-import { rankSuggestedExperts } from '../../domain/src/activities/review/experts.ts';
+import {
+  excludeConflictingCandidates,
+  rankSuggestedExperts,
+} from '../../domain/src/activities/review/experts.ts';
 import { validateMaterialRefs } from '../../domain/src/skeleton/actions.ts';
 import {
   type HybridRubricSchemaDTO,
@@ -336,7 +339,9 @@ export async function listExpertCandidates(ctx: UseCaseContext, input: { activit
   }
 
   const candidates = await repos.executions.listExpertCandidates(project.industryCode);
-  return candidates;
+  return excludeConflictingCandidates(candidates, project, {
+    projectMemberIds: new Set(await repos.projects.getProjectMemberIds(project.id)),
+  });
 }
 
 export async function suggestExperts(
@@ -360,7 +365,11 @@ export async function suggestExperts(
     Array.isArray(body.excludeUserIds) ? body.excludeUserIds.map(String) : [],
   );
 
-  const candidates = await repos.executions.listExpertCandidates(project.industryCode);
+  const candidates = excludeConflictingCandidates(
+    await repos.executions.listExpertCandidates(project.industryCode),
+    project,
+    { projectMemberIds: new Set(await repos.projects.getProjectMemberIds(project.id)) },
+  );
   const suggested = rankSuggestedExperts(candidates, count, excludeSet);
 
   return suggested;
@@ -438,6 +447,7 @@ export async function createExecution(
       rubricSnapshot: rubricSnapshot ?? emptyPreparingSchema(),
       materialsSnapshot: Array.isArray(body.materialsSnapshot) ? body.materialsSnapshot : undefined,
       experts,
+      projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
       requestedScoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
       startImmediately,
     });

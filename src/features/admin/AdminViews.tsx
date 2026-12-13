@@ -425,7 +425,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <th className="px-5 py-3">账号 / 姓名</th>
-                <th className="px-4 py-3">部门 / 行业</th>
+                <th className="px-4 py-3">部门 / 行业 / 职级</th>
                 <th className="px-4 py-3">平台角色 / 专家</th>
                 <th className="px-4 py-3">状态</th>
                 <th className="px-4 py-3">最近登录</th>
@@ -446,6 +446,9 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
                   </td>
                   <td className="px-4 py-3 font-mono text-slate-600">
                     {u.deptCode} / {u.industryCode}
+                    {u.jobGrade ? (
+                      <span className="ml-1 text-slate-400">· {u.jobGrade}</span>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3 text-slate-700">
                     <span>{PLATFORM_ROLE_LABELS[u.platformRole] ?? u.platformRole}</span>
@@ -596,6 +599,7 @@ function EditUserModal({
   const [displayName, setDisplayName] = useState(user.displayName);
   const [deptCode, setDeptCode] = useState(user.deptCode);
   const [industryCode, setIndustryCode] = useState(user.industryCode);
+  const [jobGrade, setJobGrade] = useState<string>(user.jobGrade ?? '');
   const [platformRole, setPlatformRole] = useState(user.platformRole);
   const [isExpert, setIsExpert] = useState(Boolean(user.isExpert));
   const [error, setError] = useState<string | null>(null);
@@ -610,6 +614,7 @@ function EditUserModal({
           displayName,
           deptCode,
           industryCode,
+          jobGrade: jobGrade.trim() || null,
           ...(isSelf ? {} : { platformRole }),
           isExpert,
         }),
@@ -689,6 +694,15 @@ function EditUserModal({
               </select>
             </div>
           </div>
+          <div>
+            <label className="block text-slate-600 mb-1">职级（只记录，不参与回避）</label>
+            <input
+              value={jobGrade}
+              onChange={(e) => setJobGrade(e.target.value)}
+              placeholder="如 P7"
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            />
+          </div>
           <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
             <input
               type="checkbox"
@@ -734,6 +748,7 @@ function CreateUserModal({
   const [empNo, setEmpNo] = useState('');
   const [deptCode, setDeptCode] = useState(depts[0]?.code ?? 'DEPT_ARCH');
   const [industryCode, setIndustryCode] = useState(industries[0]?.code ?? 'IND_FIN');
+  const [jobGrade, setJobGrade] = useState('');
   const [platformRole, setPlatformRole] = useState('USER');
   const [isExpert, setIsExpert] = useState(false);
   const [initPassword, setInitPassword] = useState('Foliover@2026');
@@ -751,6 +766,7 @@ function CreateUserModal({
           empNo,
           deptCode,
           industryCode,
+          jobGrade: jobGrade.trim() || null,
           platformRole,
           isExpert,
           initPassword,
@@ -848,6 +864,15 @@ function CreateUserModal({
                 ))}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-1">职级（只记录，不参与回避）</label>
+            <input
+              value={jobGrade}
+              onChange={(e) => setJobGrade(e.target.value)}
+              placeholder="如 P7"
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            />
           </div>
           <div>
             <label className="block text-slate-600 mb-1">初始密码 *（首次登录将强制改密）</label>

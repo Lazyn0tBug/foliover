@@ -210,7 +210,7 @@ for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   }
 }
 
-// 11. 骨架与活动插件边界（DOC-02 §1.1）：skeleton/ 不得引用任何活动细节；领域层只保留 common / ports / skeleton / activities
+// 11. 骨架与活动插件边界（DOC-02 §1.1）：skeleton/ 与 tasks/ 不得引用任何活动细节；领域层只保留 common / ports / skeleton / activities / tasks
 const domainSrc = path.join(ROOT, 'packages/domain/src');
 for (const file of walkTsFiles(path.join(domainSrc, 'skeleton'))) {
   for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
@@ -221,11 +221,19 @@ for (const file of walkTsFiles(path.join(domainSrc, 'skeleton'))) {
     }
   }
 }
-const allowedDomainDirs = new Set(['common', 'ports', 'skeleton', 'activities']);
+// v6：tasks/ 是通用任务子域，不得引用任何活动细节（DOC-02 §1.1）
+for (const file of walkTsFiles(path.join(domainSrc, 'tasks'))) {
+  for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
+    if (/activities\//.test(m[1]) || /rubric-core/.test(m[1])) {
+      failures.push(`Task boundary violation in ${rel(file)}: tasks must not import "${m[1]}"`);
+    }
+  }
+}
+const allowedDomainDirs = new Set(['common', 'ports', 'skeleton', 'activities', 'tasks']);
 for (const entry of fs.readdirSync(domainSrc, { withFileTypes: true })) {
   if (entry.isDirectory() && !allowedDomainDirs.has(entry.name)) {
     failures.push(
-      `Unexpected domain module packages/domain/src/${entry.name}; new business logic belongs under skeleton/ or activities/<type>/`,
+      `Unexpected domain module packages/domain/src/${entry.name}; new business logic belongs under skeleton/, tasks/ or activities/<type>/`,
     );
   }
 }
@@ -256,7 +264,7 @@ for (const file of walkTsFiles(path.join(ROOT, 'packages/application/src'))) {
 for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   if (!/\/routes-[^/]+\.ts$/.test(file)) continue;
   for (const m of fs.readFileSync(file, 'utf8').matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
-    if (/packages\/domain\/src\/(skeleton|activities)\//.test(m[1])) {
+    if (/packages\/domain\/src\/(skeleton|activities|tasks)\//.test(m[1])) {
       failures.push(
         `Route ${rel(file)} imports domain rules "${m[1]}" directly; move the flow into packages/application`,
       );
@@ -270,5 +278,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/activity boundary, application layer, doc scripts).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts).',
 );

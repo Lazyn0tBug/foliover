@@ -152,7 +152,7 @@ function projectReviewActivityState(
 
 ### 2.5 分派与回避引擎（v6，`packages/domain/src/tasks/`）
 
-- **回避规则库**：每条规则是纯函数 `(person, project, ctx) => AvoidanceReason | null`，`ctx` 提供项目成员。内置三条：`SAME_INDUSTRY`、`SAME_DEPT`、`PROJECT_MEMBER`。任务类型处理器声明自己使用哪些规则；评审任务使用全部三条。规则库可扩展，职级 `jobGrade` 暂不参与任何规则。
+- **回避规则库**：每条规则是纯函数 `(person, project, ctx) => AvoidanceReason | null`，`ctx` 提供项目成员。内置三条：`SAME_INDUSTRY`、`SAME_DEPT`、`PROJECT_MEMBER`。任务类型处理器声明自己使用哪些规则；评审任务使用全部三条。规则库可扩展，职级 `jobGrade` 暂不参与任何规则。（第 1 步已实现：`tasks/avoidance.ts`，现有评审的候选、开评与更换专家已改用三条规则。）
 - **分派引擎** `planDispatch(input) => DispatchPlan`：
   1. 对“项目 × 候选人”逐对运行规则，得到冲突矩阵与原因；
   2. 以每个项目所需人数为约束，在与项目不冲突的候选人中按本次预案内已分配数量平均分配，并遵守每人最多承担的项目数（不读取跨任务负荷）；每位候选人分到的项目合成他的一个任务；

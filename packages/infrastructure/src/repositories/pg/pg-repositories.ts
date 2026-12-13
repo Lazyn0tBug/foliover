@@ -86,6 +86,7 @@ function mapUserRow(r: Record<string, any>): UserRecord {
     empNo: r.emp_no,
     deptCode: r.dept_code,
     industryCode: r.industry_code,
+    jobGrade: r.job_grade ?? null,
     isExpert: Boolean(r.is_expert),
     platformRole: r.platform_role as PlatformRole,
     status: r.status as UserStatus,
@@ -272,7 +273,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       async findSessionWithUserByTokenHash(tokenHash): Promise<SessionWithUserRecord | undefined> {
         const rows = await q<Record<string, any>[]>`
           SELECT s.id AS session_id, s.expires_at, s.revoked_at,
-                 u.id, u.username, u.display_name, u.emp_no, u.dept_code, u.industry_code,
+                 u.id, u.username, u.display_name, u.emp_no, u.dept_code, u.industry_code, u.job_grade,
                  u.is_expert, u.platform_role, u.status, u.failed_login_attempts, u.locked_until,
                  u.must_change_pwd, u.last_login_at, u.created_at
           FROM sys_session s
@@ -539,8 +540,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async createUser(input) {
         await q`
-          INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, must_change_pwd)
-          VALUES (${input.id}, ${input.username}, ${input.passwordHash}, ${input.displayName}, ${input.empNo ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.isExpert}, ${input.platformRole}, 'ACTIVE', true)
+          INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, must_change_pwd)
+          VALUES (${input.id}, ${input.username}, ${input.passwordHash}, ${input.displayName}, ${input.empNo ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.jobGrade ?? null}, ${input.isExpert}, ${input.platformRole}, 'ACTIVE', true)
         `;
       },
 
@@ -550,6 +551,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           SET display_name = ${patch.displayName},
               dept_code = ${patch.deptCode},
               industry_code = ${patch.industryCode},
+              job_grade = ${patch.jobGrade},
               platform_role = ${patch.platformRole},
               status = ${patch.status},
               is_expert = ${patch.isExpert},

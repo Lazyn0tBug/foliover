@@ -30,6 +30,7 @@ export const sysUser = pgTable(
     empNo: varchar('emp_no', { length: 32 }),
     deptCode: varchar('dept_code', { length: 64 }).notNull(),
     industryCode: varchar('industry_code', { length: 64 }).notNull(),
+    jobGrade: varchar('job_grade', { length: 32 }),
     isExpert: boolean('is_expert').notNull().default(false),
     platformRole: varchar('platform_role', { length: 24 }).notNull().default('USER'),
     status: varchar('status', { length: 16 }).notNull().default('ACTIVE'),

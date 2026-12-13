@@ -10,6 +10,8 @@ export interface UserRecord {
   empNo?: string | null;
   deptCode: string;
   industryCode: string;
+  /** 职级（v6）：只记录，暂不参与回避或分派。 */
+  jobGrade?: string | null;
   isExpert: boolean;
   platformRole: PlatformRole;
   status: UserStatus;

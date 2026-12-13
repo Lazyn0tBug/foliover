@@ -309,6 +309,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
   let liClient: CookieHttpClient;
   let wangClient: CookieHttpClient;
   let chenClient: CookieHttpClient;
+  let zhaoClient: CookieHttpClient;
 
   // Shared entities across scenarios
   let compiledAndPublishedRubricId = '';
@@ -362,6 +363,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     liClient = new CookieHttpClient(baseUrl);
     wangClient = new CookieHttpClient(baseUrl);
     chenClient = new CookieHttpClient(baseUrl);
+    zhaoClient = new CookieHttpClient(baseUrl);
 
     expect((await adminClient.login('admin', 'Foliover@2026')).status).toBe(200);
     expect((await pmoClient.login('pmo', 'Foliover@2026')).status).toBe(200);
@@ -369,6 +371,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await liClient.login('li_sec', 'Foliover@2026')).status).toBe(200);
     expect((await wangClient.login('wang_qa', 'Foliover@2026')).status).toBe(200);
     expect((await chenClient.login('chen_dev', 'Foliover@2026')).status).toBe(200);
+    expect((await zhaoClient.login('zhao_mfg', 'Foliover@2026')).status).toBe(200);
   });
 
   afterAll(async () => {
@@ -706,7 +709,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
   });
 
   test('Scenario 3: Skeleton project visibility, SYS_ADMIN isolation, parallel PREPARING & soft dependency blocking', async () => {
-    // Project A: RESTRICTED, IND_MFG, zhang_arch is MEMBER
+    // Project A: RESTRICTED, IND_MFG, zhao_mfg is MEMBER (v6: project members cannot review it)
     const createA = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V5-A',
@@ -716,13 +719,13 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
         ownerId: USER_IDS.chen_dev,
         currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
-        memberIds: [USER_IDS.zhang_arch],
+        memberIds: [USER_IDS.zhao_mfg],
       },
     });
     expect(createA.status).toBe(200);
     projAId = createA.body.data.id;
 
-    // Project B: DEPT_ONLY, IND_GOV, no zhang_arch initially
+    // Project B: DEPT_ONLY, IND_GOV, no zhao_mfg / zhang_arch initially
     const createB = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V5-B',
@@ -739,7 +742,9 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     projBId = createB.body.data.id;
 
     // Visibility checks
-    expect((await zhangClient.json(`/api/v1/projects/${projAId}`)).status).toBe(200);
+    expect((await zhaoClient.json(`/api/v1/projects/${projAId}`)).status).toBe(200);
+    expect((await zhaoClient.json(`/api/v1/projects/${projBId}`)).status).toBe(404);
+    expect((await zhangClient.json(`/api/v1/projects/${projAId}`)).status).toBe(404);
     expect((await zhangClient.json(`/api/v1/projects/${projBId}`)).status).toBe(404);
     expect((await liClient.json(`/api/v1/projects/${projAId}`)).status).toBe(404);
 
@@ -987,6 +992,9 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     });
     expect(badStart.status).toBe(422);
     expect(badStart.body.code).toBe('EXPERT_AVOIDANCE_CONFLICT');
+    // v6: zhao_mfg is both same-industry and a project member of A
+    expect(badStart.body.message).toContain('同行业');
+    expect(badStart.body.message).toContain('项目成员');
 
     // 4. Start with zhang_arch + wang_qa, then test replace validation
     const goodStart = await pmoClient.json<{ execution: { id: string } }>(

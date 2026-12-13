@@ -85,6 +85,7 @@ function mapUserRow(r: Record<string, any>): UserRecord {
     empNo: r.emp_no,
     deptCode: r.dept_code,
     industryCode: r.industry_code,
+    jobGrade: r.job_grade ?? null,
     isExpert: Boolean(r.is_expert),
     platformRole: r.platform_role as PlatformRole,
     status: r.status as UserStatus,
@@ -603,8 +604,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
     async createUser(input) {
       db.prepare(
-        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, is_expert, platform_role, status, must_change_pwd)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
+        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, must_change_pwd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
       ).run(
         input.id,
         input.username,
@@ -613,6 +614,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         input.empNo ?? null,
         input.deptCode,
         input.industryCode,
+        input.jobGrade ?? null,
         input.isExpert ? 1 : 0,
         input.platformRole,
       );
@@ -621,12 +623,13 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async updateUser(userId, patch) {
       db.prepare(
         `UPDATE sys_user
-         SET display_name = ?, dept_code = ?, industry_code = ?, platform_role = ?, status = ?, is_expert = ?, updated_at = datetime('now')
+         SET display_name = ?, dept_code = ?, industry_code = ?, job_grade = ?, platform_role = ?, status = ?, is_expert = ?, updated_at = datetime('now')
          WHERE id = ?`,
       ).run(
         patch.displayName,
         patch.deptCode,
         patch.industryCode,
+        patch.jobGrade,
         patch.platformRole,
         patch.status,
         patch.isExpert ? 1 : 0,
