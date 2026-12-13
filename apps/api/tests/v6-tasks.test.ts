@@ -323,6 +323,16 @@ describe('v6 step 4: tasks and dispatch', () => {
       expect(t.task.status).toBe(allDone ? 'DONE' : 'OPEN');
     }
 
+    // 移出未开评的项目：任务剩下的项目都已结束，任务随之完成
+    const shrink = await call(pmo, 'PUT', `/reviews/${reviewId}/projects`, { projectIds: [pA] });
+    expect(shrink.status).toBe(200);
+    const left = (await reviewTasks(reviewId)).filter((t) => t.task.status !== 'CANCELLED');
+    expect(left.length).toBeGreaterThan(0);
+    for (const t of left) {
+      expect(t.task.projectIds).toEqual([pA]);
+      expect(t.task.status).toBe('DONE');
+    }
+
     // 撤回结果后，任务回到进行中
     const revoke = await call(pmo, 'POST', `/executions/${execAId}/revoke`, { reason: '材料有误' });
     expect(revoke.status).toBe(200);
@@ -379,5 +389,18 @@ describe('v6 step 4: tasks and dispatch', () => {
       expect.objectContaining({ assigneeUserId: EXPERTS.zhao_mfg, projectIds: [ids[3]] }),
     ]);
     expect(re.json.data.unfilledProjectIds).toEqual([ids[3]]);
+
+    // 人工改预案把新项目塞给已排满的 zhang_arch：确认时拒绝，不能突破上限
+    const forced = toPlan(re.json.data);
+    forced.tasks.push({ assigneeUserId: EXPERTS.zhang_arch, projectIds: [ids[3]] });
+    const refused = await call(pmo, 'POST', '/tasks/dispatch/confirm', { plan: forced });
+    expect(refused.status).toBe(400);
+    expect(refused.json.code).toBe('VALIDATION_ERROR');
+    expect(refused.json.data.details.overloaded).toEqual([
+      { userId: EXPERTS.zhang_arch, count: 4, limit: 3 },
+    ]);
+    expect(
+      (await call(pmo, 'POST', '/tasks/dispatch/confirm', { plan: toPlan(re.json.data) })).status,
+    ).toBe(200);
   });
 });

@@ -106,7 +106,7 @@ export async function removeProjectFromTask(
   if (remaining.length === 0) await tx.tasks.updateTask(task.id, { status: 'CANCELLED' });
 }
 
-/** 评审移出项目时，同步拿掉各任务里的该项目（移出的评审项尚未开评）。 */
+/** 评审移出项目时，同步拿掉各任务里的该项目（移出的评审项尚未开评），再重算任务状态。 */
 export async function detachProjectsFromReviewTasks(
   tx: RepositoryBundle,
   reviewId: string,
@@ -120,6 +120,8 @@ export async function detachProjectsFromReviewTasks(
     await tx.tasks.setTaskProjects(task.id, remaining);
     if (remaining.length === 0) await tx.tasks.updateTask(task.id, { status: 'CANCELLED' });
   }
+  // 剩下的项目可能都已结束，任务随之完成。
+  await refreshReviewTaskStatuses(tx, reviewId);
 }
 
 /**

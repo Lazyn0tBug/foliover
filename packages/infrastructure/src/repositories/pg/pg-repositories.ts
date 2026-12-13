@@ -951,14 +951,18 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async listPassedReviewStages(projectIds) {
         if (projectIds && projectIds.length === 0) return [];
-        const rows = await q<{ project_id: string; stage_code: string }[]>`
-          SELECT DISTINCT project_id, stage_code FROM activity
-          WHERE activity_type = 'REVIEW' AND status = 'PASSED'
-        `;
-        const wanted = projectIds ? new Set(projectIds) : null;
-        return rows
-          .filter((r) => !wanted || wanted.has(r.project_id))
-          .map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
+        // 只查需要的项目，避免详情页读出全部评审项再筛。
+        const rows = projectIds
+          ? await q<{ project_id: string; stage_code: string }[]>`
+              SELECT DISTINCT project_id, stage_code FROM activity
+              WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+                AND project_id = ANY(${projectIds}::uuid[])
+            `
+          : await q<{ project_id: string; stage_code: string }[]>`
+              SELECT DISTINCT project_id, stage_code FROM activity
+              WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+            `;
+        return rows.map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
       },
 
       async listMemberProjectIds(userId) {

@@ -138,6 +138,10 @@ export function planDispatch(input: {
 /**
  * 确认前校验人工调整后的预案：项目须在可分派范围内，承办人不能与已锁定任务重复，
  * 每一对都要重新通过回避规则（命中即整体拒绝，返回冲突明细）。同一承办人的多行合并。
+ *
+ * 传入 limits 时再校验人数与上限（人工调整也不能突破）：
+ * - 每个项目的专家（保留不动的承办人 + 预案）不超过 expertsPerProject；人数不足允许，由预览列出；
+ * - 每位承办人的项目数（保留不动的占用 keptLoads + 预案）不超过 maxProjectsPerExpert。
  */
 export function validateDispatchTasks<
   T extends { assigneeUserId: string; projectIds: string[] },
@@ -146,6 +150,7 @@ export function validateDispatchTasks<
   projects: ReadonlyMap<string, DispatchProject>;
   people: ReadonlyMap<string, AvoidancePerson & { displayName?: string }>;
   reasons?: readonly AvoidanceReason[];
+  limits?: DispatchLimits;
 }): Array<T & { projectIds: string[] }> {
   const reasons = input.reasons ?? ALL_AVOIDANCE_REASONS;
   const merged = new Map<string, T & { projectIds: string[] }>();
@@ -195,7 +200,66 @@ export function validateDispatchTasks<
       { conflicts },
     );
   }
-  return [...merged.values()].filter((t) => t.projectIds.length > 0);
+  const result = [...merged.values()].filter((t) => t.projectIds.length > 0);
+  if (input.limits) assertDispatchLimits(result, input.projects, input.people, input.limits);
+  return result;
+}
+
+/** 人数与上限校验的输入：参数，以及这次预案之外保留不动的占用。 */
+export interface DispatchLimits {
+  params: DispatchParams;
+  /** 每位承办人在本评审中保留不动的项目数（锁定任务 + 范围外项目）。 */
+  keptLoads: ReadonlyMap<string, number>;
+  /** 每个项目保留不动的承办人数；不传时取项目的 lockedAssigneeIds。 */
+  keptAssigneeCounts?: ReadonlyMap<string, number>;
+}
+
+function assertDispatchLimits(
+  tasks: ReadonlyArray<{ assigneeUserId: string; projectIds: string[] }>,
+  projects: ReadonlyMap<string, DispatchProject>,
+  people: ReadonlyMap<string, { displayName?: string }>,
+  limits: DispatchLimits,
+): void {
+  const { expertsPerProject, maxProjectsPerExpert } = limits.params;
+  const perProject = new Map<string, number>();
+  for (const t of tasks) {
+    for (const id of t.projectIds) perProject.set(id, (perProject.get(id) ?? 0) + 1);
+  }
+  const overstaffed: Array<{ projectId: string; count: number; limit: number }> = [];
+  for (const [projectId, n] of perProject) {
+    const kept =
+      limits.keptAssigneeCounts?.get(projectId) ??
+      projects.get(projectId)?.lockedAssigneeIds.length ??
+      0;
+    if (kept + n > expertsPerProject) {
+      overstaffed.push({ projectId, count: kept + n, limit: expertsPerProject });
+    }
+  }
+  const overloaded: Array<{ userId: string; count: number; limit: number }> = [];
+  if (maxProjectsPerExpert !== null) {
+    for (const t of tasks) {
+      const count = (limits.keptLoads.get(t.assigneeUserId) ?? 0) + t.projectIds.length;
+      if (count > maxProjectsPerExpert) {
+        overloaded.push({ userId: t.assigneeUserId, count, limit: maxProjectsPerExpert });
+      }
+    }
+  }
+  if (overstaffed.length === 0 && overloaded.length === 0) return;
+  const parts: string[] = [];
+  if (overloaded.length > 0) {
+    const first = overloaded[0]!;
+    const who = people.get(first.userId)?.displayName ?? first.userId;
+    parts.push(
+      `${overloaded.length} 位专家超出每人上限，例如「${who}」将承办 ${first.count} 个项目（上限 ${first.limit}）`,
+    );
+  }
+  if (overstaffed.length > 0) {
+    parts.push(`${overstaffed.length} 个项目的专家超过每个项目 ${expertsPerProject} 位的要求`);
+  }
+  throw new DomainError('VALIDATION_ERROR', `${parts.join('；')}`, 400, {
+    overloaded,
+    overstaffed,
+  });
 }
 
 /** 任务状态投影：取消的任务保持取消；全部项目的工作进入终态为 DONE，否则 OPEN。 */

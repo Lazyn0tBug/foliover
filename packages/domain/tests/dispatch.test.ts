@@ -201,6 +201,77 @@ describe('v6 P4.4 dispatch rules', () => {
     ).toThrow(DomainError);
   });
 
+  test('validateDispatchTasks with limits refuses hand edits past the head count or cap', () => {
+    const projects = new Map([
+      ['p1', project('p1', { lockedAssigneeIds: ['e9'] })],
+      ['p2', project('p2')],
+    ]);
+    const people = new Map([
+      ['e1', { ...expert('e1'), displayName: '甲' }],
+      ['e2', { ...expert('e2'), displayName: '乙' }],
+    ]);
+    const limits = {
+      params: { expertsPerProject: 2, maxProjectsPerExpert: 2 },
+      keptLoads: new Map([['e1', 1]]),
+    };
+    // 甲已占 1 个，再分 1 个正好到上限；p1 锁定 1 人 + 甲 = 2 人，满足要求
+    expect(
+      validateDispatchTasks({
+        tasks: [{ assigneeUserId: 'e1', projectIds: ['p1'] }],
+        projects,
+        people,
+        limits,
+      }),
+    ).toEqual([{ assigneeUserId: 'e1', projectIds: ['p1'] }]);
+
+    const catchErr = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (err) {
+        return err as DomainError;
+      }
+      return null;
+    };
+    // 甲再分 2 个：1 + 2 = 3，超过上限 2
+    const over = catchErr(() =>
+      validateDispatchTasks({
+        tasks: [{ assigneeUserId: 'e1', projectIds: ['p1', 'p2'] }],
+        projects,
+        people,
+        limits,
+      }),
+    );
+    expect(over?.code).toBe('VALIDATION_ERROR');
+    expect(over?.message).toContain('甲');
+    expect((over!.details as any).overloaded).toEqual([{ userId: 'e1', count: 3, limit: 2 }]);
+
+    // p1 锁定 1 人，再加甲、乙两人 = 3 人，超过每个项目 2 人
+    const staffed = catchErr(() =>
+      validateDispatchTasks({
+        tasks: [
+          { assigneeUserId: 'e1', projectIds: ['p1'] },
+          { assigneeUserId: 'e2', projectIds: ['p1'] },
+        ],
+        projects,
+        people,
+        limits,
+      }),
+    );
+    expect((staffed!.details as any).overstaffed).toEqual([
+      { projectId: 'p1', count: 3, limit: 2 },
+    ]);
+
+    // 人数不足不拦（由预览列出），不限上限时也不拦负荷
+    expect(
+      validateDispatchTasks({
+        tasks: [{ assigneeUserId: 'e2', projectIds: ['p1', 'p2'] }],
+        projects,
+        people,
+        limits: { ...limits, params: { expertsPerProject: 2, maxProjectsPerExpert: null } },
+      }),
+    ).toHaveLength(1);
+  });
+
   test('task status, lock and adjustability are derived from its projects', () => {
     expect(projectTaskStatus('OPEN', [true, true])).toBe('DONE');
     expect(projectTaskStatus('DONE', [true, false])).toBe('OPEN');

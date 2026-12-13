@@ -297,10 +297,31 @@ export async function setTaskProjects(
         throw new DomainError('VALIDATION_ERROR', '该承办人的另一个任务已包含所选项目');
       }
     }
+    // 评审记有分派参数时，按同一人数与上限校验：其他任务的占用计入。
+    const limits = review.dispatchParams
+      ? {
+          params: review.dispatchParams,
+          keptLoads: new Map([
+            [
+              task.assigneeId,
+              otherTasks
+                .filter((t) => t.assigneeId === task.assigneeId)
+                .reduce((n, t) => n + t.projectIds.length, 0),
+            ],
+          ]),
+          keptAssigneeCounts: new Map(
+            scope.map((p) => [
+              p.id,
+              p.lockedAssigneeIds.filter((id) => id !== task.assigneeId).length,
+            ]),
+          ),
+        }
+      : undefined;
     validateDispatchTasks({
       tasks: [{ assigneeUserId: task.assigneeId, projectIds }],
       projects: new Map(scope.map((p) => [p.id, { ...p, lockedAssigneeIds: [] }])),
       people: new Map([[assignee.id, assignee]]),
+      limits,
     });
 
     await tx.tasks.setTaskProjects(taskId, projectIds);
@@ -545,6 +566,8 @@ export async function confirmDispatch(
       })),
       projects: new Map(projects.map((p) => [p.id, p])),
       people,
+      // 人工调整也不能突破人数与上限：锁定任务与范围外项目的占用计入每人上限。
+      limits: { params, keptLoads: base.keptLoads },
     });
 
     // 未锁定任务：拿掉范围内的项目，空了就取消；同一承办人的新项目并回他保留的任务。
@@ -631,7 +654,7 @@ export async function confirmDispatch(
 
 /**
  * 执行中更换专家的候选人：在库的活跃专家，按三条回避规则过滤，
- * pendingCount 为其进行中任务里的项目数，供管理员挑负荷低的人。
+ * pendingCount 为其进行中任务里尚未结束的项目数，供管理员挑负荷低的人。
  * （首次分派走 /tasks/dispatch/preview，这里只服务更换专家。）
  */
 export async function listReplacementCandidates(
@@ -648,9 +671,16 @@ export async function listReplacementCandidates(
     repos.tasks.listTasks({ statuses: ['OPEN'] }),
     repos.projects.getProjectMemberIds(project.id),
   ]);
+  // 负荷只算进行中任务里尚未结束的项目（同一评审的结束情况只读一次）。
+  const statesByReview = new Map<string, Map<string, ReviewItemState>>();
   const load = new Map<string, number>();
   for (const t of openTasks) {
-    load.set(t.assigneeId, (load.get(t.assigneeId) ?? 0) + t.projectIds.length);
+    if (!statesByReview.has(t.sourceId)) {
+      statesByReview.set(t.sourceId, await loadReviewItemStates(repos, t.sourceId));
+    }
+    const states = statesByReview.get(t.sourceId)!;
+    const pending = t.projectIds.filter((id) => !(states.get(id)?.finished ?? false)).length;
+    load.set(t.assigneeId, (load.get(t.assigneeId) ?? 0) + pending);
   }
   const pool: ExpertCandidateDTO[] = experts.map((u) => ({
     userId: u.id,
