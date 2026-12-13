@@ -216,18 +216,18 @@ export interface SubmissionResponsesDTO {
 | :---------- | :-------------------------------- | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET/POST`  | `/batches`                        | 已登录 / `BIZ_ADMIN`   | 项目批次列表与新建 `{ batchCode, name, description?, sortOrder? }`。                                                                                                                      |
 | `PATCH`     | `/batches/{batchId}`              | `BIZ_ADMIN`            | 修改批次名称、说明、排序或归档。项目的 `batchId` 通过 `PATCH /projects/{projectId}` 维护。                                                                                                |
-| `GET/PUT`   | `/review-kinds`                   | 已登录 / `BIZ_ADMIN`   | 评审种类词表：`[{ kindCode, name, stageCode, defaultRubricId?, defaultRetryPolicy, sortOrder, isActive }]`，可新增、修改、停用。                                                          |
+| `GET/PUT`   | `/review-kinds`                   | 已登录 / `BIZ_ADMIN`   | 评审种类词表：`[{ kindCode, name, stageCode, defaultRubricId?, defaultRetryPolicy, allowLateJoin, sortOrder, isActive }]`，可新增、修改、停用。                                           |
 | `GET`       | `/reviews`                        | `BIZ_ADMIN`            | 评审列表，可按 `stageCode`、`kindCode`、`batchId`、`status` 过滤，返回各评审的评审项数量与结果分布。                                                                                      |
 | `POST`      | `/reviews`                        | `BIZ_ADMIN`            | `{ title, kindCode, rubricId?, retryPolicy?, materials?, projectIds: string[] }`：阶段取自种类，未传的规则取种类默认值；为每个项目生成评审项（`activity.review_id`）。                    |
 | `GET`       | `/reviews/{reviewId}`             | `BIZ_ADMIN`            | 评审详情、评审项列表（项目、状态、当前执行摘要）与关联任务。                                                                                                                              |
 | `PATCH`     | `/reviews/{reviewId}`             | `BIZ_ADMIN`            | 修改标题、通用材料说明；评分体系与再评约定仅在所有评审项尚未开评时可改。                                                                                                                  |
-| `PUT`       | `/reviews/{reviewId}/projects`    | `BIZ_ADMIN`            | `{ projectIds: string[] }`：加入项目生成评审项；移出项目仅限尚未开评的评审项，否则 `409`。                                                                                                |
+| `PUT`       | `/reviews/{reviewId}/projects`    | `BIZ_ADMIN`            | `{ projectIds: string[] }`：加入项目生成评审项；评审开评后仅 `allowLateJoin` 的评审种类可加入，并触发重新分派；移出项目仅限尚未开评的评审项，否则 `409`。                                 |
 | `POST`      | `/reviews/{reviewId}/close`       | `BIZ_ADMIN`            | 全部评审项进入终态后关闭评审，否则 `409`。                                                                                                                                                |
 | `POST`      | `/tasks/dispatch/preview`         | `BIZ_ADMIN`            | `{ taskType, sourceRef, projectIds[], candidateUserIds[], params }` $\rightarrow$ `DispatchPlanDTO`（只计算，不写库）。评审任务 `params = { expertsPerProject, maxProjectsPerExpert? }`。 |
 | `POST`      | `/tasks/dispatch/confirm`         | `BIZ_ADMIN`            | `{ plan: DispatchPlanDTO }`（可为人工调整后的预案）：重新校验回避，命中则 `409 AVOIDANCE_CONFLICT` 并返回冲突明细；通过则生成任务并通知承办人。                                           |
 | `GET`       | `/tasks`                          | `BIZ_ADMIN` / 本人     | 任务列表，可按 `taskType`、`status`、`sourceRef` 过滤；普通用户只返回自己承办的任务。                                                                                                     |
 | `GET/PATCH` | `/tasks/{taskId}`                 | `BIZ_ADMIN` / 承办人   | 任务详情（承办人、项目、类型投影状态）；`PATCH` 修改标题或取消任务。                                                                                                                      |
-| `PUT`       | `/tasks/{taskId}/projects`        | `BIZ_ADMIN`            | 调整任务内的项目，逐个校验回避。                                                                                                                                                          |
+| `PUT`       | `/tasks/{taskId}/projects`        | `BIZ_ADMIN`            | 调整任务内的项目，逐个校验回避；任务内任一评审项已开评时 `409 TASK_LOCKED`。                                                                                                              |
 | `GET`       | `/dashboard/overview`             | `BIZ_ADMIN`            | 整体视图，可按 `batchId`、`stageCode`、`reviewId` 过滤：结果分布、再评次数、进行中评审的提交进度（只含人数）。                                                                            |
 | `GET`       | `/dashboard/projects/{projectId}` | `BIZ_ADMIN` / 项目成员 | 单项目视图：各研发阶段评审结果时间线与已出分结果的意见汇编。                                                                                                                              |
 
@@ -246,3 +246,5 @@ interface DispatchPlanDTO {
 > 任务与看板接口均不含截止时间或提醒字段：期限与催办在线下进行。看板接口不返回按专家统计的打分数据。
 >
 > v6 再评沿用：对已有执行记录的评审项发起再评时，`POST /activities/{activityId}/executions` 与 `PATCH /executions/{execId}` 不接受 `rubricId`、`rubricSnapshot`、`expertUserIds`，评分体系快照与专家集合沿用前一执行节点。
+>
+> v6 旧入口收口：`POST /projects/{projectId}/activities` 不再接受 `activityType: 'REVIEW'`（评审项经 `/reviews` 创建）；`PATCH /activities/{activityId}` 不再修改评审项的评分体系与再评约定（在 `/reviews/{reviewId}` 修改）；首次开评的专家集合取自任务，`expertUserIds` 一律不接受；`expert-candidates` 与 `expert-suggestions` 由 `/tasks/dispatch/preview` 取代。
