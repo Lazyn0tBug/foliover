@@ -29,8 +29,22 @@ const baseProject: ProjectRecord = {
 };
 
 const nodes: ProjectNodeRecord[] = [
-  { id: 'n1', projectId: 'p1', stageCode: 'INITIATION', stageName: '立项', stageOrder: 1, nodeStatus: 'IN_REVIEW' },
-  { id: 'n2', projectId: 'p1', stageCode: 'DESIGN', stageName: '设计', stageOrder: 2, nodeStatus: 'NOT_STARTED' },
+  {
+    id: 'n1',
+    projectId: 'p1',
+    stageCode: 'INITIATION',
+    stageName: '立项',
+    stageOrder: 1,
+    nodeStatus: 'IN_REVIEW',
+  },
+  {
+    id: 'n2',
+    projectId: 'p1',
+    stageCode: 'DESIGN',
+    stageName: '设计',
+    stageOrder: 2,
+    nodeStatus: 'NOT_STARTED',
+  },
 ];
 
 describe('@foliover/domain', () => {
@@ -54,9 +68,27 @@ describe('@foliover/domain', () => {
   test('rankSuggestedExperts prioritizes lowest pendingCount', () => {
     const ranked = rankSuggestedExperts(
       [
-        { userId: 'e1', displayName: 'A', deptCode: 'D1', industryCode: 'IND_FIN', pendingCount: 4 },
-        { userId: 'e2', displayName: 'B', deptCode: 'D1', industryCode: 'IND_ENERGY', pendingCount: 0 },
-        { userId: 'e3', displayName: 'C', deptCode: 'D1', industryCode: 'IND_GOV', pendingCount: 1 },
+        {
+          userId: 'e1',
+          displayName: 'A',
+          deptCode: 'D1',
+          industryCode: 'IND_FIN',
+          pendingCount: 4,
+        },
+        {
+          userId: 'e2',
+          displayName: 'B',
+          deptCode: 'D1',
+          industryCode: 'IND_ENERGY',
+          pendingCount: 0,
+        },
+        {
+          userId: 'e3',
+          displayName: 'C',
+          deptCode: 'D1',
+          industryCode: 'IND_GOV',
+          pendingCount: 1,
+        },
       ],
       2,
     );
@@ -78,12 +110,52 @@ describe('@foliover/domain', () => {
     const res = computeRoundCompletion({
       round,
       assignments: [
-        { id: 'a1', roundId: 'r1', userId: 'e1', assignMode: 'MANUAL', status: 'ASSIGNED', assignedBy: 'pmo', assignedAt: '' },
-        { id: 'a2', roundId: 'r1', userId: 'e2', assignMode: 'MANUAL', status: 'ASSIGNED', assignedBy: 'pmo', assignedAt: '' },
+        {
+          id: 'a1',
+          roundId: 'r1',
+          userId: 'e1',
+          assignMode: 'MANUAL',
+          status: 'ASSIGNED',
+          assignedBy: 'pmo',
+          assignedAt: '',
+        },
+        {
+          id: 'a2',
+          roundId: 'r1',
+          userId: 'e2',
+          assignMode: 'MANUAL',
+          status: 'ASSIGNED',
+          assignedBy: 'pmo',
+          assignedAt: '',
+        },
       ],
       submissions: [
-        { id: 's1', roundId: 'r1', reviewerType: 'HUMAN', reviewerId: 'e1', status: 'SUBMITTED', scoresJson: { dimensions: [] }, totalScore: 80, overallComment: 'ok', evidenceRefs: [], returnCount: 0, updatedAt: '' },
-        { id: 's2', roundId: 'r1', reviewerType: 'HUMAN', reviewerId: 'e2', status: 'SUBMITTED', scoresJson: { dimensions: [] }, totalScore: 82, overallComment: 'ok', evidenceRefs: [], returnCount: 0, updatedAt: '' },
+        {
+          id: 's1',
+          roundId: 'r1',
+          reviewerType: 'HUMAN',
+          reviewerId: 'e1',
+          status: 'SUBMITTED',
+          scoresJson: { dimensions: [] },
+          totalScore: 80,
+          overallComment: 'ok',
+          evidenceRefs: [],
+          returnCount: 0,
+          updatedAt: '',
+        },
+        {
+          id: 's2',
+          roundId: 'r1',
+          reviewerType: 'HUMAN',
+          reviewerId: 'e2',
+          status: 'SUBMITTED',
+          scoresJson: { dimensions: [] },
+          totalScore: 82,
+          overallComment: 'ok',
+          evidenceRefs: [],
+          returnCount: 0,
+          updatedAt: '',
+        },
       ],
       maxRounds: 3,
     });
@@ -97,7 +169,13 @@ describe('@foliover/domain', () => {
     expect(advance.newCurrentNodeId).toBe('n2');
     expect(advance.nextNodePatch?.newStatus).toBe('IN_PROGRESS');
 
-    const suspend = computeNodeReactionPlan(baseProject, nodes, 'n1', ['TERMINATED'], ['TERMINATED']);
+    const suspend = computeNodeReactionPlan(
+      baseProject,
+      nodes,
+      'n1',
+      ['TERMINATED'],
+      ['TERMINATED'],
+    );
     expect(suspend.newProjectStatus).toBe('SUSPENDED');
 
     const resume = computeNodeReactionPlan(
@@ -121,8 +199,28 @@ describe('@foliover/domain', () => {
   test('VoidRound blocks withdrawal after next node submitted', () => {
     expect(() =>
       assertCanVoidRound({
-        task: { id: 't1', projectId: 'p1', nodeId: 'n1', packageCode: 'INIT', displayName: '立项', sortOrder: 1, status: 'PASSED', currentRoundId: 'r1' },
-        round: { id: 'r1', taskId: 't1', roundNo: 1, rubricPackageId: 'sk1', scoreCap: 100, passScore: 85, status: 'COMPLETED', isPassed: true, createdBy: 'pmo', createdAt: '' },
+        task: {
+          id: 't1',
+          projectId: 'p1',
+          nodeId: 'n1',
+          packageCode: 'INIT',
+          displayName: '立项',
+          sortOrder: 1,
+          status: 'PASSED',
+          currentRoundId: 'r1',
+        },
+        round: {
+          id: 'r1',
+          taskId: 't1',
+          roundNo: 1,
+          rubricPackageId: 'sk1',
+          scoreCap: 100,
+          passScore: 85,
+          status: 'COMPLETED',
+          isPassed: true,
+          createdBy: 'pmo',
+          createdAt: '',
+        },
         node: { ...nodes[0], nodeStatus: 'COMPLETED' },
         nextNode: { ...nodes[1], nodeStatus: 'IN_REVIEW' },
         reason: '发现问题',

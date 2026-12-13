@@ -22,7 +22,15 @@ export const logger = pino(
     level: env.LOG_LEVEL,
     base: { service: 'foliover' },
     redact: {
-      paths: ['password', 'apiKey', 'api_key', 'token', 'authorization', 'req.headers.cookie', 'req.headers.authorization'],
+      paths: [
+        'password',
+        'apiKey',
+        'api_key',
+        'token',
+        'authorization',
+        'req.headers.cookie',
+        'req.headers.authorization',
+      ],
       censor: '[REDACTED]',
     },
   },

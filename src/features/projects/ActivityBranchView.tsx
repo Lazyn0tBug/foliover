@@ -30,7 +30,11 @@ interface ActivityBranchViewProps {
   onNavigate: (route: string) => void;
 }
 
-export function ActivityBranchView({ activityId, currentUser, onNavigate }: ActivityBranchViewProps) {
+export function ActivityBranchView({
+  activityId,
+  currentUser,
+  onNavigate,
+}: ActivityBranchViewProps) {
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,8 +91,10 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
     return s;
   }, [executions]);
 
-  const preparingExec = executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'PREPARING') ?? null;
-  const scoringExec = executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'SCORING') ?? null;
+  const preparingExec =
+    executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'PREPARING') ?? null;
+  const scoringExec =
+    executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'SCORING') ?? null;
   const hasInFlight = Boolean(preparingExec || scoringExec);
 
   const canCreateNextExecution = useMemo(() => {
@@ -102,7 +108,9 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
     setError(null);
     setBanner(null);
     try {
-      const expertIds = startImmediately ? candidates.slice(0, Math.min(2, candidates.length)).map((c) => c.userId) : [];
+      const expertIds = startImmediately
+        ? candidates.slice(0, Math.min(2, candidates.length)).map((c) => c.userId)
+        : [];
       const res = await apiFetch<any>(`/activities/${activityId}/executions`, {
         method: 'POST',
         body: JSON.stringify({
@@ -139,13 +147,18 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
         >
           <ArrowLeft className="w-4 h-4" /> 返回项目列表
         </button>
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error ?? '活动不存在'}</div>
+        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error ?? '活动不存在'}
+        </div>
       </div>
     );
   }
 
   const { activity, project, dependencyActivity, reviewSpec, rubricMeta } = data;
-  const aMeta = ACTIVITY_STATUS_META[activity.status] ?? { label: activity.status, tone: 'text-slate-700' };
+  const aMeta = ACTIVITY_STATUS_META[activity.status] ?? {
+    label: activity.status,
+    tone: 'text-slate-700',
+  };
   const materials: MaterialRef[] = Array.isArray(activity.materials) ? activity.materials : [];
   const retryPolicy: RetryPolicyDTO | undefined = reviewSpec?.retryPolicy;
 
@@ -182,7 +195,9 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
               </>
             )}
           </div>
-          {activity.description && <p className="text-xs text-slate-600 max-w-3xl pt-1">{activity.description}</p>}
+          {activity.description && (
+            <p className="text-xs text-slate-600 max-w-3xl pt-1">{activity.description}</p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -221,8 +236,10 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
           <div className="flex items-center gap-2">
             <Link2 className="w-4 h-4 shrink-0" />
             <span>
-              本活动声明了前置依赖：<span className="font-semibold">{dependencyActivity.title}</span>（当前状态：
-              {ACTIVITY_STATUS_META[dependencyActivity.status]?.label ?? dependencyActivity.status}）。
+              本活动声明了前置依赖：
+              <span className="font-semibold">{dependencyActivity.title}</span>（当前状态：
+              {ACTIVITY_STATUS_META[dependencyActivity.status]?.label ?? dependencyActivity.status}
+              ）。
               {dependencyActivity.status !== 'PASSED' &&
                 '前置活动通过前，可创建并编辑筹备节点，但无法点击「正式发起打分」。'}
             </span>
@@ -237,30 +254,45 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
         </div>
       )}
 
-      {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
+      {error && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error}
+        </div>
+      )}
       {banner && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">{banner}</div>
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">
+          {banner}
+        </div>
       )}
 
       {/* Activity Configuration & Materials */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">活动材料定义（{materials.length} 份）</h2>
-            <span className="text-[11px] text-slate-500">区分线上外链与线下材料说明，启动时固化快照</span>
+            <h2 className="text-sm font-semibold text-slate-900">
+              活动材料定义（{materials.length} 份）
+            </h2>
+            <span className="text-[11px] text-slate-500">
+              区分线上外链与线下材料说明，启动时固化快照
+            </span>
           </div>
           {materials.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">未登记评审材料</div>
           ) : (
             <div className="divide-y divide-slate-100">
               {materials.map((m) => (
-                <div key={m.id} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                <div
+                  key={m.id}
+                  className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                     <div className="min-w-0 space-y-0.5">
                       <div className="font-medium text-slate-900">
                         {m.title}
-                        {m.versionTag && <span className="ml-2 font-mono text-slate-400">{m.versionTag}</span>}
+                        {m.versionTag && (
+                          <span className="ml-2 font-mono text-slate-400">{m.versionTag}</span>
+                        )}
                       </div>
                       {m.description && <div className="text-slate-500">{m.description}</div>}
                     </div>
@@ -275,7 +307,9 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
                       <ExternalLink className="w-3 h-3" /> 线上访问
                     </a>
                   ) : (
-                    <span className="text-[11px] text-slate-500 shrink-0">线下材料（isOnline=false）</span>
+                    <span className="text-[11px] text-slate-500 shrink-0">
+                      线下材料（isOnline=false）
+                    </span>
                   )}
                 </div>
               ))}
@@ -287,7 +321,10 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
           <h2 className="text-sm font-semibold text-slate-900">重评与封顶策略</h2>
           <div className="space-y-1.5 text-slate-600">
             <div>
-              允许失败重评：<span className="font-medium text-slate-900">{retryPolicy?.allowRetry ? '是' : '否'}</span>
+              允许失败重评：
+              <span className="font-medium text-slate-900">
+                {retryPolicy?.allowRetry ? '是' : '否'}
+              </span>
             </div>
             <div>
               最大有效次数：
@@ -298,7 +335,9 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
             <div>
               逐轮封顶分阈值：
               <span className="font-mono font-medium text-slate-900">
-                {retryPolicy?.attemptScoreCaps?.length ? retryPolicy.attemptScoreCaps.join(' → ') : '不封顶'}
+                {retryPolicy?.attemptScoreCaps?.length
+                  ? retryPolicy.attemptScoreCaps.join(' → ')
+                  : '不封顶'}
               </span>
             </div>
           </div>
@@ -332,7 +371,8 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500">
-            总节点 {executions.length} · 主链 {nonRevokedIds.size} · 撤回旁枝 {executions.length - nonRevokedIds.size}
+            总节点 {executions.length} · 主链 {nonRevokedIds.size} · 撤回旁枝{' '}
+            {executions.length - nonRevokedIds.size}
           </span>
         </div>
 
@@ -348,15 +388,20 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
                 tone: 'text-slate-600',
               };
               const outMeta = exec.outcome ? EXECUTION_OUTCOME_META[exec.outcome] : null;
-              const parent = exec.parentExecutionId ? executionById.get(exec.parentExecutionId) : null;
+              const parent = exec.parentExecutionId
+                ? executionById.get(exec.parentExecutionId)
+                : null;
               const isLeaf = !exec.isRevoked && !parentIdsWithActiveChild.has(exec.id);
               const canLeafRevoke = isBizAdmin && isLeaf && exec.lifecycleStatus === 'COMPLETED';
-              const canAbortScoring = isBizAdmin && !exec.isRevoked && exec.lifecycleStatus === 'SCORING';
+              const canAbortScoring =
+                isBizAdmin && !exec.isRevoked && exec.lifecycleStatus === 'SCORING';
               const isMyAssignedScoring =
                 !isSysAdmin &&
                 !exec.isRevoked &&
                 exec.lifecycleStatus === 'SCORING' &&
-                (exec.experts ?? []).some((ex: any) => ex.userId === currentUser.id && ex.status === 'ASSIGNED');
+                (exec.experts ?? []).some(
+                  (ex: any) => ex.userId === currentUser.id && ex.status === 'ASSIGNED',
+                );
 
               return (
                 <div
@@ -386,23 +431,35 @@ export function ActivityBranchView({ activityId, currentUser, onNavigate }: Acti
                         </>
                       )}
                       {exec.isRevoked && (
-                        <span className="font-medium text-slate-500">· 已撤回作废（不计次旁枝）</span>
+                        <span className="font-medium text-slate-500">
+                          · 已撤回作废（不计次旁枝）
+                        </span>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
-                      <span>评分条目数：{exec.rubricSnapshot?.dimensions?.flatMap((d: any) => d.items).length ?? 0} 项</span>
+                      <span>
+                        评分条目数：
+                        {exec.rubricSnapshot?.dimensions?.flatMap((d: any) => d.items).length ??
+                          0}{' '}
+                        项
+                      </span>
                       <span>本轮封顶：{exec.scoreCap ?? '不封顶'}</span>
                       {!isSysAdmin && exec.finalScore !== null && exec.finalScore !== undefined && (
                         <span className="font-mono font-semibold text-slate-900">
-                          均分 {exec.avgScore ?? '—'} → 最终 {exec.finalScore} 分{exec.isCapped ? '（已截断）' : ''}
+                          均分 {exec.avgScore ?? '—'} → 最终 {exec.finalScore} 分
+                          {exec.isCapped ? '（已截断）' : ''}
                         </span>
                       )}
-                      <span className="text-slate-400 font-mono">创建于 {formatDateTime(exec.createdAt)}</span>
+                      <span className="text-slate-400 font-mono">
+                        创建于 {formatDateTime(exec.createdAt)}
+                      </span>
                     </div>
 
                     <div className="text-xs text-slate-600">
-                      分配专家（{(exec.experts ?? []).filter((x: any) => x.status === 'ASSIGNED').length} 位）：
+                      分配专家（
+                      {(exec.experts ?? []).filter((x: any) => x.status === 'ASSIGNED').length}{' '}
+                      位）：
                       {(exec.experts ?? []).length === 0
                         ? '暂未指定专家'
                         : exec.experts
@@ -546,7 +603,11 @@ function PreparingExecutionEditor({
   onError: (msg: string) => void;
 }) {
   const [rubricId, setRubricId] = useState<string>(execution.rubricId ?? '');
-  const [scoreCap, setScoreCap] = useState<string>(execution.scoreCap !== null && execution.scoreCap !== undefined ? String(execution.scoreCap) : '');
+  const [scoreCap, setScoreCap] = useState<string>(
+    execution.scoreCap !== null && execution.scoreCap !== undefined
+      ? String(execution.scoreCap)
+      : '',
+  );
   const [selectedExpertIds, setSelectedExpertIds] = useState<string[]>(
     (execution.experts ?? []).filter((e: any) => e.status === 'ASSIGNED').map((e: any) => e.userId),
   );
@@ -604,8 +665,13 @@ function PreparingExecutionEditor({
           assignMode,
         }),
       });
-      await apiFetch(`/executions/${execution.id}/start`, { method: 'POST', body: JSON.stringify({}) });
-      onUpdated(`第 ${execution.depth} 轮评审已正式启动并向 ${selectedExpertIds.length} 位专家发送待办！`);
+      await apiFetch(`/executions/${execution.id}/start`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      onUpdated(
+        `第 ${execution.depth} 轮评审已正式启动并向 ${selectedExpertIds.length} 位专家发送待办！`,
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : '启动评审失败');
     } finally {
@@ -653,7 +719,9 @@ function PreparingExecutionEditor({
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="md:col-span-2">
-          <label className="block font-medium text-slate-700 mb-1">选用已发布评分体系（启动后快照固化）</label>
+          <label className="block font-medium text-slate-700 mb-1">
+            选用已发布评分体系（启动后快照固化）
+          </label>
           <select
             value={rubricId}
             onChange={(e) => setRubricId(e.target.value)}
@@ -668,7 +736,9 @@ function PreparingExecutionEditor({
           </select>
         </div>
         <div>
-          <label className="block font-medium text-slate-700 mb-1">本轮满分封顶（留空不封顶）</label>
+          <label className="block font-medium text-slate-700 mb-1">
+            本轮满分封顶（留空不封顶）
+          </label>
           <input
             type="number"
             min={1}
@@ -683,7 +753,8 @@ function PreparingExecutionEditor({
       <div className="space-y-2 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="font-medium text-slate-700">
-            拟指派评审专家（已自动过滤同行业 {projectIndustryCode} 人员，当前已选 {selectedExpertIds.length} 人）
+            拟指派评审专家（已自动过滤同行业 {projectIndustryCode} 人员，当前已选{' '}
+            {selectedExpertIds.length} 人）
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -721,7 +792,9 @@ function PreparingExecutionEditor({
                     onChange={(e) => {
                       setAssignMode('MANUAL');
                       setSelectedExpertIds((prev) =>
-                        e.target.checked ? [...prev, c.userId] : prev.filter((id) => id !== c.userId),
+                        e.target.checked
+                          ? [...prev, c.userId]
+                          : prev.filter((id) => id !== c.userId),
                       );
                     }}
                   />
@@ -732,7 +805,9 @@ function PreparingExecutionEditor({
                     </div>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">待评 {c.pendingCount}</span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
+                  待评 {c.pendingCount}
+                </span>
               </label>
             );
           })}
@@ -759,7 +834,9 @@ function EditActivityModal({
 }) {
   const [title, setTitle] = useState(activity.title);
   const [description, setDescription] = useState(activity.description ?? '');
-  const [dependsOnActivityId, setDependsOnActivityId] = useState(activity.dependsOnActivityId ?? '');
+  const [dependsOnActivityId, setDependsOnActivityId] = useState(
+    activity.dependsOnActivityId ?? '',
+  );
   const [rubricId, setRubricId] = useState(reviewSpec?.rubricId ?? '');
   const [materials, setMaterials] = useState<MaterialRef[]>(
     Array.isArray(activity.materials) ? activity.materials : [],
@@ -770,7 +847,9 @@ function EditActivityModal({
 
   useEffect(() => {
     void apiFetch<any>(`/projects/${projectId}`)
-      .then((res) => setProjectActivities((res.activities ?? []).filter((a: any) => a.id !== activity.id)))
+      .then((res) =>
+        setProjectActivities((res.activities ?? []).filter((a: any) => a.id !== activity.id)),
+      )
       .catch(() => {});
   }, [projectId, activity.id]);
 
@@ -813,16 +892,29 @@ function EditActivityModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {error && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
         <form onSubmit={handleSave} className="space-y-4 text-xs">
           <div>
             <label className="block font-medium text-slate-700 mb-1">活动标题</label>
-            <input required value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-1.5" />
+            <input
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full rounded border border-slate-300 px-3 py-1.5"
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">关联评分体系</label>
-              <select value={rubricId} onChange={(e) => setRubricId(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={rubricId}
+                onChange={(e) => setRubricId(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 <option value="">暂不指定</option>
                 {rubrics.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -849,7 +941,12 @@ function EditActivityModal({
           </div>
           <div>
             <label className="block font-medium text-slate-700 mb-1">说明</label>
-            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-1.5" />
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded border border-slate-300 px-3 py-1.5"
+            />
           </div>
 
           <div className="space-y-2">
@@ -860,7 +957,12 @@ function EditActivityModal({
                 onClick={() =>
                   setMaterials((prev) => [
                     ...prev,
-                    { id: `mat_${Date.now()}_${prev.length}`, title: '', versionTag: 'v1.0', isOnline: false },
+                    {
+                      id: `mat_${Date.now()}_${prev.length}`,
+                      title: '',
+                      versionTag: 'v1.0',
+                      isOnline: false,
+                    },
                   ])
                 }
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 hover:bg-slate-50"
@@ -869,13 +971,18 @@ function EditActivityModal({
               </button>
             </div>
             {materials.map((m, idx) => (
-              <div key={m.id} className="p-2.5 rounded border border-slate-200 bg-slate-50 space-y-2">
+              <div
+                key={m.id}
+                className="p-2.5 rounded border border-slate-200 bg-slate-50 space-y-2"
+              >
                 <div className="flex items-center gap-2">
                   <input
                     required
                     value={m.title}
                     onChange={(e) =>
-                      setMaterials((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                      setMaterials((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                      )
                     }
                     placeholder="材料标题"
                     className="flex-1 rounded border border-slate-300 bg-white px-2.5 py-1"
@@ -886,7 +993,9 @@ function EditActivityModal({
                       checked={m.isOnline}
                       onChange={(e) =>
                         setMaterials((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, isOnline: e.target.checked } : x)),
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, isOnline: e.target.checked } : x,
+                          ),
                         )
                       }
                     />
@@ -917,10 +1026,18 @@ function EditActivityModal({
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded border border-slate-300">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded border border-slate-300"
+            >
               取消
             </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 rounded bg-blue-600 text-white font-medium">
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded bg-blue-600 text-white font-medium"
+            >
               {saving ? '保存中...' : '保存修改'}
             </button>
           </div>
@@ -966,7 +1083,9 @@ function RevokeModal({
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">
-            {isAbort ? `中止并撤回打分中节点 D${exec.depth}#${exec.sequenceNo}` : `末端撤回作废 D${exec.depth}#${exec.sequenceNo}`}
+            {isAbort
+              ? `中止并撤回打分中节点 D${exec.depth}#${exec.sequenceNo}`
+              : `末端撤回作废 D${exec.depth}#${exec.sequenceNo}`}
           </h3>
           <button type="button" onClick={onClose} className="text-slate-400">
             <X className="w-4 h-4" />
@@ -977,7 +1096,11 @@ function RevokeModal({
             ? '中止后本次已提交的部分打分保留审计留痕，执行节点标记为已撤回旁枝（不消耗有效重评次数），活动回退到上一有效结果或 PENDING。'
             : '撤回作废当前主链末端节点后，该节点作为已撤回旁枝保留于时间线（不计重评次数），活动状态同步按剩余有效链重新投影。'}
         </p>
-        {error && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
         <form onSubmit={handleConfirm} className="space-y-4">
           <textarea
             rows={3}
@@ -988,7 +1111,11 @@ function RevokeModal({
             className="w-full rounded border border-slate-300 px-3 py-2 text-xs"
           />
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded border border-slate-300 text-xs">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded border border-slate-300 text-xs"
+            >
               取消
             </button>
             <button

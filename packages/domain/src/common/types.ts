@@ -1,4 +1,7 @@
-import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../../rubric-core/src/types.ts';
+import type {
+  ScoringRubricSchemaDTO,
+  SubmissionScoresDTO,
+} from '../../../rubric-core/src/types.ts';
 
 export type PlatformRole = 'SYS_ADMIN' | 'BIZ_ADMIN' | 'USER';
 export type UserStatus = 'ACTIVE' | 'DISABLED';
@@ -6,7 +9,13 @@ export type VisibilityScope = 'PUBLIC_INTERNAL' | 'DEPT_ONLY' | 'RESTRICTED';
 export type ProjectRole = 'OWNER' | 'MEMBER';
 export type ProjectStatus = 'IN_PROGRESS' | 'COMPLETED' | 'SUSPENDED';
 export type NodeStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'IN_REVIEW' | 'COMPLETED';
-export type ReviewTaskStatus = 'NOT_STARTED' | 'WAITING' | 'IN_REVIEW' | 'FAILED' | 'PASSED' | 'TERMINATED';
+export type ReviewTaskStatus =
+  | 'NOT_STARTED'
+  | 'WAITING'
+  | 'IN_REVIEW'
+  | 'FAILED'
+  | 'PASSED'
+  | 'TERMINATED';
 export type RoundStatus = 'SCORING' | 'COMPLETED' | 'VOIDED';
 export type AssignMode = 'MANUAL' | 'SUGGESTED' | 'REPLACEMENT';
 export type ExpertAssignStatus = 'ASSIGNED' | 'REPLACED';

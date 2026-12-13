@@ -11,7 +11,13 @@ export class ApiError extends Error {
   readonly traceId?: string;
   readonly details?: unknown;
 
-  constructor(code: string, message: string, httpStatus: number, traceId?: string, details?: unknown) {
+  constructor(
+    code: string,
+    message: string,
+    httpStatus: number,
+    traceId?: string,
+    details?: unknown,
+  ) {
     super(message);
     this.code = code;
     this.httpStatus = httpStatus;
@@ -89,7 +95,11 @@ export async function apiSsePost(
 
   if (!res.ok || !res.body) {
     const errJson = await res.json().catch(() => null);
-    throw new ApiError(errJson?.code ?? 'SSE_ERROR', errJson?.message ?? '流式请求失败', res.status);
+    throw new ApiError(
+      errJson?.code ?? 'SSE_ERROR',
+      errJson?.message ?? '流式请求失败',
+      res.status,
+    );
   }
 
   const reader = res.body.getReader();

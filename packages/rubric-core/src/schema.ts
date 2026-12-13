@@ -20,7 +20,11 @@ export function isStepMultiple(value: number, step: number): boolean {
   return Math.abs(ratio - Math.round(ratio)) < EPSILON;
 }
 
-export function validateScoringRule(raw: unknown): { valid: boolean; data?: ScoringRuleDTO; errors: string[] } {
+export function validateScoringRule(raw: unknown): {
+  valid: boolean;
+  data?: ScoringRuleDTO;
+  errors: string[];
+} {
   const errors: string[] = [];
   if (!raw || typeof raw !== 'object') {
     return { valid: false, errors: ['scoringRule 必须为对象'] };
@@ -34,7 +38,12 @@ export function validateScoringRule(raw: unknown): { valid: boolean; data?: Scor
   }
 
   const maxRounds = r.maxRounds;
-  if (typeof maxRounds !== 'number' || !Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 10) {
+  if (
+    typeof maxRounds !== 'number' ||
+    !Number.isInteger(maxRounds) ||
+    maxRounds < 1 ||
+    maxRounds > 10
+  ) {
     errors.push('maxRounds 必须是 1 到 10 之间的整数');
   }
 
@@ -42,8 +51,14 @@ export function validateScoringRule(raw: unknown): { valid: boolean; data?: Scor
   if (!Array.isArray(roundScoreCaps)) {
     errors.push('roundScoreCaps 必须是数组');
   } else {
-    if (typeof maxRounds === 'number' && Number.isInteger(maxRounds) && roundScoreCaps.length !== maxRounds) {
-      errors.push(`roundScoreCaps 长度 (${roundScoreCaps.length}) 必须等于 maxRounds (${maxRounds})`);
+    if (
+      typeof maxRounds === 'number' &&
+      Number.isInteger(maxRounds) &&
+      roundScoreCaps.length !== maxRounds
+    ) {
+      errors.push(
+        `roundScoreCaps 长度 (${roundScoreCaps.length}) 必须等于 maxRounds (${maxRounds})`,
+      );
     }
     roundScoreCaps.forEach((cap, idx) => {
       if (typeof cap !== 'number' || !Number.isFinite(cap) || cap <= 0 || cap > 100) {
@@ -53,7 +68,12 @@ export function validateScoringRule(raw: unknown): { valid: boolean; data?: Scor
   }
 
   const passScore = r.passScore;
-  if (typeof passScore !== 'number' || !Number.isFinite(passScore) || passScore <= 0 || passScore > 100) {
+  if (
+    typeof passScore !== 'number' ||
+    !Number.isFinite(passScore) ||
+    passScore <= 0 ||
+    passScore > 100
+  ) {
     errors.push('合格线 passScore 必须在 (0, 100] 范围内');
   }
 
@@ -90,11 +110,17 @@ export const RubricSchema = {
     }
 
     const scoreStep = obj.scoreStep;
-    if (typeof scoreStep !== 'number' || !Number.isFinite(scoreStep) || scoreStep <= 0 || scoreStep > 10) {
+    if (
+      typeof scoreStep !== 'number' ||
+      !Number.isFinite(scoreStep) ||
+      scoreStep <= 0 ||
+      scoreStep > 10
+    ) {
       errors.push('scoreStep 必须是 (0, 10] 范围内的正数');
     }
 
-    const requireOverallComment = typeof obj.requireOverallComment === 'boolean' ? obj.requireOverallComment : true;
+    const requireOverallComment =
+      typeof obj.requireOverallComment === 'boolean' ? obj.requireOverallComment : true;
 
     const ruleRes = validateScoringRule(obj.scoringRule);
     if (!ruleRes.valid) {
@@ -137,8 +163,14 @@ export const RubricSchema = {
           errors.push(`维度 ${title || dimensionId} 满分值必须大于 0`);
         } else {
           dimTotal += dimMax;
-          if (typeof scoreStep === 'number' && scoreStep > 0 && !isStepMultiple(dimMax, scoreStep)) {
-            errors.push(`维度 ${title || dimensionId} 满分 (${dimMax}) 必须是打分步长 (${scoreStep}) 的整数倍`);
+          if (
+            typeof scoreStep === 'number' &&
+            scoreStep > 0 &&
+            !isStepMultiple(dimMax, scoreStep)
+          ) {
+            errors.push(
+              `维度 ${title || dimensionId} 满分 (${dimMax}) 必须是打分步长 (${scoreStep}) 的整数倍`,
+            );
           }
         }
 
@@ -160,8 +192,12 @@ export const RubricSchema = {
           const itemTitle = typeof it.title === 'string' ? it.title.trim() : '';
           const itemMax = it.maxScore;
           const ratio = it.requireCommentBelowRatio;
-          const categoryTag = typeof it.categoryTag === 'string' && it.categoryTag.trim() ? it.categoryTag.trim() : undefined;
-          const sopAnchor = typeof it.sopAnchor === 'string' && it.sopAnchor.trim() ? it.sopAnchor.trim() : itemId;
+          const categoryTag =
+            typeof it.categoryTag === 'string' && it.categoryTag.trim()
+              ? it.categoryTag.trim()
+              : undefined;
+          const sopAnchor =
+            typeof it.sopAnchor === 'string' && it.sopAnchor.trim() ? it.sopAnchor.trim() : itemId;
 
           if (!itemId || !ITEM_ID_REGEX.test(itemId)) {
             errors.push(`评分项 itemId "${itemId}" 必须符合 /^[a-z0-9_]+$/`);
@@ -179,8 +215,14 @@ export const RubricSchema = {
             errors.push(`评分项 ${itemTitle || itemId} 满分必须大于 0`);
           } else {
             itemsTotal += itemMax;
-            if (typeof scoreStep === 'number' && scoreStep > 0 && !isStepMultiple(itemMax, scoreStep)) {
-              errors.push(`评分项 ${itemTitle || itemId} 满分 (${itemMax}) 必须是步长 (${scoreStep}) 的整数倍`);
+            if (
+              typeof scoreStep === 'number' &&
+              scoreStep > 0 &&
+              !isStepMultiple(itemMax, scoreStep)
+            ) {
+              errors.push(
+                `评分项 ${itemTitle || itemId} 满分 (${itemMax}) 必须是步长 (${scoreStep}) 的整数倍`,
+              );
             }
           }
 
@@ -189,7 +231,9 @@ export const RubricSchema = {
           }
 
           if (!categoryTag) {
-            warnings.push(`评分项「${itemTitle || itemId}」未设置统计分类 categoryTag，建议补充以便跨版本质量分析`);
+            warnings.push(
+              `评分项「${itemTitle || itemId}」未设置统计分类 categoryTag，建议补充以便跨版本质量分析`,
+            );
           }
 
           validItems.push({
@@ -203,7 +247,9 @@ export const RubricSchema = {
         });
 
         if (typeof dimMax === 'number' && Math.abs(itemsTotal - dimMax) > EPSILON) {
-          errors.push(`维度「${title || dimensionId}」下评分项满分之和 (${itemsTotal}) 不等于维度满分 (${dimMax})`);
+          errors.push(
+            `维度「${title || dimensionId}」下评分项满分之和 (${itemsTotal}) 不等于维度满分 (${dimMax})`,
+          );
         }
 
         validDimensions.push({
@@ -263,7 +309,10 @@ export function buildSubmissionValidator(rubric: ScoringRubricSchemaDTO) {
             continue;
           }
           if (typeof entry.score !== 'number' || !Number.isFinite(entry.score)) {
-            issues.push({ field: `item.${entry.itemId}.score`, message: `${ref.item.title} 得分必须是数字` });
+            issues.push({
+              field: `item.${entry.itemId}.score`,
+              message: `${ref.item.title} 得分必须是数字`,
+            });
             continue;
           }
           if (entry.score < 0 || entry.score > ref.item.maxScore + EPSILON) {
@@ -283,7 +332,10 @@ export function buildSubmissionValidator(rubric: ScoringRubricSchemaDTO) {
       return { valid: issues.length === 0, issues };
     },
 
-    validateSubmit(scores: SubmissionScoresDTO, overallComment: string): SubmissionValidationResult {
+    validateSubmit(
+      scores: SubmissionScoresDTO,
+      overallComment: string,
+    ): SubmissionValidationResult {
       const issues: ValidationIssue[] = [];
       if (!scores || !Array.isArray(scores.dimensions)) {
         return { valid: false, issues: [{ field: 'scores', message: '评分数据格式无效' }] };

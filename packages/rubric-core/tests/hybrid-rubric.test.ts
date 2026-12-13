@@ -323,9 +323,30 @@ describe('@foliover/rubric-core v5.3 heterogeneous engine', () => {
       retryPolicy: gateOnly.defaultRetryPolicy,
       depth: 1,
       submissions: [
-        { responses: { items: [{ itemId: 'chk_majority', passedValue: true, comment: '' }, { itemId: 'chk_latency', metricValue: 120, comment: '' }] } },
-        { responses: { items: [{ itemId: 'chk_majority', passedValue: true, comment: '' }, { itemId: 'chk_latency', metricValue: 190, comment: '' }] } },
-        { responses: { items: [{ itemId: 'chk_majority', passedValue: false, comment: '需优化' }, { itemId: 'chk_latency', metricValue: 200, comment: '' }] } },
+        {
+          responses: {
+            items: [
+              { itemId: 'chk_majority', passedValue: true, comment: '' },
+              { itemId: 'chk_latency', metricValue: 120, comment: '' },
+            ],
+          },
+        },
+        {
+          responses: {
+            items: [
+              { itemId: 'chk_majority', passedValue: true, comment: '' },
+              { itemId: 'chk_latency', metricValue: 190, comment: '' },
+            ],
+          },
+        },
+        {
+          responses: {
+            items: [
+              { itemId: 'chk_majority', passedValue: false, comment: '需优化' },
+              { itemId: 'chk_latency', metricValue: 200, comment: '' },
+            ],
+          },
+        },
       ],
     });
     expect(pass.outcome).toBe('PASSED');
@@ -337,8 +358,22 @@ describe('@foliover/rubric-core v5.3 heterogeneous engine', () => {
       retryPolicy: gateOnly.defaultRetryPolicy,
       depth: 1,
       submissions: [
-        { responses: { items: [{ itemId: 'chk_majority', passedValue: true, comment: '' }, { itemId: 'chk_latency', metricValue: 120, comment: '' }] } },
-        { responses: { items: [{ itemId: 'chk_majority', passedValue: false, comment: '不通过' }, { itemId: 'chk_latency', metricValue: 150, comment: '' }] } },
+        {
+          responses: {
+            items: [
+              { itemId: 'chk_majority', passedValue: true, comment: '' },
+              { itemId: 'chk_latency', metricValue: 120, comment: '' },
+            ],
+          },
+        },
+        {
+          responses: {
+            items: [
+              { itemId: 'chk_majority', passedValue: false, comment: '不通过' },
+              { itemId: 'chk_latency', metricValue: 150, comment: '' },
+            ],
+          },
+        },
       ],
     });
     expect(fail.outcome).toBe('FAILED_FINAL');

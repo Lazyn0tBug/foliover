@@ -1,11 +1,6 @@
 import { DomainError } from '../common/errors.ts';
 import type { PlatformRole } from '../common/types.ts';
-import type {
-  Activity,
-  MaterialRef,
-  SkeletonProject,
-  SkeletonStageDefinition,
-} from './types.ts';
+import type { Activity, MaterialRef, SkeletonProject, SkeletonStageDefinition } from './types.ts';
 
 export interface OrderedStageInput {
   stageCode: string;
@@ -33,7 +28,10 @@ export function validateOrderedStages(
   const normalized = stages.map((s) => {
     const code = s.stageCode.trim().toUpperCase();
     if (!/^[A-Z0-9_]{2,32}$/.test(code)) {
-      throw new DomainError('VALIDATION_ERROR', `阶段编码 "${s.stageCode}" 仅支持 2~32 位大写字母、数字或下划线`);
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        `阶段编码 "${s.stageCode}" 仅支持 2~32 位大写字母、数字或下划线`,
+      );
     }
     if (seenCodes.has(code)) {
       throw new DomainError('VALIDATION_ERROR', `阶段编码重复: ${code}`);
@@ -70,7 +68,10 @@ export function validateOrderedStages(
 
   for (const used of usedStageCodes) {
     if (!seenCodes.has(used)) {
-      throw new DomainError('INVALID_STATE_TRANSITION', `阶段 ${used} 已被项目或活动使用，只能停用不能删除`);
+      throw new DomainError(
+        'INVALID_STATE_TRANSITION',
+        `阶段 ${used} 已被项目或活动使用，只能停用不能删除`,
+      );
     }
   }
 
@@ -136,11 +137,15 @@ export function validateMaterialRefs(materials: MaterialRef[]): MaterialRef[] {
 
     const title = typeof mat.title === 'string' ? mat.title.trim() : '';
     if (!title || title.length > 200) {
-      throw new DomainError('VALIDATION_ERROR', `第 ${idx + 1} 条材料说明标题长度必须在 1~200 字符之间`);
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        `第 ${idx + 1} 条材料说明标题长度必须在 1~200 字符之间`,
+      );
     }
 
     const isOnline = Boolean(mat.isOnline);
-    const onlineUrl = typeof mat.onlineUrl === 'string' && mat.onlineUrl.trim() ? mat.onlineUrl.trim() : undefined;
+    const onlineUrl =
+      typeof mat.onlineUrl === 'string' && mat.onlineUrl.trim() ? mat.onlineUrl.trim() : undefined;
     if (onlineUrl && !/^https?:\/\/|^\/|^internal:\/\//i.test(onlineUrl)) {
       throw new DomainError('VALIDATION_ERROR', `材料「${title}」的线上链接格式不合法`);
     }
@@ -148,16 +153,28 @@ export function validateMaterialRefs(materials: MaterialRef[]): MaterialRef[] {
     return {
       id,
       title,
-      description: typeof mat.description === 'string' && mat.description.trim() ? mat.description.trim() : undefined,
-      versionTag: typeof mat.versionTag === 'string' && mat.versionTag.trim() ? mat.versionTag.trim() : undefined,
+      description:
+        typeof mat.description === 'string' && mat.description.trim()
+          ? mat.description.trim()
+          : undefined,
+      versionTag:
+        typeof mat.versionTag === 'string' && mat.versionTag.trim()
+          ? mat.versionTag.trim()
+          : undefined,
       isOnline,
       onlineUrl: isOnline ? onlineUrl : undefined,
       artifactId:
-        isOnline && typeof mat.artifactId === 'string' && mat.artifactId.trim() ? mat.artifactId.trim() : undefined,
+        isOnline && typeof mat.artifactId === 'string' && mat.artifactId.trim()
+          ? mat.artifactId.trim()
+          : undefined,
       previewUrl:
-        isOnline && typeof mat.previewUrl === 'string' && mat.previewUrl.trim() ? mat.previewUrl.trim() : undefined,
+        isOnline && typeof mat.previewUrl === 'string' && mat.previewUrl.trim()
+          ? mat.previewUrl.trim()
+          : undefined,
       mimeType:
-        isOnline && typeof mat.mimeType === 'string' && mat.mimeType.trim() ? mat.mimeType.trim() : undefined,
+        isOnline && typeof mat.mimeType === 'string' && mat.mimeType.trim()
+          ? mat.mimeType.trim()
+          : undefined,
     };
   });
 }

@@ -144,16 +144,25 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
     expect(stages.map((s) => s.stageCode)).toEqual(['INITIATION', 'DESIGN', 'ACCEPTANCE']);
 
     expect(() =>
-      validateOrderedStages(
-        [
-          { stageCode: 'INITIATION', name: '立项', sortOrder: 1, isActive: true },
-          { stageCode: 'DESIGN', name: '设计', sortOrder: 1, isActive: true },
-        ],
-      ),
+      validateOrderedStages([
+        { stageCode: 'INITIATION', name: '立项', sortOrder: 1, isActive: true },
+        { stageCode: 'DESIGN', name: '设计', sortOrder: 1, isActive: true },
+      ]),
     ).toThrow(DomainError);
 
-    const aInit = makeActivity({ id: 'act_init', stageCode: 'INITIATION', stageOrder: 1, status: 'PENDING' });
-    const aAccept = makeActivity({ id: 'act_acc', stageCode: 'ACCEPTANCE', stageOrder: 3, sortOrder: 1, status: 'PENDING' });
+    const aInit = makeActivity({
+      id: 'act_init',
+      stageCode: 'INITIATION',
+      stageOrder: 1,
+      status: 'PENDING',
+    });
+    const aAccept = makeActivity({
+      id: 'act_acc',
+      stageCode: 'ACCEPTANCE',
+      stageOrder: 3,
+      sortOrder: 1,
+      status: 'PENDING',
+    });
     // Later stage activity with NO explicit dependsOnActivityId can start independently!
     const sorted = sortActivitiesByStageAndOrder([aAccept, aInit]);
     expect(sorted.map((a) => a.id)).toEqual(['act_init', 'act_acc']);
@@ -168,7 +177,13 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
     expect(validateMaterialRefs([])).toEqual([]);
     const mats = validateMaterialRefs([
       { id: 'm1', title: '线下传阅材料', isOnline: false, onlineUrl: 'https://ignored.local' },
-      { id: 'm2', title: '线上架构图', isOnline: true, onlineUrl: 'https://wiki.internal/arch', artifactId: 'art_1' },
+      {
+        id: 'm2',
+        title: '线上架构图',
+        isOnline: true,
+        onlineUrl: 'https://wiki.internal/arch',
+        artifactId: 'art_1',
+      },
     ]);
     expect(mats[0].onlineUrl).toBeUndefined();
     expect(mats[1].onlineUrl).toBe('https://wiki.internal/arch');
@@ -176,10 +191,32 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
   });
 
   test('Topology 1: linear retries until maxAttempts=3 -> FAILED_FINAL blocks further executions', () => {
-    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] };
-    const e1 = makeExec({ id: 'e1', parentExecutionId: null, depth: 1, sequenceNo: 1, outcome: 'FAILED_RETRYABLE' });
-    const e2 = makeExec({ id: 'e2', parentExecutionId: 'e1', depth: 2, sequenceNo: 2, outcome: 'FAILED_RETRYABLE' });
-    const e3 = makeExec({ id: 'e3', parentExecutionId: 'e2', depth: 3, sequenceNo: 3, outcome: 'FAILED_FINAL' });
+    const policy: RetryPolicyDTO = {
+      allowRetry: true,
+      maxAttempts: 3,
+      attemptScoreCaps: [100, 90, 85],
+    };
+    const e1 = makeExec({
+      id: 'e1',
+      parentExecutionId: null,
+      depth: 1,
+      sequenceNo: 1,
+      outcome: 'FAILED_RETRYABLE',
+    });
+    const e2 = makeExec({
+      id: 'e2',
+      parentExecutionId: 'e1',
+      depth: 2,
+      sequenceNo: 2,
+      outcome: 'FAILED_RETRYABLE',
+    });
+    const e3 = makeExec({
+      id: 'e3',
+      parentExecutionId: 'e2',
+      depth: 3,
+      sequenceNo: 3,
+      outcome: 'FAILED_FINAL',
+    });
 
     expect(projectReviewActivityState([e1, e2], policy)).toEqual({
       status: 'FAILED_RETRYABLE',
@@ -205,10 +242,32 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
   });
 
   test('Topology 2: Leaf-only Revoke on tail E3a unlocks parent E2 without consuming retry quota, allowing E3b PASSED', () => {
-    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] };
-    const e1 = makeExec({ id: 'e1', parentExecutionId: null, depth: 1, sequenceNo: 1, outcome: 'FAILED_RETRYABLE' });
-    const e2 = makeExec({ id: 'e2', parentExecutionId: 'e1', depth: 2, sequenceNo: 2, outcome: 'FAILED_RETRYABLE' });
-    const e3a = makeExec({ id: 'e3a', parentExecutionId: 'e2', depth: 3, sequenceNo: 3, outcome: 'FAILED_FINAL' });
+    const policy: RetryPolicyDTO = {
+      allowRetry: true,
+      maxAttempts: 3,
+      attemptScoreCaps: [100, 90, 85],
+    };
+    const e1 = makeExec({
+      id: 'e1',
+      parentExecutionId: null,
+      depth: 1,
+      sequenceNo: 1,
+      outcome: 'FAILED_RETRYABLE',
+    });
+    const e2 = makeExec({
+      id: 'e2',
+      parentExecutionId: 'e1',
+      depth: 2,
+      sequenceNo: 2,
+      outcome: 'FAILED_RETRYABLE',
+    });
+    const e3a = makeExec({
+      id: 'e3a',
+      parentExecutionId: 'e2',
+      depth: 3,
+      sequenceNo: 3,
+      outcome: 'FAILED_FINAL',
+    });
 
     // Non-leaf revoke on E1 or E2 must fail with NOT_LEAF_EXECUTION (409)
     try {
@@ -310,11 +369,47 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
 
   test('Topology 3: multiple revoked siblings E2a/E2b alongside active E2c -> E3', () => {
     const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3 };
-    const e1 = makeExec({ id: 'e1', parentExecutionId: null, depth: 1, sequenceNo: 1, outcome: 'FAILED_RETRYABLE' });
-    const e2a = makeExec({ id: 'e2a', parentExecutionId: 'e1', depth: 2, sequenceNo: 2, outcome: 'FAILED_RETRYABLE', isRevoked: true, revokeReason: 'r1' });
-    const e2b = makeExec({ id: 'e2b', parentExecutionId: 'e1', depth: 2, sequenceNo: 3, outcome: 'FAILED_RETRYABLE', isRevoked: true, revokeReason: 'r2' });
-    const e2c = makeExec({ id: 'e2c', parentExecutionId: 'e1', depth: 2, sequenceNo: 4, outcome: 'FAILED_RETRYABLE', isRevoked: false });
-    const e3 = makeExec({ id: 'e3', parentExecutionId: 'e2c', depth: 3, sequenceNo: 5, outcome: 'FAILED_FINAL', isRevoked: false });
+    const e1 = makeExec({
+      id: 'e1',
+      parentExecutionId: null,
+      depth: 1,
+      sequenceNo: 1,
+      outcome: 'FAILED_RETRYABLE',
+    });
+    const e2a = makeExec({
+      id: 'e2a',
+      parentExecutionId: 'e1',
+      depth: 2,
+      sequenceNo: 2,
+      outcome: 'FAILED_RETRYABLE',
+      isRevoked: true,
+      revokeReason: 'r1',
+    });
+    const e2b = makeExec({
+      id: 'e2b',
+      parentExecutionId: 'e1',
+      depth: 2,
+      sequenceNo: 3,
+      outcome: 'FAILED_RETRYABLE',
+      isRevoked: true,
+      revokeReason: 'r2',
+    });
+    const e2c = makeExec({
+      id: 'e2c',
+      parentExecutionId: 'e1',
+      depth: 2,
+      sequenceNo: 4,
+      outcome: 'FAILED_RETRYABLE',
+      isRevoked: false,
+    });
+    const e3 = makeExec({
+      id: 'e3',
+      parentExecutionId: 'e2c',
+      depth: 3,
+      sequenceNo: 5,
+      outcome: 'FAILED_FINAL',
+      isRevoked: false,
+    });
 
     expect(projectReviewActivityState([e1, e2a, e2b, e2c], policy)).toEqual({
       status: 'FAILED_RETRYABLE',
@@ -355,7 +450,10 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       expect(abortPlan.isRevoked).toBe(true);
       expect(abortPlan.submittedExpertCount).toBe(0);
       expect(abortPlan.resultSummary).toEqual({ abortedBeforeCompletion: true, items: [] });
-      expect(abortPlan.projectedActivityState).toEqual({ status: 'PENDING', currentExecutionId: null });
+      expect(abortPlan.projectedActivityState).toEqual({
+        status: 'PENDING',
+        currentExecutionId: null,
+      });
     }
 
     const e1Aborted = makeExec({

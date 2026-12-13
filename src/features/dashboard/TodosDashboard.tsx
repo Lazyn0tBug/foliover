@@ -24,7 +24,9 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
     try {
       const [todoData, notifData] = await Promise.all([
         apiFetch<any>('/todos/summary'),
-        apiFetch<{ items: any[] }>(`/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`),
+        apiFetch<{ items: any[] }>(
+          `/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`,
+        ),
       ]);
       setTodos({
         myScoringExecutions: todoData.myScoringExecutions ?? [],
@@ -84,7 +86,9 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
           {loading ? (
             <div className="p-5 text-xs text-slate-400">正在加载待办...</div>
           ) : todos.myScoringExecutions.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">当前没有分配给您的待打分评审任务。</div>
+            <div className="p-8 text-center text-xs text-slate-500">
+              当前没有分配给您的待打分评审任务。
+            </div>
           ) : (
             <div className="divide-y divide-slate-100">
               {todos.myScoringExecutions.map((r) => {
@@ -93,7 +97,10 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                   tone: 'text-slate-600',
                 };
                 return (
-                  <div key={r.executionId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                  <div
+                    key={r.executionId}
+                    className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70"
+                  >
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-slate-900 truncate">
                         {r.projectName} · {r.activityTitle}
@@ -132,7 +139,9 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
         {currentUser.platformRole === 'BIZ_ADMIN' ? (
           <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">业务管理员待办（筹备中 / 打分监控）</h2>
+              <h2 className="text-sm font-semibold text-slate-900">
+                业务管理员待办（筹备中 / 打分监控）
+              </h2>
               <span className="text-xs font-mono tabular-nums text-slate-500">
                 {todos.waitingOrPreparing.length + todos.scoringInFlight.length} 项
               </span>
@@ -140,20 +149,29 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
             {loading ? (
               <div className="p-5 text-xs text-slate-400">正在加载...</div>
             ) : todos.waitingOrPreparing.length === 0 && todos.scoringInFlight.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">暂无筹备中或进行中的评审节点。</div>
+              <div className="p-8 text-center text-xs text-slate-500">
+                暂无筹备中或进行中的评审节点。
+              </div>
             ) : (
               <div className="divide-y divide-slate-100">
                 {todos.scoringInFlight.map((e) => {
                   const allSubmitted = e.expertTotal > 0 && e.expertSubmitted >= e.expertTotal;
                   return (
-                    <div key={e.executionId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                    <div
+                      key={e.executionId}
+                      className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70"
+                    >
                       <div className="min-w-0 space-y-1">
                         <div className="text-sm font-medium text-slate-900 truncate">
                           {e.projectName} · {e.activityTitle}（第 {e.depth} 轮）
                         </div>
                         <div className="text-xs text-slate-500 tabular-nums">
                           {e.stageName} · 专家进度 {e.expertSubmitted} / {e.expertTotal}
-                          {allSubmitted && <span className="ml-2 text-emerald-700 font-medium">全部已提交，可出分</span>}
+                          {allSubmitted && (
+                            <span className="ml-2 text-emerald-700 font-medium">
+                              全部已提交，可出分
+                            </span>
+                          )}
                         </div>
                       </div>
                       <button
@@ -168,7 +186,10 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                   );
                 })}
                 {todos.waitingOrPreparing.map((e) => (
-                  <div key={e.executionId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70">
+                  <div
+                    key={e.executionId}
+                    className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70"
+                  >
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-slate-900 truncate">
                         筹备中节点：{e.projectName} · {e.activityTitle}（第 {e.depth} 轮）
@@ -247,13 +268,19 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className={`text-sm ${n.isRead ? 'font-normal text-slate-700' : 'font-semibold text-slate-900'}`}>
+                    <span
+                      className={`text-sm ${n.isRead ? 'font-normal text-slate-700' : 'font-semibold text-slate-900'}`}
+                    >
                       {n.title}
                     </span>
-                    {!n.isRead && <span className="text-[11px] font-medium text-blue-700">未读</span>}
+                    {!n.isRead && (
+                      <span className="text-[11px] font-medium text-blue-700">未读</span>
+                    )}
                   </div>
                   {n.content && <p className="text-xs text-slate-500">{n.content}</p>}
-                  <div className="text-[11px] font-mono tabular-nums text-slate-400">{formatDateTime(n.createdAt)}</div>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                    {formatDateTime(n.createdAt)}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {!n.isRead && (

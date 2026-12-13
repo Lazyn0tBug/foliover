@@ -40,7 +40,9 @@ export const EnvSchema = z.object({
       const raw = unset(v);
       return typeof raw === 'string' ? raw.trim().toLowerCase() : raw;
     },
-    z.enum(['sqlite', 'postgres'], { error: 'DB_DRIVER 只能是 sqlite 或 postgres' }).default('sqlite'),
+    z
+      .enum(['sqlite', 'postgres'], { error: 'DB_DRIVER 只能是 sqlite 或 postgres' })
+      .default('sqlite'),
   ),
   DB_PATH: text(),
   DATABASE_URL: text(),
@@ -71,7 +73,9 @@ export const EnvSchema = z.object({
 export type AppEnv = z.output<typeof EnvSchema>;
 
 function formatIssues(error: z.ZodError): string {
-  return error.issues.map((issue) => `- ${issue.path.join('.') || '(env)'}: ${issue.message}`).join('\n');
+  return error.issues
+    .map((issue) => `- ${issue.path.join('.') || '(env)'}: ${issue.message}`)
+    .join('\n');
 }
 
 /** 讀取並檢查目前的環境變數；設定有誤時丟出列出所有問題的錯誤。 */

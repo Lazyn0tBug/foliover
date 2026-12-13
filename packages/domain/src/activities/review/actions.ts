@@ -14,7 +14,12 @@ import { DomainError } from '../../common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../common/types.ts';
 import { assertExpertsSatisfyAvoidance } from '../../review/actions.ts';
 import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../skeleton/actions.ts';
-import type { Activity, ActivityProjectionResult, MaterialRef, SkeletonProject } from '../../skeleton/types.ts';
+import type {
+  Activity,
+  ActivityProjectionResult,
+  MaterialRef,
+  SkeletonProject,
+} from '../../skeleton/types.ts';
 import type {
   AbortedExecutionSummary,
   ExecutionExpertAssignment,
@@ -71,7 +76,12 @@ export function assertCanPublishHybridRubric(rubric: RubricRecord): HybridRubric
   }
   const check = HybridRubricSchema.safeParse(rubric.schemaJson);
   if (!check.valid || !check.data) {
-    throw new DomainError('VALIDATION_ERROR', `评分体系校验未通过：${check.errors.join('；')}`, 400, check.errors);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `评分体系校验未通过：${check.errors.join('；')}`,
+      400,
+      check.errors,
+    );
   }
   return check.data;
 }
@@ -139,7 +149,10 @@ export function prepareNewExecution(params: {
     (e) => !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
   );
   if (inFlight) {
-    throw new DomainError('INVALID_STATE_TRANSITION', '当前已存在筹备中或打分中的评审执行记录，不能重复发起');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '当前已存在筹备中或打分中的评审执行记录，不能重复发起',
+    );
   }
 
   const currentProjected = projectReviewActivityState(existingExecutions, retryPolicy);
@@ -147,7 +160,10 @@ export function prepareNewExecution(params: {
     throw new DomainError('RETRY_NOT_ALLOWED', '该评审活动已通过，不能再次发起评审');
   }
   if (currentProjected.status === 'FAILED_FINAL') {
-    throw new DomainError('RETRY_NOT_ALLOWED', '该评审活动已处于「未通过不可再评」终态，需撤回末端节点后方可重新发起');
+    throw new DomainError(
+      'RETRY_NOT_ALLOWED',
+      '该评审活动已处于「未通过不可再评」终态，需撤回末端节点后方可重新发起',
+    );
   }
 
   const tail = findActiveMainChainTail(existingExecutions);
@@ -202,7 +218,10 @@ export function assertCanStartExecution(params: {
 }): HybridRubricSchemaDTO {
   const { project, activity, dependencyActivity, execution, experts } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只有处于「筹备中」且未撤回的评审执行记录才能发起专家打分');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '只有处于「筹备中」且未撤回的评审执行记录才能发起专家打分',
+    );
   }
   assertActivityDependencySatisfied(activity, dependencyActivity);
 
@@ -242,13 +261,21 @@ export function validateHybridDraftSubmission(params: {
     throw new DomainError('FORBIDDEN_ROLE', '您不是本次评审的有效分配专家');
   }
   if (submission && submission.status !== 'DRAFT') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '您的评审已提交，如需修改请联系评审组织者退回');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '您的评审已提交，如需修改请联系评审组织者退回',
+    );
   }
 
   const validator = buildHybridSubmissionValidator(execution.rubricSnapshot);
   const draftCheck = validator.validateDraft(responses);
   if (!draftCheck.valid) {
-    throw new DomainError('VALIDATION_ERROR', draftCheck.issues[0]?.message ?? '草稿数据格式不合法', 400, draftCheck.issues);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      draftCheck.issues[0]?.message ?? '草稿数据格式不合法',
+      400,
+      draftCheck.issues,
+    );
   }
 
   return calculateHybridSubmissionTotal(execution.rubricSnapshot, responses);
@@ -269,13 +296,21 @@ export function validateAndScoreHybridSubmission(params: {
     throw new DomainError('FORBIDDEN_ROLE', '您不是本次评审的有效分配专家');
   }
   if (submission && submission.status !== 'DRAFT') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '您的评分已提交，如需修改请联系评审组织者退回');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '您的评分已提交，如需修改请联系评审组织者退回',
+    );
   }
 
   const validator = buildHybridSubmissionValidator(execution.rubricSnapshot);
   const res = validator.validateSubmit(responses, overallComment);
   if (!res.valid) {
-    throw new DomainError('VALIDATION_ERROR', res.issues[0]?.message ?? '评分填报校验未通过', 400, res.issues);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      res.issues[0]?.message ?? '评分填报校验未通过',
+      400,
+      res.issues,
+    );
   }
 
   return calculateHybridSubmissionTotal(execution.rubricSnapshot, responses);
@@ -306,7 +341,15 @@ export function assertCanReplaceExecutionExpert(params: {
   activeExpertIds: Set<string>;
   reason: string;
 }): void {
-  const { execution, oldAssignment, oldSubmission, newExpert, projectIndustryCode, activeExpertIds, reason } = params;
+  const {
+    execution,
+    oldAssignment,
+    oldSubmission,
+    newExpert,
+    projectIndustryCode,
+    activeExpertIds,
+    reason,
+  } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
     throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能更换专家');
   }
@@ -314,7 +357,10 @@ export function assertCanReplaceExecutionExpert(params: {
     throw new DomainError('NOT_FOUND', '未找到待更换的有效专家分配记录');
   }
   if (oldSubmission && oldSubmission.status === 'SUBMITTED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '该专家已提交评审，如需调整请先「退回修改」，不能直接更换');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '该专家已提交评审，如需调整请先「退回修改」，不能直接更换',
+    );
   }
   if (!reason || reason.trim().length === 0) {
     throw new DomainError('VALIDATION_ERROR', '更换专家必须填写原因');
@@ -360,7 +406,10 @@ export function completeReviewExecution(params: {
   const submittedInputs = activeExperts.map((exp) => {
     const sub = subMap.get(exp.userId);
     if (!sub || sub.status !== 'SUBMITTED') {
-      throw new DomainError('NOT_ALL_SUBMITTED', '仍有分配的专家尚未提交填报，全部提交后才能汇总出分');
+      throw new DomainError(
+        'NOT_ALL_SUBMITTED',
+        '仍有分配的专家尚未提交填报，全部提交后才能汇总出分',
+      );
     }
     return {
       expertId: exp.userId,
@@ -430,9 +479,7 @@ export function planRevokeOrAbortExecution(params: {
     throw new DomainError('INVALID_STATE_TRANSITION', '该评审执行节点已被撤回，不能重复撤回');
   }
 
-  const activeChild = allExecutions.find(
-    (e) => e.parentExecutionId === target.id && !e.isRevoked,
-  );
+  const activeChild = allExecutions.find((e) => e.parentExecutionId === target.id && !e.isRevoked);
   if (activeChild) {
     throw new DomainError(
       'NOT_LEAF_EXECUTION',
@@ -486,7 +533,10 @@ export function assertCanViewExecutionScores(
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止查看任何评审分值与专家意见明细');
   }
   if (!execution.isRevoked && execution.lifecycleStatus === 'SCORING') {
-    throw new DomainError('SCORING_IN_PROGRESS', '专家正在评审打分中，出分前禁止查看汇总结果或导出');
+    throw new DomainError(
+      'SCORING_IN_PROGRESS',
+      '专家正在评审打分中，出分前禁止查看汇总结果或导出',
+    );
   }
   if (!execution.isRevoked && execution.lifecycleStatus === 'PREPARING') {
     throw new DomainError('INVALID_STATE_TRANSITION', '评审尚未发起，暂无评审结果');

@@ -30,8 +30,14 @@ describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & convert
     const drizzleTableNames = new Set(Object.values(v5PgTables).map((t) => getTableName(t)));
     expect(drizzleTableNames.size).toBe(19);
 
-    const pgSql = fs.readFileSync(path.resolve(process.cwd(), 'packages/db/src/pg/migrations/0001_init_v1.sql'), 'utf8');
-    const sqliteSrc = fs.readFileSync(path.resolve(process.cwd(), 'packages/db/src/schema.ts'), 'utf8');
+    const pgSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'packages/db/src/pg/migrations/0001_init_v1.sql'),
+      'utf8',
+    );
+    const sqliteSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'packages/db/src/schema.ts'),
+      'utf8',
+    );
 
     for (const tbl of V5_TABLE_TOPOLOGY) {
       expect(drizzleTableNames.has(tbl)).toBe(true);
@@ -55,7 +61,9 @@ describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & convert
   it('bidirectional converters preserve timestamps, booleans, JSON payloads, and pg_dump major versions', () => {
     expect(sqliteTextToPgTimestamp('2026-11-27 09:52:17')).toBe('2026-11-27T09:52:17Z');
     expect(sqliteTextToPgTimestamp(null)).toBeNull();
-    expect(pgTimestampToSqliteUtc(new Date('2026-11-27T09:52:17.123Z'))).toBe('2026-11-27 09:52:17');
+    expect(pgTimestampToSqliteUtc(new Date('2026-11-27T09:52:17.123Z'))).toBe(
+      '2026-11-27 09:52:17',
+    );
     expect(pgTimestampToSqliteUtc('2026-11-27T09:52:17Z')).toBe('2026-11-27 09:52:17');
 
     expect(sqliteIntToBoolean(1)).toBe(true);

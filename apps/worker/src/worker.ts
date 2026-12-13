@@ -46,7 +46,10 @@ export async function maybeEnqueueDailyMaintenance(
     return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
   }
 
-  const lastBackupDate = await repos.admin.getConfigValue<string>('maintenance.lastAutoBackupDate', '');
+  const lastBackupDate = await repos.admin.getConfigValue<string>(
+    'maintenance.lastAutoBackupDate',
+    '',
+  );
   if (lastBackupDate === todayKey) {
     return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
   }
@@ -61,11 +64,18 @@ export async function maybeEnqueueDailyMaintenance(
       action: 'BACKUP_RUN',
       targetType: 'SYS_BACKUP',
       targetId: path.basename(backupRes.backupFile),
-      diffSnapshot: { source: 'DAILY_CRON', scheduledDate: todayKey, createdAt: backupRes.createdAt },
+      diffSnapshot: {
+        source: 'DAILY_CRON',
+        scheduledDate: todayKey,
+        createdAt: backupRes.createdAt,
+      },
     });
   });
 
-  logger.info({ scheduledDate: todayKey, backupFile: path.basename(backupRes.backupFile) }, 'Daily maintenance backup completed');
+  logger.info(
+    { scheduledDate: todayKey, backupFile: path.basename(backupRes.backupFile) },
+    'Daily maintenance backup completed',
+  );
   return { backupEnqueued: true, backupRan: true, scheduledDate: todayKey };
 }
 

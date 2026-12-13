@@ -204,7 +204,10 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     revokedBy: r.revoked_by ?? null,
     revokedAt: toIsoString(r.revoked_at),
     rubricId: r.rubric_id ?? null,
-    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(r.rubric_snapshot_json, {} as HybridRubricSchemaDTO),
+    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(
+      r.rubric_snapshot_json,
+      {} as HybridRubricSchemaDTO,
+    ),
     sopSnapshot: r.sop_snapshot ?? '',
     materialsSnapshot: parseJsonSafe<MaterialRef[]>(r.materials_snapshot_json, []),
     scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
@@ -213,10 +216,14 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
         ? null
         : Number(r.submitted_expert_count),
     avgScore: r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
-    finalScore: r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
+    finalScore:
+      r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
     resultSummary: r.result_summary_json
-      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, { abortedBeforeCompletion: true, items: [] })
+      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, {
+          abortedBeforeCompletion: true,
+          items: [],
+        })
       : null,
     summaryComment: r.summary_comment ?? null,
     completedBy: r.completed_by ?? null,
@@ -285,14 +292,18 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async findUserAuthByUsername(username): Promise<UserAuthRecord | undefined> {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM sys_user WHERE username = ${username}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM sys_user WHERE username = ${username}`;
         const row = rows[0];
         if (!row) return undefined;
         return { user: mapUserRow(row), passwordHash: row.password_hash };
       },
 
       async findUserPasswordHash(userId) {
-        const rows = await q<{ password_hash: string }[]>`SELECT password_hash FROM sys_user WHERE id = ${userId}`;
+        const rows = await q<
+          { password_hash: string }[]
+        >`SELECT password_hash FROM sys_user WHERE id = ${userId}`;
         return rows[0]?.password_hash;
       },
 
@@ -347,13 +358,17 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
 
     const admin: AdminRepository = {
       async getConfigValue<T>(key: string, fallback: T): Promise<T> {
-        const rows = await q<{ config_value: unknown }[]>`SELECT config_value FROM sys_config WHERE config_key = ${key}`;
+        const rows = await q<
+          { config_value: unknown }[]
+        >`SELECT config_value FROM sys_config WHERE config_key = ${key}`;
         if (!rows[0]) return fallback;
         return parseJsonSafe<T>(rows[0].config_value, fallback);
       },
 
       async listConfigs(): Promise<ConfigItemRecord[]> {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM sys_config ORDER BY config_key ASC`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM sys_config ORDER BY config_key ASC`;
         return rows.map((r) => ({
           configKey: r.config_key,
           value: parseJsonSafe(r.config_value, null),
@@ -415,7 +430,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
         const args: any[] = [];
         if (filter.keyword) {
           const idx = args.length + 1;
-          conditions.push(`(username ILIKE $${idx} OR display_name ILIKE $${idx} OR COALESCE(emp_no, '') ILIKE $${idx})`);
+          conditions.push(
+            `(username ILIKE $${idx} OR display_name ILIKE $${idx} OR COALESCE(emp_no, '') ILIKE $${idx})`,
+          );
           args.push(`%${filter.keyword}%`);
         }
         if (filter.deptCode) {
@@ -477,7 +494,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
         }
         if (filter.keyword) {
           args.push(`%${filter.keyword}%`);
-          conditions.push(`(u.username ILIKE $${args.length} OR u.display_name ILIKE $${args.length})`);
+          conditions.push(
+            `(u.username ILIKE $${args.length} OR u.display_name ILIKE $${args.length})`,
+          );
         }
         const whereSql = conditions.join(' AND ');
         const rows = await q.unsafe<Record<string, any>[]>(
@@ -493,17 +512,15 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
            ORDER BY u.is_expert DESC, u.display_name ASC`,
           args,
         );
-        return rows.map(
-          (r): ExpertListItem => ({
-            userId: r.id,
-            username: r.username,
-            displayName: r.display_name,
-            deptCode: r.dept_code,
-            industryCode: r.industry_code,
-            isExpert: Boolean(r.is_expert),
-            pendingCount: Number(r.pending_count ?? 0),
-          }),
-        );
+        return rows.map((r): ExpertListItem => ({
+          userId: r.id,
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+          isExpert: Boolean(r.is_expert),
+          pendingCount: Number(r.pending_count ?? 0),
+        }));
       },
 
       async updateExpertStatus(userId, isExpert) {
@@ -516,7 +533,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async findUserIdByUsername(username) {
-        const rows = await q<{ id: string }[]>`SELECT id FROM sys_user WHERE username = ${username}`;
+        const rows = await q<
+          { id: string }[]
+        >`SELECT id FROM sys_user WHERE username = ${username}`;
         return rows[0]?.id;
       },
 
@@ -585,22 +604,20 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
         );
 
         return {
-          items: rows.map(
-            (r): AuditLogItemRecord => ({
-              id: Number(r.id),
-              traceId: r.trace_id,
-              actorId: r.actor_id ?? null,
-              actorName: r.actor_name ?? 'SYSTEM',
-              actorRole: r.actor_role,
-              action: r.action,
-              targetType: r.target_type,
-              targetId: r.target_id,
-              reason: r.reason ?? null,
-              diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
-              clientIp: r.client_ip ?? null,
-              createdAt: toIsoStringRequired(r.created_at),
-            }),
-          ),
+          items: rows.map((r): AuditLogItemRecord => ({
+            id: Number(r.id),
+            traceId: r.trace_id,
+            actorId: r.actor_id ?? null,
+            actorName: r.actor_name ?? 'SYSTEM',
+            actorRole: r.actor_role,
+            action: r.action,
+            targetType: r.target_type,
+            targetId: r.target_id,
+            reason: r.reason ?? null,
+            diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
+            clientIp: r.client_ip ?? null,
+            createdAt: toIsoStringRequired(r.created_at),
+          })),
           total: Number(countRows[0]?.c ?? 0),
         };
       },
@@ -617,13 +634,17 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
 
       async listModels(capabilityType) {
         const rows = capabilityType
-          ? await q<Record<string, any>[]>`SELECT * FROM ai_model_config WHERE capability_type = ${capabilityType} ORDER BY created_at DESC`
+          ? await q<
+              Record<string, any>[]
+            >`SELECT * FROM ai_model_config WHERE capability_type = ${capabilityType} ORDER BY created_at DESC`
           : await q<Record<string, any>[]>`SELECT * FROM ai_model_config ORDER BY created_at DESC`;
         return rows.map(mapModelRow);
       },
 
       async findModelById(modelId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM ai_model_config WHERE id = ${modelId}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM ai_model_config WHERE id = ${modelId}`;
         return rows[0] ? mapModelRow(rows[0]) : undefined;
       },
 
@@ -661,20 +682,22 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async listAgentRoutes() {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`;
-        return rows.map(
-          (r): AgentRouteRecord => ({
-            agentType: r.agent_type,
-            description: r.description,
-            primaryModelId: r.primary_model_id ?? null,
-            fallbackModelId: r.fallback_model_id ?? null,
-            updatedAt: toIsoStringRequired(r.updated_at),
-          }),
-        );
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`;
+        return rows.map((r): AgentRouteRecord => ({
+          agentType: r.agent_type,
+          description: r.description,
+          primaryModelId: r.primary_model_id ?? null,
+          fallbackModelId: r.fallback_model_id ?? null,
+          updatedAt: toIsoStringRequired(r.updated_at),
+        }));
       },
 
       async findAgentRoute(agentType) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM ai_agent_route WHERE agent_type = ${agentType}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM ai_agent_route WHERE agent_type = ${agentType}`;
         const row = rows[0];
         if (!row) return undefined;
         return {
@@ -761,19 +784,19 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
               LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
               ORDER BY p.updated_at DESC, p.created_at DESC
             `;
-        return rows.map(
-          (r): SkeletonProjectListItem => ({
-            project: mapProjectRow(r),
-            ownerName: r.owner_name ?? null,
-            currentStageName: r.current_stage_name ?? null,
-            activityCount: Number(r.activity_count ?? 0),
-            passedCount: Number(r.passed_count ?? 0),
-          }),
-        );
+        return rows.map((r): SkeletonProjectListItem => ({
+          project: mapProjectRow(r),
+          ownerName: r.owner_name ?? null,
+          currentStageName: r.current_stage_name ?? null,
+          activityCount: Number(r.activity_count ?? 0),
+          passedCount: Number(r.passed_count ?? 0),
+        }));
       },
 
       async listMemberProjectIds(userId) {
-        const rows = await q<{ project_id: string }[]>`SELECT project_id FROM project_member WHERE user_id = ${userId}`;
+        const rows = await q<
+          { project_id: string }[]
+        >`SELECT project_id FROM project_member WHERE user_id = ${userId}`;
         return rows.map((r) => r.project_id);
       },
 
@@ -794,7 +817,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async findProjectByCode(projectCode) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM project WHERE project_code = ${projectCode}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM project WHERE project_code = ${projectCode}`;
         return rows[0] ? mapProjectRow(rows[0]) : undefined;
       },
 
@@ -806,16 +831,14 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           WHERE pm.project_id = ${projectId}
           ORDER BY CASE WHEN pm.project_role = 'OWNER' THEN 0 ELSE 1 END, u.display_name ASC
         `;
-        return rows.map(
-          (r): ProjectMemberDetail => ({
-            userId: r.user_id,
-            role: r.project_role as 'OWNER' | 'MEMBER',
-            username: r.username,
-            displayName: r.display_name,
-            deptCode: r.dept_code,
-            industryCode: r.industry_code,
-          }),
-        );
+        return rows.map((r): ProjectMemberDetail => ({
+          userId: r.user_id,
+          role: r.project_role as 'OWNER' | 'MEMBER',
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+        }));
       },
 
       async getProjectMemberRole(projectId, userId) {
@@ -826,7 +849,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async getProjectMemberIds(projectId) {
-        const rows = await q<{ user_id: string }[]>`SELECT user_id FROM project_member WHERE project_id = ${projectId}`;
+        const rows = await q<
+          { user_id: string }[]
+        >`SELECT user_id FROM project_member WHERE project_id = ${projectId}`;
         return rows.map((r) => r.user_id);
       },
 
@@ -922,12 +947,16 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async findActivityById(activityId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM activity WHERE id = ${activityId}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM activity WHERE id = ${activityId}`;
         return rows[0] ? mapActivityRow(rows[0]) : undefined;
       },
 
       async findActivityByIdForUpdate(activityId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM activity WHERE id = ${activityId} FOR UPDATE`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM activity WHERE id = ${activityId} FOR UPDATE`;
         return rows[0] ? mapActivityRow(rows[0]) : undefined;
       },
 
@@ -1021,7 +1050,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async findRubricByCodeAndVersion(code, version) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM rubric WHERE code = ${code} AND version = ${version}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM rubric WHERE code = ${code} AND version = ${version}`;
         return rows[0] ? mapRubricRow(rows[0]) : undefined;
       },
 
@@ -1057,7 +1088,11 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
               RETURNING id
             `;
         if (updated.length === 0) {
-          throw new DomainError('VERSION_CONFLICT', '评分体系草稿已被其他操作更新或已发布，请刷新后重试', 409);
+          throw new DomainError(
+            'VERSION_CONFLICT',
+            '评分体系草稿已被其他操作更新或已发布，请刷新后重试',
+            409,
+          );
         }
       },
 
@@ -1088,19 +1123,19 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           WHERE u.is_expert = true AND u.status = 'ACTIVE' AND u.industry_code <> ${projectIndustryCode}
           ORDER BY pending_count ASC, u.display_name ASC
         `;
-        return rows.map(
-          (r): ExpertCandidateItem => ({
-            userId: r.id,
-            displayName: r.display_name,
-            deptCode: r.dept_code,
-            industryCode: r.industry_code,
-            pendingCount: Number(r.pending_count ?? 0),
-          }),
-        );
+        return rows.map((r): ExpertCandidateItem => ({
+          userId: r.id,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+          pendingCount: Number(r.pending_count ?? 0),
+        }));
       },
 
       async findReviewSpec(activityId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_activity_spec WHERE activity_id = ${activityId}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM review_activity_spec WHERE activity_id = ${activityId}`;
         const row = rows[0];
         if (!row) return undefined;
         return {
@@ -1109,7 +1144,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           retryPolicy: {
             allowRetry: Boolean(row.allow_retry),
             maxAttempts:
-              row.max_attempts === null || row.max_attempts === undefined ? null : Number(row.max_attempts),
+              row.max_attempts === null || row.max_attempts === undefined
+                ? null
+                : Number(row.max_attempts),
             attemptScoreCaps: parseJsonSafe<number[]>(row.retry_score_caps_json, []),
           },
           updatedAt: toIsoStringRequired(row.updated_at),
@@ -1139,12 +1176,16 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
       },
 
       async findExecutionById(executionId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_execution WHERE id = ${executionId}`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM review_execution WHERE id = ${executionId}`;
         return rows[0] ? mapExecutionRow(rows[0]) : undefined;
       },
 
       async findExecutionByIdForUpdate(executionId) {
-        const rows = await q<Record<string, any>[]>`SELECT * FROM review_execution WHERE id = ${executionId} FOR UPDATE`;
+        const rows = await q<
+          Record<string, any>[]
+        >`SELECT * FROM review_execution WHERE id = ${executionId} FOR UPDATE`;
         return rows[0] ? mapExecutionRow(rows[0]) : undefined;
       },
 
@@ -1234,15 +1275,13 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           WHERE ee.execution_id = ${executionId}
           ORDER BY ee.assigned_at ASC
         `;
-        return rows.map(
-          (r): ExecutionAssignmentWithUser => ({
-            ...mapAssignmentRow(r),
-            username: r.username,
-            displayName: r.display_name,
-            deptCode: r.dept_code,
-            industryCode: r.industry_code,
-          }),
-        );
+        return rows.map((r): ExecutionAssignmentWithUser => ({
+          ...mapAssignmentRow(r),
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+        }));
       },
 
       async findActiveExecutionAssignment(executionId, userId) {
@@ -1292,15 +1331,13 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           WHERE s.execution_id = ${executionId} AND s.status = 'SUBMITTED'
           ORDER BY s.submitted_at ASC
         `;
-        return rows.map(
-          (r): ExecutionSubmissionWithUser => ({
-            ...mapSubmissionRow(r),
-            username: r.username,
-            displayName: r.display_name,
-            deptCode: r.dept_code,
-            industryCode: r.industry_code,
-          }),
-        );
+        return rows.map((r): ExecutionSubmissionWithUser => ({
+          ...mapSubmissionRow(r),
+          username: r.username,
+          displayName: r.display_name,
+          deptCode: r.dept_code,
+          industryCode: r.industry_code,
+        }));
       },
 
       async findExecutionSubmissionById(submissionId, executionId) {
@@ -1418,21 +1455,19 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           WHERE ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
           ORDER BY e.created_at DESC
         `;
-        return rows.map(
-          (r): MyScoringExecutionTodo => ({
-            executionId: r.execution_id,
-            activityId: r.activity_id,
-            activityTitle: r.activity_title,
-            projectId: r.project_id,
-            projectName: r.project_name,
-            projectCode: r.project_code,
-            stageName: r.stage_name,
-            depth: Number(r.depth),
-            scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
-            submissionStatus: r.submission_status,
-            lastReturnReason: r.last_return_reason ?? null,
-          }),
-        );
+        return rows.map((r): MyScoringExecutionTodo => ({
+          executionId: r.execution_id,
+          activityId: r.activity_id,
+          activityTitle: r.activity_title,
+          projectId: r.project_id,
+          projectName: r.project_name,
+          projectCode: r.project_code,
+          stageName: r.stage_name,
+          depth: Number(r.depth),
+          scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
+          submissionStatus: r.submission_status,
+          lastReturnReason: r.last_return_reason ?? null,
+        }));
       },
 
       async listInFlightExecutionsForAdmin() {
@@ -1448,20 +1483,18 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           WHERE e.lifecycle_status IN ('PREPARING', 'SCORING') AND e.is_revoked = false
           ORDER BY e.created_at DESC
         `;
-        return rows.map(
-          (r): AdminExecutionTodo => ({
-            executionId: r.execution_id,
-            activityId: r.activity_id,
-            activityTitle: r.activity_title,
-            projectId: r.project_id,
-            projectName: r.project_name,
-            stageName: r.stage_name,
-            depth: Number(r.depth),
-            lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
-            expertTotal: Number(r.expert_total ?? 0),
-            expertSubmitted: Number(r.expert_submitted ?? 0),
-          }),
-        );
+        return rows.map((r): AdminExecutionTodo => ({
+          executionId: r.execution_id,
+          activityId: r.activity_id,
+          activityTitle: r.activity_title,
+          projectId: r.project_id,
+          projectName: r.project_name,
+          stageName: r.stage_name,
+          depth: Number(r.depth),
+          lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
+          expertTotal: Number(r.expert_total ?? 0),
+          expertSubmitted: Number(r.expert_submitted ?? 0),
+        }));
       },
     };
 
@@ -1488,18 +1521,16 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
           [recipientId, pageSize, (page - 1) * pageSize],
         );
         return {
-          items: rows.map(
-            (n): NotificationRecord => ({
-              id: n.id,
-              category: n.category,
-              title: n.title,
-              content: n.content ?? null,
-              targetUrl: n.target_url ?? null,
-              refEntityId: n.ref_entity_id ?? null,
-              isRead: Boolean(n.is_read),
-              createdAt: toIsoStringRequired(n.created_at),
-            }),
-          ),
+          items: rows.map((n): NotificationRecord => ({
+            id: n.id,
+            category: n.category,
+            title: n.title,
+            content: n.content ?? null,
+            targetUrl: n.target_url ?? null,
+            refEntityId: n.ref_entity_id ?? null,
+            isRead: Boolean(n.is_read),
+            createdAt: toIsoStringRequired(n.created_at),
+          })),
           total: Number(countRows[0]?.c ?? 0),
         };
       },
@@ -1584,7 +1615,9 @@ export function createPgV5RepositoryContext(sql: Sql, databaseUrl: string): V5Re
     backupFileExtension: '.dump',
 
     async backupDatabaseSnapshot(backupFilePath) {
-      await execFileAsync('pg_dump', ['-Fc', '-f', backupFilePath, databaseUrl], { timeout: 120_000 });
+      await execFileAsync('pg_dump', ['-Fc', '-f', backupFilePath, databaseUrl], {
+        timeout: 120_000,
+      });
     },
 
     async isBackupClientAligned() {

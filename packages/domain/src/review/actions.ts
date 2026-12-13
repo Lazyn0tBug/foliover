@@ -27,7 +27,12 @@ export function assertCanPublishSkill(skill: SkillPackageRecord): ScoringRubricS
   }
   const check = RubricSchema.safeParse(skill.schemaJson);
   if (!check.valid || !check.data) {
-    throw new DomainError('VALIDATION_ERROR', `评审模板校验未通过：${check.errors.join('；')}`, 400, check.errors);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `评审模板校验未通过：${check.errors.join('；')}`,
+      400,
+      check.errors,
+    );
   }
   return check.data;
 }
@@ -77,7 +82,10 @@ export function assertExpertsSatisfyAvoidance(
   }
   for (const exp of experts) {
     if (exp.status !== 'ACTIVE') {
-      throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `人员「${exp.displayName}」账号已禁用，不能参与评审`);
+      throw new DomainError(
+        'EXPERT_AVOIDANCE_CONFLICT',
+        `人员「${exp.displayName}」账号已禁用，不能参与评审`,
+      );
     }
     if (!exp.isExpert) {
       throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `人员「${exp.displayName}」不在专家库中`);
@@ -106,10 +114,22 @@ export function prepareStartRound(params: {
   passScore: number;
   lockedRubricId: string;
 } {
-  const { task, project, rubric, existingRounds, experts, requestedArtifactIds, projectArtifactIds, requestedRubricPackageId } = params;
+  const {
+    task,
+    project,
+    rubric,
+    existingRounds,
+    experts,
+    requestedArtifactIds,
+    projectArtifactIds,
+    requestedRubricPackageId,
+  } = params;
 
   if (task.status === 'TERMINATED') {
-    throw new DomainError('MAX_ROUNDS_REACHED', `该评审任务已达到最多次数上限 (${rubric.schemaJson.scoringRule.maxRounds} 次) 并终止`);
+    throw new DomainError(
+      'MAX_ROUNDS_REACHED',
+      `该评审任务已达到最多次数上限 (${rubric.schemaJson.scoringRule.maxRounds} 次) 并终止`,
+    );
   }
   if (project.status !== 'IN_PROGRESS') {
     throw new DomainError('INVALID_STATE_TRANSITION', '项目非进行中状态，不能发起评审');
@@ -117,8 +137,15 @@ export function prepareStartRound(params: {
   if (task.status !== 'WAITING') {
     throw new DomainError('NODE_NOT_READY', '当前评审任务不是「待发起」状态，无法发起评审');
   }
-  if (task.rubricPackageId && requestedRubricPackageId && requestedRubricPackageId !== task.rubricPackageId) {
-    throw new DomainError('INVALID_STATE_TRANSITION', '同一评审任务必须沿用第 1 次锁定的评审模板版本');
+  if (
+    task.rubricPackageId &&
+    requestedRubricPackageId &&
+    requestedRubricPackageId !== task.rubricPackageId
+  ) {
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '同一评审任务必须沿用第 1 次锁定的评审模板版本',
+    );
   }
   if (rubric.status !== 'PUBLISHED') {
     throw new DomainError('INVALID_STATE_TRANSITION', '只能使用已发布状态的评审模板发起评审');
@@ -135,7 +162,10 @@ export function prepareStartRound(params: {
 
   const rule = rubric.schemaJson.scoringRule;
   if (completedRounds >= rule.maxRounds) {
-    throw new DomainError('MAX_ROUNDS_REACHED', `该评审任务已达到最多次数上限 (${rule.maxRounds} 次)`);
+    throw new DomainError(
+      'MAX_ROUNDS_REACHED',
+      `该评审任务已达到最多次数上限 (${rule.maxRounds} 次)`,
+    );
   }
 
   const uniqueExpertIds = new Set(experts.map((e) => e.id));
@@ -182,13 +212,21 @@ export function validateAndScoreSubmission(params: {
     throw new DomainError('FORBIDDEN_ROLE', '您不是本次评审的有效分配专家');
   }
   if (submission && submission.status !== 'DRAFT') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '您的评分已提交，如需修改请联系业务管理员退回');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '您的评分已提交，如需修改请联系业务管理员退回',
+    );
   }
 
   const validator = buildSubmissionValidator(rubricSchema);
   const res = validator.validateSubmit(scores, overallComment);
   if (!res.valid) {
-    throw new DomainError('VALIDATION_ERROR', res.issues[0]?.message ?? '评分校验未通过', 400, res.issues);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      res.issues[0]?.message ?? '评分校验未通过',
+      400,
+      res.issues,
+    );
   }
 
   const totalScore = calculateSubmissionTotal(rubricSchema, scores);
@@ -220,7 +258,15 @@ export function assertCanReplaceExpert(params: {
   activeExpertIds: Set<string>;
   reason: string;
 }): void {
-  const { round, oldAssignment, oldSubmission, newExpert, projectIndustryCode, activeExpertIds, reason } = params;
+  const {
+    round,
+    oldAssignment,
+    oldSubmission,
+    newExpert,
+    projectIndustryCode,
+    activeExpertIds,
+    reason,
+  } = params;
   if (round.status !== 'SCORING') {
     throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能更换专家');
   }
@@ -228,7 +274,10 @@ export function assertCanReplaceExpert(params: {
     throw new DomainError('NOT_FOUND', '未找到待更换的有效专家分配记录');
   }
   if (oldSubmission && oldSubmission.status === 'SUBMITTED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '该专家已提交评分，如需调整请先「退回修改」，不能直接更换');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '该专家已提交评分，如需调整请先「退回修改」，不能直接更换',
+    );
   }
   if (!reason || reason.trim().length === 0) {
     throw new DomainError('VALIDATION_ERROR', '更换专家必须填写原因');
@@ -294,7 +343,10 @@ export function computeRoundCompletion(params: {
 
 export function assertCanResubmitReview(task: ReviewTaskRecord): void {
   if (task.status !== 'FAILED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只有处于「不合格」状态的评审任务才能重新提交');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '只有处于「不合格」状态的评审任务才能重新提交',
+    );
   }
 }
 
@@ -315,7 +367,12 @@ export function assertCanVoidRound(params: {
   if (task.currentRoundId !== round.id) {
     throw new DomainError('INVALID_STATE_TRANSITION', '只能撤回该评审任务最近一次已出分的评审结果');
   }
-  if (round.isPassed && node.nodeStatus === 'COMPLETED' && nextNode && nextNode.nodeStatus !== 'IN_PROGRESS') {
+  if (
+    round.isPassed &&
+    node.nodeStatus === 'COMPLETED' &&
+    nextNode &&
+    nextNode.nodeStatus !== 'IN_PROGRESS'
+  ) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
       '下一节点已提交评审或已确认完成，不能再撤回本节点的合格评审结果',

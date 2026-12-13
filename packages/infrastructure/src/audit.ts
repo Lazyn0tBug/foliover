@@ -42,10 +42,5 @@ export function enqueueOutboxEvent(
   db.prepare(
     `INSERT INTO domain_event_outbox (event_type, aggregate_type, aggregate_id, payload_json)
      VALUES (?, ?, ?, ?)`,
-  ).run(
-    params.eventType,
-    params.aggregateType,
-    params.aggregateId,
-    JSON.stringify(params.payload),
-  );
+  ).run(params.eventType, params.aggregateType, params.aggregateId, JSON.stringify(params.payload));
 }

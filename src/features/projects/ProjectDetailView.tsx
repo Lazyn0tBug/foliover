@@ -30,7 +30,12 @@ interface ProjectDetailViewProps {
   onNavigate: (route: string) => void;
 }
 
-export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }: ProjectDetailViewProps) {
+export function ProjectDetailView({
+  projectId,
+  currentUser,
+  onBack,
+  onNavigate,
+}: ProjectDetailViewProps) {
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,11 +76,16 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
     const stages: any[] = [...(data.stages ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
     const acts: any[] = data.activities ?? [];
     const activeStages = stages.filter(
-      (s) => s.isActive || s.stageCode === data.project.currentStageCode || acts.some((a) => a.stageCode === s.stageCode),
+      (s) =>
+        s.isActive ||
+        s.stageCode === data.project.currentStageCode ||
+        acts.some((a) => a.stageCode === s.stageCode),
     );
     return activeStages.map((st) => ({
       stage: st,
-      activities: acts.filter((a) => a.stageCode === st.stageCode).sort((a, b) => a.sortOrder - b.sortOrder),
+      activities: acts
+        .filter((a) => a.stageCode === st.stageCode)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
     }));
   }, [data]);
 
@@ -93,15 +103,21 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
         >
           <ArrowLeft className="w-4 h-4" /> 返回项目目录
         </button>
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error ?? '项目不存在'}</div>
+        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error ?? '项目不存在'}
+        </div>
       </div>
     );
   }
 
   const { project, currentStage, stages, members, activities } = data;
-  const projMeta = PROJECT_STATUS_META[project.status] ?? { label: project.status, tone: 'text-slate-700' };
+  const projMeta = PROJECT_STATUS_META[project.status] ?? {
+    label: project.status,
+    tone: 'text-slate-700',
+  };
   const myMember = members.find((m: any) => m.userId === currentUser.id);
-  const canEditProject = isBizAdmin || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
+  const canEditProject =
+    isBizAdmin || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
 
   const handleQuickStageSwitch = async (nextStageCode: string) => {
     setError(null);
@@ -143,7 +159,9 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
             <span aria-hidden="true">·</span>
             <span>{VISIBILITY_LABELS[project.visibilityScope] ?? project.visibilityScope}</span>
           </div>
-          {project.description && <p className="text-xs text-slate-600 max-w-3xl pt-1">{project.description}</p>}
+          {project.description && (
+            <p className="text-xs text-slate-600 max-w-3xl pt-1">{project.description}</p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -170,7 +188,11 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
           {isBizAdmin && (
             <button
               type="button"
-              onClick={() => setShowCreateActivity(project.currentStageCode ?? stages[0]?.stageCode ?? 'INITIATION')}
+              onClick={() =>
+                setShowCreateActivity(
+                  project.currentStageCode ?? stages[0]?.stageCode ?? 'INITIATION',
+                )
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -180,7 +202,11 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
         </div>
       </div>
 
-      {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
+      {error && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error}
+        </div>
+      )}
 
       {/* Ordered Stages & Grouped Activities Board */}
       <section className="space-y-4">
@@ -188,7 +214,8 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
           <div>
             <h2 className="text-sm font-semibold text-slate-900">按有序阶段分组的活动看板</h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              每个阶段可灵活挂接 0 至多个评审活动；同阶段或跨阶段活动间支持声明前置依赖，且允许并行筹备待启动节点
+              每个阶段可灵活挂接 0
+              至多个评审活动；同阶段或跨阶段活动间支持声明前置依赖，且允许并行筹备待启动节点
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500">
@@ -213,7 +240,9 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
                     </span>
                     <span className="text-sm font-semibold text-slate-900">{stage.name}</span>
                     <span className="font-mono text-[11px] text-slate-500">{stage.stageCode}</span>
-                    {isCurrentStage && <span className="text-xs font-medium text-blue-700">· 当前关注阶段</span>}
+                    {isCurrentStage && (
+                      <span className="text-xs font-medium text-blue-700">· 当前关注阶段</span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {canEditProject && !isCurrentStage && (
@@ -242,14 +271,23 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {stageActs.map((act: any) => {
-                      const aMeta = ACTIVITY_STATUS_META[act.status] ?? { label: act.status, tone: 'text-slate-600' };
-                      const depAct = act.dependsOnActivityId ? activityById.get(act.dependsOnActivityId) : null;
+                      const aMeta = ACTIVITY_STATUS_META[act.status] ?? {
+                        label: act.status,
+                        tone: 'text-slate-600',
+                      };
+                      const depAct = act.dependsOnActivityId
+                        ? activityById.get(act.dependsOnActivityId)
+                        : null;
                       const mats: MaterialRef[] = Array.isArray(act.materials) ? act.materials : [];
                       const onlineMats = mats.filter((m) => m.isOnline).length;
                       const offlineMats = mats.length - onlineMats;
                       const curExec = act.currentExecutionSummary;
-                      const execLifeMeta = curExec ? EXECUTION_LIFECYCLE_META[curExec.lifecycleStatus] : null;
-                      const execOutcomeMeta = curExec?.outcome ? EXECUTION_OUTCOME_META[curExec.outcome] : null;
+                      const execLifeMeta = curExec
+                        ? EXECUTION_LIFECYCLE_META[curExec.lifecycleStatus]
+                        : null;
+                      const execOutcomeMeta = curExec?.outcome
+                        ? EXECUTION_OUTCOME_META[curExec.outcome]
+                        : null;
 
                       return (
                         <div
@@ -265,7 +303,9 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
                               >
                                 {act.title}
                               </button>
-                              <span className={`text-xs font-medium ${aMeta.tone}`}>{aMeta.label}</span>
+                              <span className={`text-xs font-medium ${aMeta.tone}`}>
+                                {aMeta.label}
+                              </span>
                               {act.executionCount > 0 && (
                                 <span className="text-[11px] font-mono tabular-nums text-slate-500">
                                   共 {act.executionCount} 节点（主链 {act.activeChainCount}）
@@ -273,24 +313,32 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
                               )}
                             </div>
 
-                            {act.description && <p className="text-xs text-slate-600">{act.description}</p>}
+                            {act.description && (
+                              <p className="text-xs text-slate-600">{act.description}</p>
+                            )}
 
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                               <span>
                                 材料 {mats.length} 份
-                                {mats.length > 0 ? `（线上 ${onlineMats} / 线下说明 ${offlineMats}）` : ''}
+                                {mats.length > 0
+                                  ? `（线上 ${onlineMats} / 线下说明 ${offlineMats}）`
+                                  : ''}
                               </span>
                               {depAct && (
                                 <span className="inline-flex items-center gap-1 text-slate-600">
                                   <Link2 className="w-3 h-3" />
-                                  前置依赖：{depAct.title}（{ACTIVITY_STATUS_META[depAct.status]?.label ?? depAct.status}）
+                                  前置依赖：{depAct.title}（
+                                  {ACTIVITY_STATUS_META[depAct.status]?.label ?? depAct.status}）
                                 </span>
                               )}
                               {curExec && (
                                 <span className="font-mono tabular-nums text-slate-700">
-                                  当前分支：D{curExec.depth}#{curExec.sequenceNo} · {execLifeMeta?.label ?? curExec.lifecycleStatus}
+                                  当前分支：D{curExec.depth}#{curExec.sequenceNo} ·{' '}
+                                  {execLifeMeta?.label ?? curExec.lifecycleStatus}
                                   {execOutcomeMeta ? ` (${execOutcomeMeta.label})` : ''}
-                                  {!isSysAdmin && curExec.finalScore !== null && curExec.finalScore !== undefined
+                                  {!isSysAdmin &&
+                                  curExec.finalScore !== null &&
+                                  curExec.finalScore !== undefined
                                     ? ` · 得分 ${curExec.finalScore}`
                                     : ''}
                                 </span>
@@ -299,15 +347,17 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {!isSysAdmin && isBizAdmin && curExec?.lifecycleStatus === 'SCORING' && (
-                              <button
-                                type="button"
-                                onClick={() => onNavigate(`/executions/${curExec.id}/manage`)}
-                                className="px-2.5 py-1.5 rounded border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap"
-                              >
-                                进度监控与出分
-                              </button>
-                            )}
+                            {!isSysAdmin &&
+                              isBizAdmin &&
+                              curExec?.lifecycleStatus === 'SCORING' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigate(`/executions/${curExec.id}/manage`)}
+                                  className="px-2.5 py-1.5 rounded border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+                                >
+                                  进度监控与出分
+                                </button>
+                              )}
                             {!isSysAdmin && curExec?.lifecycleStatus === 'COMPLETED' && (
                               <button
                                 type="button"
@@ -353,13 +403,18 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
             <div className="divide-y divide-slate-100">
               {activities.flatMap((act: any) =>
                 (act.materials ?? []).map((mat: MaterialRef) => (
-                  <div key={`${act.id}_${mat.id}`} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                  <div
+                    key={`${act.id}_${mat.id}`}
+                    className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                  >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <FileText className="w-4 h-4 text-slate-400 shrink-0" />
                       <div className="min-w-0">
                         <div className="font-medium text-slate-900 truncate">
                           {mat.title}{' '}
-                          {mat.versionTag && <span className="font-mono text-slate-400">({mat.versionTag})</span>}
+                          {mat.versionTag && (
+                            <span className="font-mono text-slate-400">({mat.versionTag})</span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">
                           所属活动：{act.title} · {mat.isOnline ? '线上材料链接' : '线下传阅材料'}
@@ -392,14 +447,19 @@ export function ProjectDetailView({ projectId, currentUser, onBack, onNavigate }
           </div>
           <div className="divide-y divide-slate-100">
             {members.map((m: any) => (
-              <div key={m.userId} className="px-5 py-3 flex items-center justify-between gap-2 text-xs">
+              <div
+                key={m.userId}
+                className="px-5 py-3 flex items-center justify-between gap-2 text-xs"
+              >
                 <div>
                   <div className="font-medium text-slate-900">{m.displayName}</div>
                   <div className="text-[11px] text-slate-500 font-mono">
                     {m.deptCode} · {m.industryCode}
                   </div>
                 </div>
-                <span className={m.role === 'OWNER' ? 'font-medium text-blue-700' : 'text-slate-500'}>
+                <span
+                  className={m.role === 'OWNER' ? 'font-medium text-blue-700' : 'text-slate-500'}
+                >
                   {m.role === 'OWNER' ? '负责人' : '成员'}
                 </span>
               </div>
@@ -568,7 +628,11 @@ function CreateActivityModal({
           </button>
         </div>
 
-        {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -600,7 +664,9 @@ function CreateActivityModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">默认评分体系（仅已发布）</label>
+              <label className="block font-medium text-slate-700 mb-1">
+                默认评分体系（仅已发布）
+              </label>
               <select
                 value={rubricId}
                 onChange={(e) => onRubricChange(e.target.value)}
@@ -615,7 +681,9 @@ function CreateActivityModal({
               </select>
             </div>
             <div>
-              <label className="block font-medium text-slate-700 mb-1">前置软依赖活动（可选）</label>
+              <label className="block font-medium text-slate-700 mb-1">
+                前置软依赖活动（可选）
+              </label>
               <select
                 value={dependsOnActivityId}
                 onChange={(e) => setDependsOnActivityId(e.target.value)}
@@ -646,7 +714,11 @@ function CreateActivityModal({
             <div className="font-medium text-slate-800">不通过重评与逐轮封顶规则</div>
             <div className="flex flex-wrap items-center gap-4">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={allowRetry} onChange={(e) => setAllowRetry(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={allowRetry}
+                  onChange={(e) => setAllowRetry(e.target.checked)}
+                />
                 允许未通过后重评
               </label>
               {allowRetry && (
@@ -678,13 +750,20 @@ function CreateActivityModal({
           {/* Materials list with isOnline */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="font-medium text-slate-700">评审材料登记（支持线上链接与线下交付说明）</label>
+              <label className="font-medium text-slate-700">
+                评审材料登记（支持线上链接与线下交付说明）
+              </label>
               <button
                 type="button"
                 onClick={() =>
                   setMaterials((prev) => [
                     ...prev,
-                    { id: `mat_${Date.now()}_${prev.length}`, title: '', versionTag: 'v1.0', isOnline: false },
+                    {
+                      id: `mat_${Date.now()}_${prev.length}`,
+                      title: '',
+                      versionTag: 'v1.0',
+                      isOnline: false,
+                    },
                   ])
                 }
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
@@ -694,13 +773,18 @@ function CreateActivityModal({
             </div>
             <div className="space-y-2">
               {materials.map((m, idx) => (
-                <div key={m.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 space-y-2">
+                <div
+                  key={m.id}
+                  className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 space-y-2"
+                >
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       required
                       value={m.title}
                       onChange={(e) =>
-                        setMaterials((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                        setMaterials((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                        )
                       }
                       placeholder="材料名称 *"
                       className="flex-1 min-w-44 rounded border border-slate-300 bg-white px-2.5 py-1"
@@ -709,7 +793,9 @@ function CreateActivityModal({
                       value={m.versionTag ?? ''}
                       onChange={(e) =>
                         setMaterials((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, versionTag: e.target.value } : x)),
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, versionTag: e.target.value } : x,
+                          ),
                         )
                       }
                       placeholder="版本如 v1.0"
@@ -721,7 +807,9 @@ function CreateActivityModal({
                         checked={m.isOnline}
                         onChange={(e) =>
                           setMaterials((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, isOnline: e.target.checked } : x)),
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, isOnline: e.target.checked } : x,
+                            ),
                           )
                         }
                       />
@@ -741,7 +829,9 @@ function CreateActivityModal({
                         value={m.onlineUrl ?? ''}
                         onChange={(e) =>
                           setMaterials((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, onlineUrl: e.target.value } : x)),
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, onlineUrl: e.target.value } : x,
+                            ),
                           )
                         }
                         placeholder="线上访问地址 URL（如 https://...）"
@@ -756,7 +846,9 @@ function CreateActivityModal({
                       value={m.description ?? ''}
                       onChange={(e) =>
                         setMaterials((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)),
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, description: e.target.value } : x,
+                          ),
                         )
                       }
                       placeholder="备注 / 查阅指引（选填）"
@@ -769,7 +861,11 @@ function CreateActivityModal({
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300"
+            >
               取消
             </button>
             <button
@@ -837,16 +933,29 @@ function EditProjectModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {error && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
         <form onSubmit={handleSave} className="space-y-3 text-xs">
           <div>
             <label className="block text-slate-700 mb-1">项目名称</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded border border-slate-300 px-3 py-1.5" />
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded border border-slate-300 px-3 py-1.5"
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-700 mb-1">当前阶段</label>
-              <select value={currentStageCode} onChange={(e) => setCurrentStageCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={currentStageCode}
+                onChange={(e) => setCurrentStageCode(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 {stages.map((s) => (
                   <option key={s.stageCode} value={s.stageCode}>
                     {s.sortOrder}. {s.name}
@@ -856,7 +965,11 @@ function EditProjectModal({
             </div>
             <div>
               <label className="block text-slate-700 mb-1">项目状态</label>
-              <select value={status} onChange={(e) => setStatus(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 <option value="ACTIVE">推进中 (ACTIVE)</option>
                 <option value="COMPLETED">已结项 (COMPLETED)</option>
                 <option value="ARCHIVED">已归档 (ARCHIVED)</option>
@@ -865,7 +978,11 @@ function EditProjectModal({
           </div>
           <div>
             <label className="block text-slate-700 mb-1">可见范围</label>
-            <select value={visibilityScope} onChange={(e) => setVisibilityScope(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+            <select
+              value={visibilityScope}
+              onChange={(e) => setVisibilityScope(e.target.value)}
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+            >
               <option value="PUBLIC_INTERNAL">全员可见</option>
               <option value="DEPT_ONLY">仅本部门可见</option>
               <option value="RESTRICTED">仅项目成员可见</option>
@@ -873,13 +990,26 @@ function EditProjectModal({
           </div>
           <div>
             <label className="block text-slate-700 mb-1">简介</label>
-            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded border border-slate-300">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded border border-slate-300"
+            >
               取消
             </button>
-            <button type="submit" disabled={saving} className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium"
+            >
               {saving ? '保存中...' : '保存'}
             </button>
           </div>
@@ -907,7 +1037,9 @@ function MembersModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void apiFetch<{ items: any[] }>('/admin/users?pageSize=100').then((d) => setUsers(d.items)).catch(() => {});
+    void apiFetch<{ items: any[] }>('/admin/users?pageSize=100')
+      .then((d) => setUsers(d.items))
+      .catch(() => {});
   }, []);
 
   const handleSave = async () => {
@@ -932,7 +1064,11 @@ function MembersModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
         <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-md divide-y divide-slate-100">
           {users.map((u) => {
             const existing = selected.find((s) => s.userId === u.id);
@@ -943,7 +1079,8 @@ function MembersModal({
                     type="checkbox"
                     checked={Boolean(existing)}
                     onChange={(e) => {
-                      if (e.target.checked) setSelected((p) => [...p, { userId: u.id, role: 'MEMBER' }]);
+                      if (e.target.checked)
+                        setSelected((p) => [...p, { userId: u.id, role: 'MEMBER' }]);
                       else setSelected((p) => p.filter((s) => s.userId !== u.id));
                     }}
                   />
@@ -955,7 +1092,11 @@ function MembersModal({
                     value={existing.role}
                     onChange={(e) =>
                       setSelected((p) =>
-                        p.map((s) => (s.userId === u.id ? { ...s, role: e.target.value as 'OWNER' | 'MEMBER' } : s)),
+                        p.map((s) =>
+                          s.userId === u.id
+                            ? { ...s, role: e.target.value as 'OWNER' | 'MEMBER' }
+                            : s,
+                        ),
                       )
                     }
                     className="border border-slate-300 rounded px-2 py-0.5 bg-white"
@@ -969,10 +1110,18 @@ function MembersModal({
           })}
         </div>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 text-xs">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg border border-slate-300 text-xs"
+          >
             取消
           </button>
-          <button type="button" onClick={handleSave} className="px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white">
+          <button
+            type="button"
+            onClick={handleSave}
+            className="px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white"
+          >
             保存成员
           </button>
         </div>

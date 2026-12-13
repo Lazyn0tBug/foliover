@@ -1,6 +1,7 @@
 # foliover (`only-review` 分支) — 任务与演进清单（TODO）
 
 > 状态图例：
+>
 > - `[x]` **Finished**（已完成并验证）
 > - `[ ]` **Unfinished**（当前分支待实施 / 验证项）
 > - `[~]` **Deferred / Reserved**（已保留接口与模型扩展位，不在原型期强制实现）
@@ -19,19 +20,23 @@
 ## 二、`only-review` 原型规划任务（P0 ~ P3）
 
 ### P0：本体与规范文档重构（自内向外收敛）
+
 - [x] 新增领域本体基准 `docs/00_ontology.md`（确立 `Project — 有序 Stage — 多态 Activity` 极简骨架、AI 编译与确定性汇总边界、材料 `isOnline` 属性、`ReviewExecution` 完成态/三结果/撤回标记分支链表模型）
 - [x] 依次更新业务与工程文档：`docs/01_prd.md`、`docs/02_arch.md`、`docs/03_api.md`、`docs/04_db.md`、`docs/05_ai_harness.md`、`docs/06_impl_plan.md`、`README.md`、`todo.md`
 
 ### P1：核心契约与领域内核重构
+
 - [x] **升级 `@foliover/rubric-core`（异构评价模型与确定性裁决）**：支持 `SCORE` / `PASS_FAIL` / `THRESHOLD` / `TEXT` 4 类条目、一票否决（`isVeto`）、多专家聚合规则（`MEAN` / `UNANIMOUS_PASS` / `MAJORITY_PASS` / `AVG_THEN_COMPARE` / `COLLECT_COMMENTS`）及混合判定 `evaluateExecutionVerdict` + 单元测试
 - [x] **重构 `@foliover/domain`（极简骨架 + `REVIEW` 活动插件）**：拆分 `skeleton/`（`Project`, `StageDefinition`, `Activity`, `MaterialRef`）与 `activities/review/`，实现分支链表投影 `projectReviewActivityState`、Leaf-only `RevokeExecution`、`AbortAndRevokeExecution`、行业回避与盲评隔离 + 单元测试
 
 ### P2：持久化、同步 Excel AI 编译与 Hono API 落地
+
 - [x] **数据库与仓储重构（`packages/db` & `packages/infrastructure`）**：落地新版核心表与 `uq_exec_active_root` / `uq_exec_active_child` / `uq_exec_in_flight` 部分唯一索引，更新 `SqliteRepository` / `PgRepository` 及幂等 `seed` 数据
 - [x] **Excel AI 编译与离线降级（`packages/agent-harness`）**：实现 `POST /api/v1/rubrics/compile-excel`（`exceljs` 预处理 + `RUBRIC_COPILOT` 结构化编译与有限自愈 + `aiInferences[]` 说明 + 无模型确定性降级）及交互微调原子工具
 - [x] **Hono 接口与异构汇总导出（`apps/api`）**：实现 `/stages`、`/rubrics`、`/projects`、`/activities`（含 `isOnline` 材料说明）、`/executions`（筹备/发起/打分/退回/换人/汇总出分/撤回/结果/导出 `.xlsx`）及用户/角色/专家池/模型等全套接口
 
 ### P3：前端工作台与全链路回归验证
+
 - [x] **动态异构评分表与评分体系工坊**：升级 `<RubricFormRenderer />` 支持 4 种条目填报，重构 `RubricsView` 聚焦“Excel 上传解析 $\rightarrow$ 人工调整项类型/聚合规则/阈值 $\rightarrow$ 即时生成评分表预览”
 - [x] **项目—阶段分组—活动管理与分支链表视图**：按有序阶段分组展示项目下评审活动，支持材料 `isOnline` 维护、评分表/专家并行筹备、进度监控、退回/换人、汇总出分、分支链表（主链与 `revoked` 旁枝）可视化与末端撤回/再评
 - [x] **专家打分台、操作手册同步与全链路验证**：打分台支持异构表单与自动草稿保存；同步更新 `tutorial.md`（从 v4.0 对齐至 `only-review` 演示路径）；补齐并跑通 `bun run lint`、`bun run check:consistency`、`bun run build`、`bun test`、`bun run test:e2e`

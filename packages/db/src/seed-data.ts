@@ -1,4 +1,7 @@
-import type { HybridRubricSchemaDTO, SubmissionResponsesDTO } from '../../rubric-core/src/hybrid-types.ts';
+import type {
+  HybridRubricSchemaDTO,
+  SubmissionResponsesDTO,
+} from '../../rubric-core/src/hybrid-types.ts';
 import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
 
 export const SEED_DICTS: Array<[string, string, string, number]> = [
@@ -22,7 +25,11 @@ export const SEED_DICTS: Array<[string, string, string, number]> = [
 
 export const SEED_CONFIGS: Array<[string, unknown, string]> = [
   ['upload.maxSizeMb', 50, '单份文件上传大小上限（MB）'],
-  ['upload.allowedExts', ['.xlsx', '.csv', '.pdf', '.docx', '.md'], '允许导入或登记的常见文档扩展名'],
+  [
+    'upload.allowedExts',
+    ['.xlsx', '.csv', '.pdf', '.docx', '.md'],
+    '允许导入或登记的常见文档扩展名',
+  ],
   ['auth.maxFailedAttempts', 5, '连续登录失败锁定阈值'],
   ['auth.lockMinutes', 15, '账号锁定时长（分钟）'],
 ];
@@ -103,7 +110,11 @@ export const SEED_USERS = [
 export const SEED_MOCK_MODEL_ID = '22222222-2222-4222-8222-222222222201';
 
 export const SEED_AGENT_ROUTES: Array<[string, string, string | null]> = [
-  ['RUBRIC_COPILOT', '评审体系编译与对话校准助手（Excel 异构解析 -> HybridRubricSchemaDTO）', SEED_MOCK_MODEL_ID],
+  [
+    'RUBRIC_COPILOT',
+    '评审体系编译与对话校准助手（Excel 异构解析 -> HybridRubricSchemaDTO）',
+    SEED_MOCK_MODEL_ID,
+  ],
   ['MATERIAL_PREVIEW', '线上评审材料多模态解析与原文定位参考（未来扩展预留）', null],
   ['MONTHLY_AUDIT', '研发进度月报防注水交叉核查（未来扩展预留）', null],
   ['OPINION_SUMMARY', '多专家定性意见聚类草拟（未来扩展预留）', null],
@@ -463,7 +474,9 @@ export interface SeedCredentialPolicy {
  * - SEED_INITIAL_PASSWORD replaces the well-known demo password (min. 12 characters).
  * - SEED_FORCE_PASSWORD_CHANGE=true forces the change outside production too.
  */
-export function resolveSeedCredentialPolicy(env: Record<string, string | undefined> = process.env): SeedCredentialPolicy {
+export function resolveSeedCredentialPolicy(
+  env: Record<string, string | undefined> = process.env,
+): SeedCredentialPolicy {
   const custom = env.SEED_INITIAL_PASSWORD?.trim();
   if (custom !== undefined && custom !== '' && custom.length < 12) {
     throw new Error('SEED_INITIAL_PASSWORD must be at least 12 characters long');

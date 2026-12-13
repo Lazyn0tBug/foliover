@@ -17,17 +17,17 @@
 ### 1.1 核心架构原则
 
 1. **四层单向依赖倒置（Strict Layer Isolation）**：
-   * 遵循 **Interface (`apps/api`, `src/`) $\rightarrow$ Application (`packages/agent-harness`, 用例编排) $\rightarrow$ Domain (`packages/domain`, `packages/rubric-core`) $\leftarrow$ Infrastructure (`packages/infrastructure`, `packages/db`)**；
-   * `packages/domain` 与 `packages/rubric-core` 零外部框架/数据库驱动依赖，由 `scripts/check-consistency.ts` 静态门禁强制守卫。
+   - 遵循 **Interface (`apps/api`, `src/`) $\rightarrow$ Application (`packages/agent-harness`, 用例编排) $\rightarrow$ Domain (`packages/domain`, `packages/rubric-core`) $\leftarrow$ Infrastructure (`packages/infrastructure`, `packages/db`)**；
+   - `packages/domain` 与 `packages/rubric-core` 零外部框架/数据库驱动依赖，由 `scripts/check-consistency.ts` 静态门禁强制守卫。
 2. **极简骨架与多态活动隔离（Skeleton vs Activity Plugin）**：
-   * 领域层严格拆分为两个内聚子域：
-     * **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。
-     * **`packages/domain/src/activities/review/`**：实现 `REVIEW` 活动插件，内聚封装 `Rubric`、`RetryPolicy`、分支链表 `ReviewExecution`、`ExpertAssignment`、`ReviewSubmission` 与确定性汇总结算。未来扩展 `MONTHLY_AUDIT`（收集 $\rightarrow$ 量化 $\rightarrow$ 通报）或 `CHECKPOINT` 时，仅需新增活动插件模块，骨架零改动。
+   - 领域层严格拆分为两个内聚子域：
+     - **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。
+     - **`packages/domain/src/activities/review/`**：实现 `REVIEW` 活动插件，内聚封装 `Rubric`、`RetryPolicy`、分支链表 `ReviewExecution`、`ExpertAssignment`、`ReviewSubmission` 与确定性汇总结算。未来扩展 `MONTHLY_AUDIT`（收集 $\rightarrow$ 量化 $\rightarrow$ 通报）或 `CHECKPOINT` 时，仅需新增活动插件模块，骨架零改动。
 3. **编译期 AI 与执行期确定性引擎物理分离**：
-   * AI 仅作用于 **Rubric 编译期**（解析异构 Excel 表格并推断分项类型、比较阈值与多专家聚合策略），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成前端动态评分表；
-   * 一旦进入 `SCORING`，校验、汇总、门禁一票否决、阈值比对与结论判定 100% 由 `packages/rubric-core` 确定性执行。
+   - AI 仅作用于 **Rubric 编译期**（解析异构 Excel 表格并推断分项类型、比较阈值与多专家聚合策略），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成前端动态评分表；
+   - 一旦进入 `SCORING`，校验、汇总、门禁一票否决、阈值比对与结论判定 100% 由 `packages/rubric-core` 确定性执行。
 4. **纯内网零多余中间件基线（统一 Bun 运行时）**：
-   * 保留 V0 单进程零依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19，端口 `3000`），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
+   - 保留 V0 单进程零依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19，端口 `3000`），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
 
 ### 1.2 四层逻辑架构图
 
@@ -61,40 +61,40 @@
 
 ### 2.1 有序阶段与非锁死活动调度
 
-* **`StageDefinition`** 维护全局严格递增 `sortOrder`（唯一约束仅针对启用阶段）。
-* `Activity` 挂载于 `(projectId, stageCode)` 并携带 `sortOrder`。
-* **有序非死锁规则**：
-  * 列表/详情查询按 `(stageOrder ASC, activity.sortOrder ASC, createdAt ASC)` 稳定排序，呈现清晰的“项目 $\rightarrow$ 有序阶段 $\rightarrow$ 活动”层级视图；
-  * 默认创建或启动活动时**不校验前序阶段是否通过**（阶段准入源于研发管理活动事实）；仅当某活动显式配置 `dependsOnActivityId` 时，在启动执行前校验前置活动状态是否为 `PASSED`。
+- **`StageDefinition`** 维护全局严格递增 `sortOrder`（唯一约束仅针对启用阶段）。
+- `Activity` 挂载于 `(projectId, stageCode)` 并携带 `sortOrder`。
+- **有序非死锁规则**：
+  - 列表/详情查询按 `(stageOrder ASC, activity.sortOrder ASC, createdAt ASC)` 稳定排序，呈现清晰的“项目 $\rightarrow$ 有序阶段 $\rightarrow$ 活动”层级视图；
+  - 默认创建或启动活动时**不校验前序阶段是否通过**（阶段准入源于研发管理活动事实）；仅当某活动显式配置 `dependsOnActivityId` 时，在启动执行前校验前置活动状态是否为 `PASSED`。
 
 ### 2.2 异构评分模型与确定性汇总引擎（`packages/rubric-core`）
 
 `rubric-core` 从原有的“单一二维百分制”升级为统一的 **异构评价契约（`HybridRubricSchema`）**：
 
-| 维度 | 设计规格 |
-| :--- | :--- |
-| **条目类型 (`itemType`)** | `SCORE`（数值打分，支持自定义满分与权重）、`PASS_FAIL`（二元通过/否决）、`THRESHOLD`（比例/实测值比较：`>=`, `>`, `<=`, `<`, `==`）、`TEXT`（定性意见） |
+| 维度                                   | 设计规格                                                                                                                                                                                                                                                                                                                                                                    |
+| :------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **条目类型 (`itemType`)**              | `SCORE`（数值打分，支持自定义满分与权重）、`PASS_FAIL`（二元通过/否决）、`THRESHOLD`（比例/实测值比较：`>=`, `>`, `<=`, `<`, `==`）、`TEXT`（定性意见）                                                                                                                                                                                                                     |
 | **多专家聚合策略 (`aggregationRule`)** | • `SCORE`：`MEAN`（按 `×100` 定点整数累加 + Half-Up 四舍五入保留 2 位）<br>• `PASS_FAIL`：`UNANIMOUS_PASS`（全票通过 / 一票否决）或 `MAJORITY_PASS`（通过人数 / 有效专家数 $\ge$ `majorityThresholdRatio`，默认 `> 0.5`）<br>• `THRESHOLD`：`AVG_THEN_COMPARE`（先求实测均值再比阈值）、`UNANIMOUS_PASS` 或 `MAJORITY_PASS`<br>• `TEXT`：`COLLECT_COMMENTS`（归集全量意见） |
-| **总体判定逻辑 (`verdictRule`)** | 1. 校验全部 `isVeto = true` 或 `isGate = true` 项聚合结论必须为通过；<br>2. 若存在数值分项且配置了总分规则，计算总分（支持直接累加或按 `totalTarget = 100` 归一化），结合再评封顶上限 `scoreCap` 得出 `finalScore`，校验 `finalScore >= passScore`；<br>3. 两者共同决定单次执行是否达标（若无 `SCORE` 项则纯由门禁/阈值判定）。 |
-| **可配置再评策略 (`RetryPolicy`)** | 挂在评审活动上：`allowRetry: boolean`、`maxAttempts?: number | null`、`attemptScoreCaps?: number[]`；`allowRetry = false` 时首次未通过直接判 `FAILED_FINAL`。 |
+| **总体判定逻辑 (`verdictRule`)**       | 1. 校验全部 `isVeto = true` 或 `isGate = true` 项聚合结论必须为通过；<br>2. 若存在数值分项且配置了总分规则，计算总分（支持直接累加或按 `totalTarget = 100` 归一化），结合再评封顶上限 `scoreCap` 得出 `finalScore`，校验 `finalScore >= passScore`；<br>3. 两者共同决定单次执行是否达标（若无 `SCORE` 项则纯由门禁/阈值判定）。                                             |
+| **可配置再评策略 (`RetryPolicy`)**     | 挂在评审活动上：`allowRetry: boolean`、`maxAttempts?: number                                                                                                                                                                                                                                                                                                                | null`、`attemptScoreCaps?: number[]`；`allowRetry = false`时首次未通过直接判`FAILED_FINAL`。 |
 
 ### 2.3 分支链表并发完整性与防竞态守卫
 
 为保证高并发下分支链表（`ReviewExecution`）的严格拓扑正确性，同时在**领域层**与**持久化约束层**实施三重防线：
 
 1. **存储层部分唯一索引（物理兜底，SQLite & PG17 同构）**：
-   * **根位置唯一有效主链节点（`uq_exec_active_root`）**：对 `(activity_id)` 在 `WHERE parent_execution_id IS NULL AND is_revoked = 0` 上建立唯一索引；
-   * **同父节点唯一有效主链子节点（`uq_exec_active_child`）**：对 `(activity_id, parent_execution_id)` 在 `WHERE parent_execution_id IS NOT NULL AND is_revoked = 0` 上建立唯一索引，物理杜绝并发发起产生两个未撤回的同位分支；
-   * **单活动同时至多一个进行中节点（`uq_exec_in_flight`）**：对 `(activity_id)` 在 `WHERE lifecycle_status IN ('PREPARING', 'SCORING')` 上建立唯一索引，确保同一时间至多只有一次评审处于筹备或打分状态。
+   - **根位置唯一有效主链节点（`uq_exec_active_root`）**：对 `(activity_id)` 在 `WHERE parent_execution_id IS NULL AND is_revoked = 0` 上建立唯一索引；
+   - **同父节点唯一有效主链子节点（`uq_exec_active_child`）**：对 `(activity_id, parent_execution_id)` 在 `WHERE parent_execution_id IS NOT NULL AND is_revoked = 0` 上建立唯一索引，物理杜绝并发发起产生两个未撤回的同位分支；
+   - **单活动同时至多一个进行中节点（`uq_exec_in_flight`）**：对 `(activity_id)` 在 `WHERE lifecycle_status IN ('PREPARING', 'SCORING')` 上建立唯一索引，确保同一时间至多只有一次评审处于筹备或打分状态。
 2. **行锁串行化跃迁（`runInTx` + `FOR UPDATE` / SQLite 串行写事务）**：
-   * `StartExecution`、`SubmitScore`、`ReturnSubmission`、`ReplaceExpert`、`CompleteExecution`、`RevokeExecution`、`AbortAndRevokeExecution` 全部在单事务内先锁住 `Activity` 与目标 `ReviewExecution`，再执行领域断言与状态投影回写。
+   - `StartExecution`、`SubmitScore`、`ReturnSubmission`、`ReplaceExpert`、`CompleteExecution`、`RevokeExecution`、`AbortAndRevokeExecution` 全部在单事务内先锁住 `Activity` 与目标 `ReviewExecution`，再执行领域断言与状态投影回写。
 3. **仅末端可撤回校验（Leaf-only Revoke）与打分中异常收口（`AbortAndRevokeExecution`）**：
-   * 执行 `RevokeExecution(executionId, reason)` 时，事务内强校验：
-     * `target.lifecycleStatus === 'COMPLETED'` 且 `target.isRevoked === false`；
-     * `NOT EXISTS (child FROM review_execution WHERE parent_execution_id = target.id AND is_revoked = 0)`；
-     * 且不存在进行中（`PREPARING` / `SCORING`）子节点；
-   * 校验通过后原子执行：`target.is_revoked = 1`（`lifecycle_status` 与 `outcome` 保持只读不变），写 `AuditRecord`，按剩余主链重新投影 `Activity.status`（若 `target.parent_execution_id` 为空则活动回到 `PENDING`，否则回退为父节点对应的 `FAILED_RETRYABLE`）。
-   * 若执行 `AbortAndRevokeExecution`（针对 `PREPARING` / `SCORING` 阶段异常中止），原子写入 `lifecycle_status = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`、`is_revoked = 1`、`submitted_expert_count = 0`、`result_summary_json = '{"abortedBeforeCompletion":true,"items":[]}'`；因 `is_revoked = 1` 节点不进入有效主链投影，即使活动 `allowRetry = false` 也不阻塞撤回后重启新评审。
+   - 执行 `RevokeExecution(executionId, reason)` 时，事务内强校验：
+     - `target.lifecycleStatus === 'COMPLETED'` 且 `target.isRevoked === false`；
+     - `NOT EXISTS (child FROM review_execution WHERE parent_execution_id = target.id AND is_revoked = 0)`；
+     - 且不存在进行中（`PREPARING` / `SCORING`）子节点；
+   - 校验通过后原子执行：`target.is_revoked = 1`（`lifecycle_status` 与 `outcome` 保持只读不变），写 `AuditRecord`，按剩余主链重新投影 `Activity.status`（若 `target.parent_execution_id` 为空则活动回到 `PENDING`，否则回退为父节点对应的 `FAILED_RETRYABLE`）。
+   - 若执行 `AbortAndRevokeExecution`（针对 `PREPARING` / `SCORING` 阶段异常中止），原子写入 `lifecycle_status = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`、`is_revoked = 1`、`submitted_expert_count = 0`、`result_summary_json = '{"abortedBeforeCompletion":true,"items":[]}'`；因 `is_revoked = 1` 节点不进入有效主链投影，即使活动 `allowRetry = false` 也不阻塞撤回后重启新评审。
 
 ### 2.4 状态投影公式（Deterministic Activity Status Projection）
 
@@ -107,7 +107,7 @@ function projectReviewActivityState(
   retryPolicy: RetryPolicy,
 ): { status: ActivityStatus; currentExecutionId: string | null } {
   const inFlight = executions.find(
-    (e) => !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING')
+    (e) => !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
   );
   if (inFlight) {
     return { status: 'IN_PROGRESS', currentExecutionId: inFlight.id };
@@ -129,7 +129,8 @@ function projectReviewActivityState(
     return { status: 'FAILED_FINAL', currentExecutionId: tail.id };
   }
   // tail.outcome === 'FAILED_RETRYABLE'
-  const canRetry = retryPolicy.allowRetry &&
+  const canRetry =
+    retryPolicy.allowRetry &&
     (retryPolicy.maxAttempts === null || activeCompleted.length < retryPolicy.maxAttempts);
   return {
     status: canRetry ? 'FAILED_RETRYABLE' : 'FAILED_FINAL',
@@ -144,16 +145,16 @@ function projectReviewActivityState(
 
 1. **认证与 CSRF 防护**：Argon2id（64MB / 3 次迭代）密码哈希；连续 5 次错密锁定 15 分钟；`HttpOnly; SameSite=Lax` Cookie + 内存 Bearer 降级通道；状态变更请求强制校验 `Origin` / `Referer`；禁用/重置密码即时吊销全部会话。
 2. **双层权限与盲评隔离**：
-   * `SYS_ADMIN` 管理账号、字典与模型配置，**接口与审计日志中严禁回传任何具体评审分数与专家意见**；
-   * `SCORING` 期间：专家仅能读写本人提交；项目成员与非相关人员被 `403 SCORING_IN_PROGRESS` 拦截；`BIZ_ADMIN` 进度接口仅返回状态标记而不含分数，且退回/换人审计日志剥离分值。
+   - `SYS_ADMIN` 管理账号、字典与模型配置，**接口与审计日志中严禁回传任何具体评审分数与专家意见**；
+   - `SCORING` 期间：专家仅能读写本人提交；项目成员与非相关人员被 `403 SCORING_IN_PROGRESS` 拦截；`BIZ_ADMIN` 进度接口仅返回状态标记而不含分数，且退回/换人审计日志剥离分值。
 3. **材料 `isOnline` 平滑迁移边界**：
-   * 原型期 `MaterialRef` 存储于 `activity.materials_json` 并在进入 `SCORING` 时深拷贝至 `review_execution.materials_snapshot_json`；
-   * 当未来开启线上附件上传与文档预览时，仅需将 `isOnline = true` 条目的 `artifactId` / `previewUrl` 接入对象存储与 `pdf.js` 预览插槽，无需改动 `Activity` 或 `ReviewExecution` 主模型。
+   - 原型期 `MaterialRef` 存储于 `activity.materials_json` 并在进入 `SCORING` 时深拷贝至 `review_execution.materials_snapshot_json`；
+   - 当未来开启线上附件上传与文档预览时，仅需将 `isOnline = true` 条目的 `artifactId` / `previewUrl` 接入对象存储与 `pdf.js` 预览插槽，无需改动 `Activity` 或 `ReviewExecution` 主模型。
 4. **双轨可观测性**：`X-Trace-Id` 贯穿结构化运行日志（`pino`）；关键状态变更同事务写入只追加防篡改 `AuditRecord`（`business_audit_log`）。
 
 ---
 
 ## 4. 部署拓扑与演进定位
 
-* **原型运行期（`only-review` 默认开箱即用）**：`bun run dev` 同时启动 Vite 前端开发服务器（`3000` 端口）与 Bun 原生 Hono `/api/v1`（`3001` 端口，Bun 1.4+ + SQLite WAL + 嵌入式 Worker），生产则由 `bun run start` 单进程托管 `dist/` 与 `/api/v1`，Excel 解析与出分全流程同步闭环，无需启动外部队列、Python 或 Docker 即可完成开发与演示验证。
-* **生产兼容演进**：保持 `RepositoryContext` 异步仓储抽象，完整兼容后续切换至 `DB_DRIVER=postgres`（PostgreSQL 17）与独立 `Bun` API 进程。
+- **原型运行期（`only-review` 默认开箱即用）**：`bun run dev` 同时启动 Vite 前端开发服务器（`3000` 端口）与 Bun 原生 Hono `/api/v1`（`3001` 端口，Bun 1.4+ + SQLite WAL + 嵌入式 Worker），生产则由 `bun run start` 单进程托管 `dist/` 与 `/api/v1`，Excel 解析与出分全流程同步闭环，无需启动外部队列、Python 或 Docker 即可完成开发与演示验证。
+- **生产兼容演进**：保持 `RepositoryContext` 异步仓储抽象，完整兼容后续切换至 `DB_DRIVER=postgres`（PostgreSQL 17）与独立 `Bun` API 进程。

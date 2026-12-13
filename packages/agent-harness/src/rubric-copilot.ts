@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { V5RepositoryContext } from '../../domain/src/ports/v5-repositories.ts';
-import type { ExcelExtractedMatrix, ExcelExtractedRow } from '../../infrastructure/src/doc-extract.ts';
+import type {
+  ExcelExtractedMatrix,
+  ExcelExtractedRow,
+} from '../../infrastructure/src/doc-extract.ts';
 import {
   HybridRubricSchema,
   removeSopAnchor,
@@ -57,7 +60,9 @@ function detectThresholdFromText(text: string): {
       rawOp === '≥' ? '>=' : rawOp === '≤' ? '<=' : (rawOp as CompareOperator);
     return { operator: op, targetValue: Number(symMatch[2]), unit: symMatch[3] || undefined };
   }
-  const cnMatch = text.match(/(不低于|不少于|大于等于|达到|不高于|不超过|小于等于)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i);
+  const cnMatch = text.match(
+    /(不低于|不少于|大于等于|达到|不高于|不超过|小于等于)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i,
+  );
   if (cnMatch) {
     const phrase = cnMatch[1];
     const op: CompareOperator =
@@ -136,7 +141,10 @@ export function compileExcelHeuristically(
   aiInferences: AiInferenceEntry[];
   warnings: string[];
 } {
-  const dimensionsMap = new Map<string, { dimensionId: string; title: string; items: HybridRubricItemDTO[] }>();
+  const dimensionsMap = new Map<
+    string,
+    { dimensionId: string; title: string; items: HybridRubricItemDTO[] }
+  >();
   const aiInferences: AiInferenceEntry[] = [];
   const warnings: string[] = [];
   const sopEntries: Array<{ itemId: string; title: string; details: string }> = [];
@@ -147,7 +155,9 @@ export function compileExcelHeuristically(
       : null;
 
   if (extracted.sheetSummaries && extracted.sheetSummaries.length > 1) {
-    const selectedNames = extracted.sheetSummaries.filter((s) => s.selected).map((s) => `「${s.sheetName}」`);
+    const selectedNames = extracted.sheetSummaries
+      .filter((s) => s.selected)
+      .map((s) => `「${s.sheetName}」`);
     const skippedDescs = extracted.sheetSummaries
       .filter((s) => !s.selected)
       .map((s) => `「${s.sheetName}」(${s.skipReason ?? '已跳过'})`);
@@ -192,23 +202,28 @@ export function compileExcelHeuristically(
     const itemId = `item_${String(itemCounter).padStart(2, '0')}`;
     const effectiveDimIdx =
       colsIdx.dimIdx >= 0 ? colsIdx.dimIdx : nonEmptyCells.length >= 3 ? 0 : -1;
-    const itemOnlyText = [
-      ...row.cells.filter((_, idx) => idx !== effectiveDimIdx),
-      ...row.notes,
-    ]
+    const itemOnlyText = [...row.cells.filter((_, idx) => idx !== effectiveDimIdx), ...row.notes]
       .filter(Boolean)
       .join(' | ');
     const fullText = itemOnlyText || row.joinedText;
-    const explicitTypeCell = colsIdx.typeIdx >= 0 ? (row.cells[colsIdx.typeIdx] ?? '').toUpperCase() : '';
+    const explicitTypeCell =
+      colsIdx.typeIdx >= 0 ? (row.cells[colsIdx.typeIdx] ?? '').toUpperCase() : '';
     const scoreCellText = colsIdx.scoreIdx >= 0 ? (row.cells[colsIdx.scoreIdx] ?? '').trim() : '';
-    const criteriaCellText = colsIdx.criteriaIdx >= 0 ? (row.cells[colsIdx.criteriaIdx] ?? '').trim() : '';
-    const contentCellText = colsIdx.contentIdx >= 0 ? (row.cells[colsIdx.contentIdx] ?? '').trim() : '';
-    const sourceCellText = colsIdx.sourceIdx >= 0 ? (row.cells[colsIdx.sourceIdx] ?? '').trim() : '';
+    const criteriaCellText =
+      colsIdx.criteriaIdx >= 0 ? (row.cells[colsIdx.criteriaIdx] ?? '').trim() : '';
+    const contentCellText =
+      colsIdx.contentIdx >= 0 ? (row.cells[colsIdx.contentIdx] ?? '').trim() : '';
+    const sourceCellText =
+      colsIdx.sourceIdx >= 0 ? (row.cells[colsIdx.sourceIdx] ?? '').trim() : '';
     const vetoCellText = colsIdx.vetoIdx >= 0 ? (row.cells[colsIdx.vetoIdx] ?? '').trim() : '';
     const noteText = row.notes.join('；');
     const vetoContextText = [vetoCellText, noteText].filter(Boolean).join('；');
 
-    if (row.signals.hasWeightKeyword || /权重|占比/.test(headers.join(' ')) || /权重\s*\d+%/.test(fullText)) {
+    if (
+      row.signals.hasWeightKeyword ||
+      /权重|占比/.test(headers.join(' ')) ||
+      /权重\s*\d+%/.test(fullText)
+    ) {
       hasWeightColumnOrSignal = true;
     }
 
@@ -220,8 +235,12 @@ export function compileExcelHeuristically(
       vetoContextText || fullText,
     );
     const itemHasPercent = /%|百分比/.test(vetoContextText || fullText);
-    const itemHasPassFail = /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(fullText);
-    const itemHasText = /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(fullText);
+    const itemHasPassFail = /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(
+      fullText,
+    );
+    const itemHasText = /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(
+      fullText,
+    );
 
     if (
       !notedBusinessClauseWarning &&
@@ -239,14 +258,21 @@ export function compileExcelHeuristically(
     if (
       explicitTypeCell.includes('TEXT') ||
       /^(文本|定性|意见)$/.test(scoreCellText) ||
-      (!hasExplicitNumericScore && !isVeto && !hasThresholdScoreLabel && itemHasText && !itemHasOperator)
+      (!hasExplicitNumericScore &&
+        !isVeto &&
+        !hasThresholdScoreLabel &&
+        itemHasText &&
+        !itemHasOperator)
     ) {
       itemType = 'TEXT';
     } else if (
       explicitTypeCell.includes('THRESHOLD') ||
       hasThresholdScoreLabel ||
       (!hasExplicitNumericScore &&
-        (itemHasOperator || (itemHasPercent && !/权重|占比/.test(fullText) && row.signals.detectedTargetValue !== undefined)))
+        (itemHasOperator ||
+          (itemHasPercent &&
+            !/权重|占比/.test(fullText) &&
+            row.signals.detectedTargetValue !== undefined)))
     ) {
       itemType = 'THRESHOLD';
     } else if (
@@ -272,7 +298,8 @@ export function compileExcelHeuristically(
     const title = rawTitle.slice(0, 100);
     const buildStructuredSopLines = () => {
       const lines: string[] = [];
-      if (contentCellText && contentCellText !== title) lines.push(`- **评审内容**：${contentCellText}`);
+      if (contentCellText && contentCellText !== title)
+        lines.push(`- **评审内容**：${contentCellText}`);
       if (criteriaCellText) lines.push(`- **评分标准**：${criteriaCellText}`);
       if (sourceCellText) lines.push(`- **数据来源**：${sourceCellText}`);
       if (vetoCellText) lines.push(`- **备注说明**：${vetoCellText}`);
@@ -283,7 +310,11 @@ export function compileExcelHeuristically(
 
     if (itemType === 'PASS_FAIL') {
       const aggregationRule: AggregationRule =
-        isVeto || /全票|全部|所有/.test(fullText) ? 'UNANIMOUS_PASS' : /过半|多数/.test(fullText) ? 'MAJORITY_PASS' : 'UNANIMOUS_PASS';
+        isVeto || /全票|全部|所有/.test(fullText)
+          ? 'UNANIMOUS_PASS'
+          : /过半|多数/.test(fullText)
+            ? 'MAJORITY_PASS'
+            : 'UNANIMOUS_PASS';
       dimEntry.items.push({
         itemId,
         title,
@@ -314,9 +345,15 @@ export function compileExcelHeuristically(
       const detectedFromNote = detectThresholdFromText(vetoContextText);
       const detectedFromCriteria = detectThresholdFromText(criteriaCellText);
       const operator: CompareOperator =
-        detectedFromNote.operator ?? detectedFromCriteria.operator ?? row.signals.detectedOperator ?? '>=';
+        detectedFromNote.operator ??
+        detectedFromCriteria.operator ??
+        row.signals.detectedOperator ??
+        '>=';
       const targetValue =
-        detectedFromNote.targetValue ?? detectedFromCriteria.targetValue ?? row.signals.detectedTargetValue ?? 80;
+        detectedFromNote.targetValue ??
+        detectedFromCriteria.targetValue ??
+        row.signals.detectedTargetValue ??
+        80;
       const unit =
         detectedFromNote.unit ??
         detectedFromCriteria.unit ??
@@ -395,7 +432,9 @@ export function compileExcelHeuristically(
       }
 
       // If weight % + sub-scale (e.g. 权重 30%, 10分制) AND no direct score column numeric value, apply weighted contribution
-      const weightMatch = fullText.match(/权重[^\d]*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%[^%]*权重/);
+      const weightMatch = fullText.match(
+        /权重[^\d]*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%[^%]*权重/,
+      );
       if (weightMatch && explicitSubScale) {
         const wPct = Number(weightMatch[1] ?? weightMatch[2]);
         if (wPct > 0 && wPct <= 100) {
@@ -521,7 +560,9 @@ export function compileExcelHeuristically(
 
   const allItems = dimensions.flatMap((d) => d.items);
   const scoreItems = allItems.filter((it) => it.itemType === 'SCORE');
-  const gateItems = allItems.filter((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD');
+  const gateItems = allItems.filter(
+    (it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD',
+  );
   const rawScoreSum = scoreItems.reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
 
   const evaluationMode: EvaluationMode =
@@ -546,7 +587,9 @@ export function compileExcelHeuristically(
     );
   }
   if (extracted.totalNotesCount > 0) {
-    warnings.push(`已识别并提取 ${extracted.totalNotesCount} 条单元格批注合并至对应条目与 SOP 说明。`);
+    warnings.push(
+      `已识别并提取 ${extracted.totalNotesCount} 条单元格批注合并至对应条目与 SOP 说明。`,
+    );
   }
 
   let sopMarkdown = '';
@@ -554,7 +597,11 @@ export function compileExcelHeuristically(
     sopMarkdown = upsertSopAnchor(sopMarkdown, s.itemId, s.details);
   }
   if (!sopMarkdown) {
-    sopMarkdown = upsertSopAnchor('', 'item_01', '### 默认评分细则\n- 请核对各项分值与门禁条件后保存发布。');
+    sopMarkdown = upsertSopAnchor(
+      '',
+      'item_01',
+      '### 默认评分细则\n- 请核对各项分值与门禁条件后保存发布。',
+    );
   }
 
   const baseSummaryNote =
@@ -649,7 +696,9 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
     }),
     async execute(params, ctx) {
       const draft = getDraft(ctx);
-      const existing = draft.schemaJson.dimensions.find((d) => d.dimensionId === params.dimensionId);
+      const existing = draft.schemaJson.dimensions.find(
+        (d) => d.dimensionId === params.dimensionId,
+      );
       if (existing) {
         existing.title = params.title;
         if (params.maxScore !== undefined) existing.maxScore = params.maxScore;
@@ -710,7 +759,8 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
         requireCommentWhenFailed: true,
         required: true,
         maxScore: params.itemType === 'SCORE' ? params.maxScore : undefined,
-        requireCommentBelowRatio: params.itemType === 'SCORE' ? (params.requireCommentBelowRatio ?? 0.8) : undefined,
+        requireCommentBelowRatio:
+          params.itemType === 'SCORE' ? (params.requireCommentBelowRatio ?? 0.8) : undefined,
         operator: params.itemType === 'THRESHOLD' ? params.operator : undefined,
         targetValue: params.itemType === 'THRESHOLD' ? params.targetValue : undefined,
         unit: params.itemType === 'THRESHOLD' ? params.unit : undefined,
@@ -733,7 +783,9 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
       const allItems = draft.schemaJson.dimensions.flatMap((d) => d.items);
       const scoreItems = allItems.filter((it) => it.itemType === 'SCORE');
       const hasScore = scoreItems.length > 0;
-      const hasGate = allItems.some((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD');
+      const hasGate = allItems.some(
+        (it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD',
+      );
       if (hasScore && hasGate) draft.schemaJson.verdictRule.evaluationMode = 'HYBRID';
       else if (!hasScore && hasGate) draft.schemaJson.verdictRule.evaluationMode = 'GATE_ONLY';
       else if (hasScore && !hasGate) draft.schemaJson.verdictRule.evaluationMode = 'SCORE_ONLY';
@@ -803,16 +855,24 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
         ...(params.requireAllGateItemsPass !== undefined
           ? { requireAllGateItemsPass: params.requireAllGateItemsPass }
           : {}),
-        ...(params.totalTargetScore !== undefined ? { totalTargetScore: params.totalTargetScore } : {}),
+        ...(params.totalTargetScore !== undefined
+          ? { totalTargetScore: params.totalTargetScore }
+          : {}),
         ...(params.passScore !== undefined ? { passScore: params.passScore } : {}),
-        ...(params.normalizeToTarget !== undefined ? { normalizeToTarget: params.normalizeToTarget } : {}),
-        ...(params.customSummaryNote !== undefined ? { customSummaryNote: params.customSummaryNote } : {}),
+        ...(params.normalizeToTarget !== undefined
+          ? { normalizeToTarget: params.normalizeToTarget }
+          : {}),
+        ...(params.customSummaryNote !== undefined
+          ? { customSummaryNote: params.customSummaryNote }
+          : {}),
       };
       draft.schemaJson.defaultRetryPolicy = {
         ...draft.schemaJson.defaultRetryPolicy,
         ...(params.allowRetry !== undefined ? { allowRetry: params.allowRetry } : {}),
         ...(params.maxAttempts !== undefined ? { maxAttempts: params.maxAttempts } : {}),
-        ...(params.attemptScoreCaps !== undefined ? { attemptScoreCaps: params.attemptScoreCaps } : {}),
+        ...(params.attemptScoreCaps !== undefined
+          ? { attemptScoreCaps: params.attemptScoreCaps }
+          : {}),
       };
 
       const check = HybridRubricSchema.safeParse(draft.schemaJson);
@@ -896,7 +956,10 @@ function findMentionedItems(
   return hits.sort((a, b) => b.item.title.length - a.item.title.length);
 }
 
-function findMentionedDimensions(draft: HybridCopilotDraftPayload, text: string): HybridRubricDimensionDTO[] {
+function findMentionedDimensions(
+  draft: HybridCopilotDraftPayload,
+  text: string,
+): HybridRubricDimensionDTO[] {
   return draft.schemaJson.dimensions.filter((d) => d.title && text.includes(d.title));
 }
 
@@ -933,7 +996,10 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
   }
 
   // Case 2: Modify maxScore of named SCORE item(s) (supports multiple items in one sentence)
-  if (mentionedItems.some((h) => h.item.itemType === 'SCORE') && /(改为|改成|调整为|调为|设为|满分|分值)/.test(lastUserMsg)) {
+  if (
+    mentionedItems.some((h) => h.item.itemType === 'SCORE') &&
+    /(改为|改成|调整为|调为|设为|满分|分值)/.test(lastUserMsg)
+  ) {
     const scoreUpdates: Array<{ id: string; name: string; argumentsJson: string }> = [];
     for (const hit of mentionedItems) {
       if (hit.item.itemType !== 'SCORE') continue;
@@ -972,7 +1038,8 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     /(阈值|完成率|达标率|覆盖率|不低于|不高于|>=|<=|%)/.test(lastUserMsg) &&
     /(改为|改成|调整为|调为|设为|提高到|降为|降低到)/.test(lastUserMsg);
   if (isUpdatingExistingThreshold) {
-    const targetThresholds: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> = [];
+    const targetThresholds: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> =
+      [];
     const namedThresholds = mentionedItems.filter((h) => h.item.itemType === 'THRESHOLD');
     if (namedThresholds.length > 0) {
       targetThresholds.push(...namedThresholds);
@@ -992,10 +1059,14 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
 
     if (targetThresholds.length > 0) {
       const detected = detectThresholdFromText(lastUserMsg);
-      const valMatch = lastUserMsg.match(/(?:改为|改成|调整为|调为|设为|提高到|降为|降低到)\s*(?:>=|<=|≥|≤|不低于|不高于)?\s*(\d+(?:\.\d+)?)\s*(%|ms|s|次|个)?/);
+      const valMatch = lastUserMsg.match(
+        /(?:改为|改成|调整为|调为|设为|提高到|降为|降低到)\s*(?:>=|<=|≥|≤|不低于|不高于)?\s*(\d+(?:\.\d+)?)\s*(%|ms|s|次|个)?/,
+      );
       const nextValue = valMatch ? Number(valMatch[1]) : detected.targetValue;
       if (nextValue !== undefined) {
-        const explicitOp: CompareOperator | undefined = /(<=|≤|不高于|不超过|小于等于)/.test(lastUserMsg)
+        const explicitOp: CompareOperator | undefined = /(<=|≤|不高于|不超过|小于等于)/.test(
+          lastUserMsg,
+        )
           ? '<='
           : /(>=|≥|不低于|不少于|大于等于)/.test(lastUserMsg)
             ? '>='
@@ -1037,7 +1108,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
       mentionedItems.length > 0
         ? mentionedItems.filter((h) => h.item.itemType !== 'TEXT')
         : mentionedDims.flatMap((d) =>
-            d.items.filter((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD').map((item) => ({ dim: d, item })),
+            d.items
+              .filter((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD')
+              .map((item) => ({ dim: d, item })),
           );
 
     if (targets.length > 0) {
@@ -1056,10 +1129,15 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
           if (hit.item.itemType === 'PASS_FAIL' || hit.item.itemType === 'THRESHOLD') {
             if (toMajority) nextAgg = 'MAJORITY_PASS';
             else if (toUnanimous) nextAgg = 'UNANIMOUS_PASS';
-            else if (toAvgCompare && hit.item.itemType === 'THRESHOLD') nextAgg = 'AVG_THEN_COMPARE';
+            else if (toAvgCompare && hit.item.itemType === 'THRESHOLD')
+              nextAgg = 'AVG_THEN_COMPARE';
           }
           const nextIsVeto = disableVeto ? false : enableVeto ? true : (hit.item.isVeto ?? false);
-          const nextIsGate = disableGate ? false : enableGate || nextIsVeto ? true : (hit.item.isGate ?? false);
+          const nextIsGate = disableGate
+            ? false
+            : enableGate || nextIsVeto
+              ? true
+              : (hit.item.isGate ?? false);
 
           return {
             id: `call_gate_upd_${idx}`,
@@ -1079,7 +1157,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
               targetValue: hit.item.targetValue,
               unit: hit.item.unit,
               majorityThresholdRatio:
-                nextAgg === 'MAJORITY_PASS' ? (hit.item.majorityThresholdRatio ?? 0.5001) : undefined,
+                nextAgg === 'MAJORITY_PASS'
+                  ? (hit.item.majorityThresholdRatio ?? 0.5001)
+                  : undefined,
             }),
           };
         }),
@@ -1126,7 +1206,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             ...(allowRetry !== undefined ? { allowRetry } : {}),
             ...(maxAttemptsMatch ? { maxAttempts: Number(maxAttemptsMatch[1]) } : {}),
             ...(secondCapMatch || thirdCapMatch ? { attemptScoreCaps: caps } : {}),
-            ...(normalizeToTarget !== undefined ? { normalizeToTarget, totalTargetScore: 100 } : {}),
+            ...(normalizeToTarget !== undefined
+              ? { normalizeToTarget, totalTargetScore: 100 }
+              : {}),
           }),
         },
       ],
@@ -1192,7 +1274,8 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
 
   // Case 8: Add TEXT or SCORE item
   if (/(新增|添加|增加)/.test(lastUserMsg) && /(文本|意见|评语|建议)/.test(lastUserMsg)) {
-    const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[draft.schemaJson.dimensions.length - 1];
+    const targetDim =
+      mentionedDims[0] ?? draft.schemaJson.dimensions[draft.schemaJson.dimensions.length - 1];
     const customTitle = extractQuotedName(lastUserMsg);
     if (targetDim) {
       return {
@@ -1216,7 +1299,8 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
   }
 
   if (/(新增|添加|增加)/.test(lastUserMsg) && /(\d+(?:\.\d+)?)\s*分/.test(lastUserMsg)) {
-    const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[draft.schemaJson.dimensions.length - 1];
+    const targetDim =
+      mentionedDims[0] ?? draft.schemaJson.dimensions[draft.schemaJson.dimensions.length - 1];
     const scoreMatch = lastUserMsg.match(/(\d+(?:\.\d+)?)\s*分/);
     const customTitle = extractQuotedName(lastUserMsg);
     if (targetDim && scoreMatch) {
@@ -1311,7 +1395,10 @@ export async function compileExcelToRubric(params: {
     },
   };
 
-  const spec: AgentTaskSpec<{ fileName: string; markdownSummary: string }, HybridCopilotDraftPayload> = {
+  const spec: AgentTaskSpec<
+    { fileName: string; markdownSummary: string },
+    HybridCopilotDraftPayload
+  > = {
     agentType: 'RUBRIC_COPILOT',
     requiredCapability: 'CHAT',
     skillPackageId: params.rubricId,

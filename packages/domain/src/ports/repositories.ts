@@ -1,4 +1,7 @@
-import type { ScoringRubricSchemaDTO, SubmissionScoresDTO } from '../../../rubric-core/src/types.ts';
+import type {
+  ScoringRubricSchemaDTO,
+  SubmissionScoresDTO,
+} from '../../../rubric-core/src/types.ts';
 import type {
   AssignMode,
   CapabilityType,
@@ -323,7 +326,13 @@ export interface AuthRepository {
   upgradePasswordHash(userId: string, passwordHash: string): Promise<void>;
   recordLoginSuccessAndCreateSession(
     userId: string,
-    session: { id: string; tokenHash: string; ipAddress?: string | null; userAgent?: string | null; expiresAt: string },
+    session: {
+      id: string;
+      tokenHash: string;
+      ipAddress?: string | null;
+      userAgent?: string | null;
+      expiresAt: string;
+    },
   ): Promise<void>;
   revokeSessionById(sessionId: string): Promise<void>;
   revokeActiveSessionsForUser(userId: string): Promise<void>;
@@ -394,7 +403,9 @@ export interface AdminRepository {
     pageSize: number;
   }): Promise<{ items: AuditLogItemRecord[]; total: number }>;
   pingDbLatency(): Promise<number>;
-  countJobsByStatus(statuses: Array<'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'>): Promise<number>;
+  countJobsByStatus(
+    statuses: Array<'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'>,
+  ): Promise<number>;
   listModels(capabilityType?: string): Promise<ModelConfigRecord[]>;
   findModelById(modelId: string): Promise<ModelConfigRecord | undefined>;
   createModel(input: {
@@ -443,7 +454,10 @@ export interface SkillRepository {
     pageSize: number;
   }): Promise<{ items: SkillPackageRecord[]; total: number }>;
   findSkillById(skillId: string): Promise<SkillPackageRecord | undefined>;
-  findSkillByCodeAndVersion(packageCode: string, version: string): Promise<SkillPackageRecord | undefined>;
+  findSkillByCodeAndVersion(
+    packageCode: string,
+    version: string,
+  ): Promise<SkillPackageRecord | undefined>;
   findLatestPublishedByCode(packageCode: string): Promise<SkillPackageRecord | undefined>;
   listPublishedByCode(packageCode: string): Promise<SkillPackageRecord[]>;
   listPublishedRubricPackageCodes(): Promise<string[]>;
@@ -540,13 +554,20 @@ export interface ReviewRepository {
   listExpertCandidates(projectIndustryCode: string): Promise<ExpertCandidateItem[]>;
   findTaskById(taskId: string): Promise<ReviewTaskRecord | undefined>;
   findTaskWithContext(taskId: string): Promise<TaskWithContext | undefined>;
-  updateTaskStatus(taskId: string, status: ReviewTaskStatus, currentRoundId?: string | null): Promise<void>;
+  updateTaskStatus(
+    taskId: string,
+    status: ReviewTaskStatus,
+    currentRoundId?: string | null,
+  ): Promise<void>;
   lockTaskRubricIfUnset(taskId: string, rubricPackageId: string): Promise<void>;
   listRoundsByTask(taskId: string): Promise<ReviewRoundRecord[]>;
   findRoundById(roundId: string): Promise<ReviewRoundRecord | undefined>;
   findRoundByIdForUpdate(roundId: string): Promise<ReviewRoundRecord | undefined>;
   findRoundWithContext(roundId: string): Promise<RoundWithContext | undefined>;
-  findLatestOtherCompletedRound(taskId: string, excludeRoundId: string): Promise<string | undefined>;
+  findLatestOtherCompletedRound(
+    taskId: string,
+    excludeRoundId: string,
+  ): Promise<string | undefined>;
   createRoundWithExpertsAndArtifacts(input: {
     roundId: string;
     taskId: string;
@@ -562,7 +583,10 @@ export interface ReviewRepository {
   listRoundArtifacts(roundId: string): Promise<RoundArtifactItem[]>;
   listRoundAssignments(roundId: string): Promise<ExpertAssignmentRecord[]>;
   listRoundAssignmentsWithProgress(roundId: string): Promise<RoundAssignmentProgressRow[]>;
-  findActiveAssignment(roundId: string, userId: string): Promise<ExpertAssignmentRecord | undefined>;
+  findActiveAssignment(
+    roundId: string,
+    userId: string,
+  ): Promise<ExpertAssignmentRecord | undefined>;
   listRoundExpertUserIds(roundId: string): Promise<string[]>;
   listActiveRoundExpertUserIds(roundId: string): Promise<string[]>;
   markExpertReplacedAndAssignReplacement(params: {
@@ -575,8 +599,14 @@ export interface ReviewRepository {
   }): Promise<void>;
   listRoundSubmissions(roundId: string): Promise<ReviewSubmissionRecord[]>;
   listSubmittedHumanSubmissionsWithUsers(roundId: string): Promise<SubmittedHumanExpertRow[]>;
-  findSubmissionByIdAndRound(submissionId: string, roundId: string): Promise<ReviewSubmissionRecord | undefined>;
-  findActiveHumanSubmission(roundId: string, userId: string): Promise<ReviewSubmissionRecord | undefined>;
+  findSubmissionByIdAndRound(
+    submissionId: string,
+    roundId: string,
+  ): Promise<ReviewSubmissionRecord | undefined>;
+  findActiveHumanSubmission(
+    roundId: string,
+    userId: string,
+  ): Promise<ReviewSubmissionRecord | undefined>;
   createDraftSubmission(input: {
     id: string;
     roundId: string;
@@ -646,13 +676,19 @@ export interface ArtifactRepository {
   }): Promise<void>;
   findArtifactById(artifactId: string): Promise<ArtifactRecord | undefined>;
   isExpertAssignedOnArtifact(artifactId: string, userId: string): Promise<boolean>;
-  listOrphanArtifactsOlderThanDays(days: number): Promise<Array<{ id: string; fileHash: string; storageUri: string; fileName: string }>>;
+  listOrphanArtifactsOlderThanDays(
+    days: number,
+  ): Promise<Array<{ id: string; fileHash: string; storageUri: string; fileName: string }>>;
   deleteArtifactById(artifactId: string): Promise<void>;
   countArtifactsByFileHash(fileHash: string): Promise<number>;
 }
 
 export interface JobOutboxRepository {
-  enqueueJob(jobType: string, payload: Record<string, unknown>, createdBy: string | null): Promise<number>;
+  enqueueJob(
+    jobType: string,
+    payload: Record<string, unknown>,
+    createdBy: string | null,
+  ): Promise<number>;
   findJobById(jobId: number): Promise<AsyncJobRecord | undefined>;
   recoverZombieJobs(timeoutMinutes: number): Promise<void>;
   claimNextPendingJob(workerId: string): Promise<AsyncJobRecord | undefined>;

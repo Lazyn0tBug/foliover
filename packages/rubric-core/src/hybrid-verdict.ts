@@ -106,7 +106,11 @@ export function evaluateExecutionVerdict(params: {
     let dimMaxScoreCents = 0;
 
     for (const item of dim.items) {
-      const effectiveGate = Boolean(item.isGate || item.isVeto || (isGateOnlyFallback && (item.itemType === 'PASS_FAIL' || item.itemType === 'THRESHOLD')));
+      const effectiveGate = Boolean(
+        item.isGate ||
+        item.isVeto ||
+        (isGateOnlyFallback && (item.itemType === 'PASS_FAIL' || item.itemType === 'THRESHOLD')),
+      );
       const comments: HybridItemCommentSummaryDTO[] = [];
 
       if (item.itemType === 'SCORE') {
@@ -300,13 +304,22 @@ export function evaluateExecutionVerdict(params: {
     rawScoreSum = roundHalfUp2(expertTotalCentsSum / 100 / submissions.length);
     rawMaxScoreSum = rawMaxScoreCents / 100;
 
-    if (schema.verdictRule.normalizeToTarget && schema.verdictRule.totalTargetScore && rawMaxScoreSum > 0) {
-      normalizedScore = roundHalfUp2((rawScoreSum * schema.verdictRule.totalTargetScore) / rawMaxScoreSum);
+    if (
+      schema.verdictRule.normalizeToTarget &&
+      schema.verdictRule.totalTargetScore &&
+      rawMaxScoreSum > 0
+    ) {
+      normalizedScore = roundHalfUp2(
+        (rawScoreSum * schema.verdictRule.totalTargetScore) / rawMaxScoreSum,
+      );
     } else {
       normalizedScore = rawScoreSum;
     }
 
-    scoreCap = activeAttemptCap !== undefined ? activeAttemptCap : resolveAttemptScoreCap(retryPolicy, depth);
+    scoreCap =
+      activeAttemptCap !== undefined
+        ? activeAttemptCap
+        : resolveAttemptScoreCap(retryPolicy, depth);
     capped = scoreCap !== null && normalizedScore > scoreCap;
     finalScore = capped && scoreCap !== null ? scoreCap : normalizedScore;
     passScore = schema.verdictRule.passScore ?? 0;
@@ -347,7 +360,8 @@ export function simulateRubricVerdict(
   schema: HybridRubricSchemaDTO,
   sampleCases?: HybridSimulationCaseInput[],
 ): HybridSimulationCaseResult[] {
-  const cases = sampleCases && sampleCases.length > 0 ? sampleCases : buildDefaultHybridSimulationCases(schema);
+  const cases =
+    sampleCases && sampleCases.length > 0 ? sampleCases : buildDefaultHybridSimulationCases(schema);
   return cases.map((c, idx) => ({
     label: c.label ?? `试算样例 ${idx + 1}`,
     depth: c.depth ?? 1,
@@ -361,7 +375,10 @@ export function simulateRubricVerdict(
   }));
 }
 
-function buildIdealPassSubmission(schema: HybridRubricSchemaDTO, scoreFactor = 0.92): HybridSubmissionInput {
+function buildIdealPassSubmission(
+  schema: HybridRubricSchemaDTO,
+  scoreFactor = 0.92,
+): HybridSubmissionInput {
   const items: SubmissionItemResponseDTO[] = [];
   for (const dim of schema.dimensions) {
     for (const item of dim.items) {
@@ -387,7 +404,9 @@ function buildIdealPassSubmission(schema: HybridRubricSchemaDTO, scoreFactor = 0
   return { expertId: 'sim_expert_1', responses: { items }, overallComment: '建议通过。' };
 }
 
-function buildDefaultHybridSimulationCases(schema: HybridRubricSchemaDTO): HybridSimulationCaseInput[] {
+function buildDefaultHybridSimulationCases(
+  schema: HybridRubricSchemaDTO,
+): HybridSimulationCaseInput[] {
   const cases: HybridSimulationCaseInput[] = [];
   const passSub1 = buildIdealPassSubmission(schema, 0.94);
   const passSub2 = buildIdealPassSubmission(schema, 0.9);
@@ -400,7 +419,11 @@ function buildDefaultHybridSimulationCases(schema: HybridRubricSchemaDTO): Hybri
 
   const gateItem = schema.dimensions
     .flatMap((d) => d.items)
-    .find((it) => (it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD') && (it.isVeto || it.isGate || schema.verdictRule.evaluationMode === 'GATE_ONLY'));
+    .find(
+      (it) =>
+        (it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD') &&
+        (it.isVeto || it.isGate || schema.verdictRule.evaluationMode === 'GATE_ONLY'),
+    );
 
   if (gateItem) {
     const vetoFailSub = structuredClone(passSub1);
@@ -417,7 +440,9 @@ function buildDefaultHybridSimulationCases(schema: HybridRubricSchemaDTO): Hybri
       }
     }
     cases.push({
-      label: gateItem.isVeto ? `触发一票否决（${gateItem.title}）` : `门禁未达标（${gateItem.title}）`,
+      label: gateItem.isVeto
+        ? `触发一票否决（${gateItem.title}）`
+        : `门禁未达标（${gateItem.title}）`,
       depth: 1,
       submissions: [vetoFailSub, passSub2],
     });

@@ -80,7 +80,9 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
       headers: { Cookie: cookieValue },
     });
     expect(adminHealth.status).toBe(200);
-    const ahJson = (await adminHealth.json()) as { data: { dbStatus: string; backupClientAligned: boolean } };
+    const ahJson = (await adminHealth.json()) as {
+      data: { dbStatus: string; backupClientAligned: boolean };
+    };
     expect(ahJson.data.dbStatus).toBe('OK');
     expect(ahJson.data.backupClientAligned).toBe(true);
 
@@ -124,11 +126,14 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
     expect(createRubricRes.status).toBe(200);
     const rubricJson = (await createRubricRes.json()) as { data: { id: string } };
 
-    const sseRes = await app.request(`http://localhost:3000/api/v1/rubrics/${rubricJson.data.id}/copilot/chat`, {
-      method: 'POST',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: '把合格线调整为 85 分，最多允许 3 次评审' }),
-    });
+    const sseRes = await app.request(
+      `http://localhost:3000/api/v1/rubrics/${rubricJson.data.id}/copilot/chat`,
+      {
+        method: 'POST',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: '把合格线调整为 85 分，最多允许 3 次评审' }),
+      },
+    );
     expect(sseRes.status).toBe(200);
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     const sseText = await sseRes.text();

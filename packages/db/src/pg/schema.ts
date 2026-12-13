@@ -139,7 +139,9 @@ export const aiModelConfig = pgTable('ai_model_config', {
   apiKeyEncrypted: text('api_key_encrypted').notNull(),
   apiKeyMask: varchar('api_key_mask', { length: 32 }).notNull(),
   modelName: varchar('model_name', { length: 128 }).notNull(),
-  defaultParamsJson: jsonb('default_params_json').notNull().default({ temperature: 0.1, max_tokens: 8192 }),
+  defaultParamsJson: jsonb('default_params_json')
+    .notNull()
+    .default({ temperature: 0.1, max_tokens: 8192 }),
   timeoutMs: integer('timeout_ms').notNull().default(60000),
   isActive: boolean('is_active').notNull().default(true),
   lastTestedAt: timestamp('last_tested_at', { withTimezone: true }),
@@ -156,8 +158,12 @@ export const aiModelConfig = pgTable('ai_model_config', {
 export const aiAgentRoute = pgTable('ai_agent_route', {
   agentType: varchar('agent_type', { length: 64 }).primaryKey(),
   description: varchar('description', { length: 255 }).notNull(),
-  primaryModelId: uuid('primary_model_id').references(() => aiModelConfig.id, { onDelete: 'set null' }),
-  fallbackModelId: uuid('fallback_model_id').references(() => aiModelConfig.id, { onDelete: 'set null' }),
+  primaryModelId: uuid('primary_model_id').references(() => aiModelConfig.id, {
+    onDelete: 'set null',
+  }),
+  fallbackModelId: uuid('fallback_model_id').references(() => aiModelConfig.id, {
+    onDelete: 'set null',
+  }),
   updatedBy: uuid('updated_by').references(() => sysUser.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -196,9 +202,13 @@ export const project = pgTable(
     ownerId: uuid('owner_id')
       .notNull()
       .references(() => sysUser.id),
-    currentStageCode: varchar('current_stage_code', { length: 32 }).references(() => stageDefinition.stageCode),
+    currentStageCode: varchar('current_stage_code', { length: 32 }).references(
+      () => stageDefinition.stageCode,
+    ),
     status: varchar('status', { length: 16 }).notNull().default('ACTIVE'),
-    visibilityScope: varchar('visibility_scope', { length: 24 }).notNull().default('PUBLIC_INTERNAL'),
+    visibilityScope: varchar('visibility_scope', { length: 24 })
+      .notNull()
+      .default('PUBLIC_INTERNAL'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -426,7 +436,9 @@ export const agentRunTrace = pgTable(
     agentType: varchar('agent_type', { length: 64 }).notNull(),
     businessRefId: uuid('business_ref_id'),
     triggeredBy: uuid('triggered_by').references(() => sysUser.id),
-    modelConfigId: uuid('model_config_id').references(() => aiModelConfig.id, { onDelete: 'set null' }),
+    modelConfigId: uuid('model_config_id').references(() => aiModelConfig.id, {
+      onDelete: 'set null',
+    }),
     modelName: varchar('model_name', { length: 128 }).notNull(),
     skillPackageId: uuid('skill_package_id'),
     ontologyVersion: varchar('ontology_version', { length: 32 }),
@@ -456,7 +468,9 @@ export const capabilityAsset = pgTable(
     summary: text('summary').notNull(),
     capLevel: varchar('cap_level', { length: 24 }).notNull().default('ATOMIC'),
     status: varchar('status', { length: 24 }).notNull().default('DRAFT'),
-    sourceProjectId: uuid('source_project_id').references(() => project.id, { onDelete: 'set null' }),
+    sourceProjectId: uuid('source_project_id').references(() => project.id, {
+      onDelete: 'set null',
+    }),
     producerDept: varchar('producer_dept', { length: 64 }).notNull(),
     ownerDept: varchar('owner_dept', { length: 64 }).notNull(),
     ownerUserId: uuid('owner_user_id').references(() => sysUser.id),
@@ -464,7 +478,9 @@ export const capabilityAsset = pgTable(
     techStackJson: jsonb('tech_stack_json').notNull().default({}),
     dependencySpecJson: jsonb('dependency_spec_json').notNull().default({}),
     interfaceSpecJson: jsonb('interface_spec_json').notNull().default({}),
-    visibilityScope: varchar('visibility_scope', { length: 24 }).notNull().default('PUBLIC_INTERNAL'),
+    visibilityScope: varchar('visibility_scope', { length: 24 })
+      .notNull()
+      .default('PUBLIC_INTERNAL'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -481,13 +497,21 @@ export const entityLink = pgTable(
     targetType: varchar('target_type', { length: 32 }).notNull(),
     targetId: uuid('target_id').notNull(),
     propertiesJson: jsonb('properties_json').notNull().default({}),
-    confidence: numeric('confidence', { precision: 3, scale: 2, mode: 'number' }).notNull().default(1.0),
+    confidence: numeric('confidence', { precision: 3, scale: 2, mode: 'number' })
+      .notNull()
+      .default(1.0),
     isVerified: boolean('is_verified').notNull().default(false),
     createdBy: uuid('created_by').references(() => sysUser.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('uq_entity_link_edge').on(t.sourceType, t.sourceId, t.relationType, t.targetType, t.targetId),
+    uniqueIndex('uq_entity_link_edge').on(
+      t.sourceType,
+      t.sourceId,
+      t.relationType,
+      t.targetType,
+      t.targetId,
+    ),
     index('idx_link_source').on(t.sourceType, t.sourceId, t.relationType),
     index('idx_link_target').on(t.targetType, t.targetId, t.relationType),
   ],

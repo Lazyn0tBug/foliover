@@ -32,7 +32,10 @@ export function validateStageDefinitions(
   for (const s of stages) {
     const code = s.stageCode.trim().toUpperCase();
     if (!/^[A-Z0-9_]{2,32}$/.test(code)) {
-      throw new DomainError('VALIDATION_ERROR', `节点编码 "${s.stageCode}" 仅支持 2~32 位大写字母、数字或下划线`);
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        `节点编码 "${s.stageCode}" 仅支持 2~32 位大写字母、数字或下划线`,
+      );
     }
     if (seenCodes.has(code)) {
       throw new DomainError('VALIDATION_ERROR', `节点编码重复: ${code}`);
@@ -61,7 +64,10 @@ export function validateStageDefinitions(
       }
       seenPkg.add(pkgCode);
       if (!publishedPackageCodes.has(pkgCode)) {
-        throw new DomainError('VALIDATION_ERROR', `挂接的评审模板「${pkgCode}」尚无已发布版本，请先发布后再挂接`);
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          `挂接的评审模板「${pkgCode}」尚无已发布版本，请先发布后再挂接`,
+        );
       }
     }
   }
@@ -72,7 +78,10 @@ export function validateStageDefinitions(
 
   for (const usedCode of existingUsedStageCodes) {
     if (!seenCodes.has(usedCode)) {
-      throw new DomainError('INVALID_STATE_TRANSITION', `节点编码 ${usedCode} 已被历史项目使用，只能停用不能删除`);
+      throw new DomainError(
+        'INVALID_STATE_TRANSITION',
+        `节点编码 ${usedCode} 已被历史项目使用，只能停用不能删除`,
+      );
     }
   }
 
@@ -123,7 +132,10 @@ export function assertCanConfirmNode(
     throw new DomainError('NODE_NOT_READY', '当前节点不处于「进行中」状态');
   }
   if (nodeTaskCount > 0) {
-    throw new DomainError('NODE_NOT_READY', '该节点挂接了评审任务，必须提交评审并全部合格后才能完成');
+    throw new DomainError(
+      'NODE_NOT_READY',
+      '该节点挂接了评审任务，必须提交评审并全部合格后才能完成',
+    );
   }
 }
 
@@ -150,7 +162,8 @@ export function computeNodeReactionPlan(
   const nextNode = targetIdx + 1 < orderedNodes.length ? orderedNodes[targetIdx + 1] : undefined;
 
   const hasTerminated = allProjectTaskStatuses.some((s) => s === 'TERMINATED');
-  const allNodeTasksPassed = nodeTaskStatuses.length > 0 && nodeTaskStatuses.every((s) => s === 'PASSED');
+  const allNodeTasksPassed =
+    nodeTaskStatuses.length > 0 && nodeTaskStatuses.every((s) => s === 'PASSED');
 
   // Case 1: Any review task terminated -> Project SUSPENDED
   if (hasTerminated) {

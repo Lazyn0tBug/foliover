@@ -25,7 +25,11 @@ export function parseSopAnchors(sopMarkdown: string): Record<string, string> {
   return result;
 }
 
-export function upsertSopAnchor(sopMarkdown: string, itemId: string, markdownContent: string): string {
+export function upsertSopAnchor(
+  sopMarkdown: string,
+  itemId: string,
+  markdownContent: string,
+): string {
   const sections = parseSopAnchors(sopMarkdown);
   const cleaned = markdownContent.trim();
   if (sections[itemId] !== undefined) {

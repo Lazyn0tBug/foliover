@@ -95,9 +95,13 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
   const [filterKeyword, setFilterKeyword] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [editingRubric, setEditingRubric] = useState<any | null>(null);
-  const [showCreateModal, setShowCreateModal] = useState<{ open: boolean; cloneFrom?: any }>({ open: false });
+  const [showCreateModal, setShowCreateModal] = useState<{ open: boolean; cloneFrom?: any }>({
+    open: false,
+  });
   const [showExcelModal, setShowExcelModal] = useState(false);
-  const [diffModal, setDiffModal] = useState<{ open: boolean; left?: any; right?: any }>({ open: false });
+  const [diffModal, setDiffModal] = useState<{ open: boolean; left?: any; right?: any }>({
+    open: false,
+  });
   const [error, setError] = useState<string | null>(null);
 
   const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
@@ -158,7 +162,8 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
         <div>
           <h1 className="text-xl font-semibold text-slate-900">异构评分体系工坊</h1>
           <p className="text-xs text-slate-500 mt-1">
-            支持上传旧版 Excel 评审表由 AI 自动识别 SCORE / PASS_FAIL（一票否决）/ THRESHOLD / TEXT，人工校准后一键生成动态评分表与确定性汇总规则。
+            支持上传旧版 Excel 评审表由 AI 自动识别 SCORE / PASS_FAIL（一票否决）/ THRESHOLD /
+            TEXT，人工校准后一键生成动态评分表与确定性汇总规则。
           </p>
         </div>
 
@@ -187,7 +192,11 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
       {error && (
         <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 flex items-center justify-between">
           <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} className="text-red-600 hover:text-red-800">
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-red-600 hover:text-red-800"
+          >
             关闭
           </button>
         </div>
@@ -223,7 +232,9 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
 
         <button
           type="button"
-          onClick={() => setDiffModal({ open: true, left: rubrics[0], right: rubrics[1] ?? rubrics[0] })}
+          onClick={() =>
+            setDiffModal({ open: true, left: rubrics[0], right: rubrics[1] ?? rubrics[0] })
+          }
           disabled={rubrics.length < 2}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap ml-auto"
         >
@@ -254,7 +265,10 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {rubrics.map((r) => {
-                  const st = RUBRIC_STATUS_META[r.status] ?? { label: r.status, tone: 'text-slate-600' };
+                  const st = RUBRIC_STATUS_META[r.status] ?? {
+                    label: r.status,
+                    tone: 'text-slate-600',
+                  };
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3.5">
@@ -264,13 +278,19 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
                       <td className="px-4 py-3.5 text-slate-700">
                         <span className="font-mono tabular-nums font-medium">v{r.version}</span>
                         <span className="mx-1.5 text-slate-300">·</span>
-                        <span className="text-slate-500">{RUBRIC_SOURCE_LABELS[r.sourceType] ?? r.sourceType}</span>
+                        <span className="text-slate-500">
+                          {RUBRIC_SOURCE_LABELS[r.sourceType] ?? r.sourceType}
+                        </span>
                       </td>
                       <td className="px-4 py-3.5">
                         <span className={`font-medium ${st.tone}`}>{st.label}</span>
                       </td>
-                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">{summarizeRubricItems(r.schemaJson)}</td>
-                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">{summarizeVerdictRule(r.schemaJson)}</td>
+                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">
+                        {summarizeRubricItems(r.schemaJson)}
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">
+                        {summarizeVerdictRule(r.schemaJson)}
+                      </td>
                       <td className="px-4 py-3.5 font-mono tabular-nums text-slate-500">
                         {formatDateTime(r.publishedAt || r.updatedAt)}
                       </td>
@@ -400,18 +420,24 @@ function CompileExcelModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {error && <div className="p-3 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>}
+          {error && (
+            <div className="p-3 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>
+          )}
 
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 leading-relaxed">
             系统将读取工作表、合并单元格与批注，自动识别数值打分、通过/一票否决、阈值比较及定性意见条目并生成初版草稿（未配置外部大模型时自动切换至确定性启发式降级编译器）。
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1.5">选择 Excel 评审表 (.xlsx) *</label>
+            <label className="block font-medium text-slate-700 mb-1.5">
+              选择 Excel 评审表 (.xlsx) *
+            </label>
             <label className="flex items-center justify-center gap-2 w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-4 py-6 cursor-pointer hover:bg-slate-100/70">
               <Upload className="w-4 h-4 text-slate-500" />
               <span className="text-slate-700 font-medium">
-                {file ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)` : '点击选择本地 .xlsx 文件'}
+                {file
+                  ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)`
+                  : '点击选择本地 .xlsx 文件'}
               </span>
               <input
                 type="file"
@@ -452,7 +478,11 @@ function CompileExcelModal({
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-md border border-slate-200 text-slate-600">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-md border border-slate-200 text-slate-600"
+            >
               取消
             </button>
             <button
@@ -519,7 +549,10 @@ function RubricWorkshopEditor({
     () =>
       schemaJson.dimensions.reduce(
         (acc, d) =>
-          acc + d.items.filter((it) => it.itemType === 'SCORE').reduce((s, it) => s + Number(it.maxScore || 0), 0),
+          acc +
+          d.items
+            .filter((it) => it.itemType === 'SCORE')
+            .reduce((s, it) => s + Number(it.maxScore || 0), 0),
         0,
       ),
     [schemaJson],
@@ -556,7 +589,10 @@ function RubricWorkshopEditor({
 
   const publishRubric = async () => {
     if (!schemaCheck.valid) {
-      setBanner({ type: 'err', text: `发布前请修复结构校验错误：${schemaCheck.errors.join('；')}` });
+      setBanner({
+        type: 'err',
+        text: `发布前请修复结构校验错误：${schemaCheck.errors.join('；')}`,
+      });
       return;
     }
     setPublishing(true);
@@ -576,7 +612,10 @@ function RubricWorkshopEditor({
         body: JSON.stringify({}),
       });
       setRubric(published);
-      setBanner({ type: 'ok', text: `评分体系 v${published.version} 已正式发布，可在评审活动中选用！` });
+      setBanner({
+        type: 'ok',
+        text: `评分体系 v${published.version} 已正式发布，可在评审活动中选用！`,
+      });
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : '发布失败' });
     } finally {
@@ -646,7 +685,10 @@ function RubricWorkshopEditor({
             ]);
           },
           onError: (msg) => {
-            setChatMessages((prev) => [...prev, { role: 'assistant', content: `处理失败：${msg}` }]);
+            setChatMessages((prev) => [
+              ...prev,
+              { role: 'assistant', content: `处理失败：${msg}` },
+            ]);
           },
         },
       );
@@ -659,7 +701,10 @@ function RubricWorkshopEditor({
       setAiBusy(false);
       setAiStageText(null);
       window.setTimeout(() => {
-        chatScrollRef.current?.scrollTo({ top: chatScrollRef.current.scrollHeight, behavior: 'smooth' });
+        chatScrollRef.current?.scrollTo({
+          top: chatScrollRef.current.scrollHeight,
+          behavior: 'smooth',
+        });
       }, 60);
     }
   };
@@ -711,7 +756,9 @@ function RubricWorkshopEditor({
         },
       ],
     };
-    setSopMarkdown((prev) => upsertSopAnchor(prev, itemId, '### 新增打分条目（10分）\n- 请补充评分口径与扣分依据。'));
+    setSopMarkdown((prev) =>
+      upsertSopAnchor(prev, itemId, '### 新增打分条目（10分）\n- 请补充评分口径与扣分依据。'),
+    );
     updateDimensions([...schemaJson.dimensions, nextDim]);
   };
 
@@ -768,7 +815,9 @@ function RubricWorkshopEditor({
     const next = schemaJson.dimensions.map((d, i) =>
       i === dimIdx ? { ...d, items: [...d.items, newItem] } : d,
     );
-    setSopMarkdown((prev) => upsertSopAnchor(prev, itemId, `### ${newItem.title}\n- 请填写评审细则与判定标准。`));
+    setSopMarkdown((prev) =>
+      upsertSopAnchor(prev, itemId, `### ${newItem.title}\n- 请填写评审细则与判定标准。`),
+    );
     updateDimensions(next);
   };
 
@@ -807,7 +856,11 @@ function RubricWorkshopEditor({
     updateDimensions(next);
   };
 
-  const updateItemField = (dimIdx: number, itemIdx: number, patch: Partial<HybridRubricItemDTO>) => {
+  const updateItemField = (
+    dimIdx: number,
+    itemIdx: number,
+    patch: Partial<HybridRubricItemDTO>,
+  ) => {
     const next = schemaJson.dimensions.map((d, i) =>
       i === dimIdx
         ? { ...d, items: d.items.map((it, j) => (j === itemIdx ? { ...it, ...patch } : it)) }
@@ -846,7 +899,10 @@ function RubricWorkshopEditor({
     updateDimensions(schemaJson.dimensions.filter((_, i) => i !== dimIdx));
   };
 
-  const stMeta = RUBRIC_STATUS_META[rubric.status] ?? { label: rubric.status, tone: 'text-slate-600' };
+  const stMeta = RUBRIC_STATUS_META[rubric.status] ?? {
+    label: rubric.status,
+    tone: 'text-slate-600',
+  };
 
   return (
     <div className="space-y-5">
@@ -913,7 +969,9 @@ function RubricWorkshopEditor({
             <div className="font-semibold text-slate-900 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-blue-600" />
               Excel AI 编译推断说明
-              {rubric.sourceMetaJson?.fileName ? `（来源：${String(rubric.sourceMetaJson.fileName)}）` : ''}
+              {rubric.sourceMetaJson?.fileName
+                ? `（来源：${String(rubric.sourceMetaJson.fileName)}）`
+                : ''}
             </div>
             {compileDegraded && (
               <span className="text-amber-700 font-medium inline-flex items-center gap-1">
@@ -971,7 +1029,10 @@ function RubricWorkshopEditor({
             )}
           </div>
 
-          <div ref={chatScrollRef} className="p-4 space-y-3 max-h-[500px] overflow-y-auto bg-slate-50/40">
+          <div
+            ref={chatScrollRef}
+            className="p-4 space-y-3 max-h-[500px] overflow-y-auto bg-slate-50/40"
+          >
             {chatMessages.map((m, idx) => (
               <div
                 key={idx}
@@ -1002,7 +1063,10 @@ function RubricWorkshopEditor({
             )}
           </div>
 
-          <form onSubmit={handleSendChat} className="p-3 border-t border-slate-200 bg-white space-y-2">
+          <form
+            onSubmit={handleSendChat}
+            className="p-3 border-t border-slate-200 bg-white space-y-2"
+          >
             {isDraft ? (
               <>
                 <div className="flex flex-wrap gap-1.5">
@@ -1061,7 +1125,9 @@ function RubricWorkshopEditor({
                 type="button"
                 onClick={() => setRightTab(tab.id as any)}
                 className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  rightTab === tab.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  rightTab === tab.id
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 {tab.label}
@@ -1074,7 +1140,9 @@ function RubricWorkshopEditor({
               {/* General Verdict Mode Bar */}
               <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs">
                 <div className="sm:col-span-4">
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">体系名称</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    体系名称
+                  </label>
                   <input
                     type="text"
                     disabled={!isDraft}
@@ -1084,7 +1152,9 @@ function RubricWorkshopEditor({
                   />
                 </div>
                 <div className="sm:col-span-4">
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">评价汇总模式 (evaluationMode)</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    评价汇总模式 (evaluationMode)
+                  </label>
                   <select
                     disabled={!isDraft}
                     value={schemaJson.verdictRule.evaluationMode}
@@ -1096,7 +1166,9 @@ function RubricWorkshopEditor({
                           ...schemaJson.verdictRule,
                           evaluationMode: mode,
                           passScore:
-                            mode === 'GATE_ONLY' ? undefined : (schemaJson.verdictRule.passScore ?? 80),
+                            mode === 'GATE_ONLY'
+                              ? undefined
+                              : (schemaJson.verdictRule.passScore ?? 80),
                         },
                       });
                     }}
@@ -1110,11 +1182,15 @@ function RubricWorkshopEditor({
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">打分步长</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    打分步长
+                  </label>
                   <select
                     disabled={!isDraft}
                     value={schemaJson.scoreStep}
-                    onChange={(e) => setSchemaJson({ ...schemaJson, scoreStep: Number(e.target.value) })}
+                    onChange={(e) =>
+                      setSchemaJson({ ...schemaJson, scoreStep: Number(e.target.value) })
+                    }
                     className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
                   >
                     <option value={0.5}>0.5</option>
@@ -1122,7 +1198,9 @@ function RubricWorkshopEditor({
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">合格分数线</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    合格分数线
+                  </label>
                   <input
                     type="number"
                     disabled={!isDraft || schemaJson.verdictRule.evaluationMode === 'GATE_ONLY'}
@@ -1146,7 +1224,9 @@ function RubricWorkshopEditor({
                       type="checkbox"
                       disabled={!isDraft}
                       checked={schemaJson.requireOverallComment}
-                      onChange={(e) => setSchemaJson({ ...schemaJson, requireOverallComment: e.target.checked })}
+                      onChange={(e) =>
+                        setSchemaJson({ ...schemaJson, requireOverallComment: e.target.checked })
+                      }
                     />
                     <span>提交时强制填写综合评审意见</span>
                   </label>
@@ -1175,7 +1255,10 @@ function RubricWorkshopEditor({
 
               {/* Dimensions & Heterogeneous Items */}
               {schemaJson.dimensions.map((dim, dimIdx) => (
-                <div key={dim.dimensionId} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div
+                  key={dim.dimensionId}
+                  className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+                >
                   <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <input
@@ -1232,25 +1315,35 @@ function RubricWorkshopEditor({
                       <div key={it.itemId} className="p-4 space-y-3 text-xs">
                         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
                           <div className="md:col-span-5">
-                            <label className="block text-[11px] text-slate-500 mb-1">条目名称</label>
+                            <label className="block text-[11px] text-slate-500 mb-1">
+                              条目名称
+                            </label>
                             <input
                               type="text"
                               disabled={!isDraft}
                               value={it.title}
-                              onChange={(e) => updateItemField(dimIdx, itemIdx, { title: e.target.value })}
+                              onChange={(e) =>
+                                updateItemField(dimIdx, itemIdx, { title: e.target.value })
+                              }
                               className="w-full rounded border border-slate-300 px-2.5 py-1.5"
                             />
                           </div>
 
                           <div className="md:col-span-3">
-                            <label className="block text-[11px] text-slate-500 mb-1">条目类型 (itemType)</label>
+                            <label className="block text-[11px] text-slate-500 mb-1">
+                              条目类型 (itemType)
+                            </label>
                             <select
                               disabled={!isDraft}
                               value={it.itemType}
-                              onChange={(e) => switchItemType(dimIdx, itemIdx, e.target.value as RubricItemType)}
+                              onChange={(e) =>
+                                switchItemType(dimIdx, itemIdx, e.target.value as RubricItemType)
+                              }
                               className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
                             >
-                              {(['SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT'] as RubricItemType[]).map((tp) => (
+                              {(
+                                ['SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT'] as RubricItemType[]
+                              ).map((tp) => (
                                 <option key={tp} value={tp}>
                                   {ITEM_TYPE_LABELS[tp]}
                                 </option>
@@ -1259,12 +1352,16 @@ function RubricWorkshopEditor({
                           </div>
 
                           <div className="md:col-span-3">
-                            <label className="block text-[11px] text-slate-500 mb-1">多专家聚合策略</label>
+                            <label className="block text-[11px] text-slate-500 mb-1">
+                              多专家聚合策略
+                            </label>
                             <select
                               disabled={!isDraft}
                               value={it.aggregationRule}
                               onChange={(e) =>
-                                updateItemField(dimIdx, itemIdx, { aggregationRule: e.target.value as AggregationRule })
+                                updateItemField(dimIdx, itemIdx, {
+                                  aggregationRule: e.target.value as AggregationRule,
+                                })
                               }
                               className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
                             >
@@ -1296,7 +1393,9 @@ function RubricWorkshopEditor({
                           {it.itemType === 'SCORE' && (
                             <>
                               <div className="md:col-span-3">
-                                <label className="block text-[11px] text-slate-500 mb-1">满分分值</label>
+                                <label className="block text-[11px] text-slate-500 mb-1">
+                                  满分分值
+                                </label>
                                 <input
                                   type="number"
                                   min={0.5}
@@ -1304,13 +1403,17 @@ function RubricWorkshopEditor({
                                   disabled={!isDraft}
                                   value={it.maxScore ?? 10}
                                   onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, { maxScore: Number(e.target.value) })
+                                    updateItemField(dimIdx, itemIdx, {
+                                      maxScore: Number(e.target.value),
+                                    })
                                   }
                                   className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
                                 />
                               </div>
                               <div className="md:col-span-3">
-                                <label className="block text-[11px] text-slate-500 mb-1">扣分必填理由阈值</label>
+                                <label className="block text-[11px] text-slate-500 mb-1">
+                                  扣分必填理由阈值
+                                </label>
                                 <select
                                   disabled={!isDraft}
                                   value={it.requireCommentBelowRatio ?? 0.8}
@@ -1334,12 +1437,16 @@ function RubricWorkshopEditor({
                           {it.itemType === 'THRESHOLD' && (
                             <>
                               <div className="md:col-span-2">
-                                <label className="block text-[11px] text-slate-500 mb-1">比较算子</label>
+                                <label className="block text-[11px] text-slate-500 mb-1">
+                                  比较算子
+                                </label>
                                 <select
                                   disabled={!isDraft}
                                   value={it.operator ?? '>='}
                                   onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, { operator: e.target.value as CompareOperator })
+                                    updateItemField(dimIdx, itemIdx, {
+                                      operator: e.target.value as CompareOperator,
+                                    })
                                   }
                                   className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono"
                                 >
@@ -1351,25 +1458,33 @@ function RubricWorkshopEditor({
                                 </select>
                               </div>
                               <div className="md:col-span-3">
-                                <label className="block text-[11px] text-slate-500 mb-1">目标阈值</label>
+                                <label className="block text-[11px] text-slate-500 mb-1">
+                                  目标阈值
+                                </label>
                                 <input
                                   type="number"
                                   step="any"
                                   disabled={!isDraft}
                                   value={it.targetValue ?? 0}
                                   onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, { targetValue: Number(e.target.value) })
+                                    updateItemField(dimIdx, itemIdx, {
+                                      targetValue: Number(e.target.value),
+                                    })
                                   }
                                   className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
                                 />
                               </div>
                               <div className="md:col-span-2">
-                                <label className="block text-[11px] text-slate-500 mb-1">计量单位</label>
+                                <label className="block text-[11px] text-slate-500 mb-1">
+                                  计量单位
+                                </label>
                                 <input
                                   type="text"
                                   disabled={!isDraft}
                                   value={it.unit ?? ''}
-                                  onChange={(e) => updateItemField(dimIdx, itemIdx, { unit: e.target.value })}
+                                  onChange={(e) =>
+                                    updateItemField(dimIdx, itemIdx, { unit: e.target.value })
+                                  }
                                   placeholder="如 ms / %"
                                   className="w-full rounded border border-slate-300 bg-white px-2 py-1"
                                 />
@@ -1414,7 +1529,9 @@ function RubricWorkshopEditor({
                                   type="checkbox"
                                   disabled={!isDraft}
                                   checked={it.required !== false}
-                                  onChange={(e) => updateItemField(dimIdx, itemIdx, { required: e.target.checked })}
+                                  onChange={(e) =>
+                                    updateItemField(dimIdx, itemIdx, { required: e.target.checked })
+                                  }
                                 />
                                 <span>专家提交时必填该定性意见</span>
                               </label>
@@ -1425,13 +1542,18 @@ function RubricWorkshopEditor({
                         {/* SOP Editor */}
                         <div>
                           <label className="block text-[11px] text-slate-500 mb-1">
-                            评分口径说明 SOP（锚点 <span className="font-mono">{it.sopAnchor}</span>）
+                            评分口径说明 SOP（锚点 <span className="font-mono">{it.sopAnchor}</span>
+                            ）
                           </label>
                           <textarea
                             rows={2}
                             disabled={!isDraft}
                             value={sopMap[it.sopAnchor] ?? ''}
-                            onChange={(e) => setSopMarkdown((prev) => upsertSopAnchor(prev, it.sopAnchor, e.target.value))}
+                            onChange={(e) =>
+                              setSopMarkdown((prev) =>
+                                upsertSopAnchor(prev, it.sopAnchor, e.target.value),
+                              )
+                            }
                             placeholder="填写专家评阅时的参考标准与扣分/否决依据..."
                             className="w-full rounded border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700"
                           />
@@ -1504,7 +1626,9 @@ function RubricWorkshopEditor({
             <div className="space-y-4">
               {/* Default Retry Policy Editor */}
               <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
-                <h3 className="text-sm font-semibold text-slate-900">默认再评政策与满分封顶 (defaultRetryPolicy)</h3>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  默认再评政策与满分封顶 (defaultRetryPolicy)
+                </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
                   <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
                     <input
@@ -1524,7 +1648,9 @@ function RubricWorkshopEditor({
                     <span>未通过后允许发起再评</span>
                   </label>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">最大尝试次数（留空则不限次数）</label>
+                    <label className="block text-[11px] text-slate-500 mb-1">
+                      最大尝试次数（留空则不限次数）
+                    </label>
                     <input
                       type="number"
                       min={1}
@@ -1546,7 +1672,9 @@ function RubricWorkshopEditor({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">各次满分封顶（逗号分隔，如 100, 90, 85）</label>
+                    <label className="block text-[11px] text-slate-500 mb-1">
+                      各次满分封顶（逗号分隔，如 100, 90, 85）
+                    </label>
                     <input
                       type="text"
                       disabled={!isDraft}
@@ -1572,7 +1700,8 @@ function RubricWorkshopEditor({
 
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                   <span className="text-slate-500">
-                    基于当前编辑态 Schema 运行多场景确定性模拟（覆盖全项通过、一票否决/阈值拦截、低分再评与终局状态）。
+                    基于当前编辑态 Schema
+                    运行多场景确定性模拟（覆盖全项通过、一票否决/阈值拦截、低分再评与终局状态）。
                   </span>
                   <button
                     type="button"
@@ -1614,7 +1743,13 @@ function RubricWorkshopEditor({
                             <td className="px-4 py-2.5 text-slate-900 font-medium">{s.label}</td>
                             <td className="px-3 py-2.5 font-mono tabular-nums">第 {s.depth} 次</td>
                             <td className="px-3 py-2.5">
-                              <span className={s.verdict.gatePassed ? 'text-emerald-700' : 'text-red-700 font-medium'}>
+                              <span
+                                className={
+                                  s.verdict.gatePassed
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700 font-medium'
+                                }
+                              >
                                 {s.verdict.gatePassed
                                   ? '门禁全通过'
                                   : `未过 ${s.verdict.failedGateItemIds.length} 项`}
@@ -1663,7 +1798,9 @@ function CreateRubricDraftModal({
   onCreated: (created: any) => void;
 }) {
   const [code, setCode] = useState(cloneFrom?.code ?? '');
-  const [name, setName] = useState(cloneFrom ? `${cloneFrom.name}（新修订）` : '自定义混合评审体系');
+  const [name, setName] = useState(
+    cloneFrom ? `${cloneFrom.name}（新修订）` : '自定义混合评审体系',
+  );
   const [version, setVersion] = useState(cloneFrom ? suggestNextVersion(cloneFrom.version) : '1.0');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1695,7 +1832,9 @@ function CreateRubricDraftModal({
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-900">
-            {cloneFrom ? `基于 ${cloneFrom.code} v${cloneFrom.version} 克隆新草稿` : '新建手工评分体系草稿'}
+            {cloneFrom
+              ? `基于 ${cloneFrom.code} v${cloneFrom.version} 克隆新草稿`
+              : '新建手工评分体系草稿'}
           </h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
@@ -1703,7 +1842,9 @@ function CreateRubricDraftModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {error && <div className="p-3 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>}
+          {error && (
+            <div className="p-3 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>
+          )}
           <div>
             <label className="block font-medium text-slate-700 mb-1">体系名称 *</label>
             <input
@@ -1739,7 +1880,11 @@ function CreateRubricDraftModal({
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-md border border-slate-200 text-slate-600">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-md border border-slate-200 text-slate-600"
+            >
               取消
             </button>
             <button
@@ -1784,14 +1929,22 @@ function VersionDiffModal({
 
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <select value={leftId} onChange={(e) => setLeftId(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 bg-white">
+            <select
+              value={leftId}
+              onChange={(e) => setLeftId(e.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 bg-white"
+            >
               {rubrics.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} · v{s.version} ({RUBRIC_STATUS_META[s.status]?.label ?? s.status})
                 </option>
               ))}
             </select>
-            <select value={rightId} onChange={(e) => setRightId(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 bg-white">
+            <select
+              value={rightId}
+              onChange={(e) => setRightId(e.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 bg-white"
+            >
               {rubrics.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} · v{s.version} ({RUBRIC_STATUS_META[s.status]?.label ?? s.status})
@@ -1803,20 +1956,30 @@ function VersionDiffModal({
           {left && right && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[left, right].map((s, idx) => (
-                <div key={s.id + idx} className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50">
+                <div
+                  key={s.id + idx}
+                  className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
+                >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-900">
                       {s.name} (v{s.version})
                     </span>
                     <span className="font-mono text-slate-500">{s.code}</span>
                   </div>
-                  <div className="text-slate-600 tabular-nums">{summarizeVerdictRule(s.schemaJson)}</div>
+                  <div className="text-slate-600 tabular-nums">
+                    {summarizeVerdictRule(s.schemaJson)}
+                  </div>
                   <div className="space-y-2">
                     {(s.schemaJson?.dimensions ?? []).map((d: HybridRubricDimensionDTO) => (
-                      <div key={d.dimensionId} className="bg-white border border-slate-200 rounded p-2.5">
+                      <div
+                        key={d.dimensionId}
+                        className="bg-white border border-slate-200 rounded p-2.5"
+                      >
                         <div className="font-medium text-slate-900 flex justify-between">
                           <span>{d.title}</span>
-                          {d.maxScore !== undefined && <span className="font-mono">{d.maxScore}分</span>}
+                          {d.maxScore !== undefined && (
+                            <span className="font-mono">{d.maxScore}分</span>
+                          )}
                         </div>
                         <ul className="mt-1.5 space-y-1 text-slate-600">
                           {d.items.map((it) => (

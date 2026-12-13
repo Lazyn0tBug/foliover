@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "semicolons": "always",
+  "indentStyle": "space",
+  "indentWidth": 2,
+  "lineWidth": 120,
+  "bracketSpacing": true,
+  "trailingCommas": "all",
+  "ignorePatterns": ["dist/**", "data/**", "coverage/**", "node_modules/**", "bun.lock"]
+}

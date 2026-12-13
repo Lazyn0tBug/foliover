@@ -9,25 +9,25 @@
 ## 1. 核心设计亮点
 
 1. **三元极简骨架 + 插件化活动（`DOC-00-ONTOLOGY`）**：
-   * `Project` 为顶级工作单元，`StageDefinition` 为严格有序的阶段坐标轴，`Activity` 承载具体业务细节（本原型聚焦 `REVIEW` 评审活动，预留 `MONTHLY_AUDIT` 等研发管理活动插槽），彻底剥离僵化的阶段锁死机制。
+   - `Project` 为顶级工作单元，`StageDefinition` 为严格有序的阶段坐标轴，`Activity` 承载具体业务细节（本原型聚焦 `REVIEW` 评审活动，预留 `MONTHLY_AUDIT` 等研发管理活动插槽），彻底剥离僵化的阶段锁死机制。
 2. **AI 编译异构评分表 + 确定性汇总判定**：
-   * 编译期通过 `exceljs` + `RUBRIC_COPILOT`（含无模型启发式降级）将异构 Excel 解析为支持 **数值打分（`SCORE`）、通过/一票否决（`PASS_FAIL`）、比例/阈值比较（`THRESHOLD`）、定性意见（`TEXT`）** 的混合评分体系，由 AI 推断多专家聚合策略并交人工微调确认后生成动态评分表；执行期 100% 确定性算分与判定。
+   - 编译期通过 `exceljs` + `RUBRIC_COPILOT`（含无模型启发式降级）将异构 Excel 解析为支持 **数值打分（`SCORE`）、通过/一票否决（`PASS_FAIL`）、比例/阈值比较（`THRESHOLD`）、定性意见（`TEXT`）** 的混合评分体系，由 AI 推断多专家聚合策略并交人工微调确认后生成动态评分表；执行期 100% 确定性算分与判定。
 3. **分支链表执行记录（仅追加、不覆盖）**：
-   * 单次评审节点严格分离 **活动完成态（`COMPLETED`）**、**结果三态（`PASSED` / `FAILED_RETRYABLE` / `FAILED_FINAL`）** 与 **撤回效力标记（`isRevoked`）**；支持仅末端节点的整体撤回与再评新建，历史记录永久不可覆盖。
+   - 单次评审节点严格分离 **活动完成态（`COMPLETED`）**、**结果三态（`PASSED` / `FAILED_RETRYABLE` / `FAILED_FINAL`）** 与 **撤回效力标记（`isRevoked`）**；支持仅末端节点的整体撤回与再评新建，历史记录永久不可覆盖。
 
 ---
 
 ## 2. 设计规范文档地图（`docs/`）
 
-| 文档编号 | 文件 | 职责与核心内容 |
-| :--- | :--- | :--- |
-| **DOC-00** | [`docs/00_ontology.md`](docs/00_ontology.md) | 领域本体基准：极简骨架、AI 编译边界、`isOnline` 材料模型与分支链表状态机 |
-| **DOC-01** | [`docs/01_prd.md`](docs/01_prd.md) | 业务需求规格：5 步评审闭环、7 条核心业务规则、角色权限与 4 大工作区 |
-| **DOC-02** | [`docs/02_arch.md`](docs/02_arch.md) | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影 |
-| **DOC-03** | [`docs/03_api.md`](docs/03_api.md) | 接口契约：`/api/v1` REST/SSE 规范、异构 DTO 与分支链表动作契约 |
-| **DOC-04** | [`docs/04_db.md`](docs/04_db.md) | 数据持久化：19 张核心表结构、部分唯一索引约束与关键事务边界 |
-| **DOC-05** | [`docs/05_ai_harness.md`](docs/05_ai_harness.md) | 智能编译与 Harness：同步 Excel 编译、自愈护栏、离线降级与工具集 |
-| **DOC-06** | [`docs/06_impl_plan.md`](docs/06_impl_plan.md) | 实施规划：P0~P3 原型重构阶段拆解与验收门禁（进度追踪见 [`todo.md`](todo.md)） |
+| 文档编号   | 文件                                             | 职责与核心内容                                                                |
+| :--------- | :----------------------------------------------- | :---------------------------------------------------------------------------- |
+| **DOC-00** | [`docs/00_ontology.md`](docs/00_ontology.md)     | 领域本体基准：极简骨架、AI 编译边界、`isOnline` 材料模型与分支链表状态机      |
+| **DOC-01** | [`docs/01_prd.md`](docs/01_prd.md)               | 业务需求规格：5 步评审闭环、7 条核心业务规则、角色权限与 4 大工作区           |
+| **DOC-02** | [`docs/02_arch.md`](docs/02_arch.md)             | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影     |
+| **DOC-03** | [`docs/03_api.md`](docs/03_api.md)               | 接口契约：`/api/v1` REST/SSE 规范、异构 DTO 与分支链表动作契约                |
+| **DOC-04** | [`docs/04_db.md`](docs/04_db.md)                 | 数据持久化：19 张核心表结构、部分唯一索引约束与关键事务边界                   |
+| **DOC-05** | [`docs/05_ai_harness.md`](docs/05_ai_harness.md) | 智能编译与 Harness：同步 Excel 编译、自愈护栏、离线降级与工具集               |
+| **DOC-06** | [`docs/06_impl_plan.md`](docs/06_impl_plan.md)   | 实施规划：P0~P3 原型重构阶段拆解与验收门禁（进度追踪见 [`todo.md`](todo.md)） |
 
 ---
 
@@ -40,6 +40,7 @@ bun install
 
 # 2. 类型检查、架构一致性校验与测试
 bun run lint               # tsc --noEmit + oxlint
+bun run format             # oxfmt 统一格式（CI 用 bun run format:check 检查）
 bun run check:consistency
 bun run test
 bun run test:e2e
@@ -59,4 +60,4 @@ SERVE_STATIC=true EMBEDDED_WORKER=false bun run api:bun
 bun run worker:bun
 ```
 
-* 详细部署与预置账号体验步骤见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。
+- 详细部署与预置账号体验步骤见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。

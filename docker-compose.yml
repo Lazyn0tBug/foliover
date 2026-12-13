@@ -14,7 +14,11 @@ services:
       - foliover_pgdata:/var/lib/postgresql/data
       - foliover_backups:/backups
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-foliover_app} -d ${POSTGRES_DB:-foliover_core}"]
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-foliover_app} -d ${POSTGRES_DB:-foliover_core}',
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -24,7 +28,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     image: foliover-bun:1.0.0
-    command: ["bun", "run", "apps/api/src/index.ts"]
+    command: ['bun', 'run', 'apps/api/src/index.ts']
     restart: unless-stopped
     depends_on:
       postgres:
@@ -39,8 +43,8 @@ services:
       APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY (64 hex chars) must be set}
       SEED_INITIAL_PASSWORD: ${SEED_INITIAL_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      SERVE_STATIC: "true"
-      EMBEDDED_WORKER: "false"
+      SERVE_STATIC: 'true'
+      EMBEDDED_WORKER: 'false'
       STORAGE_ROOT: /data/foliover/artifacts
       BACKUP_DIR: /data/foliover/backups
       LOG_DIR: /data/foliover/logs
@@ -50,14 +54,14 @@ services:
       - foliover_backups:/data/foliover/backups
       - foliover_logs:/data/foliover/logs
     ports:
-      - "3000:3000"
+      - '3000:3000'
 
   worker:
     build:
       context: .
       dockerfile: docker/Dockerfile
     image: foliover-bun:1.0.0
-    command: ["bun", "run", "apps/worker/src/index.ts"]
+    command: ['bun', 'run', 'apps/worker/src/index.ts']
     restart: unless-stopped
     depends_on:
       postgres:
@@ -66,7 +70,7 @@ services:
       NODE_ENV: production
       DB_DRIVER: postgres
       DATABASE_URL: postgres://${POSTGRES_USER:-foliover_app}:${DB_PASSWORD:?DB_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-foliover_core}
-      PG_AUTO_MIGRATE: "false"
+      PG_AUTO_MIGRATE: 'false'
       PG_POOL_MAX: ${PG_POOL_MAX:-10}
       APP_MASTER_KEY: ${APP_MASTER_KEY:?APP_MASTER_KEY (64 hex chars) must be set}
       DAILY_MAINTENANCE_ENABLED: ${DAILY_MAINTENANCE_ENABLED:-true}

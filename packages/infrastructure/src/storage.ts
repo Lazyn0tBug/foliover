@@ -19,7 +19,11 @@ export function detectFileSignatureValid(ext: string, buffer: Buffer): boolean {
   // Reject executable headers immediately (PE MZ, ELF, Mach-O, Shebang script)
   if (
     (buffer.length >= 2 && buffer[0] === 0x4d && buffer[1] === 0x5a) ||
-    (buffer.length >= 4 && buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) ||
+    (buffer.length >= 4 &&
+      buffer[0] === 0x7f &&
+      buffer[1] === 0x45 &&
+      buffer[2] === 0x4c &&
+      buffer[3] === 0x46) ||
     (buffer.length >= 2 && buffer[0] === 0x23 && buffer[1] === 0x21)
   ) {
     return false;
@@ -37,7 +41,13 @@ export function detectFileSignatureValid(ext: string, buffer: Buffer): boolean {
         (buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0)
       );
     case '.png':
-      return buffer.length >= 4 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+      return (
+        buffer.length >= 4 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47
+      );
     case '.jpg':
     case '.jpeg':
       return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
@@ -64,13 +74,19 @@ export function storeContentAddressedArtifact(params: {
 }): { fileExt: string; fileHash: string; storageUri: string; fileSizeBytes: number } {
   const maxBytes = params.maxSizeMb * 1024 * 1024;
   if (params.buffer.length > maxBytes) {
-    throw new DomainError('VALIDATION_ERROR', `文件大小超过系统限制（最大 ${params.maxSizeMb} MB）`);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `文件大小超过系统限制（最大 ${params.maxSizeMb} MB）`,
+    );
   }
 
   const ext = path.extname(params.originalName).toLowerCase();
   const normalizedAllowed = new Set(params.allowedExts.map((e) => e.toLowerCase()));
   if (!ext || !normalizedAllowed.has(ext)) {
-    throw new DomainError('VALIDATION_ERROR', `不支持的文件扩展名「${ext || '未知'}」，允许类型：${Array.from(normalizedAllowed).join(', ')}`);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `不支持的文件扩展名「${ext || '未知'}」，允许类型：${Array.from(normalizedAllowed).join(', ')}`,
+    );
   }
 
   if (!detectFileSignatureValid(ext, params.buffer)) {

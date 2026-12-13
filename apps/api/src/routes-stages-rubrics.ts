@@ -99,13 +99,28 @@ function defaultHybridDraftSchema(): HybridRubricSchemaDTO {
 
 function defaultHybridSopMarkdown(): string {
   let sop = '';
-  sop = upsertSopAnchor(sop, 'item_arch', '### 系统架构合理性与扩展性（60分）\n- 评估核心链路设计、模块解耦及单点冗余能力。');
-  sop = upsertSopAnchor(sop, 'item_delivery', '### 里程碑计划与风险应对预案（40分）\n- 评估排期合理性、验收标准及回滚预案。');
-  sop = upsertSopAnchor(sop, 'item_sec_veto', '### 安全合规红线（一票否决）\n- 严禁硬编码密钥或越权接口；任意专家判不通过即本轮失败。');
+  sop = upsertSopAnchor(
+    sop,
+    'item_arch',
+    '### 系统架构合理性与扩展性（60分）\n- 评估核心链路设计、模块解耦及单点冗余能力。',
+  );
+  sop = upsertSopAnchor(
+    sop,
+    'item_delivery',
+    '### 里程碑计划与风险应对预案（40分）\n- 评估排期合理性、验收标准及回滚预案。',
+  );
+  sop = upsertSopAnchor(
+    sop,
+    'item_sec_veto',
+    '### 安全合规红线（一票否决）\n- 严禁硬编码密钥或越权接口；任意专家判不通过即本轮失败。',
+  );
   return sop;
 }
 
-export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5RepositoryContext): void {
+export function registerStagesAndRubricsRoutes(
+  app: Hono<AppEnv>,
+  repos: V5RepositoryContext,
+): void {
   const requireAuth = authSessionMiddleware(repos);
 
   // ==================== 3.2 Ordered Stage Catalog ====================
@@ -182,7 +197,9 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
       const q = parseQuery(c, Query.listRubrics);
       const statusRaw = q.status.toUpperCase();
       const status =
-        statusRaw === 'DRAFT' || statusRaw === 'PUBLISHED' || statusRaw === 'ARCHIVED' ? statusRaw : undefined;
+        statusRaw === 'DRAFT' || statusRaw === 'PUBLISHED' || statusRaw === 'ARCHIVED'
+          ? statusRaw
+          : undefined;
       const keyword = q.keyword;
       const page = q.page;
       const pageSize = q.pageSize;
@@ -243,7 +260,10 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
 
       const dup = await repos.rubrics.findRubricByCodeAndVersion(customCode, version);
       if (dup) {
-        throw new DomainError('VALIDATION_ERROR', `评分体系编码 ${customCode} 的版本 ${version} 已存在`);
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          `评分体系编码 ${customCode} 的版本 ${version} 已存在`,
+        );
       }
 
       const compiled = await compileExcelToRubric({
@@ -313,7 +333,10 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
     try {
       const actor = c.get('currentUser')!;
       const traceId = c.get('traceId');
-      const { name, code, version, cloneFromId, schemaJson, sopMarkdown } = await parseJsonBody(c, Req.createRubric);
+      const { name, code, version, cloneFromId, schemaJson, sopMarkdown } = await parseJsonBody(
+        c,
+        Req.createRubric,
+      );
       if (!name || typeof name !== 'string' || !name.trim()) {
         throw new DomainError('VALIDATION_ERROR', '评分体系名称不能为空');
       }
@@ -326,7 +349,10 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
 
       const dup = await repos.rubrics.findRubricByCodeAndVersion(finalCode, finalVersion);
       if (dup) {
-        throw new DomainError('VALIDATION_ERROR', `评分体系编码 ${finalCode} 的版本 ${finalVersion} 已存在`);
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          `评分体系编码 ${finalCode} 的版本 ${finalVersion} 已存在`,
+        );
       }
 
       let targetSchema = defaultHybridDraftSchema();
@@ -342,11 +368,20 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
         targetSchema = structuredClone(src.schemaJson);
         targetSop = src.sopMarkdown;
         sourceType = 'CLONE';
-        sourceMetaJson = { clonedFromId: src.id, clonedFromCode: src.code, clonedFromVersion: src.version };
+        sourceMetaJson = {
+          clonedFromId: src.id,
+          clonedFromCode: src.code,
+          clonedFromVersion: src.version,
+        };
       } else if (schemaJson !== undefined) {
         const check = HybridRubricSchema.safeParse(schemaJson);
         if (!check.valid || !check.data) {
-          throw new DomainError('VALIDATION_ERROR', `评分体系结构校验失败：${check.errors.join('；')}`, 400, check.errors);
+          throw new DomainError(
+            'VALIDATION_ERROR',
+            `评分体系结构校验失败：${check.errors.join('；')}`,
+            400,
+            check.errors,
+          );
         }
         targetSchema = check.data;
         targetSop = typeof sopMarkdown === 'string' ? sopMarkdown : '';
@@ -396,7 +431,10 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
         throw new DomainError('NOT_FOUND', '未找到评分体系');
       }
       if (existing.status !== 'DRAFT') {
-        throw new DomainError('INVALID_STATE_TRANSITION', '已发布或已归档的评分体系不可原地修改，请克隆创建新草稿');
+        throw new DomainError(
+          'INVALID_STATE_TRANSITION',
+          '已发布或已归档的评分体系不可原地修改，请克隆创建新草稿',
+        );
       }
 
       const body = await parseJsonBody(c, Req.updateRubric);
@@ -404,11 +442,18 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
       const nextSchemaRaw = body.schemaJson ?? existing.schemaJson;
       const check = HybridRubricSchema.safeParse(nextSchemaRaw);
       if (!check.valid || !check.data) {
-        throw new DomainError('VALIDATION_ERROR', `评分体系校验失败：${check.errors.join('；')}`, 400, check.errors);
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          `评分体系校验失败：${check.errors.join('；')}`,
+          400,
+          check.errors,
+        );
       }
 
-      const nextName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : existing.name;
-      const nextSop = typeof body.sopMarkdown === 'string' ? body.sopMarkdown : existing.sopMarkdown;
+      const nextName =
+        typeof body.name === 'string' && body.name.trim() ? body.name.trim() : existing.name;
+      const nextSop =
+        typeof body.sopMarkdown === 'string' ? body.sopMarkdown : existing.sopMarkdown;
 
       await repos.runInTx(async (tx) => {
         await tx.rubrics.updateRubricDraft(rubricId, expectedRevision, {
@@ -424,7 +469,11 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
           action: 'RUBRIC_UPDATED',
           targetType: 'RUBRIC',
           targetId: rubricId,
-          diffSnapshot: { revision: expectedRevision + 1, name: nextName, warnings: check.warnings },
+          diffSnapshot: {
+            revision: expectedRevision + 1,
+            name: nextName,
+            warnings: check.warnings,
+          },
           clientIp: c.get('clientIp'),
         });
       });
@@ -436,167 +485,204 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: V5Repos
     }
   });
 
-  app.post('/rubrics/:rubricId/simulate', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const rubricId = String(c.req.param('rubricId'));
-      const existing = await repos.rubrics.findRubricById(rubricId);
-      if (!existing) {
-        throw new DomainError('NOT_FOUND', '未找到评分体系');
+  app.post(
+    '/rubrics/:rubricId/simulate',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const rubricId = String(c.req.param('rubricId'));
+        const existing = await repos.rubrics.findRubricById(rubricId);
+        if (!existing) {
+          throw new DomainError('NOT_FOUND', '未找到评分体系');
+        }
+
+        const body = await parseJsonBody(c, Req.simulateRubric);
+        const schemaRaw = body.schemaJson ?? existing.schemaJson;
+        const check = HybridRubricSchema.safeParse(schemaRaw);
+        if (!check.valid || !check.data) {
+          throw new DomainError(
+            'VALIDATION_ERROR',
+            `试算失败，评分体系不合法：${check.errors.join('；')}`,
+            400,
+            check.errors,
+          );
+        }
+
+        const results = simulateRubricVerdict(
+          check.data,
+          Array.isArray(body.sampleCases) ? body.sampleCases : undefined,
+        );
+        return sendOk(c, {
+          warnings: check.warnings,
+          results,
+        });
+      } catch (err) {
+        return sendError(c, err);
       }
+    },
+  );
 
-      const body = await parseJsonBody(c, Req.simulateRubric);
-      const schemaRaw = body.schemaJson ?? existing.schemaJson;
-      const check = HybridRubricSchema.safeParse(schemaRaw);
-      if (!check.valid || !check.data) {
-        throw new DomainError('VALIDATION_ERROR', `试算失败，评分体系不合法：${check.errors.join('；')}`, 400, check.errors);
+  app.post(
+    '/rubrics/:rubricId/copilot/chat',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const rubricId = String(c.req.param('rubricId'));
+        const rubric = await repos.rubrics.findRubricById(rubricId);
+        if (!rubric) {
+          throw new DomainError('NOT_FOUND', '未找到评分体系');
+        }
+
+        const body = await parseJsonBody(c, Req.rubricCopilotChat);
+        const message = String(body.message ?? '').trim();
+        if (!message) {
+          throw new DomainError('VALIDATION_ERROR', '对话指令不能为空');
+        }
+
+        const currentSchemaJson: HybridRubricSchemaDTO =
+          body.currentSchemaJson ?? rubric.schemaJson;
+        const currentSopMarkdown: string =
+          typeof body.currentSopMarkdown === 'string'
+            ? body.currentSopMarkdown
+            : rubric.sopMarkdown;
+        const historyMessages = Array.isArray(body.historyMessages)
+          ? body.historyMessages.slice(-12)
+          : [];
+        const preSnapshot = {
+          schemaJson: structuredClone(currentSchemaJson),
+          sopMarkdown: currentSopMarkdown,
+        };
+
+        return streamSSE(c, async (stream) => {
+          try {
+            await stream.writeSSE({
+              event: 'progress',
+              data: JSON.stringify({ stage: 'ANALYZING', detail: '正在解析评分体系调整指令' }),
+            });
+
+            const res = await runHybridRubricCopilot({
+              repos,
+              rubricId,
+              traceId,
+              actorId: actor.id,
+              message,
+              historyMessages,
+              currentSchemaJson,
+              currentSopMarkdown,
+              onStageProgress(stage, detail) {
+                void stream.writeSSE({
+                  event: 'progress',
+                  data: JSON.stringify({ stage, detail }),
+                });
+              },
+            });
+
+            await stream.writeSSE({
+              event: 'done',
+              data: JSON.stringify({
+                status: res.status,
+                traceRecordId: res.traceRecordId,
+                assistantMessage: res.assistantMessage,
+                schemaJson: res.output?.schemaJson ?? currentSchemaJson,
+                sopMarkdown: res.output?.sopMarkdown ?? currentSopMarkdown,
+                preSnapshot,
+                appliedTools: res.appliedTools,
+                errors: res.errors,
+              }),
+            });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '智能体执行失败';
+            await stream.writeSSE({
+              event: 'error',
+              data: JSON.stringify({ message: msg }),
+            });
+          }
+        });
+      } catch (err) {
+        return sendError(c, err);
       }
+    },
+  );
 
-      const results = simulateRubricVerdict(check.data, Array.isArray(body.sampleCases) ? body.sampleCases : undefined);
-      return sendOk(c, {
-        warnings: check.warnings,
-        results,
-      });
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.post(
+    '/rubrics/:rubricId/publish',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const rubricId = String(c.req.param('rubricId'));
+        const rubric = await repos.rubrics.findRubricById(rubricId);
+        if (!rubric) {
+          throw new DomainError('NOT_FOUND', '未找到评分体系');
+        }
 
-  app.post('/rubrics/:rubricId/copilot/chat', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const rubricId = String(c.req.param('rubricId'));
-      const rubric = await repos.rubrics.findRubricById(rubricId);
-      if (!rubric) {
-        throw new DomainError('NOT_FOUND', '未找到评分体系');
-      }
+        assertCanPublishHybridRubric(rubric);
 
-      const body = await parseJsonBody(c, Req.rubricCopilotChat);
-      const message = String(body.message ?? '').trim();
-      if (!message) {
-        throw new DomainError('VALIDATION_ERROR', '对话指令不能为空');
-      }
-
-      const currentSchemaJson: HybridRubricSchemaDTO = body.currentSchemaJson ?? rubric.schemaJson;
-      const currentSopMarkdown: string =
-        typeof body.currentSopMarkdown === 'string' ? body.currentSopMarkdown : rubric.sopMarkdown;
-      const historyMessages = Array.isArray(body.historyMessages) ? body.historyMessages.slice(-12) : [];
-      const preSnapshot = {
-        schemaJson: structuredClone(currentSchemaJson),
-        sopMarkdown: currentSopMarkdown,
-      };
-
-      return streamSSE(c, async (stream) => {
-        try {
-          await stream.writeSSE({
-            event: 'progress',
-            data: JSON.stringify({ stage: 'ANALYZING', detail: '正在解析评分体系调整指令' }),
-          });
-
-          const res = await runHybridRubricCopilot({
-            repos,
-            rubricId,
+        await repos.runInTx(async (tx) => {
+          await tx.rubrics.publishRubric(rubricId, actor.id);
+          await tx.audit.recordAuditLog({
             traceId,
             actorId: actor.id,
-            message,
-            historyMessages,
-            currentSchemaJson,
-            currentSopMarkdown,
-            onStageProgress(stage, detail) {
-              void stream.writeSSE({
-                event: 'progress',
-                data: JSON.stringify({ stage, detail }),
-              });
+            actorRole: actor.platformRole,
+            action: 'RUBRIC_PUBLISHED',
+            targetType: 'RUBRIC',
+            targetId: rubricId,
+            diffSnapshot: {
+              code: rubric.code,
+              version: rubric.version,
+              evaluationMode: rubric.schemaJson.verdictRule.evaluationMode,
             },
+            clientIp: c.get('clientIp'),
           });
+        });
 
-          await stream.writeSSE({
-            event: 'done',
-            data: JSON.stringify({
-              status: res.status,
-              traceRecordId: res.traceRecordId,
-              assistantMessage: res.assistantMessage,
-              schemaJson: res.output?.schemaJson ?? currentSchemaJson,
-              sopMarkdown: res.output?.sopMarkdown ?? currentSopMarkdown,
-              preSnapshot,
-              appliedTools: res.appliedTools,
-              errors: res.errors,
-            }),
-          });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : '智能体执行失败';
-          await stream.writeSSE({
-            event: 'error',
-            data: JSON.stringify({ message: msg }),
-          });
+        const published = await repos.rubrics.findRubricById(rubricId);
+        return sendOk(c, published!);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.post(
+    '/rubrics/:rubricId/archive',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const rubricId = String(c.req.param('rubricId'));
+        const rubric = await repos.rubrics.findRubricById(rubricId);
+        if (!rubric) {
+          throw new DomainError('NOT_FOUND', '未找到评分体系');
         }
-      });
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
 
-  app.post('/rubrics/:rubricId/publish', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const rubricId = String(c.req.param('rubricId'));
-      const rubric = await repos.rubrics.findRubricById(rubricId);
-      if (!rubric) {
-        throw new DomainError('NOT_FOUND', '未找到评分体系');
-      }
-
-      assertCanPublishHybridRubric(rubric);
-
-      await repos.runInTx(async (tx) => {
-        await tx.rubrics.publishRubric(rubricId, actor.id);
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'RUBRIC_PUBLISHED',
-          targetType: 'RUBRIC',
-          targetId: rubricId,
-          diffSnapshot: { code: rubric.code, version: rubric.version, evaluationMode: rubric.schemaJson.verdictRule.evaluationMode },
-          clientIp: c.get('clientIp'),
+        await repos.runInTx(async (tx) => {
+          await tx.rubrics.archiveRubric(rubricId);
+          await tx.audit.recordAuditLog({
+            traceId,
+            actorId: actor.id,
+            actorRole: actor.platformRole,
+            action: 'RUBRIC_ARCHIVED',
+            targetType: 'RUBRIC',
+            targetId: rubricId,
+            diffSnapshot: { code: rubric.code, version: rubric.version },
+            clientIp: c.get('clientIp'),
+          });
         });
-      });
 
-      const published = await repos.rubrics.findRubricById(rubricId);
-      return sendOk(c, published!);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/rubrics/:rubricId/archive', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const rubricId = String(c.req.param('rubricId'));
-      const rubric = await repos.rubrics.findRubricById(rubricId);
-      if (!rubric) {
-        throw new DomainError('NOT_FOUND', '未找到评分体系');
+        const archived = await repos.rubrics.findRubricById(rubricId);
+        return sendOk(c, archived!);
+      } catch (err) {
+        return sendError(c, err);
       }
-
-      await repos.runInTx(async (tx) => {
-        await tx.rubrics.archiveRubric(rubricId);
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'RUBRIC_ARCHIVED',
-          targetType: 'RUBRIC',
-          targetId: rubricId,
-          diffSnapshot: { code: rubric.code, version: rubric.version },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      const archived = await repos.rubrics.findRubricById(rubricId);
-      return sendOk(c, archived!);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+    },
+  );
 }

@@ -61,11 +61,16 @@ export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
       <div>
         <h1 className="text-xl font-semibold text-slate-900">专家库资格维护</h1>
         <p className="text-xs text-slate-500 mt-1">
-          业务管理员（{currentUser.displayName}）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。
+          业务管理员（{currentUser.displayName}
+          ）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。
         </p>
       </div>
 
-      {banner && <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">{banner}</div>}
+      {banner && (
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">
+          {banner}
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-52">
@@ -123,7 +128,9 @@ export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
                   </td>
                   <td className="px-4 py-3 font-mono text-slate-600">{u.deptCode}</td>
                   <td className="px-4 py-3 font-mono text-slate-600">{u.industryCode}</td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-slate-700">{u.pendingCount} 项</td>
+                  <td className="px-4 py-3 font-mono tabular-nums text-slate-700">
+                    {u.pendingCount} 项
+                  </td>
                   <td className="px-5 py-3 text-right">
                     <button
                       type="button"
@@ -238,13 +245,21 @@ function RolesMatrixTab() {
           <p className="text-xs text-slate-600 leading-relaxed">{r.description}</p>
 
           <div className="text-xs">
-            <span className={r.scoreBlind ? 'font-semibold text-amber-700' : 'text-emerald-700 font-medium'}>
-              {r.scoreBlind ? '盲评分数隔离：禁止查看/导出任何评审分值' : '分数可见性：按业务职责与出分阶段受控访问'}
+            <span
+              className={
+                r.scoreBlind ? 'font-semibold text-amber-700' : 'text-emerald-700 font-medium'
+              }
+            >
+              {r.scoreBlind
+                ? '盲评分数隔离：禁止查看/导出任何评审分值'
+                : '分数可见性：按业务职责与出分阶段受控访问'}
             </span>
           </div>
 
           <div className="border-t border-slate-100 pt-3 space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">具备能力边界</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              具备能力边界
+            </div>
             <ul className="space-y-1 text-xs text-slate-700">
               {(r.capabilities ?? []).map((cap: string) => (
                 <li key={cap} className="flex items-center justify-between gap-2">
@@ -326,7 +341,10 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
         method: 'POST',
         body: JSON.stringify({ newPassword: resetPwd }),
       });
-      setBanner({ type: 'ok', text: `已重置 ${resetTarget.username} 密码，并强制其下次登录改密。` });
+      setBanner({
+        type: 'ok',
+        text: `已重置 ${resetTarget.username} 密码，并强制其下次登录改密。`,
+      });
       setResetTarget(null);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : '重置密码失败' });
@@ -419,7 +437,10 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
                 <tr key={u.id} className="hover:bg-slate-50/70">
                   <td className="px-5 py-3">
                     <div className="font-medium text-slate-900">
-                      {u.displayName} {u.empNo ? <span className="text-slate-400 font-mono">({u.empNo})</span> : null}
+                      {u.displayName}{' '}
+                      {u.empNo ? (
+                        <span className="text-slate-400 font-mono">({u.empNo})</span>
+                      ) : null}
                     </div>
                     <div className="font-mono text-[11px] text-slate-500">{u.username}</div>
                   </td>
@@ -428,14 +449,22 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
                   </td>
                   <td className="px-4 py-3 text-slate-700">
                     <span>{PLATFORM_ROLE_LABELS[u.platformRole] ?? u.platformRole}</span>
-                    {u.isExpert && <span className="ml-1.5 text-emerald-700 font-medium">· 评审专家</span>}
+                    {u.isExpert && (
+                      <span className="ml-1.5 text-emerald-700 font-medium">· 评审专家</span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={u.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-red-600'}>
+                    <span
+                      className={
+                        u.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-red-600'
+                      }
+                    >
                       {u.status === 'ACTIVE' ? '正常' : '已禁用'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-slate-500">{formatDateTime(u.lastLoginAt)}</td>
+                  <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
+                    {formatDateTime(u.lastLoginAt)}
+                  </td>
                   <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
                     <button
                       type="button"
@@ -508,7 +537,9 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">重置 {resetTarget.displayName} 密码</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                重置 {resetTarget.displayName} 密码
+              </h3>
               <button type="button" onClick={() => setResetTarget(null)} className="text-slate-400">
                 <X className="w-4 h-4" />
               </button>
@@ -525,10 +556,17 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setResetTarget(null)} className="px-3 py-1.5 text-xs text-slate-600">
+                <button
+                  type="button"
+                  onClick={() => setResetTarget(null)}
+                  className="px-3 py-1.5 text-xs text-slate-600"
+                >
                   取消
                 </button>
-                <button type="submit" className="px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white">
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white"
+                >
                   确认重置
                 </button>
               </div>
@@ -592,13 +630,24 @@ function EditUserModal({
           </button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
-          {error && <div className="p-2.5 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>}
+          {error && (
+            <div className="p-2.5 rounded border border-red-200 bg-red-50 text-red-700">
+              {error}
+            </div>
+          )}
           <div>
             <label className="block text-slate-600 mb-1">姓名 *</label>
-            <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
+            <input
+              required
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            />
           </div>
           <div>
-            <label className="block text-slate-600 mb-1">平台角色 {isSelf ? '（本人角色受保护不可改）' : ''}</label>
+            <label className="block text-slate-600 mb-1">
+              平台角色 {isSelf ? '（本人角色受保护不可改）' : ''}
+            </label>
             <select
               disabled={isSelf}
               value={platformRole}
@@ -613,7 +662,11 @@ function EditUserModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-600 mb-1">所属部门 *</label>
-              <select value={deptCode} onChange={(e) => setDeptCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={deptCode}
+                onChange={(e) => setDeptCode(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 {depts.map((d) => (
                   <option key={d.code} value={d.code}>
                     {d.label}
@@ -623,7 +676,11 @@ function EditUserModal({
             </div>
             <div>
               <label className="block text-slate-600 mb-1">所属行业 *</label>
-              <select value={industryCode} onChange={(e) => setIndustryCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={industryCode}
+                onChange={(e) => setIndustryCode(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 {industries.map((i) => (
                   <option key={i.code} value={i.code}>
                     {i.label}
@@ -633,14 +690,25 @@ function EditUserModal({
             </div>
           </div>
           <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
-            <input type="checkbox" checked={isExpert} onChange={(e) => setIsExpert(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={isExpert}
+              onChange={(e) => setIsExpert(e.target.checked)}
+            />
             纳入评审专家库
           </label>
           <div className="flex justify-end gap-2 pt-3">
-            <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600"
+            >
               取消
             </button>
-            <button type="submit" className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+            <button
+              type="submit"
+              className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium"
+            >
               保存属性
             </button>
           </div>
@@ -704,25 +772,47 @@ function CreateUserModal({
           </button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
-          {error && <div className="p-2.5 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>}
+          {error && (
+            <div className="p-2.5 rounded border border-red-200 bg-red-50 text-red-700">
+              {error}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-600 mb-1">登录账号 *</label>
-              <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono" />
+              <input
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+              />
             </div>
             <div>
               <label className="block text-slate-600 mb-1">姓名 *</label>
-              <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />
+              <input
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+              />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-600 mb-1">工号</label>
-              <input value={empNo} onChange={(e) => setEmpNo(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono" />
+              <input
+                value={empNo}
+                onChange={(e) => setEmpNo(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+              />
             </div>
             <div>
               <label className="block text-slate-600 mb-1">平台角色 *</label>
-              <select value={platformRole} onChange={(e) => setPlatformRole(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={platformRole}
+                onChange={(e) => setPlatformRole(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 <option value="USER">普通员工 / 专家</option>
                 <option value="BIZ_ADMIN">业务管理员 (PMO)</option>
                 <option value="SYS_ADMIN">系统管理员</option>
@@ -732,7 +822,11 @@ function CreateUserModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-600 mb-1">所属部门 *</label>
-              <select value={deptCode} onChange={(e) => setDeptCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={deptCode}
+                onChange={(e) => setDeptCode(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 {depts.map((d) => (
                   <option key={d.code} value={d.code}>
                     {d.label}
@@ -742,7 +836,11 @@ function CreateUserModal({
             </div>
             <div>
               <label className="block text-slate-600 mb-1">所属行业 *</label>
-              <select value={industryCode} onChange={(e) => setIndustryCode(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white">
+              <select
+                value={industryCode}
+                onChange={(e) => setIndustryCode(e.target.value)}
+                className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
                 {industries.map((i) => (
                   <option key={i.code} value={i.code}>
                     {i.label}
@@ -753,17 +851,33 @@ function CreateUserModal({
           </div>
           <div>
             <label className="block text-slate-600 mb-1">初始密码 *（首次登录将强制改密）</label>
-            <input required value={initPassword} onChange={(e) => setInitPassword(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono" />
+            <input
+              required
+              value={initPassword}
+              onChange={(e) => setInitPassword(e.target.value)}
+              className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+            />
           </div>
           <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
-            <input type="checkbox" checked={isExpert} onChange={(e) => setIsExpert(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={isExpert}
+              onChange={(e) => setIsExpert(e.target.checked)}
+            />
             同时纳入评审专家库
           </label>
           <div className="flex justify-end gap-2 pt-3">
-            <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600"
+            >
               取消
             </button>
-            <button type="submit" className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+            <button
+              type="submit"
+              className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium"
+            >
               确认创建
             </button>
           </div>
@@ -786,7 +900,10 @@ function ModelsRoutesTab() {
   const [banner, setBanner] = useState<string | null>(null);
 
   const loadData = async () => {
-    const [mData, rData] = await Promise.all([apiFetch<any[]>('/admin/models'), apiFetch<any[]>('/admin/agent-routes')]);
+    const [mData, rData] = await Promise.all([
+      apiFetch<any[]>('/admin/models'),
+      apiFetch<any[]>('/admin/agent-routes'),
+    ]);
     setModels(mData);
     setRoutes(rData);
   };
@@ -820,7 +937,10 @@ function ModelsRoutesTab() {
   const testModel = async (modelId: string) => {
     setTestingId(modelId);
     try {
-      const res = await apiFetch<any>(`/admin/models/${modelId}/test`, { method: 'POST', body: JSON.stringify({}) });
+      const res = await apiFetch<any>(`/admin/models/${modelId}/test`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
       setBanner(`探活结果 (${res.status})：延迟 ${res.latencyMs}ms · ${res.message}`);
       await loadData();
     } finally {
@@ -828,7 +948,11 @@ function ModelsRoutesTab() {
     }
   };
 
-  const saveRoute = async (agentType: string, primaryModelId: string | null, fallbackModelId: string | null) => {
+  const saveRoute = async (
+    agentType: string,
+    primaryModelId: string | null,
+    fallbackModelId: string | null,
+  ) => {
     await apiFetch(`/admin/agent-routes/${agentType}`, {
       method: 'PUT',
       body: JSON.stringify({ primaryModelId, fallbackModelId }),
@@ -839,13 +963,19 @@ function ModelsRoutesTab() {
 
   return (
     <div className="space-y-6">
-      {banner && <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">{banner}</div>}
+      {banner && (
+        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">
+          {banner}
+        </div>
+      )}
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Cpu className="w-4 h-4 text-blue-600" />
-            <h2 className="text-sm font-semibold text-slate-900">内部 OpenAI 兼容模型端点（密钥 AES-256-GCM 脱敏存储）</h2>
+            <h2 className="text-sm font-semibold text-slate-900">
+              内部 OpenAI 兼容模型端点（密钥 AES-256-GCM 脱敏存储）
+            </h2>
           </div>
           <button
             type="button"
@@ -858,14 +988,27 @@ function ModelsRoutesTab() {
         </div>
 
         {showAdd && (
-          <form onSubmit={handleCreateModel} className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-6 gap-3 text-xs items-end">
+          <form
+            onSubmit={handleCreateModel}
+            className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-6 gap-3 text-xs items-end"
+          >
             <div>
               <label className="block text-slate-600 mb-1">端点名称</label>
-              <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="内网 Qwen-72B" className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5" />
+              <input
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="内网 Qwen-72B"
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+              />
             </div>
             <div>
               <label className="block text-slate-600 mb-1">能力类型</label>
-              <select value={capabilityType} onChange={(e) => setCapabilityType(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5">
+              <select
+                value={capabilityType}
+                onChange={(e) => setCapabilityType(e.target.value)}
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+              >
                 <option value="CHAT">CHAT</option>
                 <option value="VISION">VISION</option>
                 <option value="EMBEDDING">EMBEDDING</option>
@@ -873,17 +1016,36 @@ function ModelsRoutesTab() {
             </div>
             <div className="md:col-span-2">
               <label className="block text-slate-600 mb-1">Base URL</label>
-              <input required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono" />
+              <input
+                required
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+              />
             </div>
             <div>
               <label className="block text-slate-600 mb-1">模型标识</label>
-              <input required value={modelName} onChange={(e) => setModelName(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono" />
+              <input
+                required
+                value={modelName}
+                onChange={(e) => setModelName(e.target.value)}
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+              />
             </div>
             <div>
               <label className="block text-slate-600 mb-1">API Key</label>
               <div className="flex gap-1.5">
-                <input required type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono" />
-                <button type="submit" className="px-3 py-1.5 rounded bg-slate-900 text-white whitespace-nowrap">
+                <input
+                  required
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded bg-slate-900 text-white whitespace-nowrap"
+                >
                   保存
                 </button>
               </div>
@@ -893,12 +1055,17 @@ function ModelsRoutesTab() {
 
         <div className="divide-y divide-slate-100">
           {models.map((m) => (
-            <div key={m.id} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div
+              key={m.id}
+              className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs"
+            >
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-slate-900">{m.displayName}</span>
                   <span className="font-mono text-[11px] text-blue-700">{m.capabilityType}</span>
-                  <span className={m.isActive ? 'text-emerald-700' : 'text-slate-400'}>{m.isActive ? '启用' : '停用'}</span>
+                  <span className={m.isActive ? 'text-emerald-700' : 'text-slate-400'}>
+                    {m.isActive ? '启用' : '停用'}
+                  </span>
                 </div>
                 <div className="font-mono text-[11px] text-slate-500">
                   {m.baseUrl} · model={m.modelName} · key={m.apiKeyMask}
@@ -906,7 +1073,9 @@ function ModelsRoutesTab() {
               </div>
               <div className="flex items-center gap-2.5">
                 {m.lastTestStatus && (
-                  <span className={`font-mono text-[11px] ${m.lastTestStatus === 'OK' ? 'text-emerald-700' : 'text-red-600'}`}>
+                  <span
+                    className={`font-mono text-[11px] ${m.lastTestStatus === 'OK' ? 'text-emerald-700' : 'text-red-600'}`}
+                  >
                     {m.lastTestStatus} ({m.lastTestLatencyMs ?? 0}ms)
                   </span>
                 )}
@@ -938,9 +1107,14 @@ function ModelsRoutesTab() {
         <div className="divide-y divide-slate-100">
           {routes.map((r) => {
             const expectedCap = r.agentType === 'MATERIAL_PREVIEW' ? 'VISION' : 'CHAT';
-            const compatibleModels = models.filter((m) => m.capabilityType === expectedCap || m.capabilityType === 'CHAT');
+            const compatibleModels = models.filter(
+              (m) => m.capabilityType === expectedCap || m.capabilityType === 'CHAT',
+            );
             return (
-              <div key={r.agentType} className="px-5 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
+              <div
+                key={r.agentType}
+                className="px-5 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs"
+              >
                 <div className="md:col-span-4">
                   <div className="font-mono font-semibold text-slate-900">{r.agentType}</div>
                   <div className="text-slate-500 mt-0.5">{r.description}</div>
@@ -949,7 +1123,9 @@ function ModelsRoutesTab() {
                   <label className="block text-[11px] text-slate-500 mb-1">主用模型</label>
                   <select
                     value={r.primaryModelId ?? ''}
-                    onChange={(e) => saveRoute(r.agentType, e.target.value || null, r.fallbackModelId)}
+                    onChange={(e) =>
+                      saveRoute(r.agentType, e.target.value || null, r.fallbackModelId)
+                    }
                     className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
                   >
                     <option value="">未绑定（触发离线确定性降级）</option>
@@ -961,10 +1137,14 @@ function ModelsRoutesTab() {
                   </select>
                 </div>
                 <div className="md:col-span-4">
-                  <label className="block text-[11px] text-slate-500 mb-1">备用模型（主用失败自动降级）</label>
+                  <label className="block text-[11px] text-slate-500 mb-1">
+                    备用模型（主用失败自动降级）
+                  </label>
                   <select
                     value={r.fallbackModelId ?? ''}
-                    onChange={(e) => saveRoute(r.agentType, r.primaryModelId, e.target.value || null)}
+                    onChange={(e) =>
+                      saveRoute(r.agentType, r.primaryModelId, e.target.value || null)
+                    }
                     className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
                   >
                     <option value="">不设置备用</option>
@@ -1037,7 +1217,11 @@ function ConfigsDictsTab() {
 
   return (
     <div className="space-y-6">
-      {banner && <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">{banner}</div>}
+      {banner && (
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">
+          {banner}
+        </div>
+      )}
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200">
@@ -1053,13 +1237,32 @@ function ConfigsDictsTab() {
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <h2 className="text-sm font-semibold text-slate-900">部门与行业字典管理</h2>
         <form onSubmit={addDict} className="flex flex-wrap items-end gap-3 text-xs">
-          <select value={dictType} onChange={(e) => setDictType(e.target.value as any)} className="rounded border border-slate-300 px-3 py-1.5 bg-white">
+          <select
+            value={dictType}
+            onChange={(e) => setDictType(e.target.value as any)}
+            className="rounded border border-slate-300 px-3 py-1.5 bg-white"
+          >
             <option value="DEPT">部门字典 (DEPT)</option>
             <option value="INDUSTRY">行业字典 (INDUSTRY)</option>
           </select>
-          <input required value={dictCode} onChange={(e) => setDictCode(e.target.value)} placeholder="编码如 IND_HEALTH" className="rounded border border-slate-300 px-3 py-1.5 font-mono w-44" />
-          <input required value={dictLabel} onChange={(e) => setDictLabel(e.target.value)} placeholder="显示名称" className="rounded border border-slate-300 px-3 py-1.5 w-48" />
-          <button type="submit" className="px-3.5 py-1.5 rounded bg-blue-600 text-white font-medium whitespace-nowrap">
+          <input
+            required
+            value={dictCode}
+            onChange={(e) => setDictCode(e.target.value)}
+            placeholder="编码如 IND_HEALTH"
+            className="rounded border border-slate-300 px-3 py-1.5 font-mono w-44"
+          />
+          <input
+            required
+            value={dictLabel}
+            onChange={(e) => setDictLabel(e.target.value)}
+            placeholder="显示名称"
+            className="rounded border border-slate-300 px-3 py-1.5 w-48"
+          />
+          <button
+            type="submit"
+            className="px-3.5 py-1.5 rounded bg-blue-600 text-white font-medium whitespace-nowrap"
+          >
             新增 / 更新字典项
           </button>
         </form>
@@ -1070,7 +1273,9 @@ function ConfigsDictsTab() {
             { title: '行业列表（用于专家回避匹配）', items: industries },
           ].map((grp) => (
             <div key={grp.title} className="border border-slate-200 rounded-lg overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-medium text-slate-700">{grp.title}</div>
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-medium text-slate-700">
+                {grp.title}
+              </div>
               <div className="divide-y divide-slate-100">
                 {grp.items.map((it) => (
                   <div key={it.id} className="px-4 py-2 flex items-center justify-between">
@@ -1134,7 +1339,11 @@ function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
     <div className="space-y-4">
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
-          <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} className="rounded border border-slate-300 px-3 py-1.5 bg-white">
+          <select
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            className="rounded border border-slate-300 px-3 py-1.5 bg-white"
+          >
             <option value="">全部操作类型</option>
             {Object.entries(AUDIT_ACTION_LABELS).map(([k, label]) => (
               <option key={k} value={k}>
@@ -1142,7 +1351,11 @@ function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
               </option>
             ))}
           </select>
-          <button type="button" onClick={() => void loadLogs()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50">
+          <button
+            type="button"
+            onClick={() => void loadLogs()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
             <RefreshCw className="w-3.5 h-3.5" />
             刷新
           </button>
@@ -1171,9 +1384,13 @@ function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
             <tbody className="divide-y divide-slate-100">
               {logs.map((l) => (
                 <tr key={l.id} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3 font-mono tabular-nums text-slate-500">{formatDateTime(l.createdAt)}</td>
+                  <td className="px-5 py-3 font-mono tabular-nums text-slate-500">
+                    {formatDateTime(l.createdAt)}
+                  </td>
                   <td className="px-4 py-3 text-slate-900">{l.actorName}</td>
-                  <td className="px-4 py-3 font-medium text-slate-800">{AUDIT_ACTION_LABELS[l.action] ?? l.action}</td>
+                  <td className="px-4 py-3 font-medium text-slate-800">
+                    {AUDIT_ACTION_LABELS[l.action] ?? l.action}
+                  </td>
                   <td className="px-4 py-3 font-mono text-slate-600">
                     {l.targetType}:{l.targetId.slice(0, 12)}
                   </td>
@@ -1199,13 +1416,16 @@ function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
           <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
-                审计快照 #{selectedLog.id} · {AUDIT_ACTION_LABELS[selectedLog.action] ?? selectedLog.action}
+                审计快照 #{selectedLog.id} ·{' '}
+                {AUDIT_ACTION_LABELS[selectedLog.action] ?? selectedLog.action}
               </h3>
               <button type="button" onClick={() => setSelectedLog(null)} className="text-slate-400">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="text-[11px] font-mono text-slate-500">traceId: {selectedLog.traceId}</div>
+            <div className="text-[11px] font-mono text-slate-500">
+              traceId: {selectedLog.traceId}
+            </div>
             <pre className="bg-slate-900 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto max-h-96">
               {JSON.stringify(selectedLog.diffSnapshot, null, 2)}
             </pre>
@@ -1234,10 +1454,13 @@ function HealthBackupTab() {
     setBackingUp(true);
     setBackupMsg('正在执行数据库冷备份...');
     try {
-      const res = await apiFetch<{ backupFile: string; createdAt: string }>('/admin/backups/trigger', {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
+      const res = await apiFetch<{ backupFile: string; createdAt: string }>(
+        '/admin/backups/trigger',
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
       setBackupMsg(`备份完成：${res.backupFile}（${formatDateTime(res.createdAt)}）`);
       await loadHealth();
     } catch (err) {
@@ -1253,7 +1476,11 @@ function HealthBackupTab() {
 
   return (
     <div className="space-y-6">
-      {backupMsg && <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">{backupMsg}</div>}
+      {backupMsg && (
+        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">
+          {backupMsg}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -1264,17 +1491,22 @@ function HealthBackupTab() {
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs text-slate-500">磁盘剩余空间</div>
-          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">{health.diskFreePct}%</div>
+          <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
+            {health.diskFreePct}%
+          </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs text-slate-500">已配置模型端点</div>
           <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
-            {(health.modelEndpoints ?? []).filter((m: any) => m.isActive).length} / {(health.modelEndpoints ?? []).length}
+            {(health.modelEndpoints ?? []).filter((m: any) => m.isActive).length} /{' '}
+            {(health.modelEndpoints ?? []).length}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs text-slate-500">最近一次数据库备份</div>
-          <div className="text-sm font-mono tabular-nums text-slate-900 mt-1">{formatDateTime(health.lastBackupAt)}</div>
+          <div className="text-sm font-mono tabular-nums text-slate-900 mt-1">
+            {formatDateTime(health.lastBackupAt)}
+          </div>
         </div>
       </div>
 

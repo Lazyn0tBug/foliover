@@ -139,7 +139,14 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${crypto.randomUUID()}, ${SEED_PROJ1_ID}, ${chenId}, 'OWNER')
     `;
 
-    const initMats = [{ id: 'mat_init_01', title: '立项商业计划书（线下审阅版）', isOnline: false, versionTag: 'v1.0' }];
+    const initMats = [
+      {
+        id: 'mat_init_01',
+        title: '立项商业计划书（线下审阅版）',
+        isOnline: false,
+        versionTag: 'v1.0',
+      },
+    ];
     await tx`
       INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
       VALUES (${SEED_ACT1_INIT_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'INITIATION', '立项', 1, '立项可行性评审', '评估业务痛点、技术路线与预算投入合理性。', 1, NULL, ${tx.json(initMats as any)}, 'PASSED', ${SEED_EXEC1_INIT_ID}, ${pmoId})
@@ -182,7 +189,9 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     `;
 
     const metaMap = new Map(
-      designRubric.schemaJson.dimensions.flatMap((d) => d.items.map((it) => [it.itemId, it] as const)),
+      designRubric.schemaJson.dimensions.flatMap((d) =>
+        d.items.map((it) => [it.itemId, it] as const),
+      ),
     );
     for (const r of SEED_ZHANG_DESIGN_RESPONSES.items) {
       const meta = metaMap.get(r.itemId)!;
@@ -215,7 +224,9 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${crypto.randomUUID()}, ${SEED_PROJ2_ID}, ${chenId}, 'OWNER')
     `;
 
-    const p2Mats = [{ id: 'mat_p2_1', title: '分布式改造立项汇报材料', isOnline: false, versionTag: 'v0.9' }];
+    const p2Mats = [
+      { id: 'mat_p2_1', title: '分布式改造立项汇报材料', isOnline: false, versionTag: 'v0.9' },
+    ];
     await tx`
       INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
       VALUES (${SEED_ACT4_PROJ2_INIT_ID}, ${SEED_PROJ2_ID}, 'REVIEW', 'INITIATION', '立项', 1, '金融核心改造立项评审', '评估账务一致性与灾备方案立项可行性。', 1, NULL, ${tx.json(p2Mats as any)}, 'PENDING', ${pmoId})
@@ -232,13 +243,19 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 async function main(): Promise<void> {
   const databaseUrl = readEnv().DATABASE_URL;
   if (!databaseUrl) {
-    throw new Error('DATABASE_URL 环境变量未设置，无法执行 PostgreSQL 数据引导（参考 .env.example）');
+    throw new Error(
+      'DATABASE_URL 环境变量未设置，无法执行 PostgreSQL 数据引导（参考 .env.example）',
+    );
   }
 
   const sql = postgres(databaseUrl, { max: 1 });
   try {
     const res = await seedPgDatabase(sql);
-    console.log(res.seeded ? 'PostgreSQL database seeded successfully.' : 'PostgreSQL database already seeded (skipped).');
+    console.log(
+      res.seeded
+        ? 'PostgreSQL database seeded successfully.'
+        : 'PostgreSQL database already seeded (skipped).',
+    );
   } finally {
     await sql.end({ timeout: 5 });
   }

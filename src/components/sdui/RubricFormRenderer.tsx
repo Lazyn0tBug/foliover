@@ -84,9 +84,9 @@ export function RubricFormRenderer({
       for (const it of dim.items) {
         const isGate = Boolean(
           it.isGate ||
-            it.isVeto ||
-            (rubric.verdictRule.evaluationMode === 'GATE_ONLY' &&
-              (it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD')),
+          it.isVeto ||
+          (rubric.verdictRule.evaluationMode === 'GATE_ONLY' &&
+            (it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD')),
         );
         if (!isGate) continue;
         gateCount += 1;
@@ -94,7 +94,8 @@ export function RubricFormRenderer({
         if (it.itemType === 'PASS_FAIL' && !entry.passedValue) failedGates += 1;
         if (it.itemType === 'THRESHOLD') {
           const val = entry.metricValue ?? 0;
-          if (!compareThresholdValue(val, it.operator ?? '>=', it.targetValue ?? 0)) failedGates += 1;
+          if (!compareThresholdValue(val, it.operator ?? '>=', it.targetValue ?? 0))
+            failedGates += 1;
         }
       }
     }
@@ -106,7 +107,10 @@ export function RubricFormRenderer({
     for (const dim of rubric.dimensions) {
       for (const it of dim.items) {
         const cur = responseLookup.get(it.itemId) ?? defaultResponseForItem(it);
-        nextMap.set(it.itemId, it.itemId === item.itemId ? { ...cur, ...patch, itemId: it.itemId } : cur);
+        nextMap.set(
+          it.itemId,
+          it.itemId === item.itemId ? { ...cur, ...patch, itemId: it.itemId } : cur,
+        );
       }
     }
     onChangeResponses({ items: Array.from(nextMap.values()) });
@@ -120,7 +124,10 @@ export function RubricFormRenderer({
     ? (rubric.verdictRule.totalTargetScore ?? 100)
     : rubric.dimensions.reduce(
         (acc, d) =>
-          acc + d.items.filter((it) => it.itemType === 'SCORE').reduce((s, it) => s + (it.maxScore ?? 0), 0),
+          acc +
+          d.items
+            .filter((it) => it.itemType === 'SCORE')
+            .reduce((s, it) => s + (it.maxScore ?? 0), 0),
         0,
       );
 
@@ -181,12 +188,16 @@ export function RubricFormRenderer({
         );
 
         return (
-          <section key={dim.dimensionId} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <section
+            key={dim.dimensionId}
+            className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+          >
             <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-b border-slate-200">
               <h3 className="text-sm font-semibold text-slate-900">{dim.title}</h3>
               {dimMax > 0 && (
                 <div className="text-xs font-mono tabular-nums text-slate-600">
-                  数值小计 <span className="font-semibold text-slate-900">{dimSum.toFixed(1)}</span> / {dimMax}
+                  数值小计 <span className="font-semibold text-slate-900">{dimSum.toFixed(1)}</span>{' '}
+                  / {dimMax}
                 </div>
               )}
             </div>
@@ -213,7 +224,11 @@ export function RubricFormRenderer({
                   commentMissing = needsComment && entry.comment.trim().length === 0;
                 } else if (item.itemType === 'THRESHOLD') {
                   const val = entry.metricValue ?? 0;
-                  thresholdOk = compareThresholdValue(val, item.operator ?? '>=', item.targetValue ?? 0);
+                  thresholdOk = compareThresholdValue(
+                    val,
+                    item.operator ?? '>=',
+                    item.targetValue ?? 0,
+                  );
                   needsComment = !thresholdOk && item.requireCommentWhenFailed !== false;
                   commentMissing = needsComment && entry.comment.trim().length === 0;
                 } else if (item.itemType === 'TEXT') {
@@ -228,13 +243,19 @@ export function RubricFormRenderer({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-medium text-slate-900">{item.title}</span>
                           {item.isVeto && (
-                            <span className="text-xs font-semibold text-red-700">· 一票否决红线</span>
+                            <span className="text-xs font-semibold text-red-700">
+                              · 一票否决红线
+                            </span>
                           )}
                           {!item.isVeto && item.isGate && (
-                            <span className="text-xs font-semibold text-amber-700">· 准出硬门禁</span>
+                            <span className="text-xs font-semibold text-amber-700">
+                              · 准出硬门禁
+                            </span>
                           )}
                           {item.categoryTag && (
-                            <span className="text-xs font-mono text-slate-400">· {item.categoryTag}</span>
+                            <span className="text-xs font-mono text-slate-400">
+                              · {item.categoryTag}
+                            </span>
                           )}
                         </div>
 
@@ -244,17 +265,24 @@ export function RubricFormRenderer({
                               <span className="tabular-nums">满分 {item.maxScore} 分</span>
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">
-                                低于 {Math.round((item.requireCommentBelowRatio ?? 0.8) * 100)}% 必填说明
+                                低于 {Math.round((item.requireCommentBelowRatio ?? 0.8) * 100)}%
+                                必填说明
                               </span>
                             </>
                           )}
                           {item.itemType === 'PASS_FAIL' && (
-                            <span>判定策略：{AGGREGATION_RULE_LABELS[item.aggregationRule] ?? item.aggregationRule}</span>
+                            <span>
+                              判定策略：
+                              {AGGREGATION_RULE_LABELS[item.aggregationRule] ??
+                                item.aggregationRule}
+                            </span>
                           )}
                           {item.itemType === 'THRESHOLD' && (
                             <span className="tabular-nums">
-                              达标门槛 {item.operator ?? '>='} {item.targetValue ?? 0} {item.unit ?? ''} ·{' '}
-                              {AGGREGATION_RULE_LABELS[item.aggregationRule] ?? item.aggregationRule}
+                              达标门槛 {item.operator ?? '>='} {item.targetValue ?? 0}{' '}
+                              {item.unit ?? ''} ·{' '}
+                              {AGGREGATION_RULE_LABELS[item.aggregationRule] ??
+                                item.aggregationRule}
                             </span>
                           )}
                           {item.itemType === 'TEXT' && (
@@ -287,7 +315,9 @@ export function RubricFormRenderer({
                             step={rubric.scoreStep}
                             disabled={readOnly}
                             value={entry.scoreValue ?? 0}
-                            onChange={(e) => updateItem(item, { scoreValue: Number(e.target.value) })}
+                            onChange={(e) =>
+                              updateItem(item, { scoreValue: Number(e.target.value) })
+                            }
                             className="w-28 accent-blue-600"
                           />
                           <div className="flex items-center border border-slate-300 rounded-md overflow-hidden bg-white">
@@ -426,7 +456,8 @@ export function RubricFormRenderer({
       {/* Overall Comment */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
         <label className="block text-sm font-semibold text-slate-900">
-          综合评审结论与建议 {rubric.requireOverallComment && <span className="text-red-600">*</span>}
+          综合评审结论与建议{' '}
+          {rubric.requireOverallComment && <span className="text-red-600">*</span>}
         </label>
         <textarea
           rows={3}

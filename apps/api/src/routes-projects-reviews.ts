@@ -115,7 +115,10 @@ function sanitizeExecutionForRole(exec: ReviewExecution, actor: UserRecord): Rev
   };
 }
 
-export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5RepositoryContext): void {
+export function registerProjectsAndReviewsRoutes(
+  app: Hono<AppEnv>,
+  repos: V5RepositoryContext,
+): void {
   const requireAuth = authSessionMiddleware(repos);
 
   // ==================== 3.4 Projects ====================
@@ -186,12 +189,16 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const deptCode = String(body.deptCode ?? '').trim();
       const industryCode = String(body.industryCode ?? '').trim();
       const ownerId = String(body.ownerId ?? actor.id).trim();
-      const requestedStageCode = body.currentStageCode ? String(body.currentStageCode).trim().toUpperCase() : null;
+      const requestedStageCode = body.currentStageCode
+        ? String(body.currentStageCode).trim().toUpperCase()
+        : null;
       const visibilityScope: VisibilityScope =
         body.visibilityScope === 'DEPT_ONLY' || body.visibilityScope === 'RESTRICTED'
           ? body.visibilityScope
           : 'PUBLIC_INTERNAL';
-      const memberIds = Array.isArray(body.memberIds) ? body.memberIds.map((x: unknown) => String(x)) : [];
+      const memberIds = Array.isArray(body.memberIds)
+        ? body.memberIds.map((x: unknown) => String(x))
+        : [];
 
       if (!projectCode || !name || !deptCode || !industryCode || !ownerId) {
         throw new DomainError('VALIDATION_ERROR', '项目编号、名称、部门、行业与负责人为必填项');
@@ -238,7 +245,14 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           action: 'PROJECT_CREATED',
           targetType: 'PROJECT',
           targetId: projectId,
-          diffSnapshot: { projectCode, name, deptCode, industryCode, currentStageCode, visibilityScope },
+          diffSnapshot: {
+            projectCode,
+            name,
+            deptCode,
+            industryCode,
+            currentStageCode,
+            visibilityScope,
+          },
           clientIp: c.get('clientIp'),
         });
       });
@@ -271,9 +285,15 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           ]);
           const currentExec = act.currentExecutionId
             ? execs.find((e) => e.id === act.currentExecutionId)
-            : execs.find((e) => !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'));
+            : execs.find(
+                (e) =>
+                  !e.isRevoked &&
+                  (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
+              );
 
-          const sanitizedCurrent = currentExec ? sanitizeExecutionForRole(currentExec, actor) : null;
+          const sanitizedCurrent = currentExec
+            ? sanitizeExecutionForRole(currentExec, actor)
+            : null;
           return {
             ...act,
             reviewSpec: spec ?? null,
@@ -321,7 +341,11 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       }
 
       const memberRole = await repos.projects.getProjectMemberRole(projectId, actor.id);
-      if (actor.platformRole !== 'BIZ_ADMIN' && project.ownerId !== actor.id && memberRole !== 'OWNER') {
+      if (
+        actor.platformRole !== 'BIZ_ADMIN' &&
+        project.ownerId !== actor.id &&
+        memberRole !== 'OWNER'
+      ) {
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或项目负责人可更新项目信息');
       }
 
@@ -349,7 +373,12 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       await repos.runInTx(async (tx) => {
         await tx.projects.updateProject(projectId, {
           name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined,
-          description: body.description !== undefined ? (body.description ? String(body.description).trim() : null) : undefined,
+          description:
+            body.description !== undefined
+              ? body.description
+                ? String(body.description).trim()
+                : null
+              : undefined,
           currentStageCode: nextStageCode,
           status: nextStatus,
           visibilityScope: nextVis,
@@ -386,7 +415,11 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         throw new DomainError('NOT_FOUND', '项目不存在');
       }
       const memberRole = await repos.projects.getProjectMemberRole(projectId, actor.id);
-      if (actor.platformRole !== 'BIZ_ADMIN' && project.ownerId !== actor.id && memberRole !== 'OWNER') {
+      if (
+        actor.platformRole !== 'BIZ_ADMIN' &&
+        project.ownerId !== actor.id &&
+        memberRole !== 'OWNER'
+      ) {
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或项目负责人可维护项目成员');
       }
 
@@ -436,113 +469,132 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
   });
 
   // ==================== 3.4 Activities ====================
-  app.post('/projects/:projectId/activities', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const projectId = String(c.req.param('projectId'));
-      const project = await repos.projects.findProjectById(projectId);
-      if (!project) {
-        throw new DomainError('NOT_FOUND', '项目不存在');
-      }
-
-      const body = await parseJsonBody(c, Req.createActivity);
-      const title = String(body.title ?? '').trim();
-      const stageCode = String(body.stageCode ?? '').trim().toUpperCase();
-      const activityType =
-        body.activityType === 'MONTHLY_AUDIT' || body.activityType === 'CHECKPOINT' ? body.activityType : 'REVIEW';
-
-      if (!title || !stageCode) {
-        throw new DomainError('VALIDATION_ERROR', '活动标题与所属阶段编码不能为空');
-      }
-
-      const stages = await repos.stages.listStageDefinitions(false);
-      const stage = stages.find((s) => s.stageCode === stageCode);
-      if (!stage) {
-        throw new DomainError('VALIDATION_ERROR', `未找到启用的阶段定义: ${stageCode}`);
-      }
-
-      const dependsOnActivityId = body.dependsOnActivityId ? String(body.dependsOnActivityId).trim() : null;
-      if (dependsOnActivityId) {
-        const dep = await repos.activities.findActivityById(dependsOnActivityId);
-        if (!dep || dep.projectId !== projectId) {
-          throw new DomainError('VALIDATION_ERROR', '前置依赖活动必须属于同一个项目');
+  app.post(
+    '/projects/:projectId/activities',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const projectId = String(c.req.param('projectId'));
+        const project = await repos.projects.findProjectById(projectId);
+        if (!project) {
+          throw new DomainError('NOT_FOUND', '项目不存在');
         }
-      }
 
-      const materials = validateMaterialRefs(Array.isArray(body.materials) ? body.materials : []);
-      const existingActivities = await repos.activities.listActivitiesByProject(projectId);
-      const sortOrder =
-        typeof body.sortOrder === 'number' && Number.isInteger(body.sortOrder) && body.sortOrder >= 1
-          ? body.sortOrder
-          : existingActivities.filter((a) => a.stageCode === stageCode).length + 1;
+        const body = await parseJsonBody(c, Req.createActivity);
+        const title = String(body.title ?? '').trim();
+        const stageCode = String(body.stageCode ?? '')
+          .trim()
+          .toUpperCase();
+        const activityType =
+          body.activityType === 'MONTHLY_AUDIT' || body.activityType === 'CHECKPOINT'
+            ? body.activityType
+            : 'REVIEW';
 
-      let rubricId: string | null = body.rubricId ? String(body.rubricId).trim() : null;
-      let retryPolicy: RetryPolicyDTO = defaultRetryPolicy();
-
-      if (rubricId) {
-        const rubric = await repos.rubrics.findRubricById(rubricId);
-        if (!rubric) {
-          throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
+        if (!title || !stageCode) {
+          throw new DomainError('VALIDATION_ERROR', '活动标题与所属阶段编码不能为空');
         }
-        if (rubric.status !== 'PUBLISHED') {
-          throw new DomainError('INVALID_STATE_TRANSITION', '只能关联已发布 (PUBLISHED) 状态的评分体系');
+
+        const stages = await repos.stages.listStageDefinitions(false);
+        const stage = stages.find((s) => s.stageCode === stageCode);
+        if (!stage) {
+          throw new DomainError('VALIDATION_ERROR', `未找到启用的阶段定义: ${stageCode}`);
         }
-        retryPolicy = rubric.schemaJson.defaultRetryPolicy ?? defaultRetryPolicy();
-      }
 
-      if (body.retryPolicy !== undefined) {
-        const rpCheck = validateRetryPolicy(body.retryPolicy);
-        if (!rpCheck.valid || !rpCheck.data) {
-          throw new DomainError('VALIDATION_ERROR', `再评规则配置无效：${rpCheck.errors.join('；')}`);
+        const dependsOnActivityId = body.dependsOnActivityId
+          ? String(body.dependsOnActivityId).trim()
+          : null;
+        if (dependsOnActivityId) {
+          const dep = await repos.activities.findActivityById(dependsOnActivityId);
+          if (!dep || dep.projectId !== projectId) {
+            throw new DomainError('VALIDATION_ERROR', '前置依赖活动必须属于同一个项目');
+          }
         }
-        retryPolicy = rpCheck.data;
-      }
 
-      const activityId = crypto.randomUUID();
-      await repos.runInTx(async (tx) => {
-        await tx.activities.createActivity({
-          id: activityId,
-          projectId,
-          activityType,
-          stageCode: stage.stageCode,
-          stageName: stage.name,
-          stageOrder: stage.sortOrder,
-          title,
-          description: typeof body.description === 'string' ? body.description.trim() : null,
-          sortOrder,
-          dependsOnActivityId,
-          materials,
-          createdBy: actor.id,
-        });
+        const materials = validateMaterialRefs(Array.isArray(body.materials) ? body.materials : []);
+        const existingActivities = await repos.activities.listActivitiesByProject(projectId);
+        const sortOrder =
+          typeof body.sortOrder === 'number' &&
+          Number.isInteger(body.sortOrder) &&
+          body.sortOrder >= 1
+            ? body.sortOrder
+            : existingActivities.filter((a) => a.stageCode === stageCode).length + 1;
 
-        if (activityType === 'REVIEW') {
-          await tx.executions.upsertReviewSpec({
-            activityId,
-            rubricId,
-            retryPolicy,
+        let rubricId: string | null = body.rubricId ? String(body.rubricId).trim() : null;
+        let retryPolicy: RetryPolicyDTO = defaultRetryPolicy();
+
+        if (rubricId) {
+          const rubric = await repos.rubrics.findRubricById(rubricId);
+          if (!rubric) {
+            throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
+          }
+          if (rubric.status !== 'PUBLISHED') {
+            throw new DomainError(
+              'INVALID_STATE_TRANSITION',
+              '只能关联已发布 (PUBLISHED) 状态的评分体系',
+            );
+          }
+          retryPolicy = rubric.schemaJson.defaultRetryPolicy ?? defaultRetryPolicy();
+        }
+
+        if (body.retryPolicy !== undefined) {
+          const rpCheck = validateRetryPolicy(body.retryPolicy);
+          if (!rpCheck.valid || !rpCheck.data) {
+            throw new DomainError(
+              'VALIDATION_ERROR',
+              `再评规则配置无效：${rpCheck.errors.join('；')}`,
+            );
+          }
+          retryPolicy = rpCheck.data;
+        }
+
+        const activityId = crypto.randomUUID();
+        await repos.runInTx(async (tx) => {
+          await tx.activities.createActivity({
+            id: activityId,
+            projectId,
+            activityType,
+            stageCode: stage.stageCode,
+            stageName: stage.name,
+            stageOrder: stage.sortOrder,
+            title,
+            description: typeof body.description === 'string' ? body.description.trim() : null,
+            sortOrder,
+            dependsOnActivityId,
+            materials,
+            createdBy: actor.id,
           });
-        }
 
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'ACTIVITY_CREATED',
-          targetType: 'ACTIVITY',
-          targetId: activityId,
-          diffSnapshot: { projectId, activityType, stageCode: stage.stageCode, title, rubricId },
-          clientIp: c.get('clientIp'),
+          if (activityType === 'REVIEW') {
+            await tx.executions.upsertReviewSpec({
+              activityId,
+              rubricId,
+              retryPolicy,
+            });
+          }
+
+          await tx.audit.recordAuditLog({
+            traceId,
+            actorId: actor.id,
+            actorRole: actor.platformRole,
+            action: 'ACTIVITY_CREATED',
+            targetType: 'ACTIVITY',
+            targetId: activityId,
+            diffSnapshot: { projectId, activityType, stageCode: stage.stageCode, title, rubricId },
+            clientIp: c.get('clientIp'),
+          });
         });
-      });
 
-      const created = await repos.activities.findActivityById(activityId);
-      const spec = await repos.executions.findReviewSpec(activityId);
-      return sendOk(c, { ...created!, reviewSpec: spec ?? null });
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+        const created = await repos.activities.findActivityById(activityId);
+        const spec = await repos.executions.findReviewSpec(activityId);
+        return sendOk(c, { ...created!, reviewSpec: spec ?? null });
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.get('/activities/:activityId', requireAuth, async (c) => {
     try {
@@ -557,10 +609,14 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const [reviewSpec, rawExecutions, dependencyActivity] = await Promise.all([
         repos.executions.findReviewSpec(activityId),
         repos.executions.listExecutionsByActivity(activityId),
-        activity.dependsOnActivityId ? repos.activities.findActivityById(activity.dependsOnActivityId) : undefined,
+        activity.dependsOnActivityId
+          ? repos.activities.findActivityById(activity.dependsOnActivityId)
+          : undefined,
       ]);
 
-      const rubric = reviewSpec?.rubricId ? await repos.rubrics.findRubricById(reviewSpec.rubricId) : undefined;
+      const rubric = reviewSpec?.rubricId
+        ? await repos.rubrics.findRubricById(reviewSpec.rubricId)
+        : undefined;
       const sanitizedExecutions = await Promise.all(
         rawExecutions.map(async (e) => {
           const experts = await repos.executions.listExecutionAssignmentsWithUsers(e.id);
@@ -584,11 +640,21 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         activity,
         project,
         dependencyActivity: dependencyActivity
-          ? { id: dependencyActivity.id, title: dependencyActivity.title, status: dependencyActivity.status }
+          ? {
+              id: dependencyActivity.id,
+              title: dependencyActivity.title,
+              status: dependencyActivity.status,
+            }
           : null,
         reviewSpec: reviewSpec ?? null,
         rubricMeta: rubric
-          ? { id: rubric.id, code: rubric.code, name: rubric.name, version: rubric.version, status: rubric.status }
+          ? {
+              id: rubric.id,
+              code: rubric.code,
+              name: rubric.name,
+              version: rubric.version,
+              status: rubric.status,
+            }
           : null,
         executions: sanitizedExecutions,
       });
@@ -616,7 +682,11 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         if (!found) {
           throw new DomainError('VALIDATION_ERROR', `阶段编码 ${sc} 不存在或未启用`);
         }
-        stagePatch = { stageCode: found.stageCode, stageName: found.name, stageOrder: found.sortOrder };
+        stagePatch = {
+          stageCode: found.stageCode,
+          stageName: found.name,
+          stageOrder: found.sortOrder,
+        };
       }
 
       let dependsOnActivityId = existing.dependsOnActivityId ?? null;
@@ -648,7 +718,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           const r = await repos.rubrics.findRubricById(String(body.rubricId).trim());
           if (!r) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
           if (r.status !== 'PUBLISHED') {
-            throw new DomainError('INVALID_STATE_TRANSITION', '只能关联已发布 (PUBLISHED) 状态的评分体系');
+            throw new DomainError(
+              'INVALID_STATE_TRANSITION',
+              '只能关联已发布 (PUBLISHED) 状态的评分体系',
+            );
           }
           nextRubricId = r.id;
         }
@@ -665,15 +738,24 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
 
       await repos.runInTx(async (tx) => {
         await tx.activities.updateActivity(activityId, {
-          title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
-          description: body.description !== undefined ? (body.description ? String(body.description).trim() : null) : undefined,
+          title:
+            typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
+          description:
+            body.description !== undefined
+              ? body.description
+                ? String(body.description).trim()
+                : null
+              : undefined,
           ...stagePatch,
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
           dependsOnActivityId,
           materials,
         });
 
-        if (existing.activityType === 'REVIEW' && (body.rubricId !== undefined || body.retryPolicy !== undefined)) {
+        if (
+          existing.activityType === 'REVIEW' &&
+          (body.rubricId !== undefined || body.retryPolicy !== undefined)
+        ) {
           await tx.executions.upsertReviewSpec({
             activityId,
             rubricId: nextRubricId,
@@ -682,7 +764,11 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           if (body.retryPolicy !== undefined) {
             const allExecs = await tx.executions.listExecutionsByActivity(activityId);
             const proj = projectReviewActivityState(allExecs, nextRetryPolicy);
-            await tx.activities.updateActivityProjection(activityId, proj.status, proj.currentExecutionId);
+            await tx.activities.updateActivityProjection(
+              activityId,
+              proj.status,
+              proj.currentExecutionId,
+            );
           }
         }
 
@@ -707,187 +793,220 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
   });
 
   // ==================== 3.5 Expert Candidates & Branching Review Executions ====================
-  app.get('/activities/:activityId/expert-candidates', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const activityId = String(c.req.param('activityId'));
-      const activity = await repos.activities.findActivityById(activityId);
-      if (!activity) {
-        throw new DomainError('NOT_FOUND', '活动不存在');
-      }
-      const project = await repos.projects.findProjectById(activity.projectId);
-      if (!project) {
-        throw new DomainError('NOT_FOUND', '项目不存在');
-      }
-
-      const candidates = await repos.executions.listExpertCandidates(project.industryCode);
-      return sendOk(c, candidates);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/activities/:activityId/expert-suggestions', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const activityId = String(c.req.param('activityId'));
-      const activity = await repos.activities.findActivityById(activityId);
-      if (!activity) {
-        throw new DomainError('NOT_FOUND', '活动不存在');
-      }
-      const project = await repos.projects.findProjectById(activity.projectId);
-      if (!project) {
-        throw new DomainError('NOT_FOUND', '项目不存在');
-      }
-
-      const body = await parseJsonBody(c, Req.expertSuggestions);
-      const count = Math.max(1, Math.min(20, Number(body.count ?? 2)));
-      const excludeSet = new Set(Array.isArray(body.excludeUserIds) ? body.excludeUserIds.map(String) : []);
-
-      const candidates = await repos.executions.listExpertCandidates(project.industryCode);
-      const suggested = candidates
-        .filter((cand) => !excludeSet.has(cand.userId))
-        .sort((a, b) => a.pendingCount - b.pendingCount || a.displayName.localeCompare(b.displayName))
-        .slice(0, count);
-
-      return sendOk(c, suggested);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/activities/:activityId/executions', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const activityId = String(c.req.param('activityId'));
-      const body = await parseJsonBody(c, Req.createExecution);
-      const startImmediately = Boolean(body.startImmediately);
-      const assignMode =
-        body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER' ? body.assignMode : 'MANUAL';
-      const expertUserIds: string[] = Array.isArray(body.expertUserIds)
-        ? body.expertUserIds.map((x: unknown) => String(x).trim()).filter(Boolean)
-        : [];
-
-      const createdResult = await repos.runInTx(async (tx) => {
-        const activity = await tx.activities.findActivityByIdForUpdate(activityId);
-        if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
-
-        const project = await tx.projects.findProjectById(activity.projectId);
-        if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
-
-        const [spec, existingExecutions, dependencyActivity] = await Promise.all([
-          tx.executions.findReviewSpec(activityId),
-          tx.executions.listExecutionsByActivity(activityId),
-          activity.dependsOnActivityId ? tx.activities.findActivityById(activity.dependsOnActivityId) : undefined,
-        ]);
-
-        const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
-        const effectiveRubricId =
-          body.rubricId !== undefined ? (body.rubricId ? String(body.rubricId).trim() : null) : (spec?.rubricId ?? null);
-
-        let rubricSnapshot: HybridRubricSchemaDTO | undefined = body.rubricSnapshot;
-        let sopSnapshot: string = typeof body.sopSnapshot === 'string' ? body.sopSnapshot : '';
-        if (!rubricSnapshot && effectiveRubricId) {
-          const rubric = await tx.rubrics.findRubricById(effectiveRubricId);
-          if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
-          if (rubric.status !== 'PUBLISHED') {
-            throw new DomainError('INVALID_STATE_TRANSITION', '只能选用已发布 (PUBLISHED) 状态的评分体系');
-          }
-          rubricSnapshot = rubric.schemaJson;
-          if (!body.sopSnapshot) sopSnapshot = rubric.sopMarkdown;
+  app.get(
+    '/activities/:activityId/expert-candidates',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const activityId = String(c.req.param('activityId'));
+        const activity = await repos.activities.findActivityById(activityId);
+        if (!activity) {
+          throw new DomainError('NOT_FOUND', '活动不存在');
+        }
+        const project = await repos.projects.findProjectById(activity.projectId);
+        if (!project) {
+          throw new DomainError('NOT_FOUND', '项目不存在');
         }
 
-        const experts: UserRecord[] = [];
-        for (const uid of expertUserIds) {
-          const u = await tx.admin.findUserById(uid);
-          if (!u) {
-            throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `未找到指定专家 ${uid}`, 422);
-          }
-          experts.push(u);
+        const candidates = await repos.executions.listExpertCandidates(project.industryCode);
+        return sendOk(c, candidates);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.post(
+    '/activities/:activityId/expert-suggestions',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const activityId = String(c.req.param('activityId'));
+        const activity = await repos.activities.findActivityById(activityId);
+        if (!activity) {
+          throw new DomainError('NOT_FOUND', '活动不存在');
+        }
+        const project = await repos.projects.findProjectById(activity.projectId);
+        if (!project) {
+          throw new DomainError('NOT_FOUND', '项目不存在');
         }
 
-        const plan = prepareNewExecution({
-          project,
-          activity,
-          dependencyActivity,
-          retryPolicy,
-          existingExecutions,
-          rubricSnapshot: rubricSnapshot ?? emptyPreparingSchema(),
-          materialsSnapshot: Array.isArray(body.materialsSnapshot) ? body.materialsSnapshot : undefined,
-          experts,
-          requestedScoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
-          startImmediately,
-        });
+        const body = await parseJsonBody(c, Req.expertSuggestions);
+        const count = Math.max(1, Math.min(20, Number(body.count ?? 2)));
+        const excludeSet = new Set(
+          Array.isArray(body.excludeUserIds) ? body.excludeUserIds.map(String) : [],
+        );
 
-        const executionId = crypto.randomUUID();
-        await tx.executions.createExecutionWithExperts({
-          execution: {
-            id: executionId,
-            activityId,
-            parentExecutionId: plan.parentExecutionId,
-            depth: plan.depth,
-            sequenceNo: plan.sequenceNo,
-            lifecycleStatus: plan.initialLifecycleStatus,
-            outcome: null,
-            isRevoked: false,
-            rubricId: effectiveRubricId,
-            rubricSnapshot: plan.validatedSchema,
-            sopSnapshot,
-            materialsSnapshot: plan.validatedMaterials,
-            scoreCap: plan.scoreCap,
-            createdBy: actor.id,
-          },
-          experts: experts.map((exp) => ({
-            id: crypto.randomUUID(),
-            userId: exp.id,
-            assignMode,
-            assignedBy: actor.id,
-          })),
-        });
+        const candidates = await repos.executions.listExpertCandidates(project.industryCode);
+        const suggested = candidates
+          .filter((cand) => !excludeSet.has(cand.userId))
+          .sort(
+            (a, b) => a.pendingCount - b.pendingCount || a.displayName.localeCompare(b.displayName),
+          )
+          .slice(0, count);
 
-        await tx.activities.updateActivityProjection(activityId, 'IN_PROGRESS', executionId);
+        return sendOk(c, suggested);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
-        if (startImmediately) {
-          for (const exp of experts) {
-            await tx.notifications.insertNotification({
+  app.post(
+    '/activities/:activityId/executions',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const activityId = String(c.req.param('activityId'));
+        const body = await parseJsonBody(c, Req.createExecution);
+        const startImmediately = Boolean(body.startImmediately);
+        const assignMode =
+          body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER'
+            ? body.assignMode
+            : 'MANUAL';
+        const expertUserIds: string[] = Array.isArray(body.expertUserIds)
+          ? body.expertUserIds.map((x: unknown) => String(x).trim()).filter(Boolean)
+          : [];
+
+        const createdResult = await repos.runInTx(async (tx) => {
+          const activity = await tx.activities.findActivityByIdForUpdate(activityId);
+          if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
+
+          const project = await tx.projects.findProjectById(activity.projectId);
+          if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
+
+          const [spec, existingExecutions, dependencyActivity] = await Promise.all([
+            tx.executions.findReviewSpec(activityId),
+            tx.executions.listExecutionsByActivity(activityId),
+            activity.dependsOnActivityId
+              ? tx.activities.findActivityById(activity.dependsOnActivityId)
+              : undefined,
+          ]);
+
+          const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
+          const effectiveRubricId =
+            body.rubricId !== undefined
+              ? body.rubricId
+                ? String(body.rubricId).trim()
+                : null
+              : (spec?.rubricId ?? null);
+
+          let rubricSnapshot: HybridRubricSchemaDTO | undefined = body.rubricSnapshot;
+          let sopSnapshot: string = typeof body.sopSnapshot === 'string' ? body.sopSnapshot : '';
+          if (!rubricSnapshot && effectiveRubricId) {
+            const rubric = await tx.rubrics.findRubricById(effectiveRubricId);
+            if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
+            if (rubric.status !== 'PUBLISHED') {
+              throw new DomainError(
+                'INVALID_STATE_TRANSITION',
+                '只能选用已发布 (PUBLISHED) 状态的评分体系',
+              );
+            }
+            rubricSnapshot = rubric.schemaJson;
+            if (!body.sopSnapshot) sopSnapshot = rubric.sopMarkdown;
+          }
+
+          const experts: UserRecord[] = [];
+          for (const uid of expertUserIds) {
+            const u = await tx.admin.findUserById(uid);
+            if (!u) {
+              throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `未找到指定专家 ${uid}`, 422);
+            }
+            experts.push(u);
+          }
+
+          const plan = prepareNewExecution({
+            project,
+            activity,
+            dependencyActivity,
+            retryPolicy,
+            existingExecutions,
+            rubricSnapshot: rubricSnapshot ?? emptyPreparingSchema(),
+            materialsSnapshot: Array.isArray(body.materialsSnapshot)
+              ? body.materialsSnapshot
+              : undefined,
+            experts,
+            requestedScoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
+            startImmediately,
+          });
+
+          const executionId = crypto.randomUUID();
+          await tx.executions.createExecutionWithExperts({
+            execution: {
+              id: executionId,
+              activityId,
+              parentExecutionId: plan.parentExecutionId,
+              depth: plan.depth,
+              sequenceNo: plan.sequenceNo,
+              lifecycleStatus: plan.initialLifecycleStatus,
+              outcome: null,
+              isRevoked: false,
+              rubricId: effectiveRubricId,
+              rubricSnapshot: plan.validatedSchema,
+              sopSnapshot,
+              materialsSnapshot: plan.validatedMaterials,
+              scoreCap: plan.scoreCap,
+              createdBy: actor.id,
+            },
+            experts: experts.map((exp) => ({
               id: crypto.randomUUID(),
-              recipientId: exp.id,
-              category: 'TODO_SCORE',
-              title: `待打分：${project.name} · ${activity.title}（第 ${plan.depth} 次）`,
-              content: '您已被分配参与本次评审，请查看材料并独立完成填报打分。',
-              targetUrl: `/executions/${executionId}/score`,
-              refEntityId: executionId,
-            });
-          }
-        }
+              userId: exp.id,
+              assignMode,
+              assignedBy: actor.id,
+            })),
+          });
 
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: startImmediately ? 'EXECUTION_STARTED' : 'EXECUTION_CREATED',
-          targetType: 'REVIEW_EXECUTION',
-          targetId: executionId,
-          diffSnapshot: {
-            activityId,
-            parentExecutionId: plan.parentExecutionId,
-            depth: plan.depth,
-            sequenceNo: plan.sequenceNo,
-            lifecycleStatus: plan.initialLifecycleStatus,
-            expertCount: experts.length,
-          },
-          clientIp: c.get('clientIp'),
+          await tx.activities.updateActivityProjection(activityId, 'IN_PROGRESS', executionId);
+
+          if (startImmediately) {
+            for (const exp of experts) {
+              await tx.notifications.insertNotification({
+                id: crypto.randomUUID(),
+                recipientId: exp.id,
+                category: 'TODO_SCORE',
+                title: `待打分：${project.name} · ${activity.title}（第 ${plan.depth} 次）`,
+                content: '您已被分配参与本次评审，请查看材料并独立完成填报打分。',
+                targetUrl: `/executions/${executionId}/score`,
+                refEntityId: executionId,
+              });
+            }
+          }
+
+          await tx.audit.recordAuditLog({
+            traceId,
+            actorId: actor.id,
+            actorRole: actor.platformRole,
+            action: startImmediately ? 'EXECUTION_STARTED' : 'EXECUTION_CREATED',
+            targetType: 'REVIEW_EXECUTION',
+            targetId: executionId,
+            diffSnapshot: {
+              activityId,
+              parentExecutionId: plan.parentExecutionId,
+              depth: plan.depth,
+              sequenceNo: plan.sequenceNo,
+              lifecycleStatus: plan.initialLifecycleStatus,
+              expertCount: experts.length,
+            },
+            clientIp: c.get('clientIp'),
+          });
+
+          const createdExec = await tx.executions.findExecutionById(executionId);
+          const createdAssignments =
+            await tx.executions.listExecutionAssignmentsWithUsers(executionId);
+          return { execution: createdExec!, experts: createdAssignments };
         });
 
-        const createdExec = await tx.executions.findExecutionById(executionId);
-        const createdAssignments = await tx.executions.listExecutionAssignmentsWithUsers(executionId);
-        return { execution: createdExec!, experts: createdAssignments };
-      });
-
-      return sendOk(c, createdResult);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+        return sendOk(c, createdResult);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.patch('/executions/:execId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
     try {
@@ -900,7 +1019,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         const exec = await tx.executions.findExecutionByIdForUpdate(execId);
         if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
         if (exec.isRevoked || exec.lifecycleStatus !== 'PREPARING') {
-          throw new DomainError('INVALID_STATE_TRANSITION', '仅处于「筹备中 (PREPARING)」的执行节点可调整配置');
+          throw new DomainError(
+            'INVALID_STATE_TRANSITION',
+            '仅处于「筹备中 (PREPARING)」的执行节点可调整配置',
+          );
         }
 
         const activity = await tx.activities.findActivityById(exec.activityId);
@@ -920,7 +1042,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
             const rubric = await tx.rubrics.findRubricById(String(body.rubricId).trim());
             if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
             if (rubric.status !== 'PUBLISHED') {
-              throw new DomainError('INVALID_STATE_TRANSITION', '只能选用已发布 (PUBLISHED) 状态的评分体系');
+              throw new DomainError(
+                'INVALID_STATE_TRANSITION',
+                '只能选用已发布 (PUBLISHED) 状态的评分体系',
+              );
             }
             nextRubricId = rubric.id;
             nextRubricSnapshot = rubric.schemaJson;
@@ -931,20 +1056,32 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         if (body.rubricSnapshot !== undefined) {
           const check = HybridRubricSchema.safeParse(body.rubricSnapshot);
           if (!check.valid || !check.data) {
-            throw new DomainError('VALIDATION_ERROR', `评分体系快照无效：${check.errors.join('；')}`);
+            throw new DomainError(
+              'VALIDATION_ERROR',
+              `评分体系快照无效：${check.errors.join('；')}`,
+            );
           }
           nextRubricSnapshot = check.data;
         }
 
         const nextMaterials: MaterialRef[] | undefined =
-          body.materialsSnapshot !== undefined ? validateMaterialRefs(body.materialsSnapshot) : undefined;
+          body.materialsSnapshot !== undefined
+            ? validateMaterialRefs(body.materialsSnapshot)
+            : undefined;
 
         let expertsPatch:
-          | Array<{ id: string; userId: string; assignMode: 'MANUAL' | 'SUGGESTED' | 'CARRY_OVER'; assignedBy: string }>
+          | Array<{
+              id: string;
+              userId: string;
+              assignMode: 'MANUAL' | 'SUGGESTED' | 'CARRY_OVER';
+              assignedBy: string;
+            }>
           | undefined;
         if (Array.isArray(body.expertUserIds)) {
           const assignMode =
-            body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER' ? body.assignMode : 'MANUAL';
+            body.assignMode === 'SUGGESTED' || body.assignMode === 'CARRY_OVER'
+              ? body.assignMode
+              : 'MANUAL';
           const userIds = body.expertUserIds.map((x: unknown) => String(x).trim()).filter(Boolean);
           const uniqueSet = new Set(userIds);
           if (uniqueSet.size !== userIds.length) {
@@ -953,7 +1090,8 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           const loadedExperts: UserRecord[] = [];
           for (const uid of userIds) {
             const u = await tx.admin.findUserById(uid);
-            if (!u) throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `未找到指定专家 ${uid}`, 422);
+            if (!u)
+              throw new DomainError('EXPERT_AVOIDANCE_CONFLICT', `未找到指定专家 ${uid}`, 422);
             loadedExperts.push(u);
           }
           if (loadedExperts.length > 0) {
@@ -1001,76 +1139,85 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
     }
   });
 
-  app.post('/executions/:execId/start', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const execId = String(c.req.param('execId'));
+  app.post(
+    '/executions/:execId/start',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const execId = String(c.req.param('execId'));
 
-      const started = await repos.runInTx(async (tx) => {
-        const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-        if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+        const started = await repos.runInTx(async (tx) => {
+          const exec = await tx.executions.findExecutionByIdForUpdate(execId);
+          if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
 
-        const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
-        if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
-        const project = await tx.projects.findProjectById(activity.projectId);
-        if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
-        const dependencyActivity = activity.dependsOnActivityId
-          ? await tx.activities.findActivityById(activity.dependsOnActivityId)
-          : undefined;
+          const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
+          if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+          const project = await tx.projects.findProjectById(activity.projectId);
+          if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+          const dependencyActivity = activity.dependsOnActivityId
+            ? await tx.activities.findActivityById(activity.dependsOnActivityId)
+            : undefined;
 
-        const assignments = await tx.executions.listExecutionAssignments(execId);
-        const experts: UserRecord[] = [];
-        for (const a of assignments.filter((x) => x.status === 'ASSIGNED')) {
-          const u = await tx.admin.findUserById(a.userId);
-          if (u) experts.push(u);
-        }
+          const assignments = await tx.executions.listExecutionAssignments(execId);
+          const experts: UserRecord[] = [];
+          for (const a of assignments.filter((x) => x.status === 'ASSIGNED')) {
+            const u = await tx.admin.findUserById(a.userId);
+            if (u) experts.push(u);
+          }
 
-        const validSchema = assertCanStartExecution({
-          project,
-          activity,
-          dependencyActivity,
-          execution: exec,
-          experts,
-        });
-
-        await tx.executions.startExecution(execId, {
-          rubricSnapshot: validSchema,
-          sopSnapshot: exec.sopSnapshot,
-          materialsSnapshot: exec.materialsSnapshot,
-        });
-
-        for (const exp of experts) {
-          await tx.notifications.insertNotification({
-            id: crypto.randomUUID(),
-            recipientId: exp.id,
-            category: 'TODO_SCORE',
-            title: `待打分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-            content: '评审已正式启动，请核对材料与评分标准并完成独立打分。',
-            targetUrl: `/executions/${execId}/score`,
-            refEntityId: execId,
+          const validSchema = assertCanStartExecution({
+            project,
+            activity,
+            dependencyActivity,
+            execution: exec,
+            experts,
           });
-        }
 
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'EXECUTION_STARTED',
-          targetType: 'REVIEW_EXECUTION',
-          targetId: execId,
-          diffSnapshot: { activityId: activity.id, depth: exec.depth, expertCount: experts.length },
-          clientIp: c.get('clientIp'),
+          await tx.executions.startExecution(execId, {
+            rubricSnapshot: validSchema,
+            sopSnapshot: exec.sopSnapshot,
+            materialsSnapshot: exec.materialsSnapshot,
+          });
+
+          for (const exp of experts) {
+            await tx.notifications.insertNotification({
+              id: crypto.randomUUID(),
+              recipientId: exp.id,
+              category: 'TODO_SCORE',
+              title: `待打分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+              content: '评审已正式启动，请核对材料与评分标准并完成独立打分。',
+              targetUrl: `/executions/${execId}/score`,
+              refEntityId: execId,
+            });
+          }
+
+          await tx.audit.recordAuditLog({
+            traceId,
+            actorId: actor.id,
+            actorRole: actor.platformRole,
+            action: 'EXECUTION_STARTED',
+            targetType: 'REVIEW_EXECUTION',
+            targetId: execId,
+            diffSnapshot: {
+              activityId: activity.id,
+              depth: exec.depth,
+              expertCount: experts.length,
+            },
+            clientIp: c.get('clientIp'),
+          });
+
+          return (await tx.executions.findExecutionById(execId))!;
         });
 
-        return (await tx.executions.findExecutionById(execId))!;
-      });
-
-      return sendOk(c, started);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+        return sendOk(c, started);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.get('/executions/:execId', requireAuth, async (c) => {
     try {
@@ -1085,7 +1232,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const activity = await repos.activities.findActivityById(exec.activityId);
       if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
 
-      const activeAssignment = await repos.executions.findActiveExecutionAssignment(execId, actor.id);
+      const activeAssignment = await repos.executions.findActiveExecutionAssignment(
+        execId,
+        actor.id,
+      );
       if (!activeAssignment) {
         await assertCanViewProject(repos, actor, activity.projectId);
       }
@@ -1130,7 +1280,9 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       }
 
       const activity = await repos.activities.findActivityById(exec.activityId);
-      const project = activity ? await repos.projects.findProjectById(activity.projectId) : undefined;
+      const project = activity
+        ? await repos.projects.findProjectById(activity.projectId)
+        : undefined;
 
       let submission = await repos.executions.findActiveExecutionSubmission(execId, actor.id);
       if (!submission && !exec.isRevoked && exec.lifecycleStatus === 'SCORING') {
@@ -1226,7 +1378,9 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           tx.executions.findActiveExecutionSubmission(execId, actor.id),
           tx.activities.findActivityById(exec.activityId),
         ]);
-        const project = activity ? await tx.projects.findProjectById(activity.projectId) : undefined;
+        const project = activity
+          ? await tx.projects.findProjectById(activity.projectId)
+          : undefined;
 
         const totals = validateAndScoreHybridSubmission({
           execution: exec,
@@ -1237,7 +1391,9 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         });
 
         const itemMetaMap = new Map(
-          exec.rubricSnapshot.dimensions.flatMap((d) => d.items.map((it) => [it.itemId, it] as const)),
+          exec.rubricSnapshot.dimensions.flatMap((d) =>
+            d.items.map((it) => [it.itemId, it] as const),
+          ),
         );
         const respMap = new Map(responses.items.map((r) => [r.itemId, r] as const));
 
@@ -1282,7 +1438,9 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           tx.executions.listExecutionAssignments(execId),
           tx.executions.listExecutionSubmissions(execId),
         ]);
-        const activeExpertIds = assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId);
+        const activeExpertIds = assignments
+          .filter((a) => a.status === 'ASSIGNED')
+          .map((a) => a.userId);
         const submittedExpertIds = new Set(
           subs.filter((s) => s.status === 'SUBMITTED').map((s) => s.expertId),
         );
@@ -1324,49 +1482,54 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
   });
 
   // ==================== 3.5 Admin Progress, Return, Replace, Complete, Revoke ====================
-  app.get('/executions/:execId/progress', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const execId = String(c.req.param('execId'));
-      const exec = await repos.executions.findExecutionById(execId);
-      if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+  app.get(
+    '/executions/:execId/progress',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const execId = String(c.req.param('execId'));
+        const exec = await repos.executions.findExecutionById(execId);
+        if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
 
-      const [assignments, submissions] = await Promise.all([
-        repos.executions.listExecutionAssignmentsWithUsers(execId),
-        repos.executions.listExecutionSubmissions(execId),
-      ]);
-      const subMap = new Map(
-        submissions.filter((s) => s.status !== 'DISCARDED').map((s) => [s.expertId, s] as const),
-      );
+        const [assignments, submissions] = await Promise.all([
+          repos.executions.listExecutionAssignmentsWithUsers(execId),
+          repos.executions.listExecutionSubmissions(execId),
+        ]);
+        const subMap = new Map(
+          submissions.filter((s) => s.status !== 'DISCARDED').map((s) => [s.expertId, s] as const),
+        );
 
-      // Strictly NO scores or comments returned here
-      return sendOk(c, {
-        executionId: exec.id,
-        lifecycleStatus: exec.lifecycleStatus,
-        isRevoked: exec.isRevoked,
-        experts: assignments.map((a) => {
-          const sub = subMap.get(a.userId);
-          return {
-            assignmentId: a.id,
-            userId: a.userId,
-            username: a.username,
-            displayName: a.displayName,
-            deptCode: a.deptCode,
-            industryCode: a.industryCode,
-            assignMode: a.assignMode,
-            assignStatus: a.status,
-            replaceReason: a.replaceReason ?? null,
-            submissionId: sub?.id ?? null,
-            submissionStatus: sub?.status ?? null,
-            returnCount: sub?.returnCount ?? 0,
-            lastReturnReason: sub?.lastReturnReason ?? null,
-            submittedAt: sub?.submittedAt ?? null,
-          };
-        }),
-      });
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+        // Strictly NO scores or comments returned here
+        return sendOk(c, {
+          executionId: exec.id,
+          lifecycleStatus: exec.lifecycleStatus,
+          isRevoked: exec.isRevoked,
+          experts: assignments.map((a) => {
+            const sub = subMap.get(a.userId);
+            return {
+              assignmentId: a.id,
+              userId: a.userId,
+              username: a.username,
+              displayName: a.displayName,
+              deptCode: a.deptCode,
+              industryCode: a.industryCode,
+              assignMode: a.assignMode,
+              assignStatus: a.status,
+              replaceReason: a.replaceReason ?? null,
+              submissionId: sub?.id ?? null,
+              submissionStatus: sub?.status ?? null,
+              returnCount: sub?.returnCount ?? 0,
+              lastReturnReason: sub?.lastReturnReason ?? null,
+              submittedAt: sub?.submittedAt ?? null,
+            };
+          }),
+        });
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.post(
     '/executions/:execId/submissions/:subId/return',
@@ -1391,7 +1554,9 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
           await tx.executions.returnSubmissionToDraft(subId, reason);
 
           const activity = await tx.activities.findActivityById(exec.activityId);
-          const project = activity ? await tx.projects.findProjectById(activity.projectId) : undefined;
+          const project = activity
+            ? await tx.projects.findProjectById(activity.projectId)
+            : undefined;
           await tx.notifications.insertNotification({
             id: crypto.randomUUID(),
             recipientId: sub!.expertId,
@@ -1455,8 +1620,12 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
             tx.admin.findUserById(newUserId),
           ]);
 
-          const oldAssignment = assignments.find((a) => a.userId === oldUserId && a.status === 'ASSIGNED');
-          const activeExpertIds = new Set(assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId));
+          const oldAssignment = assignments.find(
+            (a) => a.userId === oldUserId && a.status === 'ASSIGNED',
+          );
+          const activeExpertIds = new Set(
+            assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
+          );
 
           assertCanReplaceExecutionExpert({
             execution: exec,
@@ -1517,188 +1686,202 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
     },
   );
 
-  app.post('/executions/:execId/complete', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const execId = String(c.req.param('execId'));
-      const body = await parseJsonBody(c, Req.completeExecution);
-      const summaryComment = typeof body.summaryComment === 'string' && body.summaryComment.trim() ? body.summaryComment.trim() : null;
+  app.post(
+    '/executions/:execId/complete',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const execId = String(c.req.param('execId'));
+        const body = await parseJsonBody(c, Req.completeExecution);
+        const summaryComment =
+          typeof body.summaryComment === 'string' && body.summaryComment.trim()
+            ? body.summaryComment.trim()
+            : null;
 
-      const completed = await repos.runInTx(async (tx) => {
-        const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-        if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+        const completed = await repos.runInTx(async (tx) => {
+          const exec = await tx.executions.findExecutionByIdForUpdate(execId);
+          if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
 
-        const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
-        if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
-        const project = await tx.projects.findProjectById(activity.projectId);
-        if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+          const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
+          if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+          const project = await tx.projects.findProjectById(activity.projectId);
+          if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 
-        const [spec, allExecutions, assignments, submissions] = await Promise.all([
-          tx.executions.findReviewSpec(exec.activityId),
-          tx.executions.listExecutionsByActivity(exec.activityId),
-          tx.executions.listExecutionAssignments(execId),
-          tx.executions.listExecutionSubmissions(execId),
-        ]);
+          const [spec, allExecutions, assignments, submissions] = await Promise.all([
+            tx.executions.findReviewSpec(exec.activityId),
+            tx.executions.listExecutionsByActivity(exec.activityId),
+            tx.executions.listExecutionAssignments(execId),
+            tx.executions.listExecutionSubmissions(execId),
+          ]);
 
-        const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
-        const plan = completeReviewExecution({
-          execution: exec,
-          allExecutions,
-          retryPolicy,
-          assignments,
-          submissions,
-        });
-
-        await tx.executions.completeExecution(execId, {
-          submittedExpertCount: plan.submittedExpertCount,
-          verdict: plan.verdict,
-          summaryComment,
-          completedBy: actor.id,
-        });
-
-        await tx.activities.updateActivityProjection(
-          activity.id,
-          plan.projectedActivityState.status,
-          plan.projectedActivityState.currentExecutionId,
-        );
-
-        for (const uid of await tx.projects.getProjectMemberIds(project.id)) {
-          await tx.notifications.insertNotification({
-            id: crypto.randomUUID(),
-            recipientId: uid,
-            category: 'EXECUTION_COMPLETED',
-            title: `评审结果已出：${project.name} · ${activity.title}（${plan.verdict.passed ? '通过' : '未通过'}）`,
-            content:
-              plan.verdict.finalScore !== null
-                ? `最终得分 ${plan.verdict.finalScore}，结论：${plan.verdict.outcome}`
-                : `门禁结论：${plan.verdict.outcome}`,
-            targetUrl: `/executions/${execId}/result`,
-            refEntityId: execId,
+          const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
+          const plan = completeReviewExecution({
+            execution: exec,
+            allExecutions,
+            retryPolicy,
+            assignments,
+            submissions,
           });
-        }
 
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'EXECUTION_COMPLETED',
-          targetType: 'REVIEW_EXECUTION',
-          targetId: execId,
-          diffSnapshot: {
-            activityId: activity.id,
+          await tx.executions.completeExecution(execId, {
+            submittedExpertCount: plan.submittedExpertCount,
+            verdict: plan.verdict,
+            summaryComment,
+            completedBy: actor.id,
+          });
+
+          await tx.activities.updateActivityProjection(
+            activity.id,
+            plan.projectedActivityState.status,
+            plan.projectedActivityState.currentExecutionId,
+          );
+
+          for (const uid of await tx.projects.getProjectMemberIds(project.id)) {
+            await tx.notifications.insertNotification({
+              id: crypto.randomUUID(),
+              recipientId: uid,
+              category: 'EXECUTION_COMPLETED',
+              title: `评审结果已出：${project.name} · ${activity.title}（${plan.verdict.passed ? '通过' : '未通过'}）`,
+              content:
+                plan.verdict.finalScore !== null
+                  ? `最终得分 ${plan.verdict.finalScore}，结论：${plan.verdict.outcome}`
+                  : `门禁结论：${plan.verdict.outcome}`,
+              targetUrl: `/executions/${execId}/result`,
+              refEntityId: execId,
+            });
+          }
+
+          await tx.audit.recordAuditLog({
+            traceId,
+            actorId: actor.id,
+            actorRole: actor.platformRole,
+            action: 'EXECUTION_COMPLETED',
+            targetType: 'REVIEW_EXECUTION',
+            targetId: execId,
+            diffSnapshot: {
+              activityId: activity.id,
+              outcome: plan.outcome,
+              finalScore: plan.verdict.finalScore,
+              gatePassed: plan.verdict.gatePassed,
+              projectedActivityStatus: plan.projectedActivityState.status,
+            },
+            clientIp: c.get('clientIp'),
+          });
+
+          return {
+            execution: (await tx.executions.findExecutionById(execId))!,
+            verdict: plan.verdict,
+            activityStatus: plan.projectedActivityState.status,
+          };
+        });
+
+        return sendOk(c, completed);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.post(
+    '/executions/:execId/revoke',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const actor = c.get('currentUser')!;
+        const traceId = c.get('traceId');
+        const execId = String(c.req.param('execId'));
+        const body = await parseJsonBody(c, Req.reason);
+        const reason = String(body.reason ?? '').trim();
+
+        const revoked = await repos.runInTx(async (tx) => {
+          const exec = await tx.executions.findExecutionByIdForUpdate(execId);
+          if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+
+          const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
+          if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+          const project = await tx.projects.findProjectById(activity.projectId);
+          if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+
+          const [spec, allExecutions, assignments] = await Promise.all([
+            tx.executions.findReviewSpec(exec.activityId),
+            tx.executions.listExecutionsByActivity(exec.activityId),
+            tx.executions.listExecutionAssignments(execId),
+          ]);
+
+          const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
+          const plan = planRevokeOrAbortExecution({
+            target: exec,
+            allExecutions,
+            retryPolicy,
+            reason,
+          });
+
+          await tx.executions.revokeOrAbortExecution(execId, {
+            lifecycleStatus: plan.lifecycleStatus,
             outcome: plan.outcome,
-            finalScore: plan.verdict.finalScore,
-            gatePassed: plan.verdict.gatePassed,
-            projectedActivityStatus: plan.projectedActivityState.status,
-          },
-          clientIp: c.get('clientIp'),
-        });
-
-        return {
-          execution: (await tx.executions.findExecutionById(execId))!,
-          verdict: plan.verdict,
-          activityStatus: plan.projectedActivityState.status,
-        };
-      });
-
-      return sendOk(c, completed);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/executions/:execId/revoke', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const execId = String(c.req.param('execId'));
-      const body = await parseJsonBody(c, Req.reason);
-      const reason = String(body.reason ?? '').trim();
-
-      const revoked = await repos.runInTx(async (tx) => {
-        const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-        if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-        const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
-        if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
-        const project = await tx.projects.findProjectById(activity.projectId);
-        if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
-
-        const [spec, allExecutions, assignments] = await Promise.all([
-          tx.executions.findReviewSpec(exec.activityId),
-          tx.executions.listExecutionsByActivity(exec.activityId),
-          tx.executions.listExecutionAssignments(execId),
-        ]);
-
-        const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
-        const plan = planRevokeOrAbortExecution({
-          target: exec,
-          allExecutions,
-          retryPolicy,
-          reason,
-        });
-
-        await tx.executions.revokeOrAbortExecution(execId, {
-          lifecycleStatus: plan.lifecycleStatus,
-          outcome: plan.outcome,
-          revokedBy: actor.id,
-          reason,
-          submittedExpertCount: plan.mode === 'ABORT_AND_REVOKE' ? plan.submittedExpertCount : undefined,
-          resultSummary: plan.mode === 'ABORT_AND_REVOKE' ? plan.resultSummary : undefined,
-        });
-
-        await tx.activities.updateActivityProjection(
-          activity.id,
-          plan.projectedActivityState.status,
-          plan.projectedActivityState.currentExecutionId,
-        );
-
-        const recipientSet = new Set<string>([
-          ...(await tx.projects.getProjectMemberIds(project.id)),
-          ...assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
-        ]);
-        for (const uid of recipientSet) {
-          await tx.notifications.insertNotification({
-            id: crypto.randomUUID(),
-            recipientId: uid,
-            category: 'EXECUTION_REVOKED',
-            title: `评审已撤回作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-            content: `原因：${reason}（不消耗再评次数，可基于父节点重新发起）`,
-            targetUrl: `/activities/${activity.id}`,
-            refEntityId: execId,
+            revokedBy: actor.id,
+            reason,
+            submittedExpertCount:
+              plan.mode === 'ABORT_AND_REVOKE' ? plan.submittedExpertCount : undefined,
+            resultSummary: plan.mode === 'ABORT_AND_REVOKE' ? plan.resultSummary : undefined,
           });
-        }
 
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'EXECUTION_REVOKED',
-          targetType: 'REVIEW_EXECUTION',
-          targetId: execId,
-          reason,
-          diffSnapshot: {
+          await tx.activities.updateActivityProjection(
+            activity.id,
+            plan.projectedActivityState.status,
+            plan.projectedActivityState.currentExecutionId,
+          );
+
+          const recipientSet = new Set<string>([
+            ...(await tx.projects.getProjectMemberIds(project.id)),
+            ...assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
+          ]);
+          for (const uid of recipientSet) {
+            await tx.notifications.insertNotification({
+              id: crypto.randomUUID(),
+              recipientId: uid,
+              category: 'EXECUTION_REVOKED',
+              title: `评审已撤回作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+              content: `原因：${reason}（不消耗再评次数，可基于父节点重新发起）`,
+              targetUrl: `/activities/${activity.id}`,
+              refEntityId: execId,
+            });
+          }
+
+          await tx.audit.recordAuditLog({
+            traceId,
+            actorId: actor.id,
+            actorRole: actor.platformRole,
+            action: 'EXECUTION_REVOKED',
+            targetType: 'REVIEW_EXECUTION',
+            targetId: execId,
+            reason,
+            diffSnapshot: {
+              mode: plan.mode,
+              activityId: activity.id,
+              projectedActivityStatus: plan.projectedActivityState.status,
+              newCurrentExecutionId: plan.projectedActivityState.currentExecutionId,
+            },
+            clientIp: c.get('clientIp'),
+          });
+
+          return {
+            execution: (await tx.executions.findExecutionById(execId))!,
             mode: plan.mode,
-            activityId: activity.id,
-            projectedActivityStatus: plan.projectedActivityState.status,
-            newCurrentExecutionId: plan.projectedActivityState.currentExecutionId,
-          },
-          clientIp: c.get('clientIp'),
+            projectedActivityState: plan.projectedActivityState,
+          };
         });
 
-        return {
-          execution: (await tx.executions.findExecutionById(execId))!,
-          mode: plan.mode,
-          projectedActivityState: plan.projectedActivityState,
-        };
-      });
-
-      return sendOk(c, revoked);
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+        return sendOk(c, revoked);
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.get('/executions/:execId/result', requireAuth, async (c) => {
     try {
@@ -1714,7 +1897,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       if (actor.platformRole === 'SYS_ADMIN') {
         throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止查看任何评审分值与专家意见明细');
       }
-      const activeAssignment = await repos.executions.findActiveExecutionAssignment(execId, actor.id);
+      const activeAssignment = await repos.executions.findActiveExecutionAssignment(
+        execId,
+        actor.id,
+      );
       if (!activeAssignment) {
         await assertCanViewProject(repos, actor, activity.projectId);
       }
@@ -1735,7 +1921,8 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         });
       }
 
-      const expertSubmissions = await repos.executions.listSubmittedExecutionSubmissionsWithUsers(execId);
+      const expertSubmissions =
+        await repos.executions.listSubmittedExecutionSubmissionsWithUsers(execId);
       return sendOk(c, {
         execution: exec,
         activity,
@@ -1778,7 +1965,10 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
 
       const summary = exec.resultSummary;
       if (!summary || ('abortedBeforeCompletion' in summary && summary.abortedBeforeCompletion)) {
-        throw new DomainError('INVALID_STATE_TRANSITION', '该评审在打分完成前已中止撤回，无可导出的汇总成绩表');
+        throw new DomainError(
+          'INVALID_STATE_TRANSITION',
+          '该评审在打分完成前已中止撤回，无可导出的汇总成绩表',
+        );
       }
 
       const experts = await repos.executions.listSubmittedExecutionSubmissionsWithUsers(execId);
@@ -1799,7 +1989,9 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
         })),
       });
 
-      const fileName = encodeURIComponent(`${project.projectCode}_${activity.title}_D${exec.depth}.xlsx`);
+      const fileName = encodeURIComponent(
+        `${project.projectCode}_${activity.title}_D${exec.depth}.xlsx`,
+      );
       return new Response(new Uint8Array(buffer), {
         status: 200,
         headers: {
@@ -1822,7 +2014,12 @@ export function registerProjectsAndReviewsRoutes(app: Hono<AppEnv>, repos: V5Rep
       const page = q.page;
       const pageSize = q.pageSize;
 
-      const result = await repos.notifications.listNotifications(actor.id, isReadFilter, page, pageSize);
+      const result = await repos.notifications.listNotifications(
+        actor.id,
+        isReadFilter,
+        page,
+        pageSize,
+      );
       return sendOk(c, { items: result.items, total: result.total, page, pageSize });
     } catch (err) {
       return sendError(c, err);

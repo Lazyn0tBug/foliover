@@ -35,7 +35,10 @@ export async function runPgMigrations(sql: Sql): Promise<{ applied: string[]; sk
     const ddl = fs.readFileSync(path.join(MIGRATIONS_DIR, filename), 'utf8');
     await sql.begin(async (tx) => {
       await tx.unsafe(ddl);
-      await tx.unsafe('INSERT INTO _foliover_migrations (filename) VALUES ($1) ON CONFLICT DO NOTHING', [filename]);
+      await tx.unsafe(
+        'INSERT INTO _foliover_migrations (filename) VALUES ($1) ON CONFLICT DO NOTHING',
+        [filename],
+      );
     });
     applied.push(filename);
   }

@@ -15,7 +15,10 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-tx-isolation-'));
-    repos = await createRepositoryContext({ driver: 'sqlite', dbPath: path.join(tmpDir, 'tx.sqlite') });
+    repos = await createRepositoryContext({
+      driver: 'sqlite',
+      dbPath: path.join(tmpDir, 'tx.sqlite'),
+    });
   });
 
   afterAll(async () => {
@@ -40,7 +43,10 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
     await txOpen;
     // Unrelated request (e.g. a login counter or an audit row) writing outside the transaction.
-    await Promise.all([repos.admin.upsertConfig('test.outside_tx', 'outside-value', actorId), failingTx]);
+    await Promise.all([
+      repos.admin.upsertConfig('test.outside_tx', 'outside-value', actorId),
+      failingTx,
+    ]);
 
     expect(await failingTx).toBe('boom');
     expect(await repos.admin.getConfigValue('test.inside_tx', null)).toBeNull();
@@ -70,10 +76,12 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
   test('a nested runInTx joins the open transaction instead of deadlocking', async () => {
     const result = await Promise.race([
-      repos.runInTx(async () => repos.runInTx(async (tx) => {
-        await tx.admin.upsertConfig('test.nested', 'ok', actorId);
-        return 'done';
-      })),
+      repos.runInTx(async () =>
+        repos.runInTx(async (tx) => {
+          await tx.admin.upsertConfig('test.nested', 'ok', actorId);
+          return 'done';
+        }),
+      ),
       new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 2000)),
     ]);
     expect(result).toBe('done');

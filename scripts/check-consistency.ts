@@ -37,7 +37,16 @@ if (pkg.name !== 'foliover') {
 if (pkg.dependencies?.['@google/genai'] || pkg.devDependencies?.['@google/genai']) {
   failures.push('package.json still contains unused scaffold dependency "@google/genai"');
 }
-for (const legacyDep of ['multer', 'cookie-parser', 'tsx', '@types/multer', '@types/cookie-parser', 'express', '@types/express', '@hono/node-server']) {
+for (const legacyDep of [
+  'multer',
+  'cookie-parser',
+  'tsx',
+  '@types/multer',
+  '@types/cookie-parser',
+  'express',
+  '@types/express',
+  '@hono/node-server',
+]) {
   if (pkg.dependencies?.[legacyDep] || pkg.devDependencies?.[legacyDep]) {
     failures.push(`package.json still contains unused legacy dependency "${legacyDep}"`);
   }
@@ -83,7 +92,9 @@ for (const scanDir of ['packages', 'apps', 'src']) {
   }
 }
 if (fs.existsSync(path.join(ROOT, 'server.ts'))) {
-  failures.push('Legacy Express entry server.ts is back; dev runs through scripts/dev.ts, production through apps/api/src/index.ts');
+  failures.push(
+    'Legacy Express entry server.ts is back; dev runs through scripts/dev.ts, production through apps/api/src/index.ts',
+  );
 }
 
 // 4. No external Google Fonts links in index.html
@@ -102,12 +113,18 @@ const documentedEnv = new Set(
 );
 const allowedImplicitEnv = new Set(['NODE_ENV', 'DISABLE_HMR']);
 
-for (const file of [...walkTsFiles(path.join(ROOT, 'packages')), ...walkTsFiles(path.join(ROOT, 'apps')), path.join(ROOT, 'scripts/dev.ts')]) {
+for (const file of [
+  ...walkTsFiles(path.join(ROOT, 'packages')),
+  ...walkTsFiles(path.join(ROOT, 'apps')),
+  path.join(ROOT, 'scripts/dev.ts'),
+]) {
   const content = fs.readFileSync(file, 'utf8');
   for (const m of content.matchAll(/process\.env\.([A-Z][A-Z0-9_]+)/g)) {
     const key = m[1];
     if (!documentedEnv.has(key) && !allowedImplicitEnv.has(key)) {
-      failures.push(`Undocumented env var process.env.${key} in ${rel(file)} (missing from .env.example)`);
+      failures.push(
+        `Undocumented env var process.env.${key} in ${rel(file)} (missing from .env.example)`,
+      );
     }
   }
 }
@@ -168,11 +185,16 @@ for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
 
 // 9. 伺服器程式只透過 readEnv()/assertEnv() 讀環境變數（測試與 seed 的預設參數除外）
 const envReadAllowList = new Set([rel(envModule), 'packages/db/src/seed-data.ts']);
-for (const file of [...walkTsFiles(path.join(ROOT, 'apps')), ...walkTsFiles(path.join(ROOT, 'packages'))]) {
+for (const file of [
+  ...walkTsFiles(path.join(ROOT, 'apps')),
+  ...walkTsFiles(path.join(ROOT, 'packages')),
+]) {
   const relative = rel(file);
   if (envReadAllowList.has(relative) || /\/tests\//.test(relative)) continue;
   if (/process\.env\b/.test(fs.readFileSync(file, 'utf8'))) {
-    failures.push(`Direct process.env access in ${relative}; read it through packages/infrastructure/src/env.ts`);
+    failures.push(
+      `Direct process.env access in ${relative}; read it through packages/infrastructure/src/env.ts`,
+    );
   }
 }
 
@@ -182,7 +204,9 @@ for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   if (relative === 'apps/api/src/middleware.ts') continue;
   const content = fs.readFileSync(file, 'utf8');
   if (/c\.req\.(json|query|queries|parseBody)\(|readJsonBody\(/.test(content)) {
-    failures.push(`Unvalidated request read in ${relative}; use parseJsonBody/parseQuery/parseFormFields with a schema from packages/contracts`);
+    failures.push(
+      `Unvalidated request read in ${relative}; use parseJsonBody/parseQuery/parseFormFields with a schema from packages/contracts`,
+    );
   }
 }
 
@@ -191,5 +215,6 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log('foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, doc scripts).');
-
+console.log(
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, doc scripts).',
+);

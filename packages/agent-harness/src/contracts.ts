@@ -45,7 +45,10 @@ export interface AgentTaskSpec<TInput, TOutput> {
   maxRepairRetries: number;
   tools: RegisteredTool[];
   onStageProgress?: (stage: string, detail?: string) => void;
-  assembleContext: (input: TInput, ctx: HarnessContext) => Promise<{
+  assembleContext: (
+    input: TInput,
+    ctx: HarnessContext,
+  ) => Promise<{
     systemPrompt: string;
     messages: CoreMessage[];
     inputSnapshot: Record<string, unknown>;

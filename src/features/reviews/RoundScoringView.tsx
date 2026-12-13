@@ -67,7 +67,11 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
     };
   }, [responses, overallComment]);
 
-  const saveDraft = async (nextResponses: SubmissionResponsesDTO, nextComment: string, silent = false) => {
+  const saveDraft = async (
+    nextResponses: SubmissionResponsesDTO,
+    nextComment: string,
+    silent = false,
+  ) => {
     setSavingDraft(true);
     try {
       const updated = await apiFetch<any>(`/executions/${execId}/submissions/me/draft`, {
@@ -109,17 +113,27 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
   if (!execution || !execution.rubricSnapshot) {
     return (
       <div className="space-y-4">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-slate-600">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1 text-xs text-slate-600"
+        >
           <ArrowLeft className="w-4 h-4" /> 返回
         </button>
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error ?? '无权访问'}</div>
+        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error ?? '无权访问'}
+        </div>
       </div>
     );
   }
 
   const isReadOnly =
-    execution.isRevoked || execution.lifecycleStatus !== 'SCORING' || submission?.status === 'SUBMITTED';
-  const materials: MaterialRef[] = Array.isArray(execution.materialsSnapshot) ? execution.materialsSnapshot : [];
+    execution.isRevoked ||
+    execution.lifecycleStatus !== 'SCORING' ||
+    submission?.status === 'SUBMITTED';
+  const materials: MaterialRef[] = Array.isArray(execution.materialsSnapshot)
+    ? execution.materialsSnapshot
+    : [];
   const lifeMeta = EXECUTION_LIFECYCLE_META[execution.lifecycleStatus] ?? {
     label: execution.lifecycleStatus,
     tone: 'text-slate-600',
@@ -131,7 +145,11 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
+            >
               <ArrowLeft className="w-3.5 h-3.5" /> 返回工作台
             </button>
             {activity && onNavigate && (
@@ -150,7 +168,9 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
             <span>阶段 {activity?.stageName}</span>
             <span aria-hidden="true">·</span>
-            <span className={lifeMeta.tone}>{execution.isRevoked ? '已撤回作废' : lifeMeta.label}</span>
+            <span className={lifeMeta.tone}>
+              {execution.isRevoked ? '已撤回作废' : lifeMeta.label}
+            </span>
             <span aria-hidden="true">·</span>
             <span>本轮封顶 {execution.scoreCap ?? '不封顶'}</span>
             {execution.rubricSnapshot.verdictRule.passScore !== undefined && (
@@ -166,7 +186,11 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
           {!isReadOnly && (
             <>
               <span className="text-[11px] text-slate-400 tabular-nums">
-                {savingDraft ? '正在自动保存...' : lastSavedAt ? `草稿已于 ${lastSavedAt} 保存` : '支持 1.5s 自动保存'}
+                {savingDraft
+                  ? '正在自动保存...'
+                  : lastSavedAt
+                    ? `草稿已于 ${lastSavedAt} 保存`
+                    : '支持 1.5s 自动保存'}
               </span>
               <button
                 type="button"
@@ -204,31 +228,50 @@ export function RoundScoringView({ execId, onBack, onNavigate }: RoundScoringVie
         </div>
       )}
 
-      {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
+      {error && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error}
+        </div>
+      )}
       {successMsg && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">{successMsg}</div>
+        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">
+          {successMsg}
+        </div>
       )}
 
       {/* Frozen Materials Snapshot */}
       <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold text-slate-900">本次固化评审材料（{materials.length} 份）</h2>
-          <span className="text-[11px] text-slate-500">支持线下会议交付材料与线上外链文档混合评审</span>
+          <h2 className="text-xs font-semibold text-slate-900">
+            本次固化评审材料（{materials.length} 份）
+          </h2>
+          <span className="text-[11px] text-slate-500">
+            支持线下会议交付材料与线上外链文档混合评审
+          </span>
         </div>
         {materials.length === 0 ? (
-          <div className="text-xs text-slate-500">本活动未绑定额外材料条目，请依据会议汇报与评分细则独立裁决。</div>
+          <div className="text-xs text-slate-500">
+            本活动未绑定额外材料条目，请依据会议汇报与评分细则独立裁决。
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {materials.map((m) => (
-              <div key={m.id} className="p-3 rounded border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3 text-xs">
+              <div
+                key={m.id}
+                className="p-3 rounded border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3 text-xs"
+              >
                 <div className="flex items-start gap-2 min-w-0">
                   <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                   <div className="min-w-0 space-y-0.5">
                     <div className="font-medium text-slate-900 truncate">
                       {m.title}
-                      {m.versionTag && <span className="ml-2 font-mono text-slate-400">{m.versionTag}</span>}
+                      {m.versionTag && (
+                        <span className="ml-2 font-mono text-slate-400">{m.versionTag}</span>
+                      )}
                     </div>
-                    {m.description && <div className="text-[11px] text-slate-500">{m.description}</div>}
+                    {m.description && (
+                      <div className="text-[11px] text-slate-500">{m.description}</div>
+                    )}
                   </div>
                 </div>
                 {m.isOnline && m.onlineUrl ? (

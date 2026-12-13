@@ -76,7 +76,9 @@ function detectOperatorAndTarget(text: string): {
       unit: symMatch[3] || undefined,
     };
   }
-  const cnMatch = text.match(/(不低于|不少于|大于等于|达到|不高于|不超过|小于等于)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i);
+  const cnMatch = text.match(
+    /(不低于|不少于|大于等于|达到|不高于|不超过|小于等于)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i,
+  );
   if (cnMatch) {
     const phrase = cnMatch[1];
     const op: CompareOperator =
@@ -135,7 +137,9 @@ function detectHeaderRowIndex(rawRows: RawSheetRow[]): number {
   // Keep row 0 unless row 0 was a single-cell banner or a later row is clearly a real header
   if (bestIdx > 0) {
     const row0Distinct = new Set(rawRows[0].cols.map((c) => c.trim()).filter(Boolean)).size;
-    const bestDistinct = Array.from(new Set(rawRows[bestIdx].cols.map((c) => c.trim()).filter(Boolean)));
+    const bestDistinct = Array.from(
+      new Set(rawRows[bestIdx].cols.map((c) => c.trim()).filter(Boolean)),
+    );
     const bestKeywordHits = bestDistinct.filter((c) => HEADER_KEYWORD_RE.test(c)).length;
     if (row0Distinct <= 1 || (bestKeywordHits >= 2 && bestKeywordHits > row0KeywordHits)) {
       return bestIdx;
@@ -180,7 +184,9 @@ function classifySheetRole(
     return 'EXPERT_ROSTER';
   }
 
-  const expertScoreCols = headers.filter((h) => /^(专家|评委)[A-Za-z0-9一二三四五六七八九十]+$/.test(h.trim()));
+  const expertScoreCols = headers.filter((h) =>
+    /^(专家|评委)[A-Za-z0-9一二三四五六七八九十]+$/.test(h.trim()),
+  );
   const hasInstanceOutcomeCols =
     /(最终得分|实际得分|项目目标|完成值)/.test(joinedHeaders) &&
     (expertScoreCols.length >= 2 || /(专家|评委)/.test(joinedHeaders));
@@ -345,9 +351,12 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
           hasPercent: /%|百分比/.test(joinedText),
           hasOperator: /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(joinedText),
           hasVetoKeyword: VETO_PHRASE_RE.test(joinedText),
-          hasPassFailKeyword: /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(joinedText),
+          hasPassFailKeyword:
+            /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(joinedText),
           hasWeightKeyword: /(权重|占比)/.test(joinedText),
-          hasTextKeyword: /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(joinedText),
+          hasTextKeyword: /(文本|简答|文字意见|建议|主要风险|定性意见|评语|开放意见|文字说明)/.test(
+            joinedText,
+          ),
           detectedOperator: opTarget.operator,
           detectedTargetValue: opTarget.targetValue,
           detectedUnit: opTarget.unit,
@@ -421,7 +430,8 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
         m.skipReason = '已识别为评审专家名单/人员信息表，非评分规则项，已自动跳过';
       } else if (m.role === 'SCORED_INSTANCE') {
         m.selected = false;
-        m.skipReason = '已识别为具体项目打分实例表（含专家个人打分列或跨表公式引用），已跳过以避免重复提取';
+        m.skipReason =
+          '已识别为具体项目打分实例表（含专家个人打分列或跨表公式引用），已跳过以避免重复提取';
       } else if (m.role === 'OTHER') {
         m.selected = false;
         m.skipReason = '未检测到标准评分表头结构，已作为辅助页跳过';
@@ -447,7 +457,9 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
     }
   }
 
-  const sheetSummaries: ExcelSheetSummary[] = initialMeta.map(({ titles: _titles, ...rest }) => rest);
+  const sheetSummaries: ExcelSheetSummary[] = initialMeta.map(
+    ({ titles: _titles, ...rest }) => rest,
+  );
   const selectedSheetNames = sheetSummaries.filter((s) => s.selected).map((s) => s.sheetName);
 
   // Build concise, clean Markdown summary prioritizing selected sheets
@@ -470,7 +482,9 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
 
   const skippedSheets = sheetSummaries.filter((s) => !s.selected);
   if (skippedSheets.length > 0) {
-    const lines = skippedSheets.map((s) => `- **${s.sheetName}** (${s.role}): ${s.skipReason ?? '已跳过'}`);
+    const lines = skippedSheets.map(
+      (s) => `- **${s.sheetName}** (${s.role}): ${s.skipReason ?? '已跳过'}`,
+    );
     mdParts.push(`## 已识别并跳过的辅助/重复工作表\n${lines.join('\n')}`);
   }
 
@@ -501,7 +515,10 @@ function cellText(value: ExcelJS.CellValue): string {
   }
   if (typeof value === 'object') {
     if ('richText' in value && Array.isArray(value.richText)) {
-      return value.richText.map((t) => t.text ?? '').join('').trim();
+      return value.richText
+        .map((t) => t.text ?? '')
+        .join('')
+        .trim();
     }
     if ('text' in value && typeof value.text === 'string') {
       return value.text.trim();
@@ -524,7 +541,10 @@ function extractCellNote(note: string | ExcelJS.Comment | undefined): string {
   if (!note) return '';
   if (typeof note === 'string') return note.trim();
   if (Array.isArray(note.texts)) {
-    return note.texts.map((t) => t.text ?? '').join('').trim();
+    return note.texts
+      .map((t) => t.text ?? '')
+      .join('')
+      .trim();
   }
   return '';
 }
@@ -549,7 +569,10 @@ export interface ImportedUserRow {
 export async function parseUserImportFile(ext: string, buffer: Buffer): Promise<ImportedUserRow[]> {
   const rows: ImportedUserRow[] = [];
   if (ext === '.csv') {
-    const lines = buffer.toString('utf8').split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const lines = buffer
+      .toString('utf8')
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0);
     for (let i = 1; i < lines.length; i++) {
       const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
       rows.push({
@@ -633,7 +656,9 @@ export async function buildHybridExecutionExportWorkbook(params: {
     '判定模式',
     params.rubric.verdictRule.evaluationMode,
     '门禁校验',
-    params.verdict.gatePassed ? '全部门禁通过' : `门禁失败 (${params.verdict.failedGateItemIds.join(', ')})`,
+    params.verdict.gatePassed
+      ? '全部门禁通过'
+      : `门禁失败 (${params.verdict.failedGateItemIds.join(', ')})`,
     '原始均分/折算分',
     params.verdict.normalizedScore ?? '-',
     '本次封顶上限',
@@ -693,7 +718,9 @@ export async function buildHybridExecutionExportWorkbook(params: {
         const resp = m.get(item.itemId);
         if (!resp) return '-';
         if (item.itemType === 'SCORE') {
-          return resp.comment ? `${resp.scoreValue ?? 0}（${resp.comment}）` : (resp.scoreValue ?? 0);
+          return resp.comment
+            ? `${resp.scoreValue ?? 0}（${resp.comment}）`
+            : (resp.scoreValue ?? 0);
         }
         if (item.itemType === 'PASS_FAIL') {
           const tag = resp.passedValue ? '通过' : '不通过';
@@ -706,7 +733,15 @@ export async function buildHybridExecutionExportWorkbook(params: {
         return resp.comment || '-';
       });
 
-      ws.addRow([dim.title, item.title, item.itemType, gateText, standardText, summaryText, ...expertCells]);
+      ws.addRow([
+        dim.title,
+        item.title,
+        item.itemType,
+        gateText,
+        standardText,
+        summaryText,
+        ...expertCells,
+      ]);
     }
   }
 

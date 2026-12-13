@@ -4,21 +4,37 @@
 import { z } from 'zod';
 import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
 import type { OrderedStageInput } from '../../domain/src/skeleton/actions.ts';
-import type { HybridRubricSchemaDTO, HybridSimulationCaseInput } from '../../rubric-core/src/hybrid-types.ts';
+import type {
+  HybridRubricSchemaDTO,
+  HybridSimulationCaseInput,
+} from '../../rubric-core/src/hybrid-types.ts';
 
 const trimmed = (label: string) => z.string({ error: `${label}必须为字符串` }).trim();
 const required = (label: string) => trimmed(label).min(1, { error: `${label}不能为空` });
 const optionalText = (label: string) => z.string({ error: `${label}必须为字符串` }).optional();
 const nullableText = (label: string) => z.string({ error: `${label}必须为字符串` }).nullish();
-const idList = (label: string) => z.array(z.union([z.string(), z.number()]), { error: `${label}必须为数组` });
+const idList = (label: string) =>
+  z.array(z.union([z.string(), z.number()]), { error: `${label}必须为数组` });
 
-export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], { error: '无效的平台角色' });
+export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], {
+  error: '无效的平台角色',
+});
 export const UserStatusSchema = z.enum(['ACTIVE', 'DISABLED'], { error: '无效的账号状态' });
-export const ModelCapabilitySchema = z.enum(['CHAT', 'VISION', 'EMBEDDING'], { error: '无效的模型能力类型' });
-export const ProjectStatusSchema = z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED'], { error: '无效的项目状态' });
-export const VisibilityScopeSchema = z.enum(['PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED'], { error: '无效的可见范围' });
-export const ActivityTypeSchema = z.enum(['REVIEW', 'MONTHLY_AUDIT', 'CHECKPOINT'], { error: '无效的活动类型' });
-export const AssignModeSchema = z.enum(['MANUAL', 'SUGGESTED', 'CARRY_OVER'], { error: '无效的专家指派方式' });
+export const ModelCapabilitySchema = z.enum(['CHAT', 'VISION', 'EMBEDDING'], {
+  error: '无效的模型能力类型',
+});
+export const ProjectStatusSchema = z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED'], {
+  error: '无效的项目状态',
+});
+export const VisibilityScopeSchema = z.enum(['PUBLIC_INTERNAL', 'DEPT_ONLY', 'RESTRICTED'], {
+  error: '无效的可见范围',
+});
+export const ActivityTypeSchema = z.enum(['REVIEW', 'MONTHLY_AUDIT', 'CHECKPOINT'], {
+  error: '无效的活动类型',
+});
+export const AssignModeSchema = z.enum(['MANUAL', 'SUGGESTED', 'CARRY_OVER'], {
+  error: '无效的专家指派方式',
+});
 
 /** 模型端點只允許 http(s) 與內建 mock://，避免被拿去打 file:// 之類的內部位址。 */
 const modelBaseUrl = required('接口地址').refine((v) => /^(https?|mock):\/\//i.test(v), {
@@ -62,7 +78,9 @@ export const Req = {
   }),
   changePassword: z.object({
     oldPassword: z.string({ error: '请输入原密码' }),
-    newPassword: z.string({ error: '新密码长度至少 8 位' }).min(8, { error: '新密码长度至少 8 位' }),
+    newPassword: z
+      .string({ error: '新密码长度至少 8 位' })
+      .min(8, { error: '新密码长度至少 8 位' }),
   }),
 
   // ---- 系統管理 ----
@@ -93,7 +111,9 @@ export const Req = {
     isExpert: z.boolean().optional(),
   }),
   resetPassword: z.object({
-    newPassword: z.string({ error: '重置密码长度至少 8 位' }).min(8, { error: '重置密码长度至少 8 位' }),
+    newPassword: z
+      .string({ error: '重置密码长度至少 8 位' })
+      .min(8, { error: '重置密码长度至少 8 位' }),
   }),
   setExpert: z.object({
     isExpert: z.boolean({ error: '缺少布尔字段 isExpert' }),
@@ -163,7 +183,9 @@ export const Req = {
     stageCode: optionalText('所属阶段'),
     activityType: ActivityTypeSchema.optional(),
     dependsOnActivityId: nullableText('前置活动'),
-    materials: z.array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' }).optional(),
+    materials: z
+      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
+      .optional(),
     sortOrder: z.number().int().optional(),
     rubricId: nullableText('评分体系'),
     retryPolicy: RetryPolicyInputSchema.optional(),
@@ -173,7 +195,9 @@ export const Req = {
     title: optionalText('活动标题'),
     stageCode: optionalText('所属阶段'),
     dependsOnActivityId: nullableText('前置活动'),
-    materials: z.array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' }).optional(),
+    materials: z
+      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
+      .optional(),
     sortOrder: z.number().int().optional(),
     rubricId: nullableText('评分体系'),
     retryPolicy: RetryPolicyInputSchema.optional(),
@@ -186,7 +210,9 @@ export const Req = {
   createExecution: z.object({
     assignMode: AssignModeSchema.optional(),
     expertUserIds: idList('专家名单').optional(),
-    materialsSnapshot: z.array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' }).optional(),
+    materialsSnapshot: z
+      .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
+      .optional(),
     rubricId: nullableText('评分体系'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
@@ -196,7 +222,9 @@ export const Req = {
   updateExecution: z.object({
     assignMode: AssignModeSchema.optional(),
     expertUserIds: idList('专家名单').optional(),
-    materialsSnapshot: z.array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' }).optional(),
+    materialsSnapshot: z
+      .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
+      .optional(),
     rubricId: nullableText('评分体系'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
@@ -240,7 +268,9 @@ export const Req = {
   simulateRubric: z.object({
     schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
     sampleCases: z
-      .array(domainChecked<HybridSimulationCaseInput>('模拟案例'), { error: 'sampleCases 必须为数组' })
+      .array(domainChecked<HybridSimulationCaseInput>('模拟案例'), {
+        error: 'sampleCases 必须为数组',
+      })
       .optional(),
   }),
   rubricCopilotChat: z.object({
@@ -260,12 +290,19 @@ export const Req = {
 } as const;
 
 // ---- 查詢參數（一律是字串，這裡轉成實際型別）----
-const queryText = z.string().optional().transform((v) => (v ?? '').trim());
+const queryText = z
+  .string()
+  .optional()
+  .transform((v) => (v ?? '').trim());
 const queryBool = z
   .enum(['true', 'false'], { error: '布尔参数只能是 true 或 false' })
   .optional()
   .transform((v) => (v === undefined ? undefined : v === 'true'));
-const queryPage = z.coerce.number({ error: 'page 必须为数字' }).int().optional().transform((v) => Math.max(1, v ?? 1));
+const queryPage = z.coerce
+  .number({ error: 'page 必须为数字' })
+  .int()
+  .optional()
+  .transform((v) => Math.max(1, v ?? 1));
 const queryPageSize = (fallback: number) =>
   z.coerce
     .number({ error: 'pageSize 必须为数字' })
@@ -285,7 +322,11 @@ export const Query = {
     page: queryPage,
     pageSize: queryPageSize(20),
   }),
-  listExperts: z.object({ includeNonExperts: queryBool, industryCode: queryText, keyword: queryText }),
+  listExperts: z.object({
+    includeNonExperts: queryBool,
+    industryCode: queryText,
+    keyword: queryText,
+  }),
   auditLogs: z.object({
     action: queryText,
     targetType: queryText,
@@ -296,7 +337,12 @@ export const Query = {
   listModels: z.object({ capabilityType: queryText }),
   listProjects: z.object({ status: queryText, keyword: queryText, industryCode: queryText }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
-  listRubrics: z.object({ status: queryText, keyword: queryText, page: queryPage, pageSize: queryPageSize(50) }),
+  listRubrics: z.object({
+    status: queryText,
+    keyword: queryText,
+    page: queryPage,
+    pageSize: queryPageSize(50),
+  }),
 } as const;
 
 // ---- 上傳表單欄位 ----

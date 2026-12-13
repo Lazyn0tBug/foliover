@@ -99,7 +99,8 @@ export default function App() {
     if (route === '/rubrics') return '评分体系与 AI 编译工坊';
     if (route === '/stages') return '全局有序阶段目录';
     if (route === '/experts') return '专家库维护';
-    if (route === '/admin') return currentUser?.platformRole === 'SYS_ADMIN' ? '系统管理与运维' : '全链路审计日志';
+    if (route === '/admin')
+      return currentUser?.platformRole === 'SYS_ADMIN' ? '系统管理与运维' : '全链路审计日志';
     if (route.endsWith('/score')) return '专家独立打分台';
     if (route.endsWith('/manage')) return '评审进度监管与汇总出分';
     if (route.endsWith('/result')) return '评审结果明细与导出';
@@ -162,7 +163,13 @@ export default function App() {
 
     const execScoreMatch = route.match(/^\/executions\/([^/]+)\/score$/);
     if (execScoreMatch) {
-      return <RoundScoringView execId={execScoreMatch[1]} onBack={() => navigate('/')} onNavigate={navigate} />;
+      return (
+        <RoundScoringView
+          execId={execScoreMatch[1]}
+          onBack={() => navigate('/')}
+          onNavigate={navigate}
+        />
+      );
     }
 
     const execManageMatch = route.match(/^\/executions\/([^/]+)\/manage$/);
@@ -192,7 +199,12 @@ export default function App() {
     }
 
     if (route === '/projects') {
-      return <ProjectsView currentUser={currentUser} onSelectProject={(pid) => navigate(`/projects/${pid}`)} />;
+      return (
+        <ProjectsView
+          currentUser={currentUser}
+          onSelectProject={(pid) => navigate(`/projects/${pid}`)}
+        />
+      );
     }
     if (route === '/rubrics') {
       return <RubricsView currentUser={currentUser} />;
@@ -203,7 +215,10 @@ export default function App() {
     if (route === '/experts' && currentUser.platformRole === 'BIZ_ADMIN') {
       return <ExpertsPoolView currentUser={currentUser} />;
     }
-    if (route === '/admin' && (currentUser.platformRole === 'SYS_ADMIN' || currentUser.platformRole === 'BIZ_ADMIN')) {
+    if (
+      route === '/admin' &&
+      (currentUser.platformRole === 'SYS_ADMIN' || currentUser.platformRole === 'BIZ_ADMIN')
+    ) {
       return <AdminConsoleView currentUser={currentUser} />;
     }
 
@@ -241,7 +256,9 @@ export default function App() {
                 type="button"
                 onClick={() => navigate(item.path)}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors text-left ${
-                  active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  active
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -254,7 +271,8 @@ export default function App() {
         <div className="p-4 border-t border-slate-800 space-y-2 text-xs">
           <div className="font-medium text-white truncate">{currentUser.displayName}</div>
           <div className="text-[11px] text-slate-400 truncate">
-            {PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole} · {currentUser.deptCode}
+            {PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole} ·{' '}
+            {currentUser.deptCode}
           </div>
         </div>
       </aside>
@@ -370,8 +388,16 @@ function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {error && <div className="p-2.5 rounded border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
-        {okMsg && <div className="p-2.5 rounded border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">{okMsg}</div>}
+        {error && (
+          <div className="p-2.5 rounded border border-red-200 bg-red-50 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+        {okMsg && (
+          <div className="p-2.5 rounded border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">
+            {okMsg}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div>
@@ -406,7 +432,11 @@ function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded border border-slate-200 text-slate-600"
+            >
               取消
             </button>
             <button

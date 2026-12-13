@@ -110,9 +110,12 @@ export function RoundManageResultView({
   const lifeMeta = exec ? EXECUTION_LIFECYCLE_META[exec.lifecycleStatus] : null;
   const outMeta = exec?.outcome ? EXECUTION_OUTCOME_META[exec.outcome] : null;
 
-  const activeAssigned = (progress?.experts ?? []).filter((e: any) => e.assignStatus === 'ASSIGNED');
+  const activeAssigned = (progress?.experts ?? []).filter(
+    (e: any) => e.assignStatus === 'ASSIGNED',
+  );
   const allSubmitted =
-    activeAssigned.length > 0 && activeAssigned.every((e: any) => e.submissionStatus === 'SUBMITTED');
+    activeAssigned.length > 0 &&
+    activeAssigned.every((e: any) => e.submissionStatus === 'SUBMITTED');
 
   const verdict: HybridVerdictResultDTO | null = resultData?.verdict ?? null;
   const rubricSnapshot: HybridRubricSchemaDTO | undefined =
@@ -123,7 +126,11 @@ export function RoundManageResultView({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
+            >
               <ArrowLeft className="w-3.5 h-3.5" /> 返回
             </button>
             {activity && (
@@ -140,9 +147,15 @@ export function RoundManageResultView({
             <h1 className="text-xl font-semibold text-slate-900">
               {project?.name} · {activity?.title}（D{exec?.depth}#{exec?.sequenceNo}）
             </h1>
-            {lifeMeta && <span className={`text-xs font-medium ${lifeMeta.tone}`}>{lifeMeta.label}</span>}
-            {outMeta && <span className={`text-xs font-medium ${outMeta.tone}`}>· {outMeta.label}</span>}
-            {exec?.isRevoked && <span className="text-xs font-medium text-slate-500">· 已撤回作废</span>}
+            {lifeMeta && (
+              <span className={`text-xs font-medium ${lifeMeta.tone}`}>{lifeMeta.label}</span>
+            )}
+            {outMeta && (
+              <span className={`text-xs font-medium ${outMeta.tone}`}>· {outMeta.label}</span>
+            )}
+            {exec?.isRevoked && (
+              <span className="text-xs font-medium text-slate-500">· 已撤回作废</span>
+            )}
           </div>
           {exec && activity && (
             <div className="text-xs text-slate-500 tabular-nums">
@@ -172,23 +185,32 @@ export function RoundManageResultView({
               <Download className="w-3.5 h-3.5" /> 导出 Excel (.xlsx)
             </a>
           )}
-          {isBizAdmin && resultData && !exec?.isRevoked && exec?.lifecycleStatus === 'COMPLETED' && (
-            <button
-              type="button"
-              onClick={() => setShowRevokeModal('LEAF')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> 撤回评审结果
-            </button>
-          )}
+          {isBizAdmin &&
+            resultData &&
+            !exec?.isRevoked &&
+            exec?.lifecycleStatus === 'COMPLETED' && (
+              <button
+                type="button"
+                onClick={() => setShowRevokeModal('LEAF')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> 撤回评审结果
+              </button>
+            )}
         </div>
       </div>
 
-      {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
+      {error && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {error}
+        </div>
+      )}
 
       {exec?.lifecycleStatus === 'PREPARING' && activity && (
         <div className="bg-white border border-slate-200 rounded-lg p-6 text-xs text-slate-700 flex items-center justify-between">
-          <span>该执行节点尚处于「筹备中 (PREPARING)」，请在活动详情页完成评分体系与专家编排后启动。</span>
+          <span>
+            该执行节点尚处于「筹备中 (PREPARING)」，请在活动详情页完成评分体系与专家编排后启动。
+          </span>
           <button
             type="button"
             onClick={() => onNavigate(`/activities/${activity.id}`)}
@@ -205,11 +227,19 @@ export function RoundManageResultView({
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">专家打分进度监控（盲评隔离）</h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">出分前仅暴露填报状态与退回次数，严格隐藏任何分项打分或评语内容</p>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  专家打分进度监控（盲评隔离）
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  出分前仅暴露填报状态与退回次数，严格隐藏任何分项打分或评语内容
+                </p>
               </div>
-              <span className={`text-xs font-medium ${allSubmitted ? 'text-emerald-700' : 'text-slate-600'}`}>
-                {allSubmitted ? '全部有效专家已提交' : `已提交 ${activeAssigned.filter((e: any) => e.submissionStatus === 'SUBMITTED').length} / ${activeAssigned.length}`}
+              <span
+                className={`text-xs font-medium ${allSubmitted ? 'text-emerald-700' : 'text-slate-600'}`}
+              >
+                {allSubmitted
+                  ? '全部有效专家已提交'
+                  : `已提交 ${activeAssigned.filter((e: any) => e.submissionStatus === 'SUBMITTED').length} / ${activeAssigned.length}`}
               </span>
             </div>
 
@@ -229,38 +259,52 @@ export function RoundManageResultView({
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {progress.experts.map((exp: any) => {
                     const pKey = exp.submissionStatus ?? 'NOT_STARTED';
-                    const pMeta = SUBMISSION_PROGRESS_LABELS[pKey] ?? { label: pKey, tone: 'text-slate-500' };
+                    const pMeta = SUBMISSION_PROGRESS_LABELS[pKey] ?? {
+                      label: pKey,
+                      tone: 'text-slate-500',
+                    };
                     return (
-                      <tr key={exp.assignmentId} className={exp.assignStatus === 'REPLACED' ? 'bg-slate-50/60 text-slate-400' : ''}>
+                      <tr
+                        key={exp.assignmentId}
+                        className={
+                          exp.assignStatus === 'REPLACED' ? 'bg-slate-50/60 text-slate-400' : ''
+                        }
+                      >
                         <td className="py-3 px-4 font-medium text-slate-900">{exp.displayName}</td>
                         <td className="py-3 px-4 font-mono">
                           {exp.deptCode} · {exp.industryCode}
                         </td>
                         <td className="py-3 px-4">
-                          {exp.assignStatus === 'REPLACED' ? `已更换（${exp.replaceReason}）` : '有效指派'}
+                          {exp.assignStatus === 'REPLACED'
+                            ? `已更换（${exp.replaceReason}）`
+                            : '有效指派'}
                         </td>
                         <td className={`py-3 px-4 ${pMeta.tone}`}>{pMeta.label}</td>
                         <td className="py-3 px-4 font-mono tabular-nums">{exp.returnCount}</td>
-                        <td className="py-3 px-4 font-mono tabular-nums">{formatDateTime(exp.submittedAt)}</td>
+                        <td className="py-3 px-4 font-mono tabular-nums">
+                          {formatDateTime(exp.submittedAt)}
+                        </td>
                         <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                          {exp.assignStatus === 'ASSIGNED' && exp.submissionStatus === 'SUBMITTED' && (
-                            <button
-                              type="button"
-                              onClick={() => setReturnTarget(exp)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                            >
-                              <RotateCcw className="w-3 h-3" /> 退回修改
-                            </button>
-                          )}
-                          {exp.assignStatus === 'ASSIGNED' && exp.submissionStatus !== 'SUBMITTED' && (
-                            <button
-                              type="button"
-                              onClick={() => setReplaceTarget(exp)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                            >
-                              <UserX className="w-3 h-3" /> 更换专家
-                            </button>
-                          )}
+                          {exp.assignStatus === 'ASSIGNED' &&
+                            exp.submissionStatus === 'SUBMITTED' && (
+                              <button
+                                type="button"
+                                onClick={() => setReturnTarget(exp)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                              >
+                                <RotateCcw className="w-3 h-3" /> 退回修改
+                              </button>
+                            )}
+                          {exp.assignStatus === 'ASSIGNED' &&
+                            exp.submissionStatus !== 'SUBMITTED' && (
+                              <button
+                                type="button"
+                                onClick={() => setReplaceTarget(exp)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                              >
+                                <UserX className="w-3 h-3" /> 更换专家
+                              </button>
+                            )}
                         </td>
                       </tr>
                     );
@@ -320,14 +364,20 @@ export function RoundManageResultView({
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4 bg-white border border-slate-200 rounded-lg p-5">
                 <div>
                   <div className="text-xs text-slate-500">最终裁决</div>
-                  <div className={`text-xl font-bold mt-1 ${verdict.passed ? 'text-emerald-700' : 'text-red-700'}`}>
+                  <div
+                    className={`text-xl font-bold mt-1 ${verdict.passed ? 'text-emerald-700' : 'text-red-700'}`}
+                  >
                     {EXECUTION_OUTCOME_META[verdict.outcome]?.label ?? verdict.outcome}
                   </div>
                 </div>
                 <div>
                   <div className="text-xs text-slate-500">红线门禁校验</div>
-                  <div className={`text-lg font-bold mt-1.5 ${verdict.gatePassed ? 'text-emerald-700' : 'text-red-700'}`}>
-                    {verdict.gatePassed ? '全部通过' : `未通过 (${verdict.failedGateItemIds.length} 项)`}
+                  <div
+                    className={`text-lg font-bold mt-1.5 ${verdict.gatePassed ? 'text-emerald-700' : 'text-red-700'}`}
+                  >
+                    {verdict.gatePassed
+                      ? '全部通过'
+                      : `未通过 (${verdict.failedGateItemIds.length} 项)`}
                   </div>
                 </div>
                 <div>
@@ -369,7 +419,9 @@ export function RoundManageResultView({
               {rubricSnapshot && (
                 <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-200">
-                    <h2 className="text-sm font-semibold text-slate-900">专家 × 异构评价项汇总对照矩阵</h2>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      专家 × 异构评价项汇总对照矩阵
+                    </h2>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
@@ -387,7 +439,9 @@ export function RoundManageResultView({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {rubricSnapshot.dimensions.map((dim) => {
-                          const dimAvg = verdict.dimensionAverages.find((d) => d.dimensionId === dim.dimensionId);
+                          const dimAvg = verdict.dimensionAverages.find(
+                            (d) => d.dimensionId === dim.dimensionId,
+                          );
                           return (
                             <Fragment key={dim.dimensionId}>
                               <tr className="bg-slate-50/70 font-semibold text-slate-900">
@@ -396,10 +450,15 @@ export function RoundManageResultView({
                                   {dim.maxScore ? `满分 ${dim.maxScore}` : '混合维度'}
                                 </td>
                                 <td className="py-2.5 px-4 font-mono tabular-nums">
-                                  {dimAvg?.avgScore !== undefined ? `维度均分 ${dimAvg.avgScore}` : '—'}
+                                  {dimAvg?.avgScore !== undefined
+                                    ? `维度均分 ${dimAvg.avgScore}`
+                                    : '—'}
                                 </td>
                                 {resultData.experts.map((e: any) => (
-                                  <td key={e.userId} className="py-2.5 px-4 text-right text-slate-400">
+                                  <td
+                                    key={e.userId}
+                                    className="py-2.5 px-4 text-right text-slate-400"
+                                  >
                                     —
                                   </td>
                                 ))}
@@ -421,7 +480,8 @@ export function RoundManageResultView({
                                     <td className="py-2.5 px-4 text-slate-600">
                                       <div>{ITEM_TYPE_LABELS[item.itemType] ?? item.itemType}</div>
                                       <div className="text-[11px] text-slate-400">
-                                        {AGGREGATION_RULE_LABELS[item.aggregationRule] ?? item.aggregationRule}
+                                        {AGGREGATION_RULE_LABELS[item.aggregationRule] ??
+                                          item.aggregationRule}
                                       </div>
                                     </td>
                                     <td className="py-2.5 px-4 font-mono tabular-nums">
@@ -431,28 +491,56 @@ export function RoundManageResultView({
                                         </span>
                                       )}
                                       {item.itemType === 'PASS_FAIL' && (
-                                        <span className={ev?.passed ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
-                                          {ev?.passed ? '通过' : '未通过'} ({ev?.passCount ?? 0}✓ / {ev?.failCount ?? 0}✕)
+                                        <span
+                                          className={
+                                            ev?.passed
+                                              ? 'text-emerald-700 font-semibold'
+                                              : 'text-red-700 font-semibold'
+                                          }
+                                        >
+                                          {ev?.passed ? '通过' : '未通过'} ({ev?.passCount ?? 0}✓ /{' '}
+                                          {ev?.failCount ?? 0}✕)
                                         </span>
                                       )}
                                       {item.itemType === 'THRESHOLD' && (
-                                        <span className={ev?.passed ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
+                                        <span
+                                          className={
+                                            ev?.passed
+                                              ? 'text-emerald-700 font-semibold'
+                                              : 'text-red-700 font-semibold'
+                                          }
+                                        >
                                           均值 {ev?.avgMetricValue ?? '—'}
                                           {item.unit ?? ''} ({item.operator} {item.targetValue}
                                           {item.unit ?? ''} · {ev?.passed ? '达标' : '不达标'})
                                         </span>
                                       )}
                                       {item.itemType === 'TEXT' && (
-                                        <span className="text-slate-600 font-sans">已收集 {ev?.totalResponses ?? 0} 条</span>
+                                        <span className="text-slate-600 font-sans">
+                                          已收集 {ev?.totalResponses ?? 0} 条
+                                        </span>
                                       )}
                                     </td>
                                     {resultData.experts.map((e: any) => {
-                                      const resp = (e.responses?.items ?? []).find((r: any) => r.itemId === item.itemId);
+                                      const resp = (e.responses?.items ?? []).find(
+                                        (r: any) => r.itemId === item.itemId,
+                                      );
                                       return (
-                                        <td key={e.userId} className="py-2.5 px-4 text-right font-mono tabular-nums align-top">
-                                          {item.itemType === 'SCORE' && <div>{resp?.scoreValue ?? 0} 分</div>}
+                                        <td
+                                          key={e.userId}
+                                          className="py-2.5 px-4 text-right font-mono tabular-nums align-top"
+                                        >
+                                          {item.itemType === 'SCORE' && (
+                                            <div>{resp?.scoreValue ?? 0} 分</div>
+                                          )}
                                           {item.itemType === 'PASS_FAIL' && (
-                                            <div className={resp?.passedValue ? 'text-emerald-700' : 'text-red-700'}>
+                                            <div
+                                              className={
+                                                resp?.passedValue
+                                                  ? 'text-emerald-700'
+                                                  : 'text-red-700'
+                                              }
+                                            >
                                               {resp?.passedValue ? '通过' : '未通过'}
                                             </div>
                                           )}
@@ -461,7 +549,9 @@ export function RoundManageResultView({
                                               {resp?.metricValue ?? '—'} {item.unit ?? ''}
                                             </div>
                                           )}
-                                          {item.itemType === 'TEXT' && <div className="text-slate-400">文本意见</div>}
+                                          {item.itemType === 'TEXT' && (
+                                            <div className="text-slate-400">文本意见</div>
+                                          )}
                                           {resp?.comment && (
                                             <div className="text-[11px] text-slate-600 font-sans text-left mt-0.5 max-w-[200px] ml-auto">
                                               {resp.comment}
@@ -478,12 +568,17 @@ export function RoundManageResultView({
                         })}
                         <tr className="bg-slate-100/80 font-bold text-slate-900">
                           <td className="py-3 px-4">个人分值合计（折算后）</td>
-                          <td className="py-3 px-4 text-slate-500 font-normal">仅针对 SCORE 条目</td>
+                          <td className="py-3 px-4 text-slate-500 font-normal">
+                            仅针对 SCORE 条目
+                          </td>
                           <td className="py-3 px-4 font-mono tabular-nums text-blue-700">
                             {verdict.normalizedScore ?? '—'} → {verdict.finalScore ?? '—'}
                           </td>
                           {resultData.experts.map((e: any) => (
-                            <td key={e.userId} className="py-3 px-4 text-right font-mono tabular-nums">
+                            <td
+                              key={e.userId}
+                              className="py-3 px-4 text-right font-mono tabular-nums"
+                            >
                               {e.computedTotalScore ?? '—'}
                             </td>
                           ))}
@@ -511,7 +606,9 @@ export function RoundManageResultView({
                           : '无计分项'}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-700 leading-relaxed">{e.overallComment || '（无综合文字意见）'}</p>
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      {e.overallComment || '（无综合文字意见）'}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -528,10 +625,13 @@ export function RoundManageResultView({
           confirmText="确认退回修改"
           onClose={() => setReturnTarget(null)}
           onConfirm={async (reason) => {
-            await apiFetch(`/executions/${execId}/submissions/${returnTarget.submissionId}/return`, {
-              method: 'POST',
-              body: JSON.stringify({ reason }),
-            });
+            await apiFetch(
+              `/executions/${execId}/submissions/${returnTarget.submissionId}/return`,
+              {
+                method: 'POST',
+                body: JSON.stringify({ reason }),
+              },
+            );
             setReturnTarget(null);
             await loadData();
           }}
@@ -543,7 +643,9 @@ export function RoundManageResultView({
           execId={execId}
           activityId={activity.id}
           oldExpert={replaceTarget}
-          existingUserIds={progress.experts.filter((e: any) => e.assignStatus === 'ASSIGNED').map((e: any) => e.userId)}
+          existingUserIds={progress.experts
+            .filter((e: any) => e.assignStatus === 'ASSIGNED')
+            .map((e: any) => e.userId)}
           onClose={() => setReplaceTarget(null)}
           onReplaced={async () => {
             setReplaceTarget(null);
@@ -619,7 +721,11 @@ function ReasonModal({
           </button>
         </div>
         <p className="text-xs text-slate-600 leading-relaxed">{description}</p>
-        {error && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
         <form onSubmit={handleConfirm} className="space-y-4">
           <textarea
             rows={3}
@@ -630,7 +736,11 @@ function ReasonModal({
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs"
           />
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 text-xs">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300 text-xs"
+            >
               取消
             </button>
             <button
@@ -672,7 +782,9 @@ function ReplaceExpertModal({
 
   useEffect(() => {
     void apiFetch<any[]>(`/activities/${activityId}/expert-candidates`).then((list) => {
-      const avail = (Array.isArray(list) ? list : []).filter((c) => !existingUserIds.includes(c.userId));
+      const avail = (Array.isArray(list) ? list : []).filter(
+        (c) => !existingUserIds.includes(c.userId),
+      );
       setCandidates(avail);
       if (avail.length > 0) setNewUserId(avail[0].userId);
     });
@@ -699,15 +811,23 @@ function ReplaceExpertModal({
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-slate-900">更换评审专家：{oldExpert.displayName}</h3>
+          <h3 className="text-base font-semibold text-slate-900">
+            更换评审专家：{oldExpert.displayName}
+          </h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
           </button>
         </div>
-        {error && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
         <form onSubmit={handleReplace} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">选择替补专家（已过滤同行业人员）</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              选择替补专家（已过滤同行业人员）
+            </label>
             <select
               value={newUserId}
               onChange={(e) => setNewUserId(e.target.value)}
@@ -721,7 +841,9 @@ function ReplaceExpertModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">更换原因（必填）</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              更换原因（必填）
+            </label>
             <textarea
               rows={2}
               required
@@ -732,7 +854,11 @@ function ReplaceExpertModal({
             />
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 text-xs">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300 text-xs"
+            >
               取消
             </button>
             <button

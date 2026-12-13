@@ -25,7 +25,13 @@ export interface EntityLinkRow {
   id: string;
   sourceType: 'PROJECT' | 'ARTIFACT' | 'CAPABILITY' | 'TECH_COMPONENT';
   sourceId: string;
-  relationType: 'PRODUCES' | 'DEPENDS_ON' | 'EVOLVES_FROM' | 'REUSES' | 'OVERLAPS_WITH' | 'SUPERSEDES';
+  relationType:
+    | 'PRODUCES'
+    | 'DEPENDS_ON'
+    | 'EVOLVES_FROM'
+    | 'REUSES'
+    | 'OVERLAPS_WITH'
+    | 'SUPERSEDES';
   targetType: 'PROJECT' | 'ARTIFACT' | 'CAPABILITY' | 'TECH_COMPONENT';
   targetId: string;
   propertiesJson: Record<string, unknown>;

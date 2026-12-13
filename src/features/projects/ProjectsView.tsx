@@ -64,7 +64,8 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
         <div>
           <h1 className="text-xl font-semibold text-slate-900">项目与阶段活动治理</h1>
           <p className="text-xs text-slate-500 mt-1">
-            极简骨架视图：Project — 有序 Stage — 动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录
+            极简骨架视图：Project — 有序 Stage —
+            动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录
           </p>
         </div>
         {currentUser.platformRole === 'BIZ_ADMIN' && (
@@ -116,7 +117,9 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
               type="button"
               onClick={() => setStatusFilter(tab.v)}
               className={`px-2.5 py-1 text-xs rounded transition-colors whitespace-nowrap ${
-                statusFilter === tab.v ? 'bg-white text-slate-900 font-medium shadow-xs' : 'text-slate-600'
+                statusFilter === tab.v
+                  ? 'bg-white text-slate-900 font-medium shadow-xs'
+                  : 'text-slate-600'
               }`}
             >
               {tab.label}
@@ -163,7 +166,10 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
                 </tr>
               ) : (
                 projects.map((p) => {
-                  const st = PROJECT_STATUS_META[p.status] ?? { label: p.status, tone: 'text-slate-600' };
+                  const st = PROJECT_STATUS_META[p.status] ?? {
+                    label: p.status,
+                    tone: 'text-slate-600',
+                  };
                   return (
                     <tr
                       key={p.id}
@@ -181,11 +187,17 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
                         {deptMap[p.deptCode] ?? p.deptCode} ·{' '}
-                        <span className="text-slate-900 font-medium">{indMap[p.industryCode] ?? p.industryCode}</span>
+                        <span className="text-slate-900 font-medium">
+                          {indMap[p.industryCode] ?? p.industryCode}
+                        </span>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">{p.ownerName ?? '—'}</td>
+                      <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
+                        {p.ownerName ?? '—'}
+                      </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap tabular-nums">
-                        <span className="font-medium text-slate-800">{p.currentStageName ?? p.currentStageCode ?? '未设定'}</span>
+                        <span className="font-medium text-slate-800">
+                          {p.currentStageName ?? p.currentStageCode ?? '未设定'}
+                        </span>
                         <span className="mx-1.5 text-slate-300">·</span>
                         <span className="text-slate-600 font-mono">
                           通过 {p.passedCount ?? 0} / {p.activityCount ?? 0} 项
@@ -251,7 +263,9 @@ function CreateProjectModal({
   const [description, setDescription] = useState('');
   const [deptCode, setDeptCode] = useState(depts[0]?.code ?? 'DEPT_RD');
   const [industryCode, setIndustryCode] = useState(industries[0]?.code ?? 'IND_MFG');
-  const [ownerId, setOwnerId] = useState(users.find((u) => u.username === 'chen_dev')?.id ?? users[0]?.id ?? '');
+  const [ownerId, setOwnerId] = useState(
+    users.find((u) => u.username === 'chen_dev')?.id ?? users[0]?.id ?? '',
+  );
   const [currentStageCode, setCurrentStageCode] = useState(stages[0]?.stageCode ?? 'INITIATION');
   const [visibilityScope, setVisibilityScope] = useState('PUBLIC_INTERNAL');
   const [memberIds, setMemberIds] = useState<string[]>([]);
@@ -295,7 +309,11 @@ function CreateProjectModal({
           </button>
         </div>
 
-        {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -353,7 +371,9 @@ function CreateProjectModal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">所属行业（用于专家回避）</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                所属行业（用于专家回避）
+              </label>
               <select
                 value={industryCode}
                 onChange={(e) => setIndustryCode(e.target.value)}
@@ -398,12 +418,17 @@ function CreateProjectModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">其他项目成员（可选）</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              其他项目成员（可选）
+            </label>
             <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-md p-2 space-y-1">
               {users
                 .filter((u) => u.id !== ownerId)
                 .map((u) => (
-                  <label key={u.id} className="flex items-center gap-2 text-xs text-slate-700 py-0.5 cursor-pointer">
+                  <label
+                    key={u.id}
+                    className="flex items-center gap-2 text-xs text-slate-700 py-0.5 cursor-pointer"
+                  >
                     <input
                       type="checkbox"
                       checked={memberIds.includes(u.id)}

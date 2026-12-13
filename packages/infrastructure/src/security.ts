@@ -42,7 +42,9 @@ function getMasterKey(): Buffer {
     return cachedMasterKey;
   }
   if (raw && raw.length >= 16) {
-    logger.warn('APP_MASTER_KEY is not 64 hex chars; deriving a key from the passphrase (development only)');
+    logger.warn(
+      'APP_MASTER_KEY is not 64 hex chars; deriving a key from the passphrase (development only)',
+    );
     cachedMasterKey = crypto.createHash('sha256').update(raw).digest();
     return cachedMasterKey;
   }

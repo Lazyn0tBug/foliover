@@ -50,7 +50,11 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
 
   spec.onStageProgress?.('ANALYZING', '正在解析模型路由与装配上下文');
 
-  const { primary, fallback } = await resolveAgentEndpoints(repos, spec.agentType, spec.requiredCapability);
+  const { primary, fallback } = await resolveAgentEndpoints(
+    repos,
+    spec.agentType,
+    spec.requiredCapability,
+  );
   let activeEndpoint: ResolvedModelEndpoint = (primary ?? fallback)!;
   let fallbackUsed = !primary && Boolean(fallback);
 
@@ -108,7 +112,10 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
         if (!fallbackUsed && fallback && fallback.id !== activeEndpoint.id) {
           fallbackUsed = true;
           activeEndpoint = fallback;
-          spec.onStageProgress?.('ANALYZING', `主用模型不可达，自动切换备用模型 ${fallback.displayName}`);
+          spec.onStageProgress?.(
+            'ANALYZING',
+            `主用模型不可达，自动切换备用模型 ${fallback.displayName}`,
+          );
           stepsLog.push({ step, event: 'FALLBACK_SWITCH', toModelId: fallback.id });
           if (activeEndpoint.baseUrl.startsWith('mock://') && mockResponder) {
             const mockRes = await mockResponder(messages, spec.tools, ctx);
@@ -142,7 +149,12 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
           const tool = toolMap.get(tc.name);
           if (!tool) {
             const errMsg = `未知工具: ${tc.name}`;
-            messages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content: JSON.stringify({ error: errMsg }) });
+            messages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.name,
+              content: JSON.stringify({ error: errMsg }),
+            });
             stepsLog.push({ step, tool: tc.name, error: errMsg });
             continue;
           }
@@ -156,8 +168,15 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
 
           const zodCheck = tool.parameters.safeParse(parsedParams);
           if (!zodCheck.success) {
-            const errMsg = zodCheck.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
-            messages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content: JSON.stringify({ error: errMsg }) });
+            const errMsg = zodCheck.error.issues
+              .map((i) => `${i.path.join('.')}: ${i.message}`)
+              .join('; ');
+            messages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.name,
+              content: JSON.stringify({ error: errMsg }),
+            });
             stepsLog.push({ step, tool: tc.name, validationError: errMsg });
             continue;
           }
@@ -221,7 +240,11 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     await repos.traces.completeRunTrace(traceRecordId, {
       status,
       steps: stepsLog,
-      outputPayload: { output: finalVerifiedOutput, errors: finalErrors, assistantMessage: lastAssistantMessage },
+      outputPayload: {
+        output: finalVerifiedOutput,
+        errors: finalErrors,
+        assistantMessage: lastAssistantMessage,
+      },
       retryCount,
       promptTokens,
       completionTokens,

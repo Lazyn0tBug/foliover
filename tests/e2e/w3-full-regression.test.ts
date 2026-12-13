@@ -45,7 +45,8 @@ class CookieHttpClient {
       ...init.headers,
     };
     const method = init.method ?? 'GET';
-    const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+    const isMutating =
+      method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
     if (isMutating && !init.omitDefaultOrigin && !headers.Origin && !headers.Referer) {
       headers.Origin = this.originUrl();
     }
@@ -101,7 +102,10 @@ class CookieHttpClient {
     return { status: res.status, body: parsed, res };
   }
 
-  async login(username: string, password: string): Promise<{ status: number; body: ApiEnvelope<any>; res: Response }> {
+  async login(
+    username: string,
+    password: string,
+  ): Promise<{ status: number; body: ApiEnvelope<any>; res: Response }> {
     const r = await this.json('/api/v1/auth/login', {
       method: 'POST',
       jsonBody: { username, password },
@@ -131,7 +135,14 @@ function buildHybridResponsesForRubric(
   } = {},
 ): SubmissionResponsesDTO {
   const step = rubric.scoreStep || 0.5;
-  const scoreItems: Array<{ itemId: string; title: string; maxScore: number; ratio: number; units: number; maxUnits: number }> = [];
+  const scoreItems: Array<{
+    itemId: string;
+    title: string;
+    maxScore: number;
+    ratio: number;
+    units: number;
+    maxUnits: number;
+  }> = [];
   let totalMaxScore = 0;
 
   for (const dim of rubric.dimensions) {
@@ -191,7 +202,9 @@ function buildHybridResponsesForRubric(
         items.push({
           itemId: it.itemId,
           scoreValue: val,
-          comment: needsComment ? `E2E 扣分整改意见：${it.title}需补充量化佐证` : '设计方案清晰可行。',
+          comment: needsComment
+            ? `E2E 扣分整改意见：${it.title}需补充量化佐证`
+            : '设计方案清晰可行。',
         });
       } else if (it.itemType === 'PASS_FAIL') {
         const passed = opts.passFailOverrides?.[it.itemId] ?? opts.defaultPass ?? true;
@@ -231,10 +244,34 @@ async function buildSampleHybridExcelBuffer(): Promise<Buffer> {
   ws.mergeCells('A1:E1');
   ws.getCell('A1').value = 'E2E 异构研发评审标准模板（Excel AI 编译输入）';
   ws.addRow(['评审维度', '评审细项', '类型说明', '分值或目标', '评估口径备注']);
-  ws.addRow(['一、架构与工程', '核心模块分层与容灾设计', '数值打分', 60, '评估架构解耦、无单点瓶颈（满分 60 分）']);
-  ws.addRow(['一、架构与工程', '单元测试与契约说明', '数值打分', 40, '评估接口契约完整性（满分 40 分）']);
-  ws.addRow(['二、安全红线', '严禁硬编码密钥与越权访问（一票否决）', '一票否决 PASS_FAIL', '通过', '存在任何高危安全隐患直接否决']);
-  ws.addRow(['二、安全红线', '核心接口 P99 响应耗时', '阈值比较 <= 200ms', '<= 200 ms', '压测 P99 须 <= 200 ms']);
+  ws.addRow([
+    '一、架构与工程',
+    '核心模块分层与容灾设计',
+    '数值打分',
+    60,
+    '评估架构解耦、无单点瓶颈（满分 60 分）',
+  ]);
+  ws.addRow([
+    '一、架构与工程',
+    '单元测试与契约说明',
+    '数值打分',
+    40,
+    '评估接口契约完整性（满分 40 分）',
+  ]);
+  ws.addRow([
+    '二、安全红线',
+    '严禁硬编码密钥与越权访问（一票否决）',
+    '一票否决 PASS_FAIL',
+    '通过',
+    '存在任何高危安全隐患直接否决',
+  ]);
+  ws.addRow([
+    '二、安全红线',
+    '核心接口 P99 响应耗时',
+    '阈值比较 <= 200ms',
+    '<= 200 ms',
+    '压测 P99 须 <= 200 ms',
+  ]);
   ws.addRow(['三、综合建议', '核心风险点与后续整改建议', '定性意见 TEXT', '-', '请专家记录风险项']);
   ws.getCell('B3').note = '请重点核查跨实例锁与数据库索引边界';
   const raw = await wb.xlsx.writeBuffer();
@@ -365,31 +402,41 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(badReferer.status).toBe(403);
 
     // Roles matrix endpoint
-    const rolesRes = await adminClient.json<Array<{ role: string; capabilities: string[] }>>('/api/v1/admin/roles');
+    const rolesRes =
+      await adminClient.json<Array<{ role: string; capabilities: string[] }>>(
+        '/api/v1/admin/roles',
+      );
     expect(rolesRes.status).toBe(200);
     expect(rolesRes.body.data.map((r) => r.role)).toEqual(['SYS_ADMIN', 'BIZ_ADMIN', 'USER']);
 
     // Model management + route config
-    const modelsBefore = await adminClient.json<Array<{ id: string; modelName: string }>>('/api/v1/admin/models');
+    const modelsBefore =
+      await adminClient.json<Array<{ id: string; modelName: string }>>('/api/v1/admin/models');
     expect(modelsBefore.status).toBe(200);
     expect(modelsBefore.body.data.length).toBeGreaterThanOrEqual(1);
 
-    const newModel = await adminClient.json<{ id: string; apiKeyMask: string }>('/api/v1/admin/models', {
-      jsonBody: {
-        displayName: 'E2E Mock Chat Endpoint',
-        capabilityType: 'CHAT',
-        baseUrl: 'mock://intranet-e2e',
-        apiKey: 'sk-e2e-secret-9999',
-        modelName: 'foliover-mock-v5',
+    const newModel = await adminClient.json<{ id: string; apiKeyMask: string }>(
+      '/api/v1/admin/models',
+      {
+        jsonBody: {
+          displayName: 'E2E Mock Chat Endpoint',
+          capabilityType: 'CHAT',
+          baseUrl: 'mock://intranet-e2e',
+          apiKey: 'sk-e2e-secret-9999',
+          modelName: 'foliover-mock-v5',
+        },
       },
-    });
+    );
     expect(newModel.status).toBe(200);
     expect(newModel.body.data.apiKeyMask).not.toContain('secret');
     expect(newModel.body.data.apiKeyMask).toContain('****');
 
-    const probe = await adminClient.json<{ status: string }>(`/api/v1/admin/models/${newModel.body.data.id}/test`, {
-      jsonBody: {},
-    });
+    const probe = await adminClient.json<{ status: string }>(
+      `/api/v1/admin/models/${newModel.body.data.id}/test`,
+      {
+        jsonBody: {},
+      },
+    );
     expect(probe.status).toBe(200);
     expect(probe.body.data.status).toBe('OK');
 
@@ -425,10 +472,13 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await secClient.json('/api/v1/projects', { authMode: 'bearer' })).status).toBe(200);
 
     // Edit user role/expert & reset password -> immediate revocation
-    const patchUser = await adminClient.json<{ isExpert: boolean }>(`/api/v1/admin/users/${secUserId}`, {
-      method: 'PATCH',
-      jsonBody: { isExpert: true, deptCode: 'DEPT_ARCH' },
-    });
+    const patchUser = await adminClient.json<{ isExpert: boolean }>(
+      `/api/v1/admin/users/${secUserId}`,
+      {
+        method: 'PATCH',
+        jsonBody: { isExpert: true, deptCode: 'DEPT_ARCH' },
+      },
+    );
     expect(patchUser.status).toBe(200);
     expect(patchUser.body.data.isExpert).toBe(true);
 
@@ -467,13 +517,17 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
   test('Scenario 2: Ordered stages, Excel AI compile -> Copilot SSE -> Hybrid calibration & Publish', async () => {
     // Stage catalog read & reorder/save
-    const stageGet = await pmoClient.json<{ revision: number; stages: Array<{ stageCode: string; name: string; sortOrder: number; isActive: boolean }> }>(
-      '/api/v1/stages?includeInactive=true',
-    );
+    const stageGet = await pmoClient.json<{
+      revision: number;
+      stages: Array<{ stageCode: string; name: string; sortOrder: number; isActive: boolean }>;
+    }>('/api/v1/stages?includeInactive=true');
     expect(stageGet.status).toBe(200);
     expect(stageGet.body.data.stages.length).toBeGreaterThanOrEqual(5);
 
-    const stagePut = await pmoClient.json<{ revision: number; stages: Array<{ stageCode: string }> }>('/api/v1/stages', {
+    const stagePut = await pmoClient.json<{
+      revision: number;
+      stages: Array<{ stageCode: string }>;
+    }>('/api/v1/stages', {
       method: 'PUT',
       jsonBody: {
         stages: [
@@ -509,7 +563,13 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     });
     expect(compileRes.status).toBe(200);
     const compiledEnv = (await compileRes.json()) as ApiEnvelope<{
-      rubric: { id: string; status: string; revision: number; schemaJson: HybridRubricSchemaDTO; sopMarkdown: string };
+      rubric: {
+        id: string;
+        status: string;
+        revision: number;
+        schemaJson: HybridRubricSchemaDTO;
+        sopMarkdown: string;
+      };
       aiInferences: string[];
       warnings: string[];
       degraded: boolean;
@@ -635,9 +695,12 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     });
     expect(putRubric.status).toBe(200);
 
-    const pubRes = await pmoClient.json<{ status: string }>(`/api/v1/rubrics/${compiledId}/publish`, {
-      jsonBody: {},
-    });
+    const pubRes = await pmoClient.json<{ status: string }>(
+      `/api/v1/rubrics/${compiledId}/publish`,
+      {
+        jsonBody: {},
+      },
+    );
     expect(pubRes.status).toBe(200);
     expect(pubRes.body.data.status).toBe('PUBLISHED');
     compiledAndPublishedRubricId = compiledId;
@@ -682,49 +745,55 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await liClient.json(`/api/v1/projects/${projAId}`)).status).toBe(404);
 
     // Create Activity A1 (INITIATION) and Activity A2 (DESIGN, dependsOn A1) with offline/online MaterialRefs
-    const actA1Res = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
-      jsonBody: {
-        title: '立项评审活动 A1',
-        stageCode: 'INITIATION',
-        activityType: 'REVIEW',
-        rubricId: SEEDED.rubricInitId,
-        materials: [
-          {
-            id: 'm_offline',
-            title: '线下纸质立项材料包',
-            description: '会议室现场分发',
-            versionTag: 'v1.0',
-            isOnline: false,
-          },
-          {
-            id: 'm_online',
-            title: '内网基准参考文档',
-            versionTag: 'v1.1',
-            isOnline: true,
-            onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
-          },
-        ],
+    const actA1Res = await pmoClient.json<{ id: string }>(
+      `/api/v1/projects/${projAId}/activities`,
+      {
+        jsonBody: {
+          title: '立项评审活动 A1',
+          stageCode: 'INITIATION',
+          activityType: 'REVIEW',
+          rubricId: SEEDED.rubricInitId,
+          materials: [
+            {
+              id: 'm_offline',
+              title: '线下纸质立项材料包',
+              description: '会议室现场分发',
+              versionTag: 'v1.0',
+              isOnline: false,
+            },
+            {
+              id: 'm_online',
+              title: '内网基准参考文档',
+              versionTag: 'v1.1',
+              isOnline: true,
+              onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
+            },
+          ],
+        },
       },
-    });
+    );
     expect(actA1Res.status).toBe(200);
     actA1Id = actA1Res.body.data.id;
 
-    const actA2Res = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
-      jsonBody: {
-        title: '设计评审活动 A2（依赖 A1）',
-        stageCode: 'DESIGN',
-        activityType: 'REVIEW',
-        dependsOnActivityId: actA1Id,
-        rubricId: compiledAndPublishedRubricId,
-        materials: [
-          {
-            id: 'm_design',
-            title: '系统设计初稿说明',
-            isOnline: false,
-          },
-        ],
+    const actA2Res = await pmoClient.json<{ id: string }>(
+      `/api/v1/projects/${projAId}/activities`,
+      {
+        jsonBody: {
+          title: '设计评审活动 A2（依赖 A1）',
+          stageCode: 'DESIGN',
+          activityType: 'REVIEW',
+          dependsOnActivityId: actA1Id,
+          rubricId: compiledAndPublishedRubricId,
+          materials: [
+            {
+              id: 'm_design',
+              title: '系统设计初稿说明',
+              isOnline: false,
+            },
+          ],
+        },
       },
-    });
+    );
     expect(actA2Res.status).toBe(200);
     const actA2Id = actA2Res.body.data.id;
 
@@ -761,15 +830,18 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(blockedStartA2.body.code).toBe('DEPENDENCY_NOT_SATISFIED');
 
     // Create & complete Activity B1 on Project B to test SYS_ADMIN blind isolation & audit masking
-    const actB1Res = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projBId}/activities`, {
-      jsonBody: {
-        title: 'B 项目立项评审',
-        stageCode: 'INITIATION',
-        activityType: 'REVIEW',
-        rubricId: SEEDED.rubricInitId,
-        materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
+    const actB1Res = await pmoClient.json<{ id: string }>(
+      `/api/v1/projects/${projBId}/activities`,
+      {
+        jsonBody: {
+          title: 'B 项目立项评审',
+          stageCode: 'INITIATION',
+          activityType: 'REVIEW',
+          rubricId: SEEDED.rubricInitId,
+          materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
+        },
       },
-    });
+    );
     expect(actB1Res.status).toBe(200);
     actB1Id = actB1Res.body.data.id;
 
@@ -788,41 +860,45 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     // Now zhang_arch can view Project B as assigned expert
     expect((await zhangClient.json(`/api/v1/projects/${projBId}`)).status).toBe(200);
     // chen_dev (project owner, non-expert) cannot score
-    expect((await chenClient.json(`/api/v1/executions/${execB1Id}/submissions/me`)).status).toBe(403);
+    expect((await chenClient.json(`/api/v1/executions/${execB1Id}/submissions/me`)).status).toBe(
+      403,
+    );
 
     expect((await submitHybridScore(zhangClient, execB1Id, { targetTotal: 90 })).status).toBe(200);
     expect((await submitHybridScore(liClient, execB1Id, { targetTotal: 92 })).status).toBe(200);
 
-    const compB1 = await pmoClient.json<{ verdict: { finalScore: number }; activityStatus: string }>(
-      `/api/v1/executions/${execB1Id}/complete`,
-      { jsonBody: { summaryComment: 'B1 立项通过' } },
-    );
+    const compB1 = await pmoClient.json<{
+      verdict: { finalScore: number };
+      activityStatus: string;
+    }>(`/api/v1/executions/${execB1Id}/complete`, { jsonBody: { summaryComment: 'B1 立项通过' } });
     expect(compB1.status).toBe(200);
     expect(compB1.body.data.verdict.finalScore).toBe(91);
     expect(compB1.body.data.activityStatus).toBe('PASSED');
 
     // SYS_ADMIN isolation on Project B activity/execution/result/export & audit masking
-    const adminProjB = await adminClient.json<{ activities: Array<{ currentExecutionSummary: { finalScore: number | null } | null }> }>(
-      `/api/v1/projects/${projBId}`,
-    );
+    const adminProjB = await adminClient.json<{
+      activities: Array<{ currentExecutionSummary: { finalScore: number | null } | null }>;
+    }>(`/api/v1/projects/${projBId}`);
     expect(adminProjB.status).toBe(200);
     expect(adminProjB.body.data.activities[0].currentExecutionSummary?.finalScore).toBeNull();
 
     expect((await adminClient.json(`/api/v1/executions/${execB1Id}`)).status).toBe(403);
     expect((await adminClient.json(`/api/v1/executions/${execB1Id}/result`)).status).toBe(403);
-    expect((await adminClient.requestRaw(`/api/v1/executions/${execB1Id}/export`)).status).toBe(403);
-
-    const adminAudit = await adminClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
-      `/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${execB1Id}`,
+    expect((await adminClient.requestRaw(`/api/v1/executions/${execB1Id}/export`)).status).toBe(
+      403,
     );
+
+    const adminAudit = await adminClient.json<{
+      items: Array<{ diffSnapshot: Record<string, unknown> }>;
+    }>(`/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${execB1Id}`);
     expect(adminAudit.status).toBe(200);
     expect(adminAudit.body.data.items.length).toBe(1);
     expect(adminAudit.body.data.items[0].diffSnapshot.finalScore).toBe('[MASKED_FOR_SYS_ADMIN]');
     expect(adminAudit.body.data.items[0].diffSnapshot.gatePassed).toBe('[MASKED_FOR_SYS_ADMIN]');
 
-    const pmoAudit = await pmoClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
-      `/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${execB1Id}`,
-    );
+    const pmoAudit = await pmoClient.json<{
+      items: Array<{ diffSnapshot: Record<string, unknown> }>;
+    }>(`/api/v1/admin/audit-logs?action=EXECUTION_COMPLETED&targetId=${execB1Id}`);
     expect(pmoAudit.body.data.items[0].diffSnapshot.finalScore).toBe(91);
 
     // Complete A1 quickly so Scenario 5 can test A2 unblocked start
@@ -836,8 +912,14 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       },
     );
     expect(startA1.status).toBe(200);
-    expect((await submitHybridScore(zhangClient, startA1.body.data.execution.id, { targetTotal: 88 })).status).toBe(200);
-    expect((await submitHybridScore(liClient, startA1.body.data.execution.id, { targetTotal: 90 })).status).toBe(200);
+    expect(
+      (await submitHybridScore(zhangClient, startA1.body.data.execution.id, { targetTotal: 88 }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await submitHybridScore(liClient, startA1.body.data.execution.id, { targetTotal: 90 }))
+        .status,
+    ).toBe(200);
     const compA1 = await pmoClient.json<{ activityStatus: string }>(
       `/api/v1/executions/${startA1.body.data.execution.id}/complete`,
       { jsonBody: {} },
@@ -846,29 +928,35 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(compA1.body.data.activityStatus).toBe('PASSED');
 
     // Now A2's PREPARING execution starts cleanly!
-    const startA2After = await pmoClient.json<{ lifecycleStatus: string }>(`/api/v1/executions/${execA2Id}/start`, {
-      jsonBody: {},
-    });
+    const startA2After = await pmoClient.json<{ lifecycleStatus: string }>(
+      `/api/v1/executions/${execA2Id}/start`,
+      {
+        jsonBody: {},
+      },
+    );
     expect(startA2After.status).toBe(200);
     expect(startA2After.body.data.lifecycleStatus).toBe('SCORING');
   });
 
   test('Scenario 4: Industry avoidance, expert replacement, blind scoring isolation & draft auto-save', async () => {
     // Create a clean activity on Project A (IND_MFG) -> zhao_mfg (IND_MFG) must be excluded everywhere
-    const actAvoidRes = await pmoClient.json<{ id: string }>(`/api/v1/projects/${projAId}/activities`, {
-      jsonBody: {
-        title: '制造行业回避与盲评隔离测试评审',
-        stageCode: 'DEVELOPMENT',
-        activityType: 'REVIEW',
-        rubricId: compiledAndPublishedRubricId,
-        retryPolicy: {
-          allowRetry: true,
-          maxAttempts: 2,
-          attemptScoreCaps: [100, 85],
+    const actAvoidRes = await pmoClient.json<{ id: string }>(
+      `/api/v1/projects/${projAId}/activities`,
+      {
+        jsonBody: {
+          title: '制造行业回避与盲评隔离测试评审',
+          stageCode: 'DEVELOPMENT',
+          activityType: 'REVIEW',
+          rubricId: compiledAndPublishedRubricId,
+          retryPolicy: {
+            allowRetry: true,
+            maxAttempts: 2,
+            attemptScoreCaps: [100, 85],
+          },
+          materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
         },
-        materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
       },
-    });
+    );
     expect(actAvoidRes.status).toBe(200);
     const actAvoidId = actAvoidRes.body.data.id;
 
@@ -934,7 +1022,9 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     const me = await zhangClient.json<{ execution: { rubricSnapshot: HybridRubricSchemaDTO } }>(
       `/api/v1/executions/${execId}/submissions/me`,
     );
-    const draftResp = buildHybridResponsesForRubric(me.body.data.execution.rubricSnapshot, { targetTotal: 86 });
+    const draftResp = buildHybridResponsesForRubric(me.body.data.execution.rubricSnapshot, {
+      targetTotal: 86,
+    });
     expect(
       (
         await zhangClient.json(`/api/v1/executions/${execId}/submissions/me/draft`, {
@@ -965,31 +1055,33 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     }
 
     // Also test Abort & Revoke on SCORING node (does NOT consume retry quota; export returns 409; /result has abortedBeforeCompletion)
-    const abortRes = await pmoClient.json<{ mode: string; execution: { isRevoked: boolean; lifecycleStatus: string } }>(
-      `/api/v1/executions/${execId}/revoke`,
-      { jsonBody: { reason: '材料变更，中止并作废当前评分中节点' } },
-    );
+    const abortRes = await pmoClient.json<{
+      mode: string;
+      execution: { isRevoked: boolean; lifecycleStatus: string };
+    }>(`/api/v1/executions/${execId}/revoke`, {
+      jsonBody: { reason: '材料变更，中止并作废当前评分中节点' },
+    });
     expect(abortRes.status).toBe(200);
     expect(abortRes.body.data.mode).toBe('ABORT_AND_REVOKE');
     expect(abortRes.body.data.execution.isRevoked).toBe(true);
 
-    const abortedResult = await pmoClient.json<{ abortedBeforeCompletion: boolean; revokeReason: string }>(
-      `/api/v1/executions/${execId}/result`,
-    );
+    const abortedResult = await pmoClient.json<{
+      abortedBeforeCompletion: boolean;
+      revokeReason: string;
+    }>(`/api/v1/executions/${execId}/result`);
     expect(abortedResult.status).toBe(200);
     expect(abortedResult.body.data.abortedBeforeCompletion).toBe(true);
     expect((await pmoClient.requestRaw(`/api/v1/executions/${execId}/export`)).status).toBe(409);
 
     // Since D1#1 was aborted, a brand new root D1#2 still starts at depth = 1, scoreCap = 100!
-    const root2 = await pmoClient.json<{ execution: { depth: number; sequenceNo: number; scoreCap: number | null } }>(
-      `/api/v1/activities/${actAvoidId}/executions`,
-      {
-        jsonBody: {
-          startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
-        },
+    const root2 = await pmoClient.json<{
+      execution: { depth: number; sequenceNo: number; scoreCap: number | null };
+    }>(`/api/v1/activities/${actAvoidId}/executions`, {
+      jsonBody: {
+        startImmediately: true,
+        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
-    );
+    });
     expect(root2.status).toBe(200);
     expect(root2.body.data.execution.depth).toBe(1);
     expect(root2.body.data.execution.sequenceNo).toBe(2);
@@ -1034,10 +1126,12 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
     // zhang_arch submits 95, PMO returns zhang_arch's submission -> audit leaks NO scores
     expect((await submitHybridScore(zhangClient, d1Id, { targetTotal: 95 })).status).toBe(200);
-    const prog1 = await pmoClient.json<{ experts: Array<{ userId: string; submissionId: string | null }> }>(
-      `/api/v1/executions/${d1Id}/progress`,
-    );
-    const zhangSubId = prog1.body.data.experts.find((e) => e.userId === USER_IDS.zhang_arch)!.submissionId!;
+    const prog1 = await pmoClient.json<{
+      experts: Array<{ userId: string; submissionId: string | null }>;
+    }>(`/api/v1/executions/${d1Id}/progress`);
+    const zhangSubId = prog1.body.data.experts.find(
+      (e) => e.userId === USER_IDS.zhang_arch,
+    )!.submissionId!;
 
     expect(
       (
@@ -1047,9 +1141,9 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       ).status,
     ).toBe(200);
 
-    const retLogs = await pmoClient.json<{ items: Array<{ diffSnapshot: Record<string, unknown> }> }>(
-      `/api/v1/admin/audit-logs?action=SUBMISSION_RETURNED&targetId=${zhangSubId}`,
-    );
+    const retLogs = await pmoClient.json<{
+      items: Array<{ diffSnapshot: Record<string, unknown> }>;
+    }>(`/api/v1/admin/audit-logs?action=SUBMISSION_RETURNED&targetId=${zhangSubId}`);
     expect(retLogs.status).toBe(200);
     expect('computedTotalScore' in retLogs.body.data.items[0].diffSnapshot).toBe(false);
 
@@ -1075,7 +1169,12 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
     const d1Done = await pmoClient.json<{
       execution: { outcome: string };
-      verdict: { finalScore: number; gatePassed: boolean; passed: boolean; failedGateItemIds: string[] };
+      verdict: {
+        finalScore: number;
+        gatePassed: boolean;
+        passed: boolean;
+        failedGateItemIds: string[];
+      };
       activityStatus: string;
     }>(`/api/v1/executions/${d1Id}/complete`, { jsonBody: {} });
     expect(d1Done.status).toBe(200);
@@ -1088,15 +1187,14 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(d1Done.body.data.activityStatus).toBe('FAILED_RETRYABLE');
 
     // Start D2#1 (child of d1Id, depth = 2, scoreCap = 85)
-    const d2Start = await pmoClient.json<{ execution: { id: string; depth: number; scoreCap: number; parentExecutionId: string } }>(
-      `/api/v1/activities/${actId}/executions`,
-      {
-        jsonBody: {
-          startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
-        },
+    const d2Start = await pmoClient.json<{
+      execution: { id: string; depth: number; scoreCap: number; parentExecutionId: string };
+    }>(`/api/v1/activities/${actId}/executions`, {
+      jsonBody: {
+        startImmediately: true,
+        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
-    );
+    });
     expect(d2Start.status).toBe(200);
     expect(d2Start.body.data.execution.depth).toBe(2);
     expect(d2Start.body.data.execution.scoreCap).toBe(85);
@@ -1112,10 +1210,10 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     // First make D2 fail (maxAttempts = 2 -> FAILED_FINAL!)
     expect((await submitHybridScore(zhangClient, d2Id, { targetTotal: 72 })).status).toBe(200);
     expect((await submitHybridScore(liClient, d2Id, { targetTotal: 74 })).status).toBe(200);
-    const d2FailComp = await pmoClient.json<{ execution: { outcome: string }; activityStatus: string }>(
-      `/api/v1/executions/${d2Id}/complete`,
-      { jsonBody: {} },
-    );
+    const d2FailComp = await pmoClient.json<{
+      execution: { outcome: string };
+      activityStatus: string;
+    }>(`/api/v1/executions/${d2Id}/complete`, { jsonBody: {} });
     expect(d2FailComp.status).toBe(200);
     expect(d2FailComp.body.data.execution.outcome).toBe('FAILED_FINAL');
     expect(d2FailComp.body.data.activityStatus).toBe('FAILED_FINAL');
@@ -1139,15 +1237,14 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(leafRevoke.body.data.projectedActivityState.currentExecutionId).toBe(d1Id);
 
     // Now start D2#2 (still depth = 2, sequenceNo = 2, scoreCap = 85)!
-    const d2Second = await pmoClient.json<{ execution: { id: string; depth: number; sequenceNo: number; scoreCap: number } }>(
-      `/api/v1/activities/${actId}/executions`,
-      {
-        jsonBody: {
-          startImmediately: true,
-          expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
-        },
+    const d2Second = await pmoClient.json<{
+      execution: { id: string; depth: number; sequenceNo: number; scoreCap: number };
+    }>(`/api/v1/activities/${actId}/executions`, {
+      jsonBody: {
+        startImmediately: true,
+        expertUserIds: [USER_IDS.zhang_arch, USER_IDS.li_sec],
       },
-    );
+    });
     expect(d2Second.status).toBe(200);
     expect(d2Second.body.data.execution.depth).toBe(2);
     expect(d2Second.body.data.execution.sequenceNo).toBe(3);
@@ -1159,13 +1256,22 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await submitHybridScore(liClient, d2_2Id, { targetTotal: 94 })).status).toBe(200);
 
     const raceResults = await Promise.all([
-      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, { jsonBody: { summaryComment: '并发竞态 A' } }),
-      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, { jsonBody: { summaryComment: '并发竞态 B' } }),
-      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, { jsonBody: { summaryComment: '并发竞态 C' } }),
+      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, {
+        jsonBody: { summaryComment: '并发竞态 A' },
+      }),
+      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, {
+        jsonBody: { summaryComment: '并发竞态 B' },
+      }),
+      pmoClient.json(`/api/v1/executions/${d2_2Id}/complete`, {
+        jsonBody: { summaryComment: '并发竞态 C' },
+      }),
     ]);
 
     expect(raceResults.filter((r) => r.status === 200).length).toBe(1);
-    expect(raceResults.filter((r) => r.status === 409 && r.body.code === 'INVALID_STATE_TRANSITION').length).toBe(2);
+    expect(
+      raceResults.filter((r) => r.status === 409 && r.body.code === 'INVALID_STATE_TRANSITION')
+        .length,
+    ).toBe(2);
 
     const winner = raceResults.find((r) => r.status === 200)!;
     expect(winner.body.data.verdict.normalizedScore).toBe(94);
@@ -1197,9 +1303,12 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
     // Worker tick + manual backup + notifications verification
     await runWorkerTick(repos);
-    const backupRes = await adminClient.json<{ backupFile: string }>('/api/v1/admin/backups/trigger', {
-      jsonBody: {},
-    });
+    const backupRes = await adminClient.json<{ backupFile: string }>(
+      '/api/v1/admin/backups/trigger',
+      {
+        jsonBody: {},
+      },
+    );
     expect(backupRes.status).toBe(200);
     expect(backupRes.body.data.backupFile).toContain('foliover_');
 

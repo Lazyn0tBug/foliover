@@ -33,7 +33,10 @@ function createRootHonoApp(apiApp: ReturnType<typeof createApiApp>, serveStatic:
       const reqPath = c.req.path === '/' ? '/index.html' : c.req.path;
       const safeRel = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
       let targetPath = path.resolve(distDir, safeRel.replace(/^\/+/, ''));
-      if (!targetPath.startsWith(distDir + path.sep) && targetPath !== path.join(distDir, 'index.html')) {
+      if (
+        !targetPath.startsWith(distDir + path.sep) &&
+        targetPath !== path.join(distDir, 'index.html')
+      ) {
         return c.text('Forbidden', 403);
       }
       if (!fs.existsSync(targetPath) || fs.statSync(targetPath).isDirectory()) {
@@ -86,7 +89,10 @@ async function main(): Promise<void> {
     hostname: '0.0.0.0',
     fetch: rootApp.fetch,
   });
-  logger.info({ port, runtime: 'bun', driver: repos.maintenance.driver, embeddedWorker, serveStatic }, 'foliover Hono API listening on Bun');
+  logger.info(
+    { port, runtime: 'bun', driver: repos.maintenance.driver, embeddedWorker, serveStatic },
+    'foliover Hono API listening on Bun',
+  );
   console.log(
     `foliover Hono API listening on http://0.0.0.0:${port} (driver=${repos.maintenance.driver}, worker=${embeddedWorker}, static=${serveStatic})`,
   );

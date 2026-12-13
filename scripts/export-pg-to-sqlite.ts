@@ -247,7 +247,13 @@ async function main(): Promise<void> {
         `INSERT INTO project_member (id, project_id, user_id, project_role, created_at) VALUES (?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('project_member')) {
-        insMember.run(r.id, r.project_id, r.user_id, r.project_role, pgTimestampToSqliteUtc(r.created_at));
+        insMember.run(
+          r.id,
+          r.project_id,
+          r.user_id,
+          r.project_role,
+          pgTimestampToSqliteUtc(r.created_at),
+        );
       }
 
       const actRows = rowsOf('activity');
@@ -274,7 +280,9 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
-      const updActDep = sqliteDb.prepare(`UPDATE activity SET depends_on_activity_id = ? WHERE id = ?`);
+      const updActDep = sqliteDb.prepare(
+        `UPDATE activity SET depends_on_activity_id = ? WHERE id = ?`,
+      );
       for (const r of actRows) {
         if (r.depends_on_activity_id) updActDep.run(r.depends_on_activity_id, r.id);
       }
@@ -319,7 +327,9 @@ async function main(): Promise<void> {
         );
       }
 
-      const execRows = [...rowsOf('review_execution')].sort((a, b) => Number(a.depth) - Number(b.depth));
+      const execRows = [...rowsOf('review_execution')].sort(
+        (a, b) => Number(a.depth) - Number(b.depth),
+      );
       const insExec = sqliteDb.prepare(
         `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, avg_score, final_score, is_capped, result_summary_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -345,8 +355,12 @@ async function main(): Promise<void> {
           r.submitted_expert_count ?? null,
           r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
           r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
-          r.is_capped === null || r.is_capped === undefined ? null : booleanToSqliteInt(r.is_capped),
-          r.result_summary_json === null || r.result_summary_json === undefined ? null : jsonValueToSqliteText(r.result_summary_json, 'null'),
+          r.is_capped === null || r.is_capped === undefined
+            ? null
+            : booleanToSqliteInt(r.is_capped),
+          r.result_summary_json === null || r.result_summary_json === undefined
+            ? null
+            : jsonValueToSqliteText(r.result_summary_json, 'null'),
           r.summary_comment ?? null,
           r.completed_by ?? null,
           pgTimestampToSqliteUtc(r.completed_at),
@@ -385,7 +399,9 @@ async function main(): Promise<void> {
           r.expert_id,
           r.status,
           jsonValueToSqliteText(r.responses_json, '{"items":[]}'),
-          r.computed_total_score === null || r.computed_total_score === undefined ? null : Number(r.computed_total_score),
+          r.computed_total_score === null || r.computed_total_score === undefined
+            ? null
+            : Number(r.computed_total_score),
           r.overall_comment ?? '',
           Number(r.return_count ?? 0),
           r.last_return_reason ?? null,
@@ -408,7 +424,9 @@ async function main(): Promise<void> {
           r.item_type,
           r.category_tag ?? null,
           r.score_value === null || r.score_value === undefined ? null : Number(r.score_value),
-          r.bool_value === null || r.bool_value === undefined ? null : booleanToSqliteInt(r.bool_value),
+          r.bool_value === null || r.bool_value === undefined
+            ? null
+            : booleanToSqliteInt(r.bool_value),
           r.metric_value === null || r.metric_value === undefined ? null : Number(r.metric_value),
           r.comment ?? '',
         );
@@ -432,7 +450,9 @@ async function main(): Promise<void> {
           r.status,
           jsonValueToSqliteText(r.input_snapshot, '{}'),
           jsonValueToSqliteText(r.steps_json, '[]'),
-          r.output_json === null || r.output_json === undefined ? null : jsonValueToSqliteText(r.output_json, 'null'),
+          r.output_json === null || r.output_json === undefined
+            ? null
+            : jsonValueToSqliteText(r.output_json, 'null'),
           Number(r.retry_count ?? 0),
           Number(r.prompt_tokens ?? 0),
           Number(r.completion_tokens ?? 0),
@@ -442,7 +462,9 @@ async function main(): Promise<void> {
       }
     });
 
-    const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as { integrity_check: string };
+    const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as {
+      integrity_check: string;
+    };
     if (integrity.integrity_check !== 'ok') {
       throw new Error(`导出 SQLite 完整性校验失败: ${integrity.integrity_check}`);
     }
@@ -452,7 +474,8 @@ async function main(): Promise<void> {
     }
 
     for (const tbl of V5_TABLE_TOPOLOGY) {
-      const sqCount = (sqliteDb.prepare(`SELECT COUNT(*) AS c FROM ${tbl}`).get() as { c: number }).c;
+      const sqCount = (sqliteDb.prepare(`SELECT COUNT(*) AS c FROM ${tbl}`).get() as { c: number })
+        .c;
       const pgCount = rowsOf(tbl).length;
       if (sqCount !== pgCount) {
         throw new Error(`导出核对失败: 表 ${tbl} 行数不一致 (PG=${pgCount}, SQLite=${sqCount})`);
@@ -460,15 +483,21 @@ async function main(): Promise<void> {
     }
 
     const sqSum = (
-      sqliteDb.prepare(
-        `SELECT COALESCE(SUM(final_score), 0) AS s FROM review_execution WHERE lifecycle_status = 'COMPLETED' AND is_revoked = 0`,
-      ).get() as { s: number }
+      sqliteDb
+        .prepare(
+          `SELECT COALESCE(SUM(final_score), 0) AS s FROM review_execution WHERE lifecycle_status = 'COMPLETED' AND is_revoked = 0`,
+        )
+        .get() as { s: number }
     ).s;
     if (Math.abs(sqSum - snapshot.sumFinalScore) > 0.01) {
-      throw new Error(`导出核对失败: COMPLETED final_score 汇总不一致 (PG=${snapshot.sumFinalScore}, SQLite=${sqSum})`);
+      throw new Error(
+        `导出核对失败: COMPLETED final_score 汇总不一致 (PG=${snapshot.sumFinalScore}, SQLite=${sqSum})`,
+      );
     }
 
-    console.log(`PostgreSQL 17 -> V0 SQLite rollback snapshot exported and verified at ${targetPath}`);
+    console.log(
+      `PostgreSQL 17 -> V0 SQLite rollback snapshot exported and verified at ${targetPath}`,
+    );
   } finally {
     sqliteDb.close();
     await sql.end({ timeout: 5 });

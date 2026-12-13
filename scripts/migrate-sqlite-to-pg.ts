@@ -37,7 +37,9 @@ async function main(): Promise<void> {
   let sql: ReturnType<typeof postgres> | null = null;
 
   try {
-    const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as { integrity_check: string };
+    const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as {
+      integrity_check: string;
+    };
     if (integrity.integrity_check !== 'ok') {
       throw new Error(`源 SQLite 完整性校验失败: ${integrity.integrity_check}`);
     }
@@ -59,7 +61,9 @@ async function main(): Promise<void> {
       sourceCounts.set(tbl, row.c);
     }
     const sqliteSumRow = sqliteDb
-      .prepare(`SELECT COALESCE(SUM(final_score), 0) AS total_score FROM review_execution WHERE lifecycle_status = 'COMPLETED' AND is_revoked = 0`)
+      .prepare(
+        `SELECT COALESCE(SUM(final_score), 0) AS total_score FROM review_execution WHERE lifecycle_status = 'COMPLETED' AND is_revoked = 0`,
+      )
       .get() as { total_score: number };
     const sqliteInProgressRow = sqliteDb
       .prepare(`SELECT COUNT(*) AS c FROM activity WHERE status = 'IN_PROGRESS'`)
@@ -70,7 +74,9 @@ async function main(): Promise<void> {
       for (const tbl of V5_TABLE_TOPOLOGY) {
         console.log(`  - ${tbl}: ${sourceCounts.get(tbl)}`);
       }
-      console.log(`  COMPLETED active final_score sum: ${sqliteSumRow.total_score}, IN_PROGRESS activities: ${sqliteInProgressRow.c}`);
+      console.log(
+        `  COMPLETED active final_score sum: ${sqliteSumRow.total_score}, IN_PROGRESS activities: ${sqliteInProgressRow.c}`,
+      );
       return;
     }
 
@@ -82,11 +88,14 @@ async function main(): Promise<void> {
     for (const tbl of V5_TABLE_TOPOLOGY) {
       const rows = await sql.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
       if ((rows[0]?.c ?? 0) > 0) {
-        throw new Error(`目标 PostgreSQL 表 ${tbl} 非空（已有 ${rows[0].c} 行），为防误覆盖已中止迁移`);
+        throw new Error(
+          `目标 PostgreSQL 表 ${tbl} 非空（已有 ${rows[0].c} 行），为防误覆盖已中止迁移`,
+        );
       }
     }
 
-    const allRows = (tbl: string) => sqliteDb.prepare(`SELECT * FROM ${tbl}`).all() as Array<Record<string, any>>;
+    const allRows = (tbl: string) =>
+      sqliteDb.prepare(`SELECT * FROM ${tbl}`).all() as Array<Record<string, any>>;
 
     await sql.begin(async (tx) => {
       for (const r of allRows('sys_user')) {
@@ -197,7 +206,9 @@ async function main(): Promise<void> {
       }
 
       // review_execution ordered by depth ASC so parent_execution_id exists before child insert
-      const execRows = allRows('review_execution').sort((a, b) => Number(a.depth) - Number(b.depth));
+      const execRows = allRows('review_execution').sort(
+        (a, b) => Number(a.depth) - Number(b.depth),
+      );
       for (const r of execRows) {
         await tx`
           INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, avg_score, final_score, is_capped, result_summary_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
@@ -257,13 +268,19 @@ async function main(): Promise<void> {
         );
       }
 
-      const pgInProgRows = await tx<{ c: number }[]>`SELECT COUNT(*)::int AS c FROM activity WHERE status = 'IN_PROGRESS'`;
+      const pgInProgRows = await tx<
+        { c: number }[]
+      >`SELECT COUNT(*)::int AS c FROM activity WHERE status = 'IN_PROGRESS'`;
       if (Number(pgInProgRows[0].c) !== sqliteInProgressRow.c) {
-        throw new Error(`迁移核对失败: IN_PROGRESS 活动数不一致 (SQLite=${sqliteInProgressRow.c}, PG=${pgInProgRows[0].c})`);
+        throw new Error(
+          `迁移核对失败: IN_PROGRESS 活动数不一致 (SQLite=${sqliteInProgressRow.c}, PG=${pgInProgRows[0].c})`,
+        );
       }
     });
 
-    console.log(`SQLite -> PostgreSQL 17 migration completed and verified (${V5_TABLE_TOPOLOGY.length} tables, score sum, and sequences aligned).`);
+    console.log(
+      `SQLite -> PostgreSQL 17 migration completed and verified (${V5_TABLE_TOPOLOGY.length} tables, score sum, and sequences aligned).`,
+    );
   } finally {
     sqliteDb.close();
     if (sql) {

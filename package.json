@@ -1,7 +1,7 @@
 {
   "name": "foliover",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun scripts/dev.ts",
@@ -15,6 +15,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit && oxlint --deny-warnings",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
     "test": "bun test packages/ apps/",
     "test:e2e": "bun test tests/e2e/",
     "check:consistency": "bun run scripts/check-consistency.ts",
@@ -47,6 +49,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "oxfmt": "0.77.0",
     "oxlint": "1.89.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"

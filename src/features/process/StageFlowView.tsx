@@ -24,7 +24,9 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
   const loadData = async () => {
     setLoading(true);
     try {
-      const flowData = await apiFetch<{ revision: number; stages: StageItem[] }>('/stages?includeInactive=true');
+      const flowData = await apiFetch<{ revision: number; stages: StageItem[] }>(
+        '/stages?includeInactive=true',
+      );
       setRevision(flowData.revision);
       setStages(flowData.stages);
     } catch (err) {
@@ -121,7 +123,8 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
         <div>
           阶段目录仅作为<strong className="font-semibold">项目活动的有序分组容器</strong>
-          ，不构成硬性跨阶段锁死；评审活动具体采用哪套评分体系及是否设置前置依赖活动（<code className="font-mono">dependsOnActivityId</code>），均在各项目活动卡片中按需编排。
+          ，不构成硬性跨阶段锁死；评审活动具体采用哪套评分体系及是否设置前置依赖活动（
+          <code className="font-mono">dependsOnActivityId</code>），均在各项目活动卡片中按需编排。
         </div>
       </div>
 
@@ -152,13 +155,17 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
                 <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-mono tabular-nums flex items-center justify-center shrink-0">
                   {idx + 1}
                 </span>
-                <span className="font-mono text-xs text-slate-500 w-36 truncate shrink-0">{st.stageCode}</span>
+                <span className="font-mono text-xs text-slate-500 w-36 truncate shrink-0">
+                  {st.stageCode}
+                </span>
                 <input
                   type="text"
                   disabled={!isBizAdmin}
                   value={st.name}
                   onChange={(e) =>
-                    setStages((prev) => prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)))
+                    setStages((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                    )
                   }
                   className="rounded-md border border-slate-300 px-2.5 py-1 text-sm font-medium text-slate-900 w-56"
                 />
@@ -173,7 +180,9 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
                       checked={st.isActive}
                       onChange={(e) =>
                         setStages((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, isActive: e.target.checked } : item)),
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, isActive: e.target.checked } : item,
+                          ),
                         )
                       }
                     />
@@ -215,9 +224,14 @@ export function StageFlowView({ currentUser }: { currentUser: any }) {
       </section>
 
       {isBizAdmin && (
-        <form onSubmit={addStage} className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3">
+        <form
+          onSubmit={addStage}
+          className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3"
+        >
           <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">新阶段编码（大写字母与下划线）</label>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              新阶段编码（大写字母与下划线）
+            </label>
             <input
               type="text"
               required

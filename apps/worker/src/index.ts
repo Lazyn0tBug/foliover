@@ -8,8 +8,13 @@ async function main(): Promise<void> {
   startWorkerLoop(repos);
 
   const runtime = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined' ? 'bun' : 'node';
-  logger.info({ driver: repos.maintenance.driver, runtime, pid: process.pid }, 'foliover standalone worker started');
-  console.log(`foliover worker listening (driver=${repos.maintenance.driver}, runtime=${runtime}, pid=${process.pid})`);
+  logger.info(
+    { driver: repos.maintenance.driver, runtime, pid: process.pid },
+    'foliover standalone worker started',
+  );
+  console.log(
+    `foliover worker listening (driver=${repos.maintenance.driver}, runtime=${runtime}, pid=${process.pid})`,
+  );
 
   let shuttingDown = false;
   const shutdown = (signal: string) => {

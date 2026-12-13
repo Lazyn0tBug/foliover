@@ -254,7 +254,10 @@ export interface ReviewExecutionRepository {
   ): Promise<void>;
   listExecutionAssignments(executionId: string): Promise<ExecutionExpertAssignment[]>;
   listExecutionAssignmentsWithUsers(executionId: string): Promise<ExecutionAssignmentWithUser[]>;
-  findActiveExecutionAssignment(executionId: string, userId: string): Promise<ExecutionExpertAssignment | undefined>;
+  findActiveExecutionAssignment(
+    executionId: string,
+    userId: string,
+  ): Promise<ExecutionExpertAssignment | undefined>;
   replaceExecutionExpert(params: {
     oldAssignmentId: string;
     executionId: string;
@@ -265,9 +268,17 @@ export interface ReviewExecutionRepository {
     discardSubmissionId?: string;
   }): Promise<void>;
   listExecutionSubmissions(executionId: string): Promise<ExecutionSubmission[]>;
-  listSubmittedExecutionSubmissionsWithUsers(executionId: string): Promise<ExecutionSubmissionWithUser[]>;
-  findExecutionSubmissionById(submissionId: string, executionId: string): Promise<ExecutionSubmission | undefined>;
-  findActiveExecutionSubmission(executionId: string, expertId: string): Promise<ExecutionSubmission | undefined>;
+  listSubmittedExecutionSubmissionsWithUsers(
+    executionId: string,
+  ): Promise<ExecutionSubmissionWithUser[]>;
+  findExecutionSubmissionById(
+    submissionId: string,
+    executionId: string,
+  ): Promise<ExecutionSubmission | undefined>;
+  findActiveExecutionSubmission(
+    executionId: string,
+    expertId: string,
+  ): Promise<ExecutionSubmission | undefined>;
   saveDraftSubmission(input: {
     id: string;
     executionId: string;

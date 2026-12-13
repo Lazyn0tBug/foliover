@@ -203,7 +203,10 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     revokedBy: r.revoked_by ?? null,
     revokedAt: r.revoked_at ?? null,
     rubricId: r.rubric_id ?? null,
-    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(r.rubric_snapshot_json, {} as HybridRubricSchemaDTO),
+    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(
+      r.rubric_snapshot_json,
+      {} as HybridRubricSchemaDTO,
+    ),
     sopSnapshot: r.sop_snapshot ?? '',
     materialsSnapshot: parseJsonSafe<MaterialRef[]>(r.materials_snapshot_json, []),
     scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
@@ -212,10 +215,14 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
         ? null
         : Number(r.submitted_expert_count),
     avgScore: r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
-    finalScore: r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
+    finalScore:
+      r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
     resultSummary: r.result_summary_json
-      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, { abortedBeforeCompletion: true, items: [] })
+      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, {
+          abortedBeforeCompletion: true,
+          items: [],
+        })
       : null,
     summaryComment: r.summary_comment ?? null,
     completedBy: r.completed_by ?? null,
@@ -364,10 +371,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async upgradePasswordHash(userId, passwordHash) {
-      db.prepare(`UPDATE sys_user SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        passwordHash,
-        userId,
-      );
+      db.prepare(
+        `UPDATE sys_user SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(passwordHash, userId);
     },
 
     async recordLoginSuccessAndCreateSession(userId, session) {
@@ -377,7 +383,14 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       db.prepare(
         `INSERT INTO sys_session (id, user_id, token_hash, ip_address, user_agent, expires_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(session.id, userId, session.tokenHash, session.ipAddress ?? null, session.userAgent ?? null, session.expiresAt);
+      ).run(
+        session.id,
+        userId,
+        session.tokenHash,
+        session.ipAddress ?? null,
+        session.userAgent ?? null,
+        session.expiresAt,
+      );
     },
 
     async revokeSessionById(sessionId) {
@@ -399,9 +412,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
 
   const admin: AdminRepository = {
     async getConfigValue<T>(key: string, fallback: T): Promise<T> {
-      const row = db.prepare(`SELECT config_value FROM sys_config WHERE config_key = ?`).get(key) as
-        | { config_value: string }
-        | undefined;
+      const row = db
+        .prepare(`SELECT config_value FROM sys_config WHERE config_key = ?`)
+        .get(key) as { config_value: string } | undefined;
       if (!row) return fallback;
       try {
         return JSON.parse(row.config_value) as T;
@@ -412,16 +425,16 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
 
     async listConfigs() {
       const rows = db
-        .prepare(`SELECT config_key, config_value, description, updated_at FROM sys_config ORDER BY config_key ASC`)
+        .prepare(
+          `SELECT config_key, config_value, description, updated_at FROM sys_config ORDER BY config_key ASC`,
+        )
         .all() as Array<Record<string, any>>;
-      return rows.map(
-        (r): ConfigItemRecord => ({
-          configKey: r.config_key,
-          value: parseJsonSafe(r.config_value, r.config_value),
-          description: r.description ?? null,
-          updatedAt: r.updated_at,
-        }),
-      );
+      return rows.map((r): ConfigItemRecord => ({
+        configKey: r.config_key,
+        value: parseJsonSafe(r.config_value, r.config_value),
+        description: r.description ?? null,
+        updatedAt: r.updated_at,
+      }));
     },
 
     async upsertConfig(configKey, value, actorId) {
@@ -444,17 +457,15 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
            ORDER BY sort_order ASC, dict_code ASC`,
         )
         .all(dictType) as Array<Record<string, any>>;
-      return rows.map(
-        (r): DictItemRecord => ({
-          id: r.id,
-          dictType: r.dict_type,
-          code: r.dict_code,
-          label: r.dict_label,
-          sortOrder: Number(r.sort_order),
-          extra: parseJsonSafe<Record<string, unknown>>(r.extra_json, {}),
-          isActive: Boolean(r.is_active),
-        }),
-      );
+      return rows.map((r): DictItemRecord => ({
+        id: r.id,
+        dictType: r.dict_type,
+        code: r.dict_code,
+        label: r.dict_label,
+        sortOrder: Number(r.sort_order),
+        extra: parseJsonSafe<Record<string, unknown>>(r.extra_json, {}),
+        isActive: Boolean(r.is_active),
+      }));
     },
 
     async upsertDict(input) {
@@ -506,10 +517,14 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       }
 
       const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const total = (db.prepare(`SELECT COUNT(*) AS c FROM sys_user ${whereSql}`).get(...args) as { c: number }).c;
+      const total = (
+        db.prepare(`SELECT COUNT(*) AS c FROM sys_user ${whereSql}`).get(...args) as { c: number }
+      ).c;
       const rows = db
         .prepare(`SELECT * FROM sys_user ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
+        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<
+        Record<string, any>
+      >;
 
       return { items: rows.map(mapUserRow), total };
     },
@@ -557,33 +572,34 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         )
         .all(...args) as Array<Record<string, any>>;
 
-      return rows.map(
-        (r): ExpertListItem => ({
-          userId: r.id,
-          username: r.username,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-          isExpert: Boolean(r.is_expert),
-          pendingCount: Number(r.pending_count ?? 0),
-        }),
-      );
+      return rows.map((r): ExpertListItem => ({
+        userId: r.id,
+        username: r.username,
+        displayName: r.display_name,
+        deptCode: r.dept_code,
+        industryCode: r.industry_code,
+        isExpert: Boolean(r.is_expert),
+        pendingCount: Number(r.pending_count ?? 0),
+      }));
     },
 
     async updateExpertStatus(userId, isExpert) {
-      db.prepare(`UPDATE sys_user SET is_expert = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        isExpert ? 1 : 0,
-        userId,
-      );
+      db.prepare(
+        `UPDATE sys_user SET is_expert = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(isExpert ? 1 : 0, userId);
     },
 
     async findUserById(userId) {
-      const row = db.prepare(`SELECT * FROM sys_user WHERE id = ?`).get(userId) as Record<string, any> | undefined;
+      const row = db.prepare(`SELECT * FROM sys_user WHERE id = ?`).get(userId) as
+        | Record<string, any>
+        | undefined;
       return row ? mapUserRow(row) : undefined;
     },
 
     async findUserIdByUsername(username) {
-      const row = db.prepare(`SELECT id FROM sys_user WHERE username = ?`).get(username) as { id: string } | undefined;
+      const row = db.prepare(`SELECT id FROM sys_user WHERE username = ?`).get(username) as
+        | { id: string }
+        | undefined;
       return row?.id;
     },
 
@@ -644,7 +660,11 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         args.push(filter.targetId);
       }
       const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const total = (db.prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`).get(...args) as { c: number }).c;
+      const total = (
+        db.prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`).get(...args) as {
+          c: number;
+        }
+      ).c;
       const rows = db
         .prepare(
           `SELECT a.*, u.display_name AS actor_name
@@ -653,25 +673,25 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
            ${whereSql}
            ORDER BY a.id DESC LIMIT ? OFFSET ?`,
         )
-        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
+        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<
+        Record<string, any>
+      >;
 
       return {
-        items: rows.map(
-          (r): AuditLogItemRecord => ({
-            id: Number(r.id),
-            traceId: r.trace_id,
-            actorId: r.actor_id ?? null,
-            actorName: r.actor_name ?? 'SYSTEM',
-            actorRole: r.actor_role,
-            action: r.action,
-            targetType: r.target_type,
-            targetId: r.target_id,
-            reason: r.reason ?? null,
-            diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
-            clientIp: r.client_ip ?? null,
-            createdAt: r.created_at,
-          }),
-        ),
+        items: rows.map((r): AuditLogItemRecord => ({
+          id: Number(r.id),
+          traceId: r.trace_id,
+          actorId: r.actor_id ?? null,
+          actorName: r.actor_name ?? 'SYSTEM',
+          actorRole: r.actor_role,
+          action: r.action,
+          targetType: r.target_type,
+          targetId: r.target_id,
+          reason: r.reason ?? null,
+          diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
+          clientIp: r.client_ip ?? null,
+          createdAt: r.created_at,
+        })),
         total,
       };
     },
@@ -689,7 +709,11 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     async listModels(capabilityType) {
       const rows = (
         capabilityType
-          ? db.prepare(`SELECT * FROM ai_model_config WHERE capability_type = ? ORDER BY created_at DESC`).all(capabilityType)
+          ? db
+              .prepare(
+                `SELECT * FROM ai_model_config WHERE capability_type = ? ORDER BY created_at DESC`,
+              )
+              .all(capabilityType)
           : db.prepare(`SELECT * FROM ai_model_config ORDER BY created_at DESC`).all()
       ) as Array<Record<string, any>>;
       return rows.map(mapModelRow);
@@ -750,18 +774,16 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async listAgentRoutes() {
-      const rows = db.prepare(`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`).all() as Array<
-        Record<string, any>
-      >;
-      return rows.map(
-        (r): AgentRouteRecord => ({
-          agentType: r.agent_type,
-          description: r.description,
-          primaryModelId: r.primary_model_id ?? null,
-          fallbackModelId: r.fallback_model_id ?? null,
-          updatedAt: r.updated_at,
-        }),
-      );
+      const rows = db
+        .prepare(`SELECT * FROM ai_agent_route ORDER BY agent_type ASC`)
+        .all() as Array<Record<string, any>>;
+      return rows.map((r): AgentRouteRecord => ({
+        agentType: r.agent_type,
+        description: r.description,
+        primaryModelId: r.primary_model_id ?? null,
+        fallbackModelId: r.fallback_model_id ?? null,
+        updatedAt: r.updated_at,
+      }));
     },
 
     async findAgentRoute(agentType) {
@@ -826,7 +848,14 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       );
 
       for (const s of params.stages) {
-        upsert.run(s.stageCode, s.name, s.sortOrder, s.isActive ? 1 : 0, params.nextRevision, params.actorId);
+        upsert.run(
+          s.stageCode,
+          s.name,
+          s.sortOrder,
+          s.isActive ? 1 : 0,
+          params.nextRevision,
+          params.actorId,
+        );
       }
     },
   };
@@ -848,19 +877,19 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         )
         .all(...args) as Array<Record<string, any>>;
 
-      return rows.map(
-        (r): SkeletonProjectListItem => ({
-          project: mapProjectRow(r),
-          ownerName: r.owner_name ?? null,
-          currentStageName: r.current_stage_name ?? null,
-          activityCount: Number(r.activity_count ?? 0),
-          passedCount: Number(r.passed_count ?? 0),
-        }),
-      );
+      return rows.map((r): SkeletonProjectListItem => ({
+        project: mapProjectRow(r),
+        ownerName: r.owner_name ?? null,
+        currentStageName: r.current_stage_name ?? null,
+        activityCount: Number(r.activity_count ?? 0),
+        passedCount: Number(r.passed_count ?? 0),
+      }));
     },
 
     async listMemberProjectIds(userId) {
-      const rows = db.prepare(`SELECT project_id FROM project_member WHERE user_id = ?`).all(userId) as Array<{
+      const rows = db
+        .prepare(`SELECT project_id FROM project_member WHERE user_id = ?`)
+        .all(userId) as Array<{
         project_id: string;
       }>;
       return rows.map((r) => r.project_id);
@@ -880,7 +909,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async findProjectById(projectId) {
-      const row = db.prepare(`SELECT * FROM project WHERE id = ?`).get(projectId) as Record<string, any> | undefined;
+      const row = db.prepare(`SELECT * FROM project WHERE id = ?`).get(projectId) as
+        | Record<string, any>
+        | undefined;
       return row ? mapProjectRow(row) : undefined;
     },
 
@@ -901,16 +932,14 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
            ORDER BY CASE WHEN pm.project_role = 'OWNER' THEN 0 ELSE 1 END, u.display_name ASC`,
         )
         .all(projectId) as Array<Record<string, any>>;
-      return rows.map(
-        (r): ProjectMemberDetail => ({
-          userId: r.user_id,
-          role: r.project_role as 'OWNER' | 'MEMBER',
-          username: r.username,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-        }),
-      );
+      return rows.map((r): ProjectMemberDetail => ({
+        userId: r.user_id,
+        role: r.project_role as 'OWNER' | 'MEMBER',
+        username: r.username,
+        displayName: r.display_name,
+        deptCode: r.dept_code,
+        industryCode: r.industry_code,
+      }));
     },
 
     async getProjectMemberRole(projectId, userId) {
@@ -921,7 +950,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async getProjectMemberIds(projectId) {
-      const rows = db.prepare(`SELECT user_id FROM project_member WHERE project_id = ?`).all(projectId) as Array<{
+      const rows = db
+        .prepare(`SELECT user_id FROM project_member WHERE project_id = ?`)
+        .all(projectId) as Array<{
         user_id: string;
       }>;
       return rows.map((r) => r.user_id);
@@ -1032,7 +1063,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async findActivityById(activityId) {
-      const row = db.prepare(`SELECT * FROM activity WHERE id = ?`).get(activityId) as Record<string, any> | undefined;
+      const row = db.prepare(`SELECT * FROM activity WHERE id = ?`).get(activityId) as
+        | Record<string, any>
+        | undefined;
       return row ? mapActivityRow(row) : undefined;
     },
 
@@ -1122,15 +1155,23 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         args.push(`%${filter.keyword}%`, `%${filter.keyword}%`);
       }
       const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const total = (db.prepare(`SELECT COUNT(*) AS c FROM rubric ${whereSql}`).get(...args) as { c: number }).c;
+      const total = (
+        db.prepare(`SELECT COUNT(*) AS c FROM rubric ${whereSql}`).get(...args) as { c: number }
+      ).c;
       const rows = db
-        .prepare(`SELECT * FROM rubric ${whereSql} ORDER BY updated_at DESC, created_at DESC LIMIT ? OFFSET ?`)
-        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<Record<string, any>>;
+        .prepare(
+          `SELECT * FROM rubric ${whereSql} ORDER BY updated_at DESC, created_at DESC LIMIT ? OFFSET ?`,
+        )
+        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<
+        Record<string, any>
+      >;
       return { items: rows.map(mapRubricRow), total };
     },
 
     async findRubricById(rubricId) {
-      const row = db.prepare(`SELECT * FROM rubric WHERE id = ?`).get(rubricId) as Record<string, any> | undefined;
+      const row = db.prepare(`SELECT * FROM rubric WHERE id = ?`).get(rubricId) as
+        | Record<string, any>
+        | undefined;
       return row ? mapRubricRow(row) : undefined;
     },
 
@@ -1178,7 +1219,11 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
           expectedRevision,
         );
       if (Number(res.changes ?? 0) === 0) {
-        throw new DomainError('VERSION_CONFLICT', '评分体系草稿已被其他操作更新或已发布，请刷新后重试', 409);
+        throw new DomainError(
+          'VERSION_CONFLICT',
+          '评分体系草稿已被其他操作更新或已发布，请刷新后重试',
+          409,
+        );
       }
     },
 
@@ -1191,7 +1236,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async archiveRubric(rubricId) {
-      db.prepare(`UPDATE rubric SET status = 'ARCHIVED', updated_at = datetime('now') WHERE id = ?`).run(rubricId);
+      db.prepare(
+        `UPDATE rubric SET status = 'ARCHIVED', updated_at = datetime('now') WHERE id = ?`,
+      ).run(rubricId);
     },
   };
 
@@ -1212,15 +1259,13 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         )
         .all(projectIndustryCode) as Array<Record<string, any>>;
 
-      return rows.map(
-        (r): ExpertCandidateItem => ({
-          userId: r.id,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-          pendingCount: Number(r.pending_count ?? 0),
-        }),
-      );
+      return rows.map((r): ExpertCandidateItem => ({
+        userId: r.id,
+        displayName: r.display_name,
+        deptCode: r.dept_code,
+        industryCode: r.industry_code,
+        pendingCount: Number(r.pending_count ?? 0),
+      }));
     },
 
     async findReviewSpec(activityId) {
@@ -1234,7 +1279,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         retryPolicy: {
           allowRetry: Boolean(row.allow_retry),
           maxAttempts:
-            row.max_attempts === null || row.max_attempts === undefined ? null : Number(row.max_attempts),
+            row.max_attempts === null || row.max_attempts === undefined
+              ? null
+              : Number(row.max_attempts),
           attemptScoreCaps: parseJsonSafe<number[]>(row.retry_score_caps_json, []),
         },
         updatedAt: row.updated_at,
@@ -1341,9 +1388,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       if (sets.length > 0) {
         sets.push(`updated_at = datetime('now')`);
         args.push(executionId);
-        db.prepare(`UPDATE review_execution SET ${sets.join(', ')} WHERE id = ? AND lifecycle_status = 'PREPARING'`).run(
-          ...args,
-        );
+        db.prepare(
+          `UPDATE review_execution SET ${sets.join(', ')} WHERE id = ? AND lifecycle_status = 'PREPARING'`,
+        ).run(...args);
       }
 
       if (patch.experts !== undefined) {
@@ -1377,7 +1424,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
 
     async listExecutionAssignments(executionId) {
       const rows = db
-        .prepare(`SELECT * FROM review_execution_expert WHERE execution_id = ? ORDER BY assigned_at ASC`)
+        .prepare(
+          `SELECT * FROM review_execution_expert WHERE execution_id = ? ORDER BY assigned_at ASC`,
+        )
         .all(executionId) as Array<Record<string, any>>;
       return rows.map(mapAssignmentRow);
     },
@@ -1392,15 +1441,13 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
            ORDER BY ee.assigned_at ASC`,
         )
         .all(executionId) as Array<Record<string, any>>;
-      return rows.map(
-        (r): ExecutionAssignmentWithUser => ({
-          ...mapAssignmentRow(r),
-          username: r.username,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-        }),
-      );
+      return rows.map((r): ExecutionAssignmentWithUser => ({
+        ...mapAssignmentRow(r),
+        username: r.username,
+        displayName: r.display_name,
+        deptCode: r.dept_code,
+        industryCode: r.industry_code,
+      }));
     },
 
     async findActiveExecutionAssignment(executionId, userId) {
@@ -1456,15 +1503,13 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
            ORDER BY s.submitted_at ASC`,
         )
         .all(executionId) as Array<Record<string, any>>;
-      return rows.map(
-        (r): ExecutionSubmissionWithUser => ({
-          ...mapSubmissionRow(r),
-          username: r.username,
-          displayName: r.display_name,
-          deptCode: r.dept_code,
-          industryCode: r.industry_code,
-        }),
-      );
+      return rows.map((r): ExecutionSubmissionWithUser => ({
+        ...mapSubmissionRow(r),
+        username: r.username,
+        displayName: r.display_name,
+        deptCode: r.dept_code,
+        industryCode: r.industry_code,
+      }));
     },
 
     async findExecutionSubmissionById(submissionId, executionId) {
@@ -1637,21 +1682,19 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         )
         .all(userId, userId) as Array<Record<string, any>>;
 
-      return rows.map(
-        (r): MyScoringExecutionTodo => ({
-          executionId: r.execution_id,
-          activityId: r.activity_id,
-          activityTitle: r.activity_title,
-          projectId: r.project_id,
-          projectName: r.project_name,
-          projectCode: r.project_code,
-          stageName: r.stage_name,
-          depth: Number(r.depth),
-          scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
-          submissionStatus: r.submission_status,
-          lastReturnReason: r.last_return_reason ?? null,
-        }),
-      );
+      return rows.map((r): MyScoringExecutionTodo => ({
+        executionId: r.execution_id,
+        activityId: r.activity_id,
+        activityTitle: r.activity_title,
+        projectId: r.project_id,
+        projectName: r.project_name,
+        projectCode: r.project_code,
+        stageName: r.stage_name,
+        depth: Number(r.depth),
+        scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
+        submissionStatus: r.submission_status,
+        lastReturnReason: r.last_return_reason ?? null,
+      }));
     },
 
     async listInFlightExecutionsForAdmin() {
@@ -1670,20 +1713,18 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
         )
         .all() as Array<Record<string, any>>;
 
-      return rows.map(
-        (r): AdminExecutionTodo => ({
-          executionId: r.execution_id,
-          activityId: r.activity_id,
-          activityTitle: r.activity_title,
-          projectId: r.project_id,
-          projectName: r.project_name,
-          stageName: r.stage_name,
-          depth: Number(r.depth),
-          lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
-          expertTotal: Number(r.expert_total ?? 0),
-          expertSubmitted: Number(r.expert_submitted ?? 0),
-        }),
-      );
+      return rows.map((r): AdminExecutionTodo => ({
+        executionId: r.execution_id,
+        activityId: r.activity_id,
+        activityTitle: r.activity_title,
+        projectId: r.project_id,
+        projectName: r.project_name,
+        stageName: r.stage_name,
+        depth: Number(r.depth),
+        lifecycleStatus: r.lifecycle_status as ExecutionLifecycleStatus,
+        expertTotal: Number(r.expert_total ?? 0),
+        expertSubmitted: Number(r.expert_submitted ?? 0),
+      }));
     },
   };
 
@@ -1710,39 +1751,45 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
       if (isReadFilter === false) conditions.push('is_read = 0');
       const whereSql = conditions.join(' AND ');
 
-      const total = (db.prepare(`SELECT COUNT(*) AS c FROM sys_notification WHERE ${whereSql}`).get(...args) as { c: number }).c;
+      const total = (
+        db.prepare(`SELECT COUNT(*) AS c FROM sys_notification WHERE ${whereSql}`).get(...args) as {
+          c: number;
+        }
+      ).c;
       const rows = db
-        .prepare(`SELECT * FROM sys_notification WHERE ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+        .prepare(
+          `SELECT * FROM sys_notification WHERE ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+        )
         .all(...args, pageSize, (page - 1) * pageSize) as Array<Record<string, any>>;
 
       return {
-        items: rows.map(
-          (n): NotificationRecord => ({
-            id: n.id,
-            category: n.category,
-            title: n.title,
-            content: n.content ?? null,
-            targetUrl: n.target_url ?? null,
-            refEntityId: n.ref_entity_id ?? null,
-            isRead: Boolean(n.is_read),
-            createdAt: n.created_at,
-          }),
-        ),
+        items: rows.map((n): NotificationRecord => ({
+          id: n.id,
+          category: n.category,
+          title: n.title,
+          content: n.content ?? null,
+          targetUrl: n.target_url ?? null,
+          refEntityId: n.ref_entity_id ?? null,
+          isRead: Boolean(n.is_read),
+          createdAt: n.created_at,
+        })),
         total,
       };
     },
 
     async countUnreadNotifications(recipientId) {
       const row = db
-        .prepare(`SELECT COUNT(*) AS cnt FROM sys_notification WHERE recipient_id = ? AND is_read = 0`)
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM sys_notification WHERE recipient_id = ? AND is_read = 0`,
+        )
         .get(recipientId) as { cnt: number };
       return Number(row.cnt ?? 0);
     },
 
     async findNotificationRecipient(notificationId) {
-      const row = db.prepare(`SELECT recipient_id FROM sys_notification WHERE id = ?`).get(notificationId) as
-        | { recipient_id: string }
-        | undefined;
+      const row = db
+        .prepare(`SELECT recipient_id FROM sys_notification WHERE id = ?`)
+        .get(notificationId) as { recipient_id: string } | undefined;
       return row?.recipient_id;
     },
 
@@ -1754,7 +1801,9 @@ export function createSqliteV5RepositoryContext(db: DbClient): V5RepositoryConte
     },
 
     async markAllNotificationsRead(recipientId) {
-      db.prepare(`UPDATE sys_notification SET is_read = 1 WHERE recipient_id = ? AND is_read = 0`).run(recipientId);
+      db.prepare(
+        `UPDATE sys_notification SET is_read = 1 WHERE recipient_id = ? AND is_read = 0`,
+      ).run(recipientId);
     },
   };
 

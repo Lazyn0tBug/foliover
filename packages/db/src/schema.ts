@@ -6,7 +6,8 @@ import { readEnv } from '../../infrastructure/src/env.ts';
 export type DbClient = DatabaseSync;
 
 export function openDatabase(dbPath?: string): DbClient {
-  const target = dbPath ?? readEnv().DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
+  const target =
+    dbPath ?? readEnv().DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
   if (target !== ':memory:') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
   }
@@ -38,7 +39,9 @@ export function runMigrations(db: DbClient): void {
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='review_submission'")
     .get() as { name?: string } | undefined;
   if (existingSubTbl?.name) {
-    const cols = db.prepare('PRAGMA table_info(review_submission)').all() as Array<{ name: string }>;
+    const cols = db.prepare('PRAGMA table_info(review_submission)').all() as Array<{
+      name: string;
+    }>;
     const hasExecutionId = cols.some((c) => c.name === 'execution_id');
     if (!hasExecutionId) {
       db.exec('PRAGMA foreign_keys = OFF;');

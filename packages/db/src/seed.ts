@@ -153,11 +153,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
        VALUES (?, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ?, 'DESIGN', 'ACTIVE', 'PUBLIC_INTERNAL')`,
     ).run(SEED_PROJ1_ID, chenId);
-    db.prepare(`INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`).run(
-      crypto.randomUUID(),
-      SEED_PROJ1_ID,
-      chenId,
-    );
+    db.prepare(
+      `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
+    ).run(crypto.randomUUID(), SEED_PROJ1_ID, chenId);
 
     // Activity 1: 立项评审 PASSED
     db.prepare(
@@ -166,7 +164,14 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     ).run(
       SEED_ACT1_INIT_ID,
       SEED_PROJ1_ID,
-      JSON.stringify([{ id: 'mat_init_01', title: '立项商业计划书（线下审阅版）', isOnline: false, versionTag: 'v1.0' }]),
+      JSON.stringify([
+        {
+          id: 'mat_init_01',
+          title: '立项商业计划书（线下审阅版）',
+          isOnline: false,
+          versionTag: 'v1.0',
+        },
+      ]),
       SEED_EXEC1_INIT_ID,
       pmoId,
     );
@@ -184,7 +189,14 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       initRubric.id,
       JSON.stringify(initRubric.schemaJson),
       initRubric.sopMarkdown,
-      JSON.stringify([{ id: 'mat_init_01', title: '立项商业计划书（线下审阅版）', isOnline: false, versionTag: 'v1.0' }]),
+      JSON.stringify([
+        {
+          id: 'mat_init_01',
+          title: '立项商业计划书（线下审阅版）',
+          isOnline: false,
+          versionTag: 'v1.0',
+        },
+      ]),
       initVerdict.normalizedScore,
       initVerdict.finalScore,
       JSON.stringify(initVerdict),
@@ -196,7 +208,13 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
        VALUES (?, ?, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值、安全一票否决及 P99 性能阈值。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,
-    ).run(SEED_ACT2_DESIGN_ID, SEED_PROJ1_ID, JSON.stringify(SEED_DESIGN_MATERIALS), SEED_EXEC2_DESIGN_ID, pmoId);
+    ).run(
+      SEED_ACT2_DESIGN_ID,
+      SEED_PROJ1_ID,
+      JSON.stringify(SEED_DESIGN_MATERIALS),
+      SEED_EXEC2_DESIGN_ID,
+      pmoId,
+    );
     db.prepare(
       `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
        VALUES (?, ?, 1, 3, '[100, 90, 85]')`,
@@ -227,14 +245,21 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     db.prepare(
       `INSERT INTO review_submission (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at)
        VALUES (?, ?, ?, 'SUBMITTED', ?, 88.5, '总体架构清晰、安全红线合规，建议补充设备接入限流预案。', datetime('now'))`,
-    ).run(SEED_SUB_ZHANG_ID, SEED_EXEC2_DESIGN_ID, zhangId, JSON.stringify(SEED_ZHANG_DESIGN_RESPONSES));
+    ).run(
+      SEED_SUB_ZHANG_ID,
+      SEED_EXEC2_DESIGN_ID,
+      zhangId,
+      JSON.stringify(SEED_ZHANG_DESIGN_RESPONSES),
+    );
 
     const insSubItem = db.prepare(
       `INSERT INTO review_submission_item (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const metaMap = new Map(
-      designRubric.schemaJson.dimensions.flatMap((d) => d.items.map((it) => [it.itemId, it] as const)),
+      designRubric.schemaJson.dimensions.flatMap((d) =>
+        d.items.map((it) => [it.itemId, it] as const),
+      ),
     );
     for (const r of SEED_ZHANG_DESIGN_RESPONSES.items) {
       const meta = metaMap.get(r.itemId)!;
@@ -266,25 +291,30 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     db.prepare(
       `INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id)
        VALUES (?, ?, 'TODO_SCORE', '待打分：智能制造数字孪生工厂底座平台 · 总体架构与安全门禁混合评审', '您已被分配为第 1 次执行的评审专家，请查收线下/线上材料并完成打分。', ?, ?)`,
-    ).run(crypto.randomUUID(), liId, `/executions/${SEED_EXEC2_DESIGN_ID}/score`, SEED_EXEC2_DESIGN_ID);
+    ).run(
+      crypto.randomUUID(),
+      liId,
+      `/executions/${SEED_EXEC2_DESIGN_ID}/score`,
+      SEED_EXEC2_DESIGN_ID,
+    );
 
     // Project 2: PRJ-2026-002
     db.prepare(
       `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, status, visibility_scope)
        VALUES (?, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ?, 'INITIATION', 'ACTIVE', 'PUBLIC_INTERNAL')`,
     ).run(SEED_PROJ2_ID, chenId);
-    db.prepare(`INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`).run(
-      crypto.randomUUID(),
-      SEED_PROJ2_ID,
-      chenId,
-    );
+    db.prepare(
+      `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
+    ).run(crypto.randomUUID(), SEED_PROJ2_ID, chenId);
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
        VALUES (?, ?, 'REVIEW', 'INITIATION', '立项', 1, '金融核心改造立项评审', '评估账务一致性与灾备方案立项可行性。', 1, NULL, ?, 'PENDING', ?)`,
     ).run(
       SEED_ACT4_PROJ2_INIT_ID,
       SEED_PROJ2_ID,
-      JSON.stringify([{ id: 'mat_p2_1', title: '分布式改造立项汇报材料', isOnline: false, versionTag: 'v0.9' }]),
+      JSON.stringify([
+        { id: 'mat_p2_1', title: '分布式改造立项汇报材料', isOnline: false, versionTag: 'v0.9' },
+      ]),
       pmoId,
     );
     db.prepare(

@@ -15,13 +15,17 @@ export async function resolveAgentEndpoints(
     throw new DomainError('MODEL_GATEWAY_ERROR', `未找到智能体场景路由配置: ${agentType}`);
   }
 
-  const loadEndpoint = async (id: string | null | undefined): Promise<ResolvedModelEndpoint | undefined> => {
+  const loadEndpoint = async (
+    id: string | null | undefined,
+  ): Promise<ResolvedModelEndpoint | undefined> => {
     if (!id) return undefined;
     const row = await repos.admin.findModelById(id);
     if (!row || !row.isActive || row.capabilityType !== requiredCapability) {
       return undefined;
     }
-    const apiKey = row.baseUrl.startsWith('mock://') ? 'mock-key' : decryptSecret(row.apiKeyEncrypted);
+    const apiKey = row.baseUrl.startsWith('mock://')
+      ? 'mock-key'
+      : decryptSecret(row.apiKeyEncrypted);
     return {
       id: row.id,
       displayName: row.displayName,
@@ -37,7 +41,10 @@ export async function resolveAgentEndpoints(
   const primary = await loadEndpoint(route.primaryModelId);
   const fallback = await loadEndpoint(route.fallbackModelId);
   if (!primary && !fallback) {
-    throw new DomainError('MODEL_GATEWAY_ERROR', `场景 ${agentType} 尚未配置可用的 ${requiredCapability} 模型端点，请联系系统管理员配置`);
+    throw new DomainError(
+      'MODEL_GATEWAY_ERROR',
+      `场景 ${agentType} 尚未配置可用的 ${requiredCapability} 模型端点，请联系系统管理员配置`,
+    );
   }
 
   return { primary, fallback };
@@ -81,7 +88,8 @@ export async function testModelEndpointConnectivity(params: {
   const timer = setTimeout(() => controller.abort(), Math.min(params.timeoutMs ?? 15000, 20000));
 
   try {
-    const endpoint = params.capabilityType === 'EMBEDDING' ? `${base}/embeddings` : `${base}/chat/completions`;
+    const endpoint =
+      params.capabilityType === 'EMBEDDING' ? `${base}/embeddings` : `${base}/chat/completions`;
     const body =
       params.capabilityType === 'EMBEDDING'
         ? { model: params.modelName, input: 'ping' }
@@ -142,7 +150,11 @@ export interface ChatCompletionResponse {
 export async function invokeOpenAiCompatibleChat(
   endpoint: ResolvedModelEndpoint,
   messages: CoreMessage[],
-  tools: Array<{ name: string; description: string; parametersJsonSchema: Record<string, unknown> }>,
+  tools: Array<{
+    name: string;
+    description: string;
+    parametersJsonSchema: Record<string, unknown>;
+  }>,
 ): Promise<ChatCompletionResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), endpoint.timeoutMs);
@@ -174,7 +186,10 @@ export async function invokeOpenAiCompatibleChat(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new DomainError('MODEL_GATEWAY_ERROR', `模型网关返回 ${res.status}: ${errText.slice(0, 200)}`);
+      throw new DomainError(
+        'MODEL_GATEWAY_ERROR',
+        `模型网关返回 ${res.status}: ${errText.slice(0, 200)}`,
+      );
     }
 
     const json = (await res.json()) as {

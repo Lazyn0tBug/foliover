@@ -79,9 +79,7 @@ export function simulateScoringRule(
   cases?: ScoringSimulationCaseInput[],
 ): ScoringSimulationCaseResult[] {
   const effectiveCases: ScoringSimulationCaseInput[] =
-    cases && cases.length > 0
-      ? cases
-      : buildDefaultSimulationCases(rule);
+    cases && cases.length > 0 ? cases : buildDefaultSimulationCases(rule);
 
   return effectiveCases.map((c, idx) => {
     const scoreCap = resolveRoundScoreCap(rule, c.roundNo);
@@ -116,7 +114,11 @@ function buildDefaultSimulationCases(rule: ScoringRuleDTO): ScoringSimulationCas
   cases.push({
     label: '第 1 次评审 · 未触及封顶且合格',
     roundNo: 1,
-    totals: [Math.min(cap1, highAbovePass - 2), Math.min(cap1, highAbovePass), Math.min(cap1, highAbovePass + 2)],
+    totals: [
+      Math.min(cap1, highAbovePass - 2),
+      Math.min(cap1, highAbovePass),
+      Math.min(cap1, highAbovePass + 2),
+    ],
   });
 
   // 2. Round 2 capped if round 2 cap < 100

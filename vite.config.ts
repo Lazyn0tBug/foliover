@@ -2,8 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {defineConfig} from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vite';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,7 +26,7 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(ROOT_DIR, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },
@@ -48,19 +48,27 @@ export default defineConfig(() => {
         },
       },
       // 先把首頁入口轉譯好，瀏覽器第一次打開不用等。
-      warmup: {clientFiles: ['./src/main.tsx']},
+      warmup: { clientFiles: ['./src/main.tsx'] },
       hmr: process.env.DISABLE_HMR !== 'true',
       // data/ 底下的 SQLite、日誌與備份一直在寫，docs/、apps/ 與測試不屬於前端，
       // 一併排除在監看之外，避免 Windows 上大量檔案事件拖慢開發伺服器。
       watch:
         process.env.DISABLE_HMR === 'true'
           ? null
-          : {ignored: ['**/data/**', '**/docs/**', '**/apps/**', '**/tests/**', '**/packages/*/tests/**']},
+          : {
+              ignored: [
+                '**/data/**',
+                '**/docs/**',
+                '**/apps/**',
+                '**/tests/**',
+                '**/packages/*/tests/**',
+              ],
+            },
     },
     preview: {
       port: Number(process.env.WEB_PORT ?? 3000),
       proxy: {
-        '/api': {target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`, changeOrigin: false},
+        '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`, changeOrigin: false },
       },
     },
   };

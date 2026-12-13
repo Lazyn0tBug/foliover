@@ -15,30 +15,32 @@
 ### 1.1 异构 Excel 编译挑战
 
 真实研发与管理评审中的 Excel 评分表无法靠固定列号写死解析，原因在于：
+
 1. **结构不统一**：存在多级合并单元格表头、跨行分组、批注中的隐藏扣分/否决说明；
 2. **评价逻辑多态混合**：同一张表同时出现：
-   * `SCORE`（如“架构合理性 20 分，按档次打分”）；
-   * `PASS_FAIL`（如“是否通过信息安全合规检查；存在高危漏洞则一票否决”）；
-   * `THRESHOLD`（如“单元测试覆盖率 $\ge 80\%$ 方可通过”“平均响应耗时 $\le 200\text{ms}$”）；
-   * `TEXT`（如“评审主要风险与改进建议”）；
+   - `SCORE`（如“架构合理性 20 分，按档次打分”）；
+   - `PASS_FAIL`（如“是否通过信息安全合规检查；存在高危漏洞则一票否决”）；
+   - `THRESHOLD`（如“单元测试覆盖率 $\ge 80\%$ 方可通过”“平均响应耗时 $\le 200\text{ms}$”）；
+   - `TEXT`（如“评审主要风险与改进建议”）；
 3. **隐含的多专家聚合口径**：表内文字常决定“任一专家判不通过即一票否决（`UNANIMOUS_PASS`）”还是“半数以上专家通过即算达标（`MAJORITY_PASS`）”。
 
 ### 1.2 核心边界铁律
 
-| 阶段 | 责任方 | 确定性保障 |
-| :--- | :--- | :--- |
-| **1. 编译期（Excel $\rightarrow$ 草稿）** | `exceljs` 预处理 + `RUBRIC_COPILOT`（AI）+ 人工微调 | AI 生成的每一条结构化规则均经 `HybridRubricSchema` Zod 校验与有限自愈（$\le 2$ 次）；明确标注哪些聚合规则由 AI 推断（`aiInferences[]`），交由人工审核调整后才发布使用。 |
-| **2. 执行期（打分 $\rightarrow$ 汇总判定）** | `packages/rubric-core` 确定性引擎 | **严禁模型介入算分与合格判定**；所有分项聚合、一票否决、阈值比对与三态结果输出完全确定性执行。 |
-| **3. 离线兜底（无模型时）** | 确定性启发式表格解析器 | 若未配置可用模型端点或模型网关超时，系统自动降级执行规则化列名识别，依然同步返回可编辑的 `HybridRubricSchemaDTO` 草稿（标记 `degraded: true`），保障原型在无 LLM 密钥环境下可用。 |
+| 阶段                                         | 责任方                                              | 确定性保障                                                                                                                                                                        |
+| :------------------------------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. 编译期（Excel $\rightarrow$ 草稿）**    | `exceljs` 预处理 + `RUBRIC_COPILOT`（AI）+ 人工微调 | AI 生成的每一条结构化规则均经 `HybridRubricSchema` Zod 校验与有限自愈（$\le 2$ 次）；明确标注哪些聚合规则由 AI 推断（`aiInferences[]`），交由人工审核调整后才发布使用。           |
+| **2. 执行期（打分 $\rightarrow$ 汇总判定）** | `packages/rubric-core` 确定性引擎                   | **严禁模型介入算分与合格判定**；所有分项聚合、一票否决、阈值比对与三态结果输出完全确定性执行。                                                                                    |
+| **3. 离线兜底（无模型时）**                  | 确定性启发式表格解析器                              | 若未配置可用模型端点或模型网关超时，系统自动降级执行规则化列名识别，依然同步返回可编辑的 `HybridRubricSchemaDTO` 草稿（标记 `degraded: true`），保障原型在无 LLM 密钥环境下可用。 |
 
 ---
 
 ## 2. 内部模型路由与 Harness 安全护栏
 
 复用既有的轻量 Model Router 与 Harness 运行底座（`packages/agent-harness`）：
-* **OpenAI 兼容热路由**：通过 `ai_model_config`（`apiKey` 经 `APP_MASTER_KEY` 进行 `AES-256-GCM` 静态加密存储）与 `ai_agent_route`（`RUBRIC_COPILOT` 主备端点绑定），支持随时热切换内部模型；
-* **工具权限物理降级**：Harness 仅开放 `READ_ONLY` 与 `DRAFT_WRITE` 权限工具，**物理上不存在修改正式评审记录、发布模板或篡改分数的工具**；
-* **全链路追溯**：每次 Excel 编译与对话微调均写入 `agent_run_trace`（不含明文 API Key）。
+
+- **OpenAI 兼容热路由**：通过 `ai_model_config`（`apiKey` 经 `APP_MASTER_KEY` 进行 `AES-256-GCM` 静态加密存储）与 `ai_agent_route`（`RUBRIC_COPILOT` 主备端点绑定），支持随时热切换内部模型；
+- **工具权限物理降级**：Harness 仅开放 `READ_ONLY` 与 `DRAFT_WRITE` 权限工具，**物理上不存在修改正式评审记录、发布模板或篡改分数的工具**；
+- **全链路追溯**：每次 Excel 编译与对话微调均写入 `agent_run_trace`（不含明文 API Key）。
 
 ---
 
@@ -81,17 +83,18 @@
 
 为适配各类开源/内网中小参数模型，所有工具入参保持扁平确定：
 
-| 工具名 | 权限 | 用途与核心入参 |
-| :--- | :--- | :--- |
-| **`compile_hybrid_rubric`** | `DRAFT_WRITE` | Excel 冷启动编译整套异构评分模型：`scoreStep`, `verdictRule`, `defaultRetryPolicy`, `dimensions[]`（含每项 `itemType`, `aggregationRule`, `maxScore?`, `operator?`, `targetValue?`, `isVeto?`, `sopHint?`）及 `aiInferences[]`。 |
-| **`upsert_dimension`** | `DRAFT_WRITE` | 新增或修改一级分组维度。 |
-| **`upsert_item`** | `DRAFT_WRITE` | 新增或修改任意类型的单个条目（支持将某条从 `SCORE` 切换为 `PASS_FAIL` 或 `THRESHOLD` 并设定阈值与聚合策略）。 |
-| **`remove_item`** | `DRAFT_WRITE` | 移除指定评分项及对应 SOP 锚点。 |
-| **`set_verdict_and_retry_rule`** | `DRAFT_WRITE` | 自然语言调整总体判定逻辑（如“总分 $\ge 80$ 且安全一票否决项全票通过；允许再评最多 2 次，第 2 次封顶 90”）并自动跑一次 `simulateRubricVerdict` 返回验证样例。 |
-| **`update_sop_section`** | `DRAFT_WRITE` | 补充或润色某条目的评审说明与扣分档位描述。 |
+| 工具名                           | 权限          | 用途与核心入参                                                                                                                                                                                                                   |
+| :------------------------------- | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`compile_hybrid_rubric`**      | `DRAFT_WRITE` | Excel 冷启动编译整套异构评分模型：`scoreStep`, `verdictRule`, `defaultRetryPolicy`, `dimensions[]`（含每项 `itemType`, `aggregationRule`, `maxScore?`, `operator?`, `targetValue?`, `isVeto?`, `sopHint?`）及 `aiInferences[]`。 |
+| **`upsert_dimension`**           | `DRAFT_WRITE` | 新增或修改一级分组维度。                                                                                                                                                                                                         |
+| **`upsert_item`**                | `DRAFT_WRITE` | 新增或修改任意类型的单个条目（支持将某条从 `SCORE` 切换为 `PASS_FAIL` 或 `THRESHOLD` 并设定阈值与聚合策略）。                                                                                                                    |
+| **`remove_item`**                | `DRAFT_WRITE` | 移除指定评分项及对应 SOP 锚点。                                                                                                                                                                                                  |
+| **`set_verdict_and_retry_rule`** | `DRAFT_WRITE` | 自然语言调整总体判定逻辑（如“总分 $\ge 80$ 且安全一票否决项全票通过；允许再评最多 2 次，第 2 次封顶 90”）并自动跑一次 `simulateRubricVerdict` 返回验证样例。                                                                     |
+| **`update_sop_section`**         | `DRAFT_WRITE` | 补充或润色某条目的评审说明与扣分档位描述。                                                                                                                                                                                       |
 
 ### 交互式对话与单步撤销
-* 管理员在工坊页面可通过右侧可视化表单直接手改，也可通过左侧 AI 对话框继续提要求（携带最近 6 轮对话上下文，SSE 实时推送执行进度与更新后的草稿），每次 AI 修改均保留修改前快照支持一键撤销。
+
+- 管理员在工坊页面可通过右侧可视化表单直接手改，也可通过左侧 AI 对话框继续提要求（携带最近 6 轮对话上下文，SSE 实时推送执行进度与更新后的草稿），每次 AI 修改均保留修改前快照支持一键撤销。
 
 ---
 

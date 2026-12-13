@@ -25,12 +25,16 @@ describe('seed credential policy', () => {
   });
 
   test('SEED_INITIAL_PASSWORD replaces the demo password and must be long enough', () => {
-    expect(resolveSeedCredentialPolicy({ SEED_INITIAL_PASSWORD: 'Str0ng-Initial-Pw' }).password).toBe('Str0ng-Initial-Pw');
+    expect(
+      resolveSeedCredentialPolicy({ SEED_INITIAL_PASSWORD: 'Str0ng-Initial-Pw' }).password,
+    ).toBe('Str0ng-Initial-Pw');
     expect(() => resolveSeedCredentialPolicy({ SEED_INITIAL_PASSWORD: 'short' })).toThrow();
   });
 
   test('SEED_FORCE_PASSWORD_CHANGE=true forces the change outside production', () => {
-    expect(resolveSeedCredentialPolicy({ SEED_FORCE_PASSWORD_CHANGE: 'true' }).mustChangePwd).toBe(true);
+    expect(resolveSeedCredentialPolicy({ SEED_FORCE_PASSWORD_CHANGE: 'true' }).mustChangePwd).toBe(
+      true,
+    );
   });
 });
 

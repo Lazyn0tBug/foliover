@@ -25,10 +25,13 @@ export function LoginView({ onSuccess }: LoginViewProps) {
     setError(null);
     setLoading(true);
     try {
-      const data = await apiFetch<{ sessionToken: string; user: any; mustChangePwd: boolean }>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
+      const data = await apiFetch<{ sessionToken: string; user: any; mustChangePwd: boolean }>(
+        '/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        },
+      );
       setMemorySessionToken(data.sessionToken);
       onSuccess({ user: data.user, mustChangePwd: data.mustChangePwd });
     } catch (err) {
@@ -54,7 +57,9 @@ export function LoginView({ onSuccess }: LoginViewProps) {
           </div>
 
           <div className="space-y-2 border-t border-slate-800 pt-6">
-            <div className="text-xs font-medium text-slate-300">预置体验账号（默认口令 Foliover@2026）</div>
+            <div className="text-xs font-medium text-slate-300">
+              预置体验账号（默认口令 Foliover@2026）
+            </div>
             <div className="space-y-1.5">
               {DEMO_ACCOUNTS.map((acc) => (
                 <button
@@ -98,7 +103,9 @@ export function LoginView({ onSuccess }: LoginViewProps) {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">工号 / 账号</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  工号 / 账号
+                </label>
                 <input
                   type="text"
                   required
@@ -187,12 +194,17 @@ export function ForceChangePasswordView({
           <div>
             <h2 className="text-lg font-semibold text-slate-900">首次登录或重置后强制改密</h2>
             <p className="text-xs text-slate-500 mt-1">
-              账号 <span className="font-mono text-slate-800">{username}</span> 必须修改初始密码后才能访问业务功能。
+              账号 <span className="font-mono text-slate-800">{username}</span>{' '}
+              必须修改初始密码后才能访问业务功能。
             </p>
           </div>
         </div>
 
-        {error && <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -206,7 +218,9 @@ export function ForceChangePasswordView({
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">新密码（至少 8 位）</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              新密码（至少 8 位）
+            </label>
             <input
               type="password"
               required
@@ -227,7 +241,11 @@ export function ForceChangePasswordView({
           </div>
 
           <div className="flex items-center justify-between gap-3 pt-2">
-            <button type="button" onClick={onLogout} className="text-xs text-slate-500 hover:text-slate-800">
+            <button
+              type="button"
+              onClick={onLogout}
+              className="text-xs text-slate-500 hover:text-slate-800"
+            >
               退出登录
             </button>
             <button

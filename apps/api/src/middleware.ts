@@ -71,12 +71,19 @@ function toValidationError(error: z.ZodError, where: string): DomainError {
     message: i.message,
   }));
   const first = issues[0];
-  const message = first ? (first.path === where ? first.message : `${first.path}：${first.message}`) : '请求参数无效';
+  const message = first
+    ? first.path === where
+      ? first.message
+      : `${first.path}：${first.message}`
+    : '请求参数无效';
   return new DomainError('VALIDATION_ERROR', message, 400, { issues });
 }
 
 /** 讀取 JSON 請求體並用 zod 檢查；空請求體視為 {}，不合法時回 400。 */
-export async function parseJsonBody<S extends z.ZodType>(c: AppContext, schema: S): Promise<z.output<S>> {
+export async function parseJsonBody<S extends z.ZodType>(
+  c: AppContext,
+  schema: S,
+): Promise<z.output<S>> {
   const raw = await c.req.text();
   let data: unknown = {};
   if (raw && raw.trim()) {
@@ -94,7 +101,10 @@ export async function parseJsonBody<S extends z.ZodType>(c: AppContext, schema: 
 }
 
 /** 用 zod 檢查上傳表單中的文字欄位。 */
-export function parseFormFields<S extends z.ZodType>(fields: Record<string, string>, schema: S): z.output<S> {
+export function parseFormFields<S extends z.ZodType>(
+  fields: Record<string, string>,
+  schema: S,
+): z.output<S> {
   const result = schema.safeParse(fields);
   if (!result.success) {
     throw toValidationError(result.error, 'form');
@@ -131,7 +141,12 @@ export async function readUploadedFile(
   for (const [k, v] of Object.entries(body)) {
     if (typeof v === 'string') {
       fields[k] = v;
-    } else if (v && typeof v === 'object' && 'arrayBuffer' in v && typeof v.arrayBuffer === 'function') {
+    } else if (
+      v &&
+      typeof v === 'object' &&
+      'arrayBuffer' in v &&
+      typeof v.arrayBuffer === 'function'
+    ) {
       if (k === 'file' || !pickedFile) {
         pickedFile = v as File;
       }
@@ -143,12 +158,18 @@ export async function readUploadedFile(
   }
 
   if (pickedFile.size > maxBytes) {
-    throw new DomainError('VALIDATION_ERROR', `上传文件超出最大体积限制 (${Math.round(maxBytes / (1024 * 1024))} MB)`);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `上传文件超出最大体积限制 (${Math.round(maxBytes / (1024 * 1024))} MB)`,
+    );
   }
 
   const buffer = Buffer.from(await pickedFile.arrayBuffer());
   if (buffer.length > maxBytes) {
-    throw new DomainError('VALIDATION_ERROR', `上传文件超出最大体积限制 (${Math.round(maxBytes / (1024 * 1024))} MB)`);
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `上传文件超出最大体积限制 (${Math.round(maxBytes / (1024 * 1024))} MB)`,
+    );
   }
 
   return { file: pickedFile, buffer, fields };
@@ -181,7 +202,8 @@ export const traceMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export const originCsrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   const method = c.req.method;
-  const mutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const mutating =
+    method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
   if (!mutating || !c.req.path.startsWith('/api/')) {
     await next();
     return;
@@ -189,13 +211,22 @@ export const originCsrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   const origin = c.req.header('origin');
   const referer = c.req.header('referer');
-  const expectedHost = (c.req.header('x-forwarded-host') || c.req.header('host') || '').split(',')[0].trim();
+  const expectedHost = (c.req.header('x-forwarded-host') || c.req.header('host') || '')
+    .split(',')[0]
+    .trim();
 
   if (origin) {
     try {
       const originHost = new URL(origin).host;
       if (expectedHost && originHost !== expectedHost) {
-        return sendError(c, new DomainError('FORBIDDEN_ROLE', '请求来源与当前服务主机不一致（Origin CSRF 校验拦截）', 403));
+        return sendError(
+          c,
+          new DomainError(
+            'FORBIDDEN_ROLE',
+            '请求来源与当前服务主机不一致（Origin CSRF 校验拦截）',
+            403,
+          ),
+        );
       }
     } catch {
       return sendError(c, new DomainError('FORBIDDEN_ROLE', 'Origin 请求头格式无效', 403));
@@ -222,7 +253,9 @@ export function authSessionMiddleware(
     try {
       const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
       const authHeader = c.req.header('authorization');
-      const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+      const bearerToken = authHeader?.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
       const rawToken = cookieToken || bearerToken;
 
       if (!rawToken) {
@@ -247,7 +280,10 @@ export function authSessionMiddleware(
       if (!opts?.allowMustChangePwd && sessionWithUser.user.mustChangePwd) {
         return sendError(
           c,
-          new DomainError('MUST_CHANGE_PASSWORD', '首次登录或重置密码后，请先修改密码后再访问业务功能'),
+          new DomainError(
+            'MUST_CHANGE_PASSWORD',
+            '首次登录或重置密码后，请先修改密码后再访问业务功能',
+          ),
         );
       }
 
@@ -299,6 +335,10 @@ export function clearSessionCookie(c: AppContext): void {
   });
 }
 
-export async function getSysConfigValue<T>(repos: V5RepositoryContext, key: string, fallback: T): Promise<T> {
+export async function getSysConfigValue<T>(
+  repos: V5RepositoryContext,
+  key: string,
+  fallback: T,
+): Promise<T> {
   return repos.admin.getConfigValue(key, fallback);
 }
