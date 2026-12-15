@@ -43,6 +43,13 @@ export function runMigrations(db: DbClient): void {
       name: string;
     }>;
     const hasExecutionId = cols.some((c) => c.name === 'execution_id');
+    // v7：评分体系 3.0 不兼容 2.0（review_submission 改存专家评分 score_json）。
+    // 旧库不自动删除，提示删除后按种子重建，避免误删数据。
+    if (hasExecutionId && !cols.some((c) => c.name === 'score_json')) {
+      throw new Error(
+        '本地数据库是评分体系 2.0 结构，v7（评分体系 3.0）不兼容：请执行 bun run db:reset -- --yes（或手动删除本地 SQLite 文件：默认 data/foliover.sqlite，或 DB_PATH 指向的文件）后重启，系统会按种子数据重建。',
+      );
+    }
     if (!hasExecutionId) {
       db.exec('PRAGMA foreign_keys = OFF;');
       const tables = db
@@ -307,6 +314,7 @@ export function runMigrations(db: DbClient): void {
       materials_json        TEXT NOT NULL DEFAULT '[]',
       status                TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'IN_PROGRESS', 'CLOSED')),
       dispatch_params_json  TEXT,
+      data_entry_user_ids_json TEXT NOT NULL DEFAULT '[]',   -- v7：客观数据录入人
       created_by            TEXT NOT NULL REFERENCES sys_user(id),
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
@@ -340,10 +348,10 @@ export function runMigrations(db: DbClient): void {
       materials_snapshot_json TEXT NOT NULL DEFAULT '[]',
       score_cap             REAL,
       submitted_expert_count INTEGER,
-      avg_score             REAL,
+      total_score           REAL,                          -- v7：总分（含加分，封顶前）
       final_score           REAL,
       is_capped             INTEGER,
-      result_summary_json   TEXT,
+      overall_score_json    TEXT,                          -- v7：总体评分，出分时一次写入
       summary_comment       TEXT,
       completed_by          TEXT REFERENCES sys_user(id),
       completed_at          TEXT,
@@ -377,37 +385,29 @@ export function runMigrations(db: DbClient): void {
     );
     CREATE INDEX IF NOT EXISTS idx_exec_expert_user ON review_execution_expert (user_id, status);
 
+    -- v7：专家评分（提交时写入，出分前重新提交覆盖；不设草稿与退回）
     CREATE TABLE IF NOT EXISTS review_submission (
       id                    TEXT PRIMARY KEY,
       execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE RESTRICT,
       expert_id             TEXT NOT NULL REFERENCES sys_user(id),
-      status                TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SUBMITTED', 'DISCARDED')),
-      responses_json        TEXT NOT NULL DEFAULT '{"items":[]}',
-      computed_total_score  REAL,
+      score_json            TEXT NOT NULL,
       overall_comment       TEXT NOT NULL DEFAULT '',
-      return_count          INTEGER NOT NULL DEFAULT 0,
-      last_return_reason    TEXT,
-      submitted_at          TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      submitted_at          TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (execution_id, expert_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_exec_submission_status ON review_submission (execution_id, status);
 
-    CREATE TABLE IF NOT EXISTS review_submission_item (
-      id                    TEXT PRIMARY KEY,
-      submission_id         TEXT NOT NULL REFERENCES review_submission(id) ON DELETE CASCADE,
+    -- v7：客观数据录入（每个执行节点每个客观项一条；保存时算出结果并存下）
+    CREATE TABLE IF NOT EXISTS review_execution_objective (
       execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE CASCADE,
       item_id               TEXT NOT NULL,
-      item_type             TEXT NOT NULL CHECK (item_type IN ('SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT')),
-      category_tag          TEXT,
-      score_value           REAL,
-      bool_value            INTEGER,
-      metric_value          REAL,
+      values_json           TEXT NOT NULL,
+      result_score          REAL,
+      result_passed         INTEGER,
       comment               TEXT NOT NULL DEFAULT '',
-      UNIQUE (submission_id, item_id)
+      entered_by            TEXT NOT NULL REFERENCES sys_user(id),
+      entered_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (execution_id, item_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_exec_sub_item_exec ON review_submission_item (execution_id, item_type);
 
     CREATE TABLE IF NOT EXISTS agent_run_trace (
       id                    TEXT PRIMARY KEY,

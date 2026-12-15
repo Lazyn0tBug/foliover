@@ -22,10 +22,11 @@ const EXPERTS = {
 const USERNAME_BY_ID = new Map(Object.entries(EXPERTS).map(([name, id]) => [id, name]));
 
 const LOW_SCORES = [
-  { itemId: 'init_val_01', scoreValue: 10, comment: '论证不足' },
-  { itemId: 'init_val_02', scoreValue: 5, comment: '边界不清' },
-  { itemId: 'init_tech_01', scoreValue: 10, comment: '基线缺失' },
-  { itemId: 'init_del_01', scoreValue: 10, comment: '排期粗略' },
+  { itemId: 'init_val_01', score: 10, comment: '论证不足' },
+  { itemId: 'init_val_02', score: 5, comment: '边界不清' },
+  { itemId: 'init_tech_01', score: 10, comment: '基线缺失' },
+  { itemId: 'init_del_01', score: 10, comment: '排期粗略' },
+  { itemId: 'init_bonus_01', score: 0, comment: '' },
 ];
 
 describe('v6 step 5: results dashboard', () => {
@@ -215,7 +216,7 @@ describe('v6 step 5: results dashboard', () => {
         `/executions/${exec1}/submissions/me/submit`,
         {
           overallComment: `意见${i + 1}：价值论证不足，需补充预算依据。`,
-          responses: { items: LOW_SCORES },
+          items: LOW_SCORES,
         },
       );
       expect(submit.status).toBe(200);
@@ -234,7 +235,7 @@ describe('v6 step 5: results dashboard', () => {
       tokenOf(experts[0]!),
       'POST',
       `/executions/${exec2}/submissions/me/submit`,
-      { overallComment: '再评意见：预算依据已补充一半。', responses: { items: LOW_SCORES } },
+      { overallComment: '再评意见：预算依据已补充一半。', items: LOW_SCORES },
     );
     expect(submit2.status).toBe(200);
 

@@ -287,18 +287,23 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(c1Json.data.degraded).toBe(false);
     expect(c1Json.data.traceRecordId).toBeTruthy();
     const compiledRubric = c1Json.data.rubric;
-    expect(compiledRubric.schemaJson.verdictRule.evaluationMode).toBe('HYBRID');
+    expect(compiledRubric.schemaJson.schemaVersion).toBe('3.0');
+    expect(compiledRubric.schemaJson.verdictRule).not.toHaveProperty('evaluationMode');
 
     const flatItems = compiledRubric.schemaJson.dimensions.flatMap((d: any) => d.items);
-    expect(flatItems.some((it: any) => it.itemType === 'PASS_FAIL' && it.isVeto === true)).toBe(
-      true,
-    );
+    // 原「否决」伴随项 → 主观通过项
+    expect(flatItems.some((it: any) => it.scoring.method === 'EXPERT_PASS')).toBe(true);
+    // 原阈值行 → 客观比较通过项
     expect(
       flatItems.some(
-        (it: any) => it.itemType === 'THRESHOLD' && it.operator === '>=' && it.targetValue === 85,
+        (it: any) =>
+          it.scoring.method === 'OBJECTIVE' &&
+          it.scoring.kind === 'PASS_FAIL' &&
+          it.scoring.template?.params?.operator === '>=' &&
+          it.scoring.template?.params?.targetValue === 85,
       ),
     ).toBe(true);
-    expect(flatItems.some((it: any) => it.itemType === 'TEXT')).toBe(true);
+    expect(flatItems.some((it: any) => it.scoring.method === 'EXPERT_COMMENT')).toBe(true);
     expect(c1Json.data.aiInferences.length).toBeGreaterThanOrEqual(4);
 
     // Deterministic verdict simulation on compiled rubric
@@ -346,7 +351,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(compileRes2.status).toBe(200);
     const c2Json = (await compileRes2.json()) as ApiEnvelope<{ degraded: boolean; rubric: any }>;
     expect(c2Json.data.degraded).toBe(true);
-    expect(c2Json.data.rubric.schemaJson.verdictRule.evaluationMode).toBe('HYBRID');
+    expect(c2Json.data.rubric.schemaJson.schemaVersion).toBe('3.0');
 
     // Re-enable the seed model, then add models: new ones go to the end of the priority list
     await reqJson(app, adminToken, 'PATCH', `/admin/models/${seedModelId}`, { isActive: true });
@@ -602,27 +607,34 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(progressRes.status).toBe(200);
     expect(JSON.stringify(progressRes.json.data)).not.toContain('computedTotalScore');
 
-    // expFin submits a VETO-failing review (sec_veto_01 = false), while overall numerical score is high (92)
+    // expFin submits a failing pass item (sec_veto_01 = false), while the numerical score is high (92)
     const expFinSubmit = await reqJson<any>(
       app,
       expFinToken,
       'POST',
       `/executions/${exec1Id}/submissions/me/submit`,
       {
-        overallComment: '存在高危未授权接口，触发一票否决。',
-        responses: {
-          items: [
-            { itemId: 'arch_01', scoreValue: 28, comment: '' },
-            { itemId: 'data_01', scoreValue: 28, comment: '' },
-            { itemId: 'sec_veto_01', passedValue: false, comment: '接口 /debug/dump 未鉴权' },
-            { itemId: 'perf_p99_01', metricValue: 120, comment: '' },
-            { itemId: 'del_score_01', scoreValue: 36, comment: '' },
-            { itemId: 'design_risk_text', comment: '必须立即移除未鉴权调试接口。' },
-          ],
-        },
+        overallComment: '存在高危未授权接口，安全项不通过。',
+        items: [
+          { itemId: 'arch_01', score: 28, comment: '' },
+          { itemId: 'data_01', score: 28, comment: '' },
+          { itemId: 'sec_veto_01', passed: false, comment: '接口 /debug/dump 未鉴权' },
+          { itemId: 'del_score_01', score: 36, comment: '' },
+          { itemId: 'design_risk_text', comment: '必须立即移除未鉴权调试接口。' },
+        ],
       },
     );
     expect(expFinSubmit.status).toBe(200);
+
+    // An expert who has already submitted cannot be replaced
+    const replaceSubmitted = await reqJson(
+      app,
+      pmoToken,
+      'POST',
+      `/executions/${exec1Id}/experts/${expFin.id}/replace`,
+      { newUserId: expGov.id, reason: '尝试替换已提交的专家' },
+    );
+    expect(replaceSubmitted.status).toBe(409);
 
     // Replace unsubmitted expEng with expGov
     const replaceRes = await reqJson(
@@ -637,74 +649,36 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     );
     expect(replaceRes.status).toBe(200);
 
-    // expGov saves draft and submits
-    const expGovDraft = await reqJson(
-      app,
-      expGovToken,
-      'PUT',
-      `/executions/${exec1Id}/submissions/me/draft`,
-      {
-        overallComment: '草稿阶段',
-        responses: {
-          items: [{ itemId: 'arch_01', scoreValue: 27, comment: '' }],
-        },
-      },
-    );
-    expect(expGovDraft.status).toBe(200);
-
+    const govItems = (riskComment: string) => [
+      { itemId: 'arch_01', score: 27, comment: '' },
+      { itemId: 'data_01', score: 27, comment: '' },
+      { itemId: 'sec_veto_01', passed: true, comment: '' },
+      { itemId: 'del_score_01', score: 36, comment: '' },
+      { itemId: 'design_risk_text', comment: riskComment },
+    ];
     const expGovSubmit = await reqJson<any>(
       app,
       expGovToken,
       'POST',
       `/executions/${exec1Id}/submissions/me/submit`,
-      {
-        overallComment: '架构规范良好。',
-        responses: {
-          items: [
-            { itemId: 'arch_01', scoreValue: 27, comment: '' },
-            { itemId: 'data_01', scoreValue: 27, comment: '' },
-            { itemId: 'sec_veto_01', passedValue: true, comment: '' },
-            { itemId: 'perf_p99_01', metricValue: 140, comment: '' },
-            { itemId: 'del_score_01', scoreValue: 36, comment: '' },
-            { itemId: 'design_risk_text', comment: '监控面板待完善。' },
-          ],
-        },
-      },
+      { overallComment: '架构规范良好。', items: govItems('监控面板待完善。') },
     );
     expect(expGovSubmit.status).toBe(200);
 
-    // PMO returns expGov's submission for minor revision, then expGov re-submits
-    const retRes = await reqJson(
-      app,
-      pmoToken,
-      'POST',
-      `/executions/${exec1Id}/submissions/${expGovSubmit.json.data.id}/return`,
-      { reason: '请补充风险整改建议细节' },
-    );
-    expect(retRes.status).toBe(200);
-    const reSubmitGov = await reqJson(
+    // Before finalize, an expert may resubmit; the new score overwrites the old one
+    const reSubmitGov = await reqJson<any>(
       app,
       expGovToken,
       'POST',
       `/executions/${exec1Id}/submissions/me/submit`,
-      {
-        overallComment: '已补充整改时限要求。',
-        responses: {
-          items: [
-            { itemId: 'arch_01', scoreValue: 27, comment: '' },
-            { itemId: 'data_01', scoreValue: 27, comment: '' },
-            { itemId: 'sec_veto_01', passedValue: true, comment: '' },
-            { itemId: 'perf_p99_01', metricValue: 140, comment: '' },
-            { itemId: 'del_score_01', scoreValue: 36, comment: '' },
-            { itemId: 'design_risk_text', comment: '需在上线前 7 天补全监控面板。' },
-          ],
-        },
-      },
+      { overallComment: '已补充整改时限要求。', items: govItems('需在上线前 7 天补全监控面板。') },
     );
     expect(reSubmitGov.status).toBe(200);
+    expect(reSubmitGov.json.data.id).toBe(expGovSubmit.json.data.id);
+    expect(reSubmitGov.json.data.overallComment).toBe('已补充整改时限要求。');
 
     // Complete Execution #1 -> HYBRID fails due to veto -> FAILED_RETRYABLE
-    const comp1 = await reqJson<{ execution: any; verdict: any; activityStatus: string }>(
+    const comp1 = await reqJson<{ execution: any; overallScore: any; activityStatus: string }>(
       app,
       pmoToken,
       'POST',
@@ -712,10 +686,21 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       {},
     );
     expect(comp1.status).toBe(200);
-    expect(comp1.json.data.verdict.passed).toBe(false);
-    expect(comp1.json.data.verdict.gatePassed).toBe(false);
+    expect(comp1.json.data.overallScore.failedPassItemIds).toContain('sec_veto_01');
+    expect(comp1.json.data.overallScore.outcome).toBe('FAILED_RETRYABLE');
+    expect(comp1.json.data.overallScore.expertCount).toBe(2);
     expect(comp1.json.data.execution.outcome).toBe('FAILED_RETRYABLE');
     expect(comp1.json.data.activityStatus).toBe('FAILED_RETRYABLE');
+
+    // After finalize, resubmitting is refused
+    const lateSubmit = await reqJson(
+      app,
+      expGovToken,
+      'POST',
+      `/executions/${exec1Id}/submissions/me/submit`,
+      { overallComment: '补交', items: govItems('补交') },
+    );
+    expect(lateSubmit.status).toBe(409);
 
     // Create & start Execution #2 (branch child with depth 2, scoreCap = 90), then abort/revoke in SCORING!
     const exec2Res = await reqJson<{ execution: any }>(
@@ -777,22 +762,19 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
         `/executions/${exec3Id}/submissions/me/submit`,
         {
           overallComment: '问题已整改完成，同意通过。',
-          responses: {
-            items: [
-              { itemId: 'arch_01', scoreValue: 29, comment: '' },
-              { itemId: 'data_01', scoreValue: 28, comment: '' },
-              { itemId: 'sec_veto_01', passedValue: true, comment: '' },
-              { itemId: 'perf_p99_01', metricValue: 110, comment: '' },
-              { itemId: 'del_score_01', scoreValue: 38, comment: '' },
-              { itemId: 'design_risk_text', comment: '持续跟踪压测告警即可。' },
-            ],
-          },
+          items: [
+            { itemId: 'arch_01', score: 29, comment: '' },
+            { itemId: 'data_01', score: 28, comment: '' },
+            { itemId: 'sec_veto_01', passed: true, comment: '' },
+            { itemId: 'del_score_01', score: 38, comment: '' },
+            { itemId: 'design_risk_text', comment: '持续跟踪压测告警即可。' },
+          ],
         },
       );
       expect(subRes.status).toBe(200);
     }
 
-    const comp3 = await reqJson<{ execution: any; verdict: any; activityStatus: string }>(
+    const comp3 = await reqJson<{ execution: any; overallScore: any; activityStatus: string }>(
       app,
       pmoToken,
       'POST',
@@ -800,10 +782,12 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       {},
     );
     expect(comp3.status).toBe(200);
-    expect(comp3.json.data.verdict.normalizedScore).toBe(95);
-    expect(comp3.json.data.verdict.finalScore).toBe(90);
-    expect(comp3.json.data.verdict.capped).toBe(true);
-    expect(comp3.json.data.execution.avgScore).toBe(95);
+    expect(comp3.json.data.overallScore.subjectiveScore).toBe(95);
+    expect(comp3.json.data.overallScore.totalScore).toBe(95);
+    expect(comp3.json.data.overallScore.finalScore).toBe(90);
+    expect(comp3.json.data.overallScore.capped).toBe(true);
+    expect(comp3.json.data.execution.totalScore).toBe(95);
+    expect(comp3.json.data.execution.finalScore).toBe(90);
     expect(comp3.json.data.execution.isCapped).toBe(true);
     expect(comp3.json.data.execution.outcome).toBe('PASSED');
     expect(comp3.json.data.activityStatus).toBe('PASSED');
@@ -1037,21 +1021,21 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(rubric.schemaJson.dimensions[0].items.length).toBe(3);
     expect(
       rubric.schemaJson.dimensions[0].items.every(
-        (it: any) => it.itemType === 'THRESHOLD' && it.targetValue === 85,
+        (it: any) =>
+          it.scoring.method === 'OBJECTIVE' && it.scoring.template?.params?.targetValue === 85,
       ),
     ).toBe(true);
 
     const expertDim = rubric.schemaJson.dimensions[1];
     expect(expertDim.title).toBe('专家评审');
     expect(expertDim.maxScore).toBe(100);
-    expect(expertDim.items.find((it: any) => it.title === '市场价值')?.maxScore).toBe(25);
+    expect(expertDim.items.find((it: any) => it.title === '市场价值')?.scoring.maxScore).toBe(25);
     expect(
       expertDim.items.some(
-        (it: any) =>
-          it.itemType === 'PASS_FAIL' && it.isVeto === true && it.title.includes('客户试运行'),
+        (it: any) => it.scoring.method === 'EXPERT_PASS' && it.title.includes('客户试运行'),
       ),
     ).toBe(true);
-    expect(rubric.schemaJson.verdictRule.normalizeToTarget).toBe(false);
+    expect(rubric.schemaJson.schemaVersion).toBe('3.0');
 
     // Helper for Copilot SSE chat + persist
     let currentSchema = rubric.schemaJson;
@@ -1089,24 +1073,24 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       return saveRes.json.data;
     };
 
-    // Modify item scores, dimension threshold, gate flag, delete item, verdict/retry policy
+    // Modify item scores, compare-item target, delete item, verdict/retry policy
     let updated = await runCopilot('把市场价值改为30分，交付及运营推广改为20分');
     expect(updated.schemaJson.dimensions[1].maxScore).toBe(100);
     expect(
-      updated.schemaJson.dimensions[1].items.find((i: any) => i.title === '市场价值')?.maxScore,
+      updated.schemaJson.dimensions[1].items.find((i: any) => i.title === '市场价值')?.scoring
+        .maxScore,
     ).toBe(30);
     expect(
-      updated.schemaJson.dimensions[1].items.find((i: any) => i.title === '交付及运营推广')
-        ?.maxScore,
+      updated.schemaJson.dimensions[1].items.find((i: any) => i.title === '交付及运营推广')?.scoring
+        .maxScore,
     ).toBe(20);
 
     updated = await runCopilot('把成果输出的完成率阈值改为90%');
-    expect(updated.schemaJson.dimensions[0].items.every((i: any) => i.targetValue === 90)).toBe(
-      true,
-    );
-
-    updated = await runCopilot('把成果输出改为非门禁');
-    expect(updated.schemaJson.dimensions[0].items.every((i: any) => i.isGate === false)).toBe(true);
+    expect(
+      updated.schemaJson.dimensions[0].items.every(
+        (i: any) => i.scoring.template?.params?.targetValue === 90,
+      ),
+    ).toBe(true);
 
     updated = await runCopilot('删除其他成果');
     expect(updated.schemaJson.dimensions[0].items.length).toBe(2);

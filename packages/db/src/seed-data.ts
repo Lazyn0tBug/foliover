@@ -1,7 +1,4 @@
-import type {
-  HybridRubricSchemaDTO,
-  SubmissionResponsesDTO,
-} from '../../rubric-core/src/hybrid-types.ts';
+import type { ExpertScoreDTO, HybridRubricSchemaDTO } from '../../rubric-core/src/hybrid-types.ts';
 import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
 
 export const SEED_DICTS: Array<[string, string, string, number]> = [
@@ -130,6 +127,13 @@ export const SEED_STAGES: Array<{
   { stageCode: 'FINAL_ACCEPTANCE', name: '终验', sortOrder: 5, projectStatusLabel: '交付' },
 ];
 
+/**
+ * v7：种子评分体系按 3.0 编写。
+ * - 立项评分：主观计分 + 一个加分项（附加题，满分不计入总满分）。
+ * - 系统设计：主观计分 + 主观通过项（全票）+ 意见项；种子设计评审正在打分，所以只含主观项。
+ * - 上线准出：只有通过项（主观安全通过 + 两个客观通过项）+ 意见项，不设及格线；
+ *   客观项由录入人录入，P5.2 之前含客观项的评审不能出分，因此只挂在未开评的初验评审上。
+ */
 export const SEED_RUBRICS: Array<{
   id: string;
   code: string;
@@ -146,18 +150,18 @@ export const SEED_RUBRICS: Array<{
     name: '立项可行性量化评分体系',
     version: '1.0',
     sourceType: 'MANUAL',
-    sourceMetaJson: { preset: true, description: '标准数值打分卡（总分 100，合格线 80）' },
+    sourceMetaJson: {
+      preset: true,
+      description: '主观打分卡（满分 100，及格线 80，另有 5 分附加题）',
+    },
     schemaJson: {
-      schemaVersion: '2.0',
+      schemaVersion: '3.0',
       scoreStep: 0.5,
       requireOverallComment: true,
       verdictRule: {
-        evaluationMode: 'SCORE_ONLY',
-        requireAllGateItemsPass: true,
-        totalTargetScore: 100,
         passScore: 80,
-        normalizeToTarget: false,
-        customSummaryNote: '专家算术平均分 >= 80 分即通过；未通过可再评，最多 2 次。',
+        customSummaryNote:
+          '主观得分（各位专家打分的平均）加附加题得分，经本轮总分上限后达到 80 分即通过；未通过可再评，最多 2 次。',
       },
       defaultRetryPolicy: {
         allowRetry: true,
@@ -168,54 +172,54 @@ export const SEED_RUBRICS: Array<{
         {
           dimensionId: 'dim_init_val',
           title: '一、业务价值与目标边界',
-          maxScore: 40,
           items: [
             {
               itemId: 'init_val_01',
               title: '业务痛点与投入产出合理性',
-              itemType: 'SCORE',
               categoryTag: 'VALUE',
               sopAnchor: 'init_val_01',
-              aggregationRule: 'MEAN',
-              maxScore: 25,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 25, requireCommentBelowRatio: 0.8 },
             },
             {
               itemId: 'init_val_02',
               title: '建设范围与交付边界清晰度',
-              itemType: 'SCORE',
               categoryTag: 'VALUE',
               sopAnchor: 'init_val_02',
-              aggregationRule: 'MEAN',
-              maxScore: 15,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 15, requireCommentBelowRatio: 0.8 },
             },
           ],
         },
         {
           dimensionId: 'dim_init_tech',
           title: '二、技术路线与资源计划',
-          maxScore: 60,
           items: [
             {
               itemId: 'init_tech_01',
               title: '内网技术基线与架构合规度',
-              itemType: 'SCORE',
               categoryTag: 'TECH_STACK',
               sopAnchor: 'init_tech_01',
-              aggregationRule: 'MEAN',
-              maxScore: 35,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 35, requireCommentBelowRatio: 0.8 },
             },
             {
               itemId: 'init_del_01',
               title: '里程碑排期与风险预案完备性',
-              itemType: 'SCORE',
               categoryTag: 'DELIVERY',
               sopAnchor: 'init_del_01',
-              aggregationRule: 'MEAN',
-              maxScore: 25,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 25, requireCommentBelowRatio: 0.8 },
+            },
+          ],
+        },
+        {
+          dimensionId: 'dim_init_bonus',
+          title: '三、附加题',
+          items: [
+            {
+              itemId: 'init_bonus_01',
+              title: '既有能力复用与跨部门推广价值（附加题）',
+              categoryTag: 'VALUE',
+              sopAnchor: 'init_bonus_01',
+              bonus: true,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 5, requireCommentBelowRatio: 0 },
             },
           ],
         },
@@ -226,33 +230,30 @@ export const SEED_RUBRICS: Array<{
       '<!-- item:init_val_02 -->\n### 建设范围与交付边界清晰度（15分）\n- 上下游接口责任清晰，不与既有能力重复建设。',
       '<!-- item:init_tech_01 -->\n### 内网技术基线与架构合规度（35分）\n- 符合内网部署、PostgreSQL/SQLite 双模与隔离运行要求。',
       '<!-- item:init_del_01 -->\n### 里程碑排期与风险预案完备性（25分）\n- 关键风险均制定可执行预案与负责人。',
+      '<!-- item:init_bonus_01 -->\n### 既有能力复用与跨部门推广价值（附加题，5分）\n- 附加题：得分加进总分，满分不计入 100 分；没有亮点可打 0 分。',
     ].join('\n\n'),
   },
   {
     id: '33333333-3333-4333-8333-333333333302',
     code: 'RUBRIC_DESIGN_HYBRID',
-    name: '系统设计混合评审体系（打分 + 一票否决 + 阈值）',
+    name: '系统设计混合评审体系（打分 + 安全通过项 + 意见）',
     version: '1.0',
     sourceType: 'EXCEL_AI_COMPILED',
     sourceMetaJson: {
       sourceFileName: '研发设计混合评审表_v2.xlsx',
       degraded: false,
       aiInferences: [
-        '高危安全漏洞红线检查含“一票否决”，自动映射 PASS_FAIL + isVeto + UNANIMOUS_PASS',
-        '核心链路 P99 响应耗时目标为 <= 200ms，自动映射 THRESHOLD + AVG_THEN_COMPARE',
+        '“高危安全漏洞红线（一票否决）”映射为主观通过项，全票通过',
+        '“主要技术风险与整改建议”映射为意见项',
       ],
     },
     schemaJson: {
-      schemaVersion: '2.0',
+      schemaVersion: '3.0',
       scoreStep: 0.5,
       requireOverallComment: true,
       verdictRule: {
-        evaluationMode: 'HYBRID',
-        requireAllGateItemsPass: true,
-        totalTargetScore: 100,
         passScore: 80,
-        normalizeToTarget: false,
-        customSummaryNote: '全部硬门禁/一票否决项均需达标，且数值总分需达到 80 分及以上。',
+        customSummaryNote: '安全通过项须全票通过，且总分（经本轮上限后）达到 80 分及以上。',
       },
       defaultRetryPolicy: {
         allowRetry: true,
@@ -263,77 +264,51 @@ export const SEED_RUBRICS: Array<{
         {
           dimensionId: 'dim_arch',
           title: '一、系统架构与数据一致性',
-          maxScore: 60,
           items: [
             {
               itemId: 'arch_01',
               title: '总体分层与高可用容灾设计',
-              itemType: 'SCORE',
               categoryTag: 'ARCHITECTURE',
               sopAnchor: 'arch_01',
-              aggregationRule: 'MEAN',
-              maxScore: 30,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 30, requireCommentBelowRatio: 0.8 },
             },
             {
               itemId: 'data_01',
               title: '核心数据模型与事务锁边界',
-              itemType: 'SCORE',
               categoryTag: 'ARCHITECTURE',
               sopAnchor: 'data_01',
-              aggregationRule: 'MEAN',
-              maxScore: 30,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 30, requireCommentBelowRatio: 0.8 },
             },
           ],
         },
         {
-          dimensionId: 'dim_sec_gate',
-          title: '二、安全红线与性能阈值',
-          maxScore: 40,
+          dimensionId: 'dim_sec_delivery',
+          title: '二、安全红线与交付规范',
           items: [
             {
               itemId: 'sec_veto_01',
-              title: '未发现高危安全漏洞或越权风险（一票否决）',
-              itemType: 'PASS_FAIL',
+              title: '未发现高危安全漏洞或越权风险',
               categoryTag: 'SECURITY',
               sopAnchor: 'sec_veto_01',
-              isGate: true,
-              isVeto: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'UNANIMOUS_PASS',
-            },
-            {
-              itemId: 'perf_p99_01',
-              title: '核心接口压测 P99 响应耗时',
-              itemType: 'THRESHOLD',
-              categoryTag: 'OPS',
-              sopAnchor: 'perf_p99_01',
-              isGate: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'AVG_THEN_COMPARE',
-              operator: '<=',
-              targetValue: 200,
-              unit: 'ms',
+              scoring: {
+                method: 'EXPERT_PASS',
+                voteRule: 'UNANIMOUS',
+                requireCommentWhenFailed: true,
+              },
             },
             {
               itemId: 'del_score_01',
               title: '接口契约规范与可观测性设计',
-              itemType: 'SCORE',
               categoryTag: 'DELIVERY',
               sopAnchor: 'del_score_01',
-              aggregationRule: 'MEAN',
-              maxScore: 40,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 40, requireCommentBelowRatio: 0.8 },
             },
             {
               itemId: 'design_risk_text',
               title: '主要技术风险与整改建议',
-              itemType: 'TEXT',
               categoryTag: 'ARCHITECTURE',
               sopAnchor: 'design_risk_text',
-              required: true,
-              aggregationRule: 'COLLECT_COMMENTS',
+              scoring: { method: 'EXPERT_COMMENT' },
             },
           ],
         },
@@ -342,8 +317,7 @@ export const SEED_RUBRICS: Array<{
     sopMarkdown: [
       '<!-- item:arch_01 -->\n### 总体分层与高可用容灾设计（30分）\n- 检查域边界清晰度、故障隔离与无单点依赖方案。',
       '<!-- item:data_01 -->\n### 核心数据模型与事务锁边界（30分）\n- 核对双库迁移一致性、部分唯一索引及审计防篡改设计。',
-      '<!-- item:sec_veto_01 -->\n### 未发现高危安全漏洞或越权风险（一票否决）\n- **红线门禁**：存在明文密钥、越权读取分数或 SQL 拼接漏洞时直接判定不通过，必须写明风险位置。',
-      '<!-- item:perf_p99_01 -->\n### 核心接口压测 P99 响应耗时（<= 200 ms）\n- 填写实测毫秒数值；超过 200ms 时必须说明瓶颈与优化路径。',
+      '<!-- item:sec_veto_01 -->\n### 未发现高危安全漏洞或越权风险（通过项，全票）\n- 存在明文密钥、越权读取分数或 SQL 拼接漏洞时判不通过，必须写明风险位置；任一专家判不通过即本项不通过，评审整体不通过。',
       '<!-- item:del_score_01 -->\n### 接口契约规范与可观测性设计（40分）\n- 重点关注 TraceId 全链路追踪、错误码明确度与异常降级机制。',
       '<!-- item:design_risk_text -->\n### 主要技术风险与整改建议\n- 定性汇总专家发现的核心隐患与后续落地要求。',
     ].join('\n\n'),
@@ -351,18 +325,17 @@ export const SEED_RUBRICS: Array<{
   {
     id: '33333333-3333-4333-8333-333333333303',
     code: 'RUBRIC_GATE_RELEASE',
-    name: '上线准出红线门禁表（纯门禁 + 阈值）',
+    name: '上线准出检查表（只有通过项）',
     version: '1.0',
     sourceType: 'MANUAL',
-    sourceMetaJson: { preset: true, description: '纯 GATE_ONLY 上线卡点准入模板' },
+    sourceMetaJson: { preset: true, description: '只有通过项的准出检查：不打分、不设及格线' },
     schemaJson: {
-      schemaVersion: '2.0',
+      schemaVersion: '3.0',
       scoreStep: 0.5,
       requireOverallComment: true,
       verdictRule: {
-        evaluationMode: 'GATE_ONLY',
-        requireAllGateItemsPass: true,
-        customSummaryNote: '纯红线准出检查：安全红线须全票通过，覆盖率与回归缺陷达标方可通过。',
+        customSummaryNote:
+          '安全扫描须全票通过；覆盖率与回归缺陷由录入人按实测录入，全部通过方可准出。',
       },
       defaultRetryPolicy: {
         allowRetry: true,
@@ -371,40 +344,57 @@ export const SEED_RUBRICS: Array<{
       dimensions: [
         {
           dimensionId: 'dim_release_gate',
-          title: '一、准出红线检查',
+          title: '一、准出检查',
           items: [
             {
               itemId: 'rel_sec_gate',
               title: '安全扫描无中高危遗留漏洞',
-              itemType: 'PASS_FAIL',
               categoryTag: 'SECURITY',
               sopAnchor: 'rel_sec_gate',
-              isGate: true,
-              isVeto: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'UNANIMOUS_PASS',
+              scoring: {
+                method: 'EXPERT_PASS',
+                voteRule: 'UNANIMOUS',
+                requireCommentWhenFailed: true,
+              },
             },
             {
               itemId: 'rel_cov_threshold',
-              title: '核心模块单测与集成覆盖率',
-              itemType: 'THRESHOLD',
+              title: '核心模块单测与集成覆盖率不低于 80%',
               categoryTag: 'DELIVERY',
               sopAnchor: 'rel_cov_threshold',
-              isGate: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'AVG_THEN_COMPARE',
-              operator: '>=',
-              targetValue: 80,
-              unit: '%',
+              scoring: {
+                method: 'OBJECTIVE',
+                kind: 'PASS_FAIL',
+                inputs: [{ name: '覆盖率', type: 'NUMBER', unit: '%' }],
+                formula: '覆盖率 >= 80',
+                template: {
+                  kind: 'COMPARE_PASS',
+                  params: { inputName: '覆盖率', unit: '%', operator: '>=', targetValue: 80 },
+                },
+              },
+            },
+            {
+              itemId: 'rel_open_bugs',
+              title: '回归测试无未关闭的严重缺陷',
+              categoryTag: 'DELIVERY',
+              sopAnchor: 'rel_open_bugs',
+              scoring: {
+                method: 'OBJECTIVE',
+                kind: 'PASS_FAIL',
+                inputs: [{ name: '严重缺陷数', type: 'NUMBER', unit: '个' }],
+                formula: '严重缺陷数 = 0',
+                template: {
+                  kind: 'COMPARE_PASS',
+                  params: { inputName: '严重缺陷数', unit: '个', operator: '==', targetValue: 0 },
+                },
+              },
             },
             {
               itemId: 'rel_notes',
               title: '上线交接与回滚预案意见',
-              itemType: 'TEXT',
               categoryTag: 'OPS',
               sopAnchor: 'rel_notes',
-              required: true,
-              aggregationRule: 'COLLECT_COMMENTS',
+              scoring: { method: 'EXPERT_COMMENT' },
             },
           ],
         },
@@ -412,7 +402,8 @@ export const SEED_RUBRICS: Array<{
     },
     sopMarkdown: [
       '<!-- item:rel_sec_gate -->\n### 安全扫描无中高危遗留漏洞\n- 须全票通过。',
-      '<!-- item:rel_cov_threshold -->\n### 核心模块单测与集成覆盖率（>= 80%）\n- 填报实际覆盖百分比。',
+      '<!-- item:rel_cov_threshold -->\n### 核心模块单测与集成覆盖率（>= 80%）\n- 客观项：由录入人按测试报告录入实际覆盖百分比，系统按公式判定。',
+      '<!-- item:rel_open_bugs -->\n### 回归测试无未关闭的严重缺陷\n- 客观项：由录入人录入未关闭的严重缺陷个数，为 0 才通过。',
       '<!-- item:rel_notes -->\n### 上线交接与回滚预案意见\n- 填写回滚窗口与值守安排。',
     ].join('\n\n'),
   },
@@ -586,6 +577,45 @@ export const SEED_EXEC2_DESIGN_ID = '88888888-8888-4888-8888-888888888802';
 
 export const SEED_SUB_ZHANG_ID = '99999999-9999-4999-8999-999999999901';
 
+/**
+ * v7：已出分的立项评审上两位专家的评分（张、王），出分时据此算出总体评分。
+ * expertIndex 为 SEED_USERS 的下标。
+ */
+export const SEED_INIT_EXPERT_SCORES: Array<{
+  submissionId: string;
+  expertIndex: number;
+  score: ExpertScoreDTO;
+}> = [
+  {
+    submissionId: '99999999-9999-4999-8999-999999999911',
+    expertIndex: 2,
+    score: {
+      items: [
+        { itemId: 'init_val_01', score: 23, comment: '' },
+        { itemId: 'init_val_02', score: 13.5, comment: '' },
+        { itemId: 'init_tech_01', score: 32, comment: '' },
+        { itemId: 'init_del_01', score: 22.5, comment: '' },
+        { itemId: 'init_bonus_01', score: 3, comment: '可复用既有数据中台接口。' },
+      ],
+      overallComment: '立项目标明确，投入产出合理。',
+    },
+  },
+  {
+    submissionId: '99999999-9999-4999-8999-999999999912',
+    expertIndex: 4,
+    score: {
+      items: [
+        { itemId: 'init_val_01', score: 22, comment: '' },
+        { itemId: 'init_val_02', score: 14, comment: '' },
+        { itemId: 'init_tech_01', score: 31, comment: '' },
+        { itemId: 'init_del_01', score: 22, comment: '' },
+        { itemId: 'init_bonus_01', score: 2, comment: '' },
+      ],
+      overallComment: '同意立项。',
+    },
+  },
+];
+
 export const SEED_DESIGN_MATERIALS: MaterialRef[] = [
   {
     id: 'mat_design_doc',
@@ -605,15 +635,16 @@ export const SEED_DESIGN_MATERIALS: MaterialRef[] = [
   },
 ];
 
-export const SEED_ZHANG_DESIGN_RESPONSES: SubmissionResponsesDTO = {
+/** 张专家已提交的设计评审评分（专家评分只含主观项）。 */
+export const SEED_ZHANG_DESIGN_SCORE: ExpertScoreDTO = {
   items: [
-    { itemId: 'arch_01', scoreValue: 27.5, comment: '总体分层合理，建议明确备节点切换 SLA。' },
-    { itemId: 'data_01', scoreValue: 26, comment: '分支链表部分唯一索引与锁边界设计清晰。' },
-    { itemId: 'sec_veto_01', passedValue: true, comment: '' },
-    { itemId: 'perf_p99_01', metricValue: 145, comment: '压测数据达标（145ms <= 200ms）。' },
-    { itemId: 'del_score_01', scoreValue: 35, comment: '契约规范完整。' },
+    { itemId: 'arch_01', score: 27.5, comment: '总体分层合理，建议明确备节点切换 SLA。' },
+    { itemId: 'data_01', score: 26, comment: '分支链表部分唯一索引与锁边界设计清晰。' },
+    { itemId: 'sec_veto_01', passed: true, comment: '' },
+    { itemId: 'del_score_01', score: 35, comment: '契约规范完整。' },
     { itemId: 'design_risk_text', comment: '建议补充高并发场景下的连接池监控告警阈值。' },
   ],
+  overallComment: '整体架构扎实，同意进入下一阶段，需落实连接池告警。',
 };
 
 /** Well-known password of the demo accounts. Only acceptable outside production. */

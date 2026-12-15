@@ -1,11 +1,10 @@
 import type {
   ExecutionOutcome,
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
-  HybridVerdictResultDTO,
+  OverallScoreDTO,
   RetryPolicyDTO,
-  SubmissionResponsesDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
-import type { SubmissionStatus } from '../../common/types.ts';
 import type { MaterialRef } from '../../skeleton/types.ts';
 import type { DispatchParams } from '../../tasks/types.ts';
 
@@ -47,7 +46,15 @@ export interface AbortedExecutionSummary {
   items: [];
 }
 
-export type ExecutionResultSummary = HybridVerdictResultDTO | AbortedExecutionSummary;
+/** 执行节点的总体评分：正常出分为 OverallScoreDTO；开评前或打分中中止时只留中止标记。 */
+export type ExecutionOverallScore = OverallScoreDTO | AbortedExecutionSummary;
+
+/** 判断总体评分是否为正常出分的结果（不是中止标记）。 */
+export function isOverallScore(
+  value: ExecutionOverallScore | null | undefined,
+): value is OverallScoreDTO {
+  return !!value && !('abortedBeforeCompletion' in value);
+}
 
 export interface ReviewExecution {
   id: string;
@@ -67,10 +74,12 @@ export interface ReviewExecution {
   materialsSnapshot: MaterialRef[];
   scoreCap?: number | null;
   submittedExpertCount?: number | null;
-  avgScore?: number | null;
+  /** v7：总分（含加分，封顶前）；只有计分项的评审才有。 */
+  totalScore?: number | null;
   finalScore?: number | null;
   isCapped?: boolean | null;
-  resultSummary?: ExecutionResultSummary | null;
+  /** v7：总体评分，出分时一次写入。 */
+  overallScore?: ExecutionOverallScore | null;
   summaryComment?: string | null;
   completedBy?: string | null;
   completedAt?: string | null;
@@ -91,19 +100,28 @@ export interface ExecutionExpertAssignment {
   assignedAt: string;
 }
 
+/** v7：一位专家对一个执行节点的评分（提交时写入，出分前重新提交整份覆盖）。 */
 export interface ExecutionSubmission {
   id: string;
   executionId: string;
   expertId: string;
-  status: SubmissionStatus;
-  responses: SubmissionResponsesDTO;
-  computedTotalScore?: number | null;
+  /** 专家评分，只含主观项。 */
+  score: ExpertScoreDTO;
   overallComment: string;
-  returnCount: number;
-  lastReturnReason?: string | null;
-  submittedAt?: string | null;
-  createdAt: string;
-  updatedAt: string;
+  /** 最近一次提交时间。 */
+  submittedAt: string;
+}
+
+/** v7：一个客观项在一个执行节点上的录入值，保存时已按公式算出结果。 */
+export interface ExecutionObjectiveValue {
+  executionId: string;
+  itemId: string;
+  inputs: Record<string, number | boolean>;
+  resultScore: number | null;
+  resultPassed: boolean | null;
+  comment: string;
+  enteredBy: string;
+  enteredAt: string;
 }
 
 /**
@@ -143,6 +161,8 @@ export interface Review {
   status: ReviewStatus;
   /** 最近一次确认的分派参数；中途加入项目后重新分派时带出。 */
   dispatchParams: DispatchParams | null;
+  /** v7：客观数据录入人（业务管理员始终可录入）。 */
+  dataEntryUserIds: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

@@ -26,9 +26,7 @@ import {
   getExecutionResult,
   getMySubmission,
   replaceExecutionExpert,
-  returnSubmission,
   revokeExecution,
-  saveMyDraft,
   startExecution,
   submitMySubmission,
   updateExecution,
@@ -232,18 +230,6 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  app.put('/executions/:execId/submissions/me/draft', requireAuth, async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.submission);
-      return sendOk(
-        c,
-        await saveMyDraft(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
   app.post('/executions/:execId/submissions/me/submit', requireAuth, async (c) => {
     try {
       const body = await parseJsonBody(c, Req.submission);
@@ -256,7 +242,7 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  // ==================== 3.5 Admin Progress, Return, Replace, Complete, Revoke ====================
+  // ==================== 3.5 Admin Progress, Replace, Complete, Revoke ====================
   app.get(
     '/executions/:execId/progress',
     requireAuth,
@@ -266,27 +252,6 @@ export function registerProjectsAndReviewsRoutes(
         return sendOk(
           c,
           await getExecutionProgress(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
-  app.post(
-    '/executions/:execId/submissions/:subId/return',
-    requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
-    async (c) => {
-      try {
-        const body = await parseJsonBody(c, Req.reason);
-        return sendOk(
-          c,
-          await returnSubmission(useCaseContext(c, repos), {
-            execId: pathId(c, 'execId'),
-            subId: pathId(c, 'subId'),
-            body,
-          }),
         );
       } catch (err) {
         return sendError(c, err);

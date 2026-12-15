@@ -72,6 +72,8 @@ bun run db:migrate
 bun run db:seed
 bun run db:migrate:sqlite-to-pg -- --auto-migrate
 bun run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
+# 清空当前数据库并按迁移与种子重建（开发用，必须加 --yes；NODE_ENV=production 时拒绝）
+bun run db:reset -- --yes
 
 bun run build
 SERVE_STATIC=true EMBEDDED_WORKER=false bun run api:bun

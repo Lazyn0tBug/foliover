@@ -215,8 +215,8 @@ async function main(): Promise<void> {
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       for (const r of allRows('review')) {
         await tx`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, data_entry_user_ids_json, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${tx.json(parseJsonSafe(r.data_entry_user_ids_json, []) as any)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of activityRows) {
@@ -238,8 +238,8 @@ async function main(): Promise<void> {
       );
       for (const r of execRows) {
         await tx`
-          INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, avg_score, final_score, is_capped, result_summary_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.activity_id}, ${r.parent_execution_id}, ${r.depth}, ${r.sequence_no}, ${r.lifecycle_status}, ${r.outcome}, ${sqliteIntToBoolean(r.is_revoked)}, ${r.revoke_reason}, ${r.revoked_by}, ${sqliteTextToPgTimestamp(r.revoked_at)}, ${r.rubric_id}, ${tx.json(parseJsonSafe(r.rubric_snapshot_json, {}) as any)}, ${r.sop_snapshot ?? ''}, ${tx.json(parseJsonSafe(r.materials_snapshot_json, []) as any)}, ${r.score_cap}, ${r.submitted_expert_count}, ${r.avg_score}, ${r.final_score}, ${r.is_capped === null ? null : sqliteIntToBoolean(r.is_capped)}, ${r.result_summary_json === null ? null : tx.json(parseJsonSafe(r.result_summary_json, null) as any)}, ${r.summary_comment}, ${r.completed_by}, ${sqliteTextToPgTimestamp(r.completed_at)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.activity_id}, ${r.parent_execution_id}, ${r.depth}, ${r.sequence_no}, ${r.lifecycle_status}, ${r.outcome}, ${sqliteIntToBoolean(r.is_revoked)}, ${r.revoke_reason}, ${r.revoked_by}, ${sqliteTextToPgTimestamp(r.revoked_at)}, ${r.rubric_id}, ${tx.json(parseJsonSafe(r.rubric_snapshot_json, {}) as any)}, ${r.sop_snapshot ?? ''}, ${tx.json(parseJsonSafe(r.materials_snapshot_json, []) as any)}, ${r.score_cap}, ${r.submitted_expert_count}, ${r.total_score}, ${r.final_score}, ${r.is_capped === null ? null : sqliteIntToBoolean(r.is_capped)}, ${r.overall_score_json === null ? null : tx.json(parseJsonSafe(r.overall_score_json, null) as any)}, ${r.summary_comment}, ${r.completed_by}, ${sqliteTextToPgTimestamp(r.completed_at)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -252,15 +252,15 @@ async function main(): Promise<void> {
 
       for (const r of allRows('review_submission')) {
         await tx`
-          INSERT INTO review_submission (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, return_count, last_return_reason, submitted_at, created_at, updated_at)
-          VALUES (${r.id}, ${r.execution_id}, ${r.expert_id}, ${r.status}, ${tx.json(parseJsonSafe(r.responses_json, { items: [] }) as any)}, ${r.computed_total_score}, ${r.overall_comment ?? ''}, ${r.return_count ?? 0}, ${r.last_return_reason}, ${sqliteTextToPgTimestamp(r.submitted_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
+          VALUES (${r.id}, ${r.execution_id}, ${r.expert_id}, ${tx.json(parseJsonSafe(r.score_json, { items: [], overallComment: '' }) as any)}, ${r.overall_comment ?? ''}, ${sqliteTextToPgTimestamp(r.submitted_at)})
         `;
       }
 
-      for (const r of allRows('review_submission_item')) {
+      for (const r of allRows('review_execution_objective')) {
         await tx`
-          INSERT INTO review_submission_item (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
-          VALUES (${r.id}, ${r.submission_id}, ${r.execution_id}, ${r.item_id}, ${r.item_type}, ${r.category_tag}, ${r.score_value}, ${r.bool_value === null ? null : sqliteIntToBoolean(r.bool_value)}, ${r.metric_value}, ${r.comment ?? ''})
+          INSERT INTO review_execution_objective (execution_id, item_id, values_json, result_score, result_passed, comment, entered_by, entered_at)
+          VALUES (${r.execution_id}, ${r.item_id}, ${tx.json(parseJsonSafe(r.values_json, {}) as any)}, ${r.result_score}, ${r.result_passed === null ? null : sqliteIntToBoolean(r.result_passed)}, ${r.comment ?? ''}, ${r.entered_by}, ${sqliteTextToPgTimestamp(r.entered_at)})
         `;
       }
 

@@ -300,14 +300,13 @@ describe('v6 step 4: tasks and dispatch', () => {
         `/executions/${execAId}/submissions/me/submit`,
         {
           overallComment: '同意立项。',
-          responses: {
-            items: [
-              { itemId: 'init_val_01', scoreValue: 24, comment: '' },
-              { itemId: 'init_val_02', scoreValue: 14, comment: '' },
-              { itemId: 'init_tech_01', scoreValue: 33, comment: '' },
-              { itemId: 'init_del_01', scoreValue: 24, comment: '' },
-            ],
-          },
+          items: [
+            { itemId: 'init_val_01', score: 24, comment: '' },
+            { itemId: 'init_val_02', score: 14, comment: '' },
+            { itemId: 'init_tech_01', score: 33, comment: '' },
+            { itemId: 'init_del_01', score: 24, comment: '' },
+            { itemId: 'init_bonus_01', score: 2, comment: '' },
+          ],
         },
       );
       expect(submit.status).toBe(200);

@@ -21,27 +21,29 @@ import {
 } from 'lucide-react';
 import {
   HybridRubricSchema,
+  describeItemRule,
+  itemMaxScore,
   parseSopAnchors,
   removeSopAnchor,
+  templateToFormula,
   upsertSopAnchor,
-  type AggregationRule,
-  type CompareOperator,
-  type EvaluationMode,
   type HybridRubricDimensionDTO,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
   type HybridSimulationCaseResult,
-  type RubricItemType,
-  type SubmissionResponsesDTO,
+  type ItemScoreDTO,
+  type ObjectiveMethodDTO,
+  type ScoringMethodDTO,
+  type ScoringMethodType,
 } from '../../../packages/rubric-core/src/index.ts';
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
 import { apiFetch, apiSsePost, apiUpload, formatDateTime } from '../../lib/api.ts';
 import {
-  AGGREGATION_RULE_LABELS,
-  EVALUATION_MODE_LABELS,
-  ITEM_TYPE_LABELS,
+  EXECUTION_OUTCOME_META,
+  PASS_VOTE_RULE_LABELS,
   RUBRIC_SOURCE_LABELS,
   RUBRIC_STATUS_META,
+  SCORING_METHOD_LABELS,
 } from '../../lib/labels.ts';
 
 interface ChatMsg {
@@ -57,36 +59,74 @@ interface Snapshot {
   sopMarkdown: string;
 }
 
-const AGGREGATIONS_BY_TYPE: Record<RubricItemType, AggregationRule[]> = {
-  SCORE: ['MEAN'],
-  PASS_FAIL: ['UNANIMOUS_PASS', 'MAJORITY_PASS'],
-  THRESHOLD: ['AVG_THEN_COMPARE', 'UNANIMOUS_PASS', 'MAJORITY_PASS'],
-  TEXT: ['COLLECT_COMMENTS'],
-};
+type CompareOperator = '>=' | '>' | '<=' | '<' | '=';
+const COMPARE_OPERATORS: CompareOperator[] = ['>=', '>', '<=', '<', '='];
+const OBJECTIVE_INPUT_NAME = '指标值';
+
+/** 客观比较通过项：由“数值比较”范本生成公式（其余范本与自由公式在公式编辑台提供） */
+function objectiveCompareScoring(
+  operator: CompareOperator,
+  targetValue: number,
+  unit?: string,
+): ObjectiveMethodDTO {
+  const params: Record<string, unknown> = {
+    inputName: OBJECTIVE_INPUT_NAME,
+    operator,
+    targetValue,
+    ...(unit ? { unit } : {}),
+  };
+  const built = templateToFormula('COMPARE_PASS', params);
+  return {
+    method: 'OBJECTIVE',
+    kind: 'PASS_FAIL',
+    inputs: built.inputs,
+    formula: built.formula,
+    template: { kind: 'COMPARE_PASS', params },
+  };
+}
+
+/** 切换计分方式时的默认设置；能沿用的旧设置尽量沿用 */
+function defaultScoring(method: ScoringMethodType, old?: ScoringMethodDTO): ScoringMethodDTO {
+  switch (method) {
+    case 'EXPERT_SCORE':
+      return {
+        method,
+        maxScore: old && 'maxScore' in old && old.maxScore && old.maxScore > 0 ? old.maxScore : 10,
+        requireCommentBelowRatio: 0.8,
+      };
+    case 'EXPERT_PASS':
+      return { method, voteRule: 'UNANIMOUS', requireCommentWhenFailed: true };
+    case 'EXPERT_COMMENT':
+      return { method };
+    case 'OBJECTIVE':
+      return objectiveCompareScoring('>=', 80, '%');
+  }
+}
 
 function summarizeRubricItems(schema?: HybridRubricSchemaDTO): string {
   if (!schema) return '—';
   const items = schema.dimensions.flatMap((d) => d.items);
-  const counts = { SCORE: 0, PASS_FAIL: 0, THRESHOLD: 0, TEXT: 0 };
+  const counts: Record<string, number> = {};
+  let bonus = 0;
   for (const it of items) {
-    counts[it.itemType] = (counts[it.itemType] ?? 0) + 1;
+    counts[it.scoring.method] = (counts[it.scoring.method] ?? 0) + 1;
+    if (it.bonus) bonus += 1;
   }
   const parts: string[] = [];
-  if (counts.SCORE) parts.push(`${counts.SCORE} 打分`);
-  if (counts.PASS_FAIL) parts.push(`${counts.PASS_FAIL} 否决/通过`);
-  if (counts.THRESHOLD) parts.push(`${counts.THRESHOLD} 阈值`);
-  if (counts.TEXT) parts.push(`${counts.TEXT} 定性`);
+  for (const m of ['EXPERT_SCORE', 'EXPERT_PASS', 'EXPERT_COMMENT', 'OBJECTIVE']) {
+    if (counts[m]) parts.push(`${counts[m]} ${SCORING_METHOD_LABELS[m]}`);
+  }
+  if (bonus) parts.push(`含 ${bonus} 加分项`);
   return parts.join(' · ') || '空结构';
 }
 
 function summarizeVerdictRule(schema?: HybridRubricSchemaDTO): string {
   if (!schema) return '—';
   const vr = schema.verdictRule;
-  if (vr.evaluationMode === 'GATE_ONLY') return '纯红线门禁准出';
-  const passPart = vr.passScore !== undefined ? `合格线 ${vr.passScore}` : '无分值线';
+  const passPart = vr.passScore !== undefined ? `及格线 ${vr.passScore}` : '只看通过项';
   const caps = schema.defaultRetryPolicy.attemptScoreCaps;
-  const capPart = caps && caps.length > 0 ? ` · 封顶 [${caps.join('/')}]` : '';
-  return `${vr.evaluationMode === 'HYBRID' ? '门禁+打分' : '纯打分'} · ${passPart}${capPart}`;
+  const capPart = caps && caps.length > 0 ? ` · 各轮上限 [${caps.join('/')}]` : '';
+  return `${passPart}${capPart}`;
 }
 
 export function RubricsView({ currentUser }: { currentUser: any }) {
@@ -519,7 +559,7 @@ function RubricWorkshopEditor({
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Live Preview state
-  const [previewResponses, setPreviewResponses] = useState<SubmissionResponsesDTO>({ items: [] });
+  const [previewItems, setPreviewItems] = useState<ItemScoreDTO[]>([]);
   const [previewComment, setPreviewComment] = useState('');
 
   // Simulation state
@@ -545,15 +585,21 @@ function RubricWorkshopEditor({
   const sopMap = useMemo(() => parseSopAnchors(sopMarkdown), [sopMarkdown]);
   const schemaCheck = useMemo(() => HybridRubricSchema.safeParse(schemaJson), [schemaJson]);
 
+  // 总满分 = 非加分计分项满分之和（加分项的满分不计入）
   const rawMaxScoreSum = useMemo(
     () =>
       schemaJson.dimensions.reduce(
         (acc, d) =>
           acc +
-          d.items
-            .filter((it) => it.itemType === 'SCORE')
-            .reduce((s, it) => s + Number(it.maxScore || 0), 0),
+          d.items.filter((it) => !it.bonus).reduce((s, it) => s + Number(itemMaxScore(it) ?? 0), 0),
         0,
+      ),
+    [schemaJson],
+  );
+  const hasScoreItems = useMemo(
+    () =>
+      schemaJson.dimensions.some((d) =>
+        d.items.some((it) => !it.bonus && itemMaxScore(it) !== undefined),
       ),
     [schemaJson],
   );
@@ -722,13 +768,11 @@ function RubricWorkshopEditor({
   // Visual Schema Helpers
   const updateDimensions = (nextDims: HybridRubricDimensionDTO[]) => {
     const normalized = nextDims.map((d) => {
-      const scoreSum = d.items
-        .filter((it) => it.itemType === 'SCORE')
-        .reduce((s, it) => s + Number(it.maxScore || 0), 0);
-      const hasScore = d.items.some((it) => it.itemType === 'SCORE');
+      const scored = d.items.filter((it) => !it.bonus && itemMaxScore(it) !== undefined);
+      const scoreSum = scored.reduce((s, it) => s + Number(itemMaxScore(it) ?? 0), 0);
       return {
         ...d,
-        maxScore: hasScore ? Math.round(scoreSum * 100) / 100 : undefined,
+        maxScore: scored.length > 0 ? Math.round(scoreSum * 100) / 100 : undefined,
       };
     });
     setSchemaJson({ ...schemaJson, dimensions: normalized });
@@ -746,71 +790,38 @@ function RubricWorkshopEditor({
       items: [
         {
           itemId,
-          title: '新增打分条目',
-          itemType: 'SCORE',
+          title: '新增计分项',
           categoryTag: 'ARCHITECTURE',
           sopAnchor: itemId,
-          aggregationRule: 'MEAN',
-          maxScore: 10,
-          requireCommentBelowRatio: 0.8,
+          scoring: defaultScoring('EXPERT_SCORE'),
         },
       ],
     };
     setSopMarkdown((prev) =>
-      upsertSopAnchor(prev, itemId, '### 新增打分条目（10分）\n- 请补充评分口径与扣分依据。'),
+      upsertSopAnchor(prev, itemId, '### 新增计分项（10分）\n- 请补充评分口径与扣分依据。'),
     );
     updateDimensions([...schemaJson.dimensions, nextDim]);
   };
 
-  const addItem = (dimIdx: number, itemType: RubricItemType = 'SCORE') => {
+  const NEW_ITEM_TITLES: Record<ScoringMethodType, string> = {
+    EXPERT_SCORE: '新增主观计分项',
+    EXPERT_PASS: '新增主观通过项',
+    EXPERT_COMMENT: '新增主观意见项',
+    OBJECTIVE: '新增客观比较项',
+  };
+
+  const addItem = (dimIdx: number, method: ScoringMethodType = 'EXPERT_SCORE', bonus = false) => {
     const itemId = `item_${Date.now().toString(36).toLowerCase()}`;
-    const newItem: HybridRubricItemDTO =
-      itemType === 'PASS_FAIL'
-        ? {
-            itemId,
-            title: '新增红线检查项',
-            itemType: 'PASS_FAIL',
-            categoryTag: 'SECURITY',
-            sopAnchor: itemId,
-            isGate: true,
-            isVeto: true,
-            requireCommentWhenFailed: true,
-            aggregationRule: 'UNANIMOUS_PASS',
-          }
-        : itemType === 'THRESHOLD'
-          ? {
-              itemId,
-              title: '新增阈值比较项',
-              itemType: 'THRESHOLD',
-              categoryTag: 'DELIVERY',
-              sopAnchor: itemId,
-              isGate: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'AVG_THEN_COMPARE',
-              operator: '>=',
-              targetValue: 80,
-              unit: '%',
-            }
-          : itemType === 'TEXT'
-            ? {
-                itemId,
-                title: '新增定性评议项',
-                itemType: 'TEXT',
-                categoryTag: 'VALUE',
-                sopAnchor: itemId,
-                required: false,
-                aggregationRule: 'COLLECT_COMMENTS',
-              }
-            : {
-                itemId,
-                title: '新增数值打分项',
-                itemType: 'SCORE',
-                categoryTag: 'ARCHITECTURE',
-                sopAnchor: itemId,
-                aggregationRule: 'MEAN',
-                maxScore: 10,
-                requireCommentBelowRatio: 0.8,
-              };
+    const newItem: HybridRubricItemDTO = {
+      itemId,
+      title: bonus ? '新增加分项' : NEW_ITEM_TITLES[method],
+      categoryTag: 'GENERAL',
+      sopAnchor: itemId,
+      ...(bonus ? { bonus: true } : {}),
+      scoring: bonus
+        ? { method: 'EXPERT_SCORE', maxScore: 5, requireCommentBelowRatio: 0 }
+        : defaultScoring(method),
+    };
 
     const next = schemaJson.dimensions.map((d, i) =>
       i === dimIdx ? { ...d, items: [...d.items, newItem] } : d,
@@ -821,39 +832,22 @@ function RubricWorkshopEditor({
     updateDimensions(next);
   };
 
-  const switchItemType = (dimIdx: number, itemIdx: number, nextType: RubricItemType) => {
-    const dim = schemaJson.dimensions[dimIdx];
-    const old = dim.items[itemIdx];
-    const base: HybridRubricItemDTO = {
-      itemId: old.itemId,
-      title: old.title,
-      itemType: nextType,
-      categoryTag: old.categoryTag,
-      sopAnchor: old.sopAnchor,
-      aggregationRule: AGGREGATIONS_BY_TYPE[nextType][0],
+  const switchScoringMethod = (dimIdx: number, itemIdx: number, method: ScoringMethodType) => {
+    const old = schemaJson.dimensions[dimIdx].items[itemIdx];
+    const nextItem: HybridRubricItemDTO = {
+      ...old,
+      scoring: defaultScoring(method, old.scoring),
     };
-
-    if (nextType === 'SCORE') {
-      base.maxScore = old.maxScore && old.maxScore > 0 ? old.maxScore : 10;
-      base.requireCommentBelowRatio = old.requireCommentBelowRatio ?? 0.8;
-    } else if (nextType === 'PASS_FAIL') {
-      base.isGate = old.isGate ?? true;
-      base.isVeto = old.isVeto ?? false;
-      base.requireCommentWhenFailed = old.requireCommentWhenFailed ?? true;
-    } else if (nextType === 'THRESHOLD') {
-      base.isGate = old.isGate ?? true;
-      base.requireCommentWhenFailed = old.requireCommentWhenFailed ?? true;
-      base.operator = old.operator ?? '>=';
-      base.targetValue = old.targetValue ?? 80;
-      base.unit = old.unit ?? '%';
-    } else {
-      base.required = old.required ?? true;
-    }
-
+    // 加分项只能是计分项
+    if (method !== 'EXPERT_SCORE') delete nextItem.bonus;
     const next = schemaJson.dimensions.map((d, i) =>
-      i === dimIdx ? { ...d, items: d.items.map((it, j) => (j === itemIdx ? base : it)) } : d,
+      i === dimIdx ? { ...d, items: d.items.map((it, j) => (j === itemIdx ? nextItem : it)) } : d,
     );
     updateDimensions(next);
+  };
+
+  const updateScoring = (dimIdx: number, itemIdx: number, scoring: ScoringMethodDTO) => {
+    updateItemField(dimIdx, itemIdx, { scoring });
   };
 
   const updateItemField = (
@@ -927,9 +921,9 @@ function RubricWorkshopEditor({
               <span className={`text-xs font-medium ${stMeta.tone}`}>{stMeta.label}</span>
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-2">
-              <span>{EVALUATION_MODE_LABELS[schemaJson.verdictRule.evaluationMode]}</span>
+              <span>{summarizeVerdictRule(schemaJson)}</span>
               <span aria-hidden="true">·</span>
-              <span>数值原始满分 {rawMaxScoreSum} 分</span>
+              <span>总满分 {rawMaxScoreSum} 分</span>
               <span aria-hidden="true">·</span>
               <span>{summarizeRubricItems(schemaJson)}</span>
               <span aria-hidden="true">·</span>
@@ -1151,35 +1145,9 @@ function RubricWorkshopEditor({
                     className="w-full rounded border border-slate-300 px-2.5 py-1.5"
                   />
                 </div>
-                <div className="sm:col-span-4">
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    评价汇总模式 (evaluationMode)
-                  </label>
-                  <select
-                    disabled={!isDraft}
-                    value={schemaJson.verdictRule.evaluationMode}
-                    onChange={(e) => {
-                      const mode = e.target.value as EvaluationMode;
-                      setSchemaJson({
-                        ...schemaJson,
-                        verdictRule: {
-                          ...schemaJson.verdictRule,
-                          evaluationMode: mode,
-                          passScore:
-                            mode === 'GATE_ONLY'
-                              ? undefined
-                              : (schemaJson.verdictRule.passScore ?? 80),
-                        },
-                      });
-                    }}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
-                  >
-                    {(['HYBRID', 'SCORE_ONLY', 'GATE_ONLY'] as EvaluationMode[]).map((m) => (
-                      <option key={m} value={m}>
-                        {EVALUATION_MODE_LABELS[m]}
-                      </option>
-                    ))}
-                  </select>
+                <div className="sm:col-span-4 text-[11px] text-slate-600 leading-relaxed">
+                  总分 = 各计分项得分直接相加（主观项取专家打分的平均），不设权重、不折算；
+                  加分项的满分不计入总满分。任一通过项不通过，本次评审即不通过。
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -1199,11 +1167,12 @@ function RubricWorkshopEditor({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    合格分数线
+                    及格线（总满分 {rawMaxScoreSum}）
                   </label>
                   <input
                     type="number"
-                    disabled={!isDraft || schemaJson.verdictRule.evaluationMode === 'GATE_ONLY'}
+                    disabled={!isDraft || !hasScoreItems}
+                    placeholder={hasScoreItems ? '不设' : '无计分项'}
                     value={schemaJson.verdictRule.passScore ?? ''}
                     onChange={(e) =>
                       setSchemaJson({
@@ -1228,27 +1197,7 @@ function RubricWorkshopEditor({
                         setSchemaJson({ ...schemaJson, requireOverallComment: e.target.checked })
                       }
                     />
-                    <span>提交时强制填写综合评审意见</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!isDraft}
-                      checked={Boolean(schemaJson.verdictRule.normalizeToTarget)}
-                      onChange={(e) =>
-                        setSchemaJson({
-                          ...schemaJson,
-                          verdictRule: {
-                            ...schemaJson.verdictRule,
-                            normalizeToTarget: e.target.checked,
-                            totalTargetScore: e.target.checked
-                              ? (schemaJson.verdictRule.totalTargetScore ?? 100)
-                              : schemaJson.verdictRule.totalTargetScore,
-                          },
-                        })
-                      }
-                    />
-                    <span>折算标准化总分至 100 分（当原始打分项满分为非 100 时推荐启用）</span>
+                    <span>提交时须填写总体评语</span>
                   </label>
                 </div>
               </div>
@@ -1331,46 +1280,37 @@ function RubricWorkshopEditor({
 
                           <div className="md:col-span-3">
                             <label className="block text-[11px] text-slate-500 mb-1">
-                              条目类型 (itemType)
+                              计分方式
                             </label>
                             <select
                               disabled={!isDraft}
-                              value={it.itemType}
+                              value={it.scoring.method}
                               onChange={(e) =>
-                                switchItemType(dimIdx, itemIdx, e.target.value as RubricItemType)
+                                switchScoringMethod(
+                                  dimIdx,
+                                  itemIdx,
+                                  e.target.value as ScoringMethodType,
+                                )
                               }
                               className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
                             >
                               {(
-                                ['SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT'] as RubricItemType[]
-                              ).map((tp) => (
-                                <option key={tp} value={tp}>
-                                  {ITEM_TYPE_LABELS[tp]}
+                                [
+                                  'EXPERT_SCORE',
+                                  'EXPERT_PASS',
+                                  'EXPERT_COMMENT',
+                                  'OBJECTIVE',
+                                ] as ScoringMethodType[]
+                              ).map((m) => (
+                                <option key={m} value={m}>
+                                  {SCORING_METHOD_LABELS[m]}
                                 </option>
                               ))}
                             </select>
                           </div>
 
-                          <div className="md:col-span-3">
-                            <label className="block text-[11px] text-slate-500 mb-1">
-                              多专家聚合策略
-                            </label>
-                            <select
-                              disabled={!isDraft}
-                              value={it.aggregationRule}
-                              onChange={(e) =>
-                                updateItemField(dimIdx, itemIdx, {
-                                  aggregationRule: e.target.value as AggregationRule,
-                                })
-                              }
-                              className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
-                            >
-                              {AGGREGATIONS_BY_TYPE[it.itemType].map((rule) => (
-                                <option key={rule} value={rule}>
-                                  {AGGREGATION_RULE_LABELS[rule]}
-                                </option>
-                              ))}
-                            </select>
+                          <div className="md:col-span-3 text-[11px] text-slate-500 pb-1.5">
+                            {describeItemRule(it)}
                           </div>
 
                           <div className="md:col-span-1 flex justify-end">
@@ -1388,155 +1328,254 @@ function RubricWorkshopEditor({
                           </div>
                         </div>
 
-                        {/* Type-Specific Settings */}
+                        {/* 计分方式的具体设置 */}
                         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center bg-slate-50/70 rounded-md p-2.5 border border-slate-100">
-                          {it.itemType === 'SCORE' && (
-                            <>
-                              <div className="md:col-span-3">
-                                <label className="block text-[11px] text-slate-500 mb-1">
-                                  满分分值
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0.5}
-                                  step={schemaJson.scoreStep}
-                                  disabled={!isDraft}
-                                  value={it.maxScore ?? 10}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, {
-                                      maxScore: Number(e.target.value),
-                                    })
-                                  }
-                                  className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
-                                />
-                              </div>
-                              <div className="md:col-span-3">
-                                <label className="block text-[11px] text-slate-500 mb-1">
-                                  扣分必填理由阈值
-                                </label>
-                                <select
-                                  disabled={!isDraft}
-                                  value={it.requireCommentBelowRatio ?? 0.8}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, {
-                                      requireCommentBelowRatio: Number(e.target.value),
-                                    })
-                                  }
-                                  className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-                                >
-                                  <option value={0.6}>&lt; 60%</option>
-                                  <option value={0.7}>&lt; 70%</option>
-                                  <option value={0.8}>&lt; 80%</option>
-                                  <option value={0.9}>&lt; 90%</option>
-                                  <option value={1}>&lt; 100%</option>
-                                </select>
-                              </div>
-                            </>
-                          )}
+                          {it.scoring.method === 'EXPERT_SCORE' &&
+                            (() => {
+                              const sc = it.scoring;
+                              return (
+                                <>
+                                  <div className="md:col-span-3">
+                                    <label className="block text-[11px] text-slate-500 mb-1">
+                                      满分
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={schemaJson.scoreStep}
+                                      step={schemaJson.scoreStep}
+                                      disabled={!isDraft}
+                                      value={sc.maxScore}
+                                      onChange={(e) =>
+                                        updateScoring(dimIdx, itemIdx, {
+                                          ...sc,
+                                          maxScore: Number(e.target.value),
+                                        })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
+                                    />
+                                  </div>
+                                  <div className="md:col-span-3">
+                                    <label className="block text-[11px] text-slate-500 mb-1">
+                                      低于满分多少须写说明
+                                    </label>
+                                    <select
+                                      disabled={!isDraft}
+                                      value={sc.requireCommentBelowRatio ?? 0.8}
+                                      onChange={(e) =>
+                                        updateScoring(dimIdx, itemIdx, {
+                                          ...sc,
+                                          requireCommentBelowRatio: Number(e.target.value),
+                                        })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                    >
+                                      <option value={0}>不要求</option>
+                                      <option value={0.6}>&lt; 60%</option>
+                                      <option value={0.7}>&lt; 70%</option>
+                                      <option value={0.8}>&lt; 80%</option>
+                                      <option value={0.9}>&lt; 90%</option>
+                                      <option value={1}>&lt; 100%</option>
+                                    </select>
+                                  </div>
+                                  <div className="md:col-span-6 pt-3">
+                                    <label className="inline-flex items-center gap-1.5 cursor-pointer text-violet-700 font-medium">
+                                      <input
+                                        type="checkbox"
+                                        disabled={!isDraft}
+                                        checked={Boolean(it.bonus)}
+                                        onChange={(e) => {
+                                          const { bonus: _drop, ...rest } = it;
+                                          const nextItem: HybridRubricItemDTO = e.target.checked
+                                            ? { ...rest, bonus: true }
+                                            : rest;
+                                          const next = schemaJson.dimensions.map((d, i) =>
+                                            i === dimIdx
+                                              ? {
+                                                  ...d,
+                                                  items: d.items.map((x, j) =>
+                                                    j === itemIdx ? nextItem : x,
+                                                  ),
+                                                }
+                                              : d,
+                                          );
+                                          updateDimensions(next);
+                                        }}
+                                      />
+                                      <span>
+                                        加分项（类似附加题：满分不计入总满分，总分可超过总满分）
+                                      </span>
+                                    </label>
+                                  </div>
+                                </>
+                              );
+                            })()}
 
-                          {it.itemType === 'THRESHOLD' && (
-                            <>
-                              <div className="md:col-span-2">
-                                <label className="block text-[11px] text-slate-500 mb-1">
-                                  比较算子
-                                </label>
-                                <select
-                                  disabled={!isDraft}
-                                  value={it.operator ?? '>='}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, {
-                                      operator: e.target.value as CompareOperator,
-                                    })
-                                  }
-                                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono"
-                                >
-                                  {['>=', '>', '<=', '<', '=='].map((op) => (
-                                    <option key={op} value={op}>
-                                      {op}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="md:col-span-3">
-                                <label className="block text-[11px] text-slate-500 mb-1">
-                                  目标阈值
-                                </label>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  disabled={!isDraft}
-                                  value={it.targetValue ?? 0}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, {
-                                      targetValue: Number(e.target.value),
-                                    })
-                                  }
-                                  className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
-                                />
-                              </div>
-                              <div className="md:col-span-2">
-                                <label className="block text-[11px] text-slate-500 mb-1">
-                                  计量单位
-                                </label>
-                                <input
-                                  type="text"
-                                  disabled={!isDraft}
-                                  value={it.unit ?? ''}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, { unit: e.target.value })
-                                  }
-                                  placeholder="如 ms / %"
-                                  className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-                                />
-                              </div>
-                            </>
-                          )}
+                          {it.scoring.method === 'EXPERT_PASS' &&
+                            (() => {
+                              const sc = it.scoring;
+                              return (
+                                <>
+                                  <div className="md:col-span-3">
+                                    <label className="block text-[11px] text-slate-500 mb-1">
+                                      多位专家如何判定
+                                    </label>
+                                    <select
+                                      disabled={!isDraft}
+                                      value={sc.voteRule}
+                                      onChange={(e) =>
+                                        updateScoring(dimIdx, itemIdx, {
+                                          ...sc,
+                                          voteRule: e.target.value as 'UNANIMOUS' | 'MAJORITY',
+                                        })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                    >
+                                      {(['UNANIMOUS', 'MAJORITY'] as const).map((v) => (
+                                        <option key={v} value={v}>
+                                          {PASS_VOTE_RULE_LABELS[v]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  {sc.voteRule === 'MAJORITY' && (
+                                    <div className="md:col-span-3">
+                                      <label className="block text-[11px] text-slate-500 mb-1">
+                                        通过票占比至少
+                                      </label>
+                                      <select
+                                        disabled={!isDraft}
+                                        value={sc.majorityRatio ?? 0.5001}
+                                        onChange={(e) =>
+                                          updateScoring(dimIdx, itemIdx, {
+                                            ...sc,
+                                            majorityRatio: Number(e.target.value),
+                                          })
+                                        }
+                                        className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                      >
+                                        <option value={0.5001}>过半</option>
+                                        <option value={0.6667}>三分之二</option>
+                                        <option value={0.75}>四分之三</option>
+                                      </select>
+                                    </div>
+                                  )}
+                                  <div className="md:col-span-6 pt-3">
+                                    <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
+                                      <input
+                                        type="checkbox"
+                                        disabled={!isDraft}
+                                        checked={sc.requireCommentWhenFailed !== false}
+                                        onChange={(e) =>
+                                          updateScoring(dimIdx, itemIdx, {
+                                            ...sc,
+                                            requireCommentWhenFailed: e.target.checked,
+                                          })
+                                        }
+                                      />
+                                      <span>判不通过时须写说明</span>
+                                    </label>
+                                  </div>
+                                </>
+                              );
+                            })()}
 
-                          {(it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD') && (
-                            <div className="md:col-span-5 flex flex-wrap items-center gap-4 pt-3">
-                              <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
-                                <input
-                                  type="checkbox"
-                                  disabled={!isDraft}
-                                  checked={Boolean(it.isGate)}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, { isGate: e.target.checked })
-                                  }
-                                />
-                                <span>硬门禁项 (isGate)</span>
-                              </label>
-                              <label className="inline-flex items-center gap-1.5 cursor-pointer text-red-700 font-medium">
-                                <input
-                                  type="checkbox"
-                                  disabled={!isDraft}
-                                  checked={Boolean(it.isVeto)}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, {
-                                      isVeto: e.target.checked,
-                                      isGate: e.target.checked ? true : it.isGate,
-                                    })
-                                  }
-                                />
-                                <span>一票否决 (isVeto)</span>
-                              </label>
+                          {it.scoring.method === 'EXPERT_COMMENT' && (
+                            <div className="md:col-span-12 text-slate-600">
+                              专家必须填写意见；不计分，也不影响通过与否。
                             </div>
                           )}
 
-                          {it.itemType === 'TEXT' && (
-                            <div className="md:col-span-6 flex items-center gap-4">
-                              <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
-                                <input
-                                  type="checkbox"
-                                  disabled={!isDraft}
-                                  checked={it.required !== false}
-                                  onChange={(e) =>
-                                    updateItemField(dimIdx, itemIdx, { required: e.target.checked })
-                                  }
-                                />
-                                <span>专家提交时必填该定性意见</span>
-                              </label>
-                            </div>
-                          )}
+                          {it.scoring.method === 'OBJECTIVE' &&
+                            (() => {
+                              const sc = it.scoring;
+                              const tpl = sc.template;
+                              if (!tpl || tpl.kind !== 'COMPARE_PASS') {
+                                return (
+                                  <div className="md:col-span-12 text-slate-600 space-y-1">
+                                    <div>
+                                      客观{sc.kind === 'SCORE' ? '计分' : '通过'}
+                                      项，由录入人每次评审录入一次：
+                                      <span className="font-mono ml-1">{sc.formula}</span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      这类公式目前只能通过 Excel 导入或 AI
+                                      助手调整，公式编辑稍后提供。
+                                    </div>
+                                  </div>
+                                );
+                              }
+                              const params = tpl.params as {
+                                operator?: CompareOperator;
+                                targetValue?: number;
+                                unit?: string;
+                              };
+                              const rebuild = (patch: Partial<typeof params>) => {
+                                const merged = { ...params, ...patch };
+                                updateScoring(
+                                  dimIdx,
+                                  itemIdx,
+                                  objectiveCompareScoring(
+                                    merged.operator ?? '>=',
+                                    Number(merged.targetValue ?? 0),
+                                    merged.unit || undefined,
+                                  ),
+                                );
+                              };
+                              return (
+                                <>
+                                  <div className="md:col-span-12 text-[11px] text-slate-500">
+                                    客观通过项：录入人录入“{OBJECTIVE_INPUT_NAME}”，满足条件即通过。
+                                  </div>
+                                  <div className="md:col-span-2">
+                                    <label className="block text-[11px] text-slate-500 mb-1">
+                                      比较
+                                    </label>
+                                    <select
+                                      disabled={!isDraft}
+                                      value={params.operator ?? '>='}
+                                      onChange={(e) =>
+                                        rebuild({ operator: e.target.value as CompareOperator })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono"
+                                    >
+                                      {COMPARE_OPERATORS.map((op) => (
+                                        <option key={op} value={op}>
+                                          {op}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div className="md:col-span-3">
+                                    <label className="block text-[11px] text-slate-500 mb-1">
+                                      目标值
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      disabled={!isDraft}
+                                      value={params.targetValue ?? 0}
+                                      onChange={(e) =>
+                                        rebuild({ targetValue: Number(e.target.value) })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
+                                    />
+                                  </div>
+                                  <div className="md:col-span-2">
+                                    <label className="block text-[11px] text-slate-500 mb-1">
+                                      单位
+                                    </label>
+                                    <input
+                                      type="text"
+                                      disabled={!isDraft}
+                                      value={params.unit ?? ''}
+                                      onChange={(e) => rebuild({ unit: e.target.value })}
+                                      placeholder="如 ms / %"
+                                      className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                    />
+                                  </div>
+                                </>
+                              );
+                            })()}
                         </div>
 
                         {/* SOP Editor */}
@@ -1567,31 +1606,38 @@ function RubricWorkshopEditor({
                       <span className="text-slate-500">新增评估项：</span>
                       <button
                         type="button"
-                        onClick={() => addItem(dimIdx, 'SCORE')}
+                        onClick={() => addItem(dimIdx, 'EXPERT_SCORE')}
                         className="text-blue-700 hover:underline font-medium"
                       >
-                        + 打分项 (SCORE)
+                        + 主观计分项
                       </button>
                       <button
                         type="button"
-                        onClick={() => addItem(dimIdx, 'PASS_FAIL')}
-                        className="text-red-700 hover:underline font-medium"
-                      >
-                        + 一票否决 / 通过项 (PASS_FAIL)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addItem(dimIdx, 'THRESHOLD')}
+                        onClick={() => addItem(dimIdx, 'EXPERT_PASS')}
                         className="text-amber-700 hover:underline font-medium"
                       >
-                        + 数值阈值项 (THRESHOLD)
+                        + 主观通过项
                       </button>
                       <button
                         type="button"
-                        onClick={() => addItem(dimIdx, 'TEXT')}
+                        onClick={() => addItem(dimIdx, 'EXPERT_COMMENT')}
                         className="text-slate-700 hover:underline font-medium"
                       >
-                        + 定性意见项 (TEXT)
+                        + 主观意见项
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addItem(dimIdx, 'OBJECTIVE')}
+                        className="text-emerald-700 hover:underline font-medium"
+                      >
+                        + 客观比较项
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addItem(dimIdx, 'EXPERT_SCORE', true)}
+                        className="text-violet-700 hover:underline font-medium"
+                      >
+                        + 加分项
                       </button>
                     </div>
                   )}
@@ -1614,10 +1660,10 @@ function RubricWorkshopEditor({
             <RubricFormRenderer
               rubric={schemaJson}
               sopMarkdown={sopMarkdown}
-              responses={previewResponses}
+              scoreItems={previewItems}
               overallComment={previewComment}
               previewMode
-              onChangeResponses={setPreviewResponses}
+              onChangeScoreItems={setPreviewItems}
               onChangeOverallComment={setPreviewComment}
             />
           )}
@@ -1701,7 +1747,7 @@ function RubricWorkshopEditor({
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                   <span className="text-slate-500">
                     基于当前编辑态 Schema
-                    运行多场景确定性模拟（覆盖全项通过、一票否决/阈值拦截、低分再评与终局状态）。
+                    试算几种典型情形（全部通过、通过项不通过、低分再评与最后一次评审）。
                   </span>
                   <button
                     type="button"
@@ -1732,9 +1778,9 @@ function RubricWorkshopEditor({
                         <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                           <th className="px-4 py-2.5">试算场景</th>
                           <th className="px-3 py-2.5">尝试深度</th>
-                          <th className="px-3 py-2.5">门禁检查</th>
-                          <th className="px-3 py-2.5">折算 / 封顶得分</th>
-                          <th className="px-4 py-2.5">三态判定 (Outcome)</th>
+                          <th className="px-3 py-2.5">通过项</th>
+                          <th className="px-3 py-2.5">总分 / 最终得分</th>
+                          <th className="px-4 py-2.5">结论</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1745,19 +1791,19 @@ function RubricWorkshopEditor({
                             <td className="px-3 py-2.5">
                               <span
                                 className={
-                                  s.verdict.gatePassed
+                                  s.verdict.failedPassItemIds.length === 0
                                     ? 'text-emerald-700'
                                     : 'text-red-700 font-medium'
                                 }
                               >
-                                {s.verdict.gatePassed
-                                  ? '门禁全通过'
-                                  : `未过 ${s.verdict.failedGateItemIds.length} 项`}
+                                {s.verdict.failedPassItemIds.length === 0
+                                  ? '全部通过'
+                                  : `${s.verdict.failedPassItemIds.length} 项不通过`}
                               </span>
                             </td>
                             <td className="px-3 py-2.5 font-mono tabular-nums">
                               {s.verdict.finalScore !== null
-                                ? `${s.verdict.normalizedScore} -> ${s.verdict.finalScore}${s.verdict.capped ? ' (封顶)' : ''}`
+                                ? `${s.verdict.totalScore} -> ${s.verdict.finalScore}${s.verdict.capped ? '（按本轮上限截断）' : ''}`
                                 : '不计总分'}
                             </td>
                             <td className="px-4 py-2.5 font-semibold">
@@ -1770,7 +1816,8 @@ function RubricWorkshopEditor({
                                       : 'text-red-700'
                                 }
                               >
-                                {s.verdict.outcome}
+                                {EXECUTION_OUTCOME_META[s.verdict.outcome]?.label ??
+                                  s.verdict.outcome}
                               </span>
                             </td>
                           </tr>
@@ -1986,15 +2033,9 @@ function VersionDiffModal({
                             <li key={it.itemId} className="flex justify-between gap-2">
                               <span className="truncate">
                                 {it.title}
-                                {it.isVeto ? ' [否决]' : it.isGate ? ' [门禁]' : ''}
+                                {it.bonus ? ' [加分]' : ''}
                               </span>
-                              <span className="font-mono tabular-nums shrink-0">
-                                {it.itemType === 'SCORE'
-                                  ? `${it.maxScore}分`
-                                  : it.itemType === 'THRESHOLD'
-                                    ? `${it.operator}${it.targetValue}${it.unit ?? ''}`
-                                    : it.itemType}
-                              </span>
+                              <span className="tabular-nums shrink-0">{describeItemRule(it)}</span>
                             </li>
                           ))}
                         </ul>

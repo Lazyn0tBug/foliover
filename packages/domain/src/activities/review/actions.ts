@@ -1,14 +1,16 @@
 import {
   HybridRubricSchema,
+  ObjectiveDataIncompleteError,
   buildHybridSubmissionValidator,
-  calculateHybridSubmissionTotal,
   evaluateExecutionVerdict,
+  normalizeExpertScore,
   resolveAttemptScoreCap,
   type ExecutionOutcome,
+  type ExpertScoreDTO,
   type HybridRubricSchemaDTO,
-  type HybridVerdictResultDTO,
+  type OverallScoreDTO,
   type RetryPolicyDTO,
-  type SubmissionResponsesDTO,
+  type StoredObjectiveValueDTO,
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../common/types.ts';
@@ -24,6 +26,7 @@ import type {
 import type {
   AbortedExecutionSummary,
   ExecutionExpertAssignment,
+  ExecutionObjectiveValue,
   ExecutionSubmission,
   ReviewExecution,
   RubricRecord,
@@ -248,63 +251,29 @@ export function assertCanStartExecution(params: {
   return schemaCheck.data;
 }
 
-export function validateHybridDraftSubmission(params: {
+/**
+ * v7：校验专家提交（或出分前重新提交）的评分。
+ * 不设草稿：只有完整、合规的评分才能写入；出分或撤回后不能再改。
+ * 返回只含主观项、按评分体系顺序整理过的评分。
+ */
+export function validateExpertScoreSubmission(params: {
   execution: ReviewExecution;
   assignment: ExecutionExpertAssignment | undefined;
-  submission: ExecutionSubmission | undefined;
-  responses: SubmissionResponsesDTO;
-}): { rawScoreSum: number | null; normalizedScore: number | null } {
-  const { execution, assignment, submission, responses } = params;
+  score: ExpertScoreDTO;
+}): ExpertScoreDTO {
+  const { execution, assignment, score } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '当前评审不在打分中，不能保存草稿');
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '本次评审已出分或已撤回，不能再提交或修改评分',
+    );
   }
   if (!assignment || assignment.status !== 'ASSIGNED') {
     throw new DomainError('FORBIDDEN_ROLE', '您不是本次评审的有效分配专家');
   }
-  if (submission && submission.status !== 'DRAFT') {
-    throw new DomainError(
-      'INVALID_STATE_TRANSITION',
-      '您的评审已提交，如需修改请联系评审组织者退回',
-    );
-  }
 
   const validator = buildHybridSubmissionValidator(execution.rubricSnapshot);
-  const draftCheck = validator.validateDraft(responses);
-  if (!draftCheck.valid) {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      draftCheck.issues[0]?.message ?? '草稿数据格式不合法',
-      400,
-      draftCheck.issues,
-    );
-  }
-
-  return calculateHybridSubmissionTotal(execution.rubricSnapshot, responses);
-}
-
-export function validateAndScoreHybridSubmission(params: {
-  execution: ReviewExecution;
-  assignment: ExecutionExpertAssignment | undefined;
-  submission: ExecutionSubmission | undefined;
-  responses: SubmissionResponsesDTO;
-  overallComment: string;
-}): { rawScoreSum: number | null; normalizedScore: number | null } {
-  const { execution, assignment, submission, responses, overallComment } = params;
-  if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '本次评审已出分或已撤回，不能再提交评分');
-  }
-  if (!assignment || assignment.status !== 'ASSIGNED') {
-    throw new DomainError('FORBIDDEN_ROLE', '您不是本次评审的有效分配专家');
-  }
-  if (submission && submission.status !== 'DRAFT') {
-    throw new DomainError(
-      'INVALID_STATE_TRANSITION',
-      '您的评分已提交，如需修改请联系评审组织者退回',
-    );
-  }
-
-  const validator = buildHybridSubmissionValidator(execution.rubricSnapshot);
-  const res = validator.validateSubmit(responses, overallComment);
+  const res = validator.validateSubmit(score);
   if (!res.valid) {
     throw new DomainError(
       'VALIDATION_ERROR',
@@ -313,24 +282,7 @@ export function validateAndScoreHybridSubmission(params: {
       res.issues,
     );
   }
-
-  return calculateHybridSubmissionTotal(execution.rubricSnapshot, responses);
-}
-
-export function assertCanReturnExecutionSubmission(
-  execution: ReviewExecution,
-  submission: ExecutionSubmission | undefined,
-  reason: string,
-): void {
-  if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能退回专家填报');
-  }
-  if (!submission || submission.status !== 'SUBMITTED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只能退回处于「已提交」状态的专家填报');
-  }
-  if (!reason || reason.trim().length === 0) {
-    throw new DomainError('VALIDATION_ERROR', '退回专家修改必须填写原因');
-  }
+  return normalizeExpertScore(execution.rubricSnapshot, score);
 }
 
 export function assertCanReplaceExecutionExpert(params: {
@@ -359,10 +311,10 @@ export function assertCanReplaceExecutionExpert(params: {
   if (!oldAssignment || oldAssignment.status !== 'ASSIGNED') {
     throw new DomainError('NOT_FOUND', '未找到待更换的有效专家分配记录');
   }
-  if (oldSubmission && oldSubmission.status === 'SUBMITTED') {
+  if (oldSubmission) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '该专家已提交评审，如需调整请先「退回修改」，不能直接更换',
+      '该专家已提交评分，不能更换；出分前可请专家本人重新提交',
     );
   }
   if (!reason || reason.trim().length === 0) {
@@ -377,19 +329,40 @@ export function assertCanReplaceExecutionExpert(params: {
   assertExpertsSatisfyAvoidance([newExpert], project, { projectMemberIds });
 }
 
+/** 把录入记录转成判定所需的客观数据（结果在保存时已算出，这里只抄录）。 */
+export function toStoredObjectiveValues(
+  values: ExecutionObjectiveValue[],
+): StoredObjectiveValueDTO[] {
+  return values.map((v) => ({
+    itemId: v.itemId,
+    inputs: v.inputs,
+    comment: v.comment,
+    result: {
+      ...(v.resultScore !== null ? { score: v.resultScore } : {}),
+      ...(v.resultPassed !== null ? { passed: v.resultPassed } : {}),
+    },
+  }));
+}
+
+/**
+ * v7：汇总出分。全部有效专家都已提交、全部客观项都已录入后，算出总体评分（一次写入）。
+ * 只算有效分配专家的评分；客观项直接抄录保存时算出的结果，不重算。
+ */
 export function completeReviewExecution(params: {
   execution: ReviewExecution;
   allExecutions: ReviewExecution[];
   retryPolicy: RetryPolicyDTO;
   assignments: ExecutionExpertAssignment[];
   submissions: ExecutionSubmission[];
+  objectiveValues: ExecutionObjectiveValue[];
 }): {
-  verdict: HybridVerdictResultDTO;
+  overallScore: OverallScoreDTO;
   submittedExpertCount: number;
   outcome: ExecutionOutcome;
   projectedActivityState: ActivityProjectionResult;
 } {
-  const { execution, allExecutions, retryPolicy, assignments, submissions } = params;
+  const { execution, allExecutions, retryPolicy, assignments, submissions, objectiveValues } =
+    params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
     throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中且未撤回的评审才能执行汇总出分');
   }
@@ -399,47 +372,56 @@ export function completeReviewExecution(params: {
     throw new DomainError('EXECUTION_NOT_READY', '本次评审没有有效分配专家');
   }
 
-  const subMap = new Map<string, ExecutionSubmission>();
-  for (const sub of submissions) {
-    if (sub.status !== 'DISCARDED') {
-      subMap.set(sub.expertId, sub);
-    }
-  }
-
-  const submittedInputs = activeExperts.map((exp) => {
+  const subMap = new Map(submissions.map((sub) => [sub.expertId, sub] as const));
+  const expertScores = activeExperts.map((exp) => {
     const sub = subMap.get(exp.userId);
-    if (!sub || sub.status !== 'SUBMITTED') {
+    if (!sub) {
       throw new DomainError(
         'NOT_ALL_SUBMITTED',
-        '仍有分配的专家尚未提交填报，全部提交后才能汇总出分',
+        '仍有分配的专家尚未提交评分，全部提交后才能汇总出分',
       );
     }
-    return {
-      expertId: exp.userId,
-      responses: sub.responses,
-      overallComment: sub.overallComment,
-    };
+    return sub.score;
   });
 
-  const verdict = evaluateExecutionVerdict({
-    schema: execution.rubricSnapshot,
-    retryPolicy,
-    depth: execution.depth,
-    activeAttemptCap: execution.scoreCap,
-    submissions: submittedInputs,
-  });
+  let overallScore: OverallScoreDTO;
+  try {
+    overallScore = evaluateExecutionVerdict({
+      schema: execution.rubricSnapshot,
+      retryPolicy,
+      depth: execution.depth,
+      activeAttemptCap: execution.scoreCap,
+      expertScores,
+      objectiveValues: toStoredObjectiveValues(objectiveValues),
+    });
+  } catch (err) {
+    if (err instanceof ObjectiveDataIncompleteError) {
+      throw new DomainError(
+        'OBJECTIVE_DATA_INCOMPLETE',
+        `仍有客观项未录入（${err.missingItemIds.join('、')}），录入齐全后才能汇总出分`,
+        422,
+        { missingItemIds: err.missingItemIds },
+      );
+    }
+    throw err;
+  }
 
   const updatedExecutions = allExecutions.map((e) =>
     e.id === execution.id
-      ? { ...e, lifecycleStatus: 'COMPLETED' as const, outcome: verdict.outcome, isRevoked: false }
+      ? {
+          ...e,
+          lifecycleStatus: 'COMPLETED' as const,
+          outcome: overallScore.outcome,
+          isRevoked: false,
+        }
       : e,
   );
   const projectedActivityState = projectReviewActivityState(updatedExecutions, retryPolicy);
 
   return {
-    verdict,
-    submittedExpertCount: submittedInputs.length,
-    outcome: verdict.outcome,
+    overallScore,
+    submittedExpertCount: expertScores.length,
+    outcome: overallScore.outcome,
     projectedActivityState,
   };
 }
@@ -458,7 +440,7 @@ export type RevokePlan =
       outcome: 'FAILED_RETRYABLE';
       isRevoked: true;
       submittedExpertCount: 0;
-      resultSummary: AbortedExecutionSummary;
+      overallScore: AbortedExecutionSummary;
       projectedActivityState: ActivityProjectionResult;
     };
 
@@ -523,7 +505,7 @@ export function planRevokeOrAbortExecution(params: {
     outcome: 'FAILED_RETRYABLE',
     isRevoked: true,
     submittedExpertCount: 0,
-    resultSummary: { abortedBeforeCompletion: true, items: [] },
+    overallScore: { abortedBeforeCompletion: true, items: [] },
     projectedActivityState: projectReviewActivityState(updatedExecutions, retryPolicy),
   };
 }

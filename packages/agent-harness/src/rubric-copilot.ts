@@ -5,17 +5,21 @@ import type {
   ExcelExtractedRow,
 } from '../../infrastructure/src/doc-extract.ts';
 import {
+  FormulaError,
   HybridRubricSchema,
+  itemMaxScore,
   removeSopAnchor,
   simulateRubricVerdict,
+  templateToFormula,
   upsertSopAnchor,
-  type AggregationRule,
-  type CompareOperator,
-  type EvaluationMode,
+  type FormulaTemplateKind,
   type HybridRubricDimensionDTO,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
-  type RubricItemType,
+  type ObjectiveMethodDTO,
+  type PassVoteRule,
+  type ScoringMethodDTO,
+  type ScoringMethodType,
 } from '../../rubric-core/src/index.ts';
 import type { AgentTaskSpec, CoreMessage, HarnessContext, RegisteredTool } from './contracts.ts';
 import { hasActiveModel } from './model-router.ts';
@@ -24,9 +28,64 @@ import { executeHarnessTask, type MockModelResponder } from './runner.ts';
 export interface AiInferenceEntry {
   itemId: string;
   title: string;
-  inferredType: RubricItemType;
+  /** v7：推断出的计分方式（主观计分 / 主观通过 / 主观意见 / 客观） */
+  inferredType: ScoringMethodType;
   inferredRule: string;
   reason: string;
+}
+
+/** 从表格文字里识别出的比较符 */
+type CompareOperator = '>=' | '>' | '<=' | '<' | '==';
+
+/** 导入时对一行的初步归类：阈值类（THRESHOLD）在 3.0 中编译为客观通过项 */
+type ImportKind = 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
+
+/** 客观阈值项的默认录入值名称 */
+const OBJECTIVE_INPUT_NAME = '指标值';
+
+function expertScoreMethod(maxScore: number, requireCommentBelowRatio = 0.8): ScoringMethodDTO {
+  return { method: 'EXPERT_SCORE', maxScore, requireCommentBelowRatio };
+}
+
+function expertPassMethod(voteRule: PassVoteRule, majorityRatio?: number): ScoringMethodDTO {
+  return {
+    method: 'EXPERT_PASS',
+    voteRule,
+    ...(voteRule === 'MAJORITY' ? { majorityRatio: majorityRatio ?? 0.5001 } : {}),
+    requireCommentWhenFailed: true,
+  };
+}
+
+/** 客观比较通过项：用「数值比较」范本生成公式（P5.1 起客观项只用范本） */
+function objectiveCompareMethod(
+  operator: CompareOperator,
+  targetValue: number,
+  unit?: string,
+): ObjectiveMethodDTO {
+  const params: Record<string, unknown> = {
+    inputName: OBJECTIVE_INPUT_NAME,
+    operator,
+    targetValue,
+    ...(unit ? { unit } : {}),
+  };
+  const built = templateToFormula('COMPARE_PASS', params);
+  return {
+    method: 'OBJECTIVE',
+    kind: 'PASS_FAIL',
+    inputs: built.inputs,
+    formula: built.formula,
+    template: { kind: 'COMPARE_PASS', params },
+  };
+}
+
+/** 维度满分 = 维度内非加分计分项满分之和 */
+function dimensionScoreSum(items: HybridRubricItemDTO[]): number | undefined {
+  const sum = items.filter((it) => !it.bonus).reduce((acc, it) => acc + (itemMaxScore(it) ?? 0), 0);
+  return sum > 0 ? Math.round(sum * 100) / 100 : undefined;
+}
+
+function compareText(operator: string, targetValue: number, unit?: string): string {
+  return `${operator} ${targetValue}${unit ?? ''}`;
 }
 
 export interface HybridCopilotDraftPayload {
@@ -230,7 +289,6 @@ export function compileExcelHeuristically(
     const hasExplicitNumericScore = /^\d+(?:\.\d+)?(?:\s*分)?$/.test(scoreCellText);
     const hasThresholdScoreLabel = /(通过\/完成率|完成率|达标率|阈值)/.test(scoreCellText);
     const isVeto = VETO_CLAUSE_RE.test(vetoContextText) || VETO_CLAUSE_RE.test(fullText);
-    const isGateExplicit = isVeto || /必过|门禁|红线/.test(vetoContextText || fullText);
     const itemHasOperator = /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(
       vetoContextText || fullText,
     );
@@ -250,11 +308,11 @@ export function compileExcelHeuristically(
       notedBusinessClauseWarning = true;
       detectedCustomNoteSnippet = vetoContextText;
       warnings.push(
-        `检测到原表备注包含商务/酌情放行条款（「${vetoContextText.slice(0, 80)}」），已保留至 SOP 细则与判定备注中；如需将对应阈值项设为软提醒（非强制门禁），可在右侧工坊或对话中调整 isGate。`,
+        `检测到原表备注包含商务/酌情放行条款（「${vetoContextText.slice(0, 80)}」），已保留至 SOP 细则与判定备注中；3.0 中通过项一律强制，如需酌情放行，请在工坊把对应项改为计分项或意见项。`,
       );
     }
 
-    let itemType: RubricItemType;
+    let itemType: ImportKind;
     if (
       explicitTypeCell.includes('TEXT') ||
       /^(文本|定性|意见)$/.test(scoreCellText) ||
@@ -309,37 +367,32 @@ export function compileExcelHeuristically(
     };
 
     if (itemType === 'PASS_FAIL') {
-      const aggregationRule: AggregationRule =
+      const voteRule: PassVoteRule =
         isVeto || /全票|全部|所有/.test(fullText)
-          ? 'UNANIMOUS_PASS'
+          ? 'UNANIMOUS'
           : /过半|多数/.test(fullText)
-            ? 'MAJORITY_PASS'
-            : 'UNANIMOUS_PASS';
+            ? 'MAJORITY'
+            : 'UNANIMOUS';
       dimEntry.items.push({
         itemId,
         title,
-        itemType: 'PASS_FAIL',
         categoryTag: isVeto ? 'SECURITY' : 'COMPLIANCE',
         sopAnchor: itemId,
-        isGate: true,
-        isVeto,
-        requireCommentWhenFailed: true,
-        aggregationRule,
-        majorityThresholdRatio: aggregationRule === 'MAJORITY_PASS' ? 0.5001 : undefined,
+        scoring: expertPassMethod(voteRule),
       });
       aiInferences.push({
         itemId,
         title,
-        inferredType: 'PASS_FAIL',
-        inferredRule: aggregationRule,
+        inferredType: 'EXPERT_PASS',
+        inferredRule: voteRule === 'UNANIMOUS' ? '主观通过项，全票通过' : '主观通过项，多数通过',
         reason: isVeto
-          ? '检测到「一票否决/红线/终验不通过」关键词（含备注与批注上下文），设为全票通过强制门禁。'
-          : '检测到是非/合规判定表述，归类为 PASS_FAIL 门禁项。',
+          ? '检测到「一票否决/红线/终验不通过」关键词（含备注与批注上下文），设为全票通过的通过项：任一专家判不通过，本次评审即不通过。'
+          : '检测到是非/合规判定表述，归类为主观通过项。',
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（${isVeto ? '一票否决 / 全票通过' : '门禁核查'}）\n${buildStructuredSopLines()}`,
+        details: `### ${title}（通过项，${voteRule === 'UNANIMOUS' ? '全票' : '多数'}通过）\n${buildStructuredSopLines()}`,
       });
     } else if (itemType === 'THRESHOLD') {
       const detectedFromNote = detectThresholdFromText(vetoContextText);
@@ -359,64 +412,50 @@ export function compileExcelHeuristically(
         detectedFromCriteria.unit ??
         row.signals.detectedUnit ??
         (itemHasPercent || hasThresholdScoreLabel ? '%' : undefined);
-      const aggregationRule: AggregationRule = isVeto
-        ? 'UNANIMOUS_PASS'
-        : /过半|多数/.test(fullText)
-          ? 'MAJORITY_PASS'
-          : 'AVG_THEN_COMPARE';
+      const cmp = compareText(operator, targetValue, unit);
       dimEntry.items.push({
         itemId,
         title,
-        itemType: 'THRESHOLD',
         categoryTag: 'QUALITY',
         sopAnchor: itemId,
-        isGate: true,
-        isVeto,
-        requireCommentWhenFailed: true,
-        aggregationRule,
-        majorityThresholdRatio: aggregationRule === 'MAJORITY_PASS' ? 0.5001 : undefined,
-        operator,
-        targetValue,
-        unit,
+        scoring: objectiveCompareMethod(operator, targetValue, unit),
       });
       aiInferences.push({
         itemId,
         title,
-        inferredType: 'THRESHOLD',
-        inferredRule: `${operator} ${targetValue}${unit ?? ''} (${aggregationRule})`,
+        inferredType: 'OBJECTIVE',
+        inferredRule: `客观通过项：${OBJECTIVE_INPUT_NAME} ${cmp}`,
         reason: hasThresholdScoreLabel
-          ? `识别到「${scoreCellText}」与定量阈值约束（${operator} ${targetValue}${unit ?? ''}），归类为 THRESHOLD 门禁项。`
-          : '检测到定量比较算子或百分比阈值约束，推断为 THRESHOLD 阈值项。',
+          ? `识别到「${scoreCellText}」与定量阈值约束（${cmp}），归类为客观通过项：由录入人录入实际值，按公式判定。`
+          : `检测到定量比较或百分比阈值（${cmp}），归类为客观通过项：由录入人录入实际值，按公式判定。`,
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（阈值 ${operator} ${targetValue}${unit ?? ''}）\n${buildStructuredSopLines()}`,
+        details: `### ${title}（客观通过项：${cmp}）\n${buildStructuredSopLines()}`,
       });
     } else if (itemType === 'TEXT') {
       dimEntry.items.push({
         itemId,
         title,
-        itemType: 'TEXT',
         categoryTag: 'COMMENT',
         sopAnchor: itemId,
-        required: true,
-        aggregationRule: 'COLLECT_COMMENTS',
+        scoring: { method: 'EXPERT_COMMENT' },
       });
       aiInferences.push({
         itemId,
         title,
-        inferredType: 'TEXT',
-        inferredRule: 'COLLECT_COMMENTS',
-        reason: '检测到定性意见/风险建议关键词，归类为 TEXT 文本归集项。',
+        inferredType: 'EXPERT_COMMENT',
+        inferredRule: '主观意见项，收集文字意见',
+        reason: '检测到定性意见/风险建议关键词，归类为意见项。',
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（定性评审意见）\n${buildStructuredSopLines()}`,
+        details: `### ${title}（意见项）\n${buildStructuredSopLines()}`,
       });
     } else {
-      // SCORE item
+      // 计分项
       let detectedMax = 10;
       const scoreColNumMatch = scoreCellText.match(/(\d+(?:\.\d+)?)/);
       const explicitSubScale = fullText.match(/(\d+(?:\.\d+)?)\s*分制?/);
@@ -431,7 +470,7 @@ export function compileExcelHeuristically(
         }
       }
 
-      // If weight % + sub-scale (e.g. 权重 30%, 10分制) AND no direct score column numeric value, apply weighted contribution
+      // 3.0 不设权重：原表写「权重 30%、10 分制」的，把权重百分比直接作为该项满分。
       const weightMatch = fullText.match(
         /权重[^\d]*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%[^%]*权重/,
       );
@@ -444,78 +483,68 @@ export function compileExcelHeuristically(
       }
 
       const maxScore = roundToHalf(Math.min(100, Math.max(1, detectedMax)));
+      const bonus = /附加题|附加分|加分项|加分/.test(title);
       dimEntry.items.push({
         itemId,
         title,
-        itemType: 'SCORE',
         categoryTag: 'SCORE',
         sopAnchor: itemId,
-        isGate: isGateExplicit && false,
-        aggregationRule: 'MEAN',
-        maxScore,
-        requireCommentBelowRatio: 0.8,
+        ...(bonus ? { bonus: true } : {}),
+        scoring: expertScoreMethod(maxScore, bonus ? 0 : 0.8),
       });
       aiInferences.push({
         itemId,
         title,
-        inferredType: 'SCORE',
-        inferredRule: `MEAN (满分 ${maxScore})`,
-        reason: weightMatch
-          ? `识别到权重与分值标识，按权重折算满分 ${maxScore} 分（支持归一化）。`
-          : `从分值列精确提取满分 ${maxScore} 分，采用专家算术平均 MEAN 聚合。`,
+        inferredType: 'EXPERT_SCORE',
+        inferredRule: `主观计分项，满分 ${maxScore}${bonus ? '（加分项）' : ''}`,
+        reason: bonus
+          ? `标题含「加分/附加」，设为加分项：得分加进总分，满分 ${maxScore} 不计入总满分。`
+          : weightMatch
+            ? `识别到权重与分值标识；3.0 不设权重，按权重百分比把满分定为 ${maxScore} 分。`
+            : `从分值列提取满分 ${maxScore} 分，主观得分取各专家打分的平均。`,
       });
       sopEntries.push({
         itemId,
         title,
-        details: `### ${title}（满分 ${maxScore} 分）\n${buildStructuredSopLines()}`,
+        details: `### ${title}（满分 ${maxScore} 分${bonus ? '，加分项' : ''}）\n${buildStructuredSopLines()}`,
       });
 
-      // Dual Score + Veto: if a numeric SCORE row ALSO carries an explicit veto clause in 备注/批注,
-      // emit a companion PASS_FAIL veto gate so both quantitative scoring and mandatory one-vote veto are enforced!
+      // 打分项备注里同时带有否决条款时，另拆出一个全票通过的通过项，分数与否决两条都生效。
       if (hasExplicitNumericScore && VETO_CLAUSE_RE.test(vetoContextText)) {
         const vetoItemId = `${itemId}_veto`;
-        const vetoTitle = `${title}（一票否决核查）`.slice(0, 100);
+        const vetoTitle = `${title}（否决核查）`.slice(0, 100);
         dimEntry.items.push({
           itemId: vetoItemId,
           title: vetoTitle,
-          itemType: 'PASS_FAIL',
           categoryTag: 'COMPLIANCE',
           sopAnchor: vetoItemId,
-          isGate: true,
-          isVeto: true,
-          requireCommentWhenFailed: true,
-          aggregationRule: 'UNANIMOUS_PASS',
+          scoring: expertPassMethod('UNANIMOUS'),
         });
         aiInferences.push({
           itemId: vetoItemId,
           title: vetoTitle,
-          inferredType: 'PASS_FAIL',
-          inferredRule: 'UNANIMOUS_PASS (一票否决)',
-          reason: `该打分项备注包含强制否决条款（「${vetoContextText}」），已自动拆分出伴随一票否决门禁项，同时保留原 ${maxScore} 分数值打分。`,
+          inferredType: 'EXPERT_PASS',
+          inferredRule: '主观通过项，全票通过',
+          reason: `该打分项备注包含否决条款（「${vetoContextText}」），已拆出伴随的通过项，同时保留原 ${maxScore} 分的计分项。`,
         });
         sopEntries.push({
           itemId: vetoItemId,
           title: vetoTitle,
-          details: `### ${vetoTitle}（一票否决 / 全票通过）\n- **否决触发条件**：${vetoContextText}\n- **说明**：由打分项「${title}」（满分 ${maxScore} 分）备注自动拆分，确保缺失必备材料时直接触发一票否决。`,
+          details: `### ${vetoTitle}（通过项，全票通过）\n- **否决触发条件**：${vetoContextText}\n- **说明**：由打分项「${title}」（满分 ${maxScore} 分）备注自动拆分，缺少必备材料等情况判不通过即本次评审不通过。`,
         });
       }
     }
   }
 
-  let dimensions: HybridRubricDimensionDTO[] = Array.from(dimensionsMap.values()).map((d) => {
-    const scoreSum = d.items
-      .filter((it) => it.itemType === 'SCORE')
-      .reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
-    return {
-      dimensionId: d.dimensionId,
-      title: d.title,
-      maxScore: scoreSum > 0 ? Math.round(scoreSum * 100) / 100 : undefined,
-      items: d.items,
-    };
-  });
+  let dimensions: HybridRubricDimensionDTO[] = Array.from(dimensionsMap.values()).map((d) => ({
+    dimensionId: d.dimensionId,
+    title: d.title,
+    maxScore: dimensionScoreSum(d.items),
+    items: d.items,
+  }));
 
   if (dimensions.length === 0) {
-    warnings.push('未能从表格正文提取有效评估行，已生成默认混合评审骨架供人工补充。');
+    warnings.push('未能从表格正文提取有效评估行，已生成默认评分体系骨架供人工补充。');
     dimensions = [
       {
         dimensionId: 'dim_default',
@@ -525,33 +554,23 @@ export function compileExcelHeuristically(
           {
             itemId: 'item_01',
             title: '方案技术架构与可行性',
-            itemType: 'SCORE',
             categoryTag: 'ARCHITECTURE',
             sopAnchor: 'item_01',
-            aggregationRule: 'MEAN',
-            maxScore: 60,
-            requireCommentBelowRatio: 0.8,
+            scoring: expertScoreMethod(60),
           },
           {
             itemId: 'item_02',
             title: '实施计划与风险可控性',
-            itemType: 'SCORE',
             categoryTag: 'DELIVERY',
             sopAnchor: 'item_02',
-            aggregationRule: 'MEAN',
-            maxScore: 40,
-            requireCommentBelowRatio: 0.8,
+            scoring: expertScoreMethod(40),
           },
           {
             itemId: 'item_03',
             title: '安全与合规红线检查',
-            itemType: 'PASS_FAIL',
             categoryTag: 'SECURITY',
             sopAnchor: 'item_03',
-            isGate: true,
-            isVeto: true,
-            requireCommentWhenFailed: true,
-            aggregationRule: 'UNANIMOUS_PASS',
+            scoring: expertPassMethod('UNANIMOUS'),
           },
         ],
       },
@@ -559,31 +578,27 @@ export function compileExcelHeuristically(
   }
 
   const allItems = dimensions.flatMap((d) => d.items);
-  const scoreItems = allItems.filter((it) => it.itemType === 'SCORE');
-  const gateItems = allItems.filter(
-    (it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD',
+  const hasScoreItems = allItems.some((it) => itemMaxScore(it) !== undefined);
+  const hasPassItems = allItems.some(
+    (it) =>
+      it.scoring.method === 'EXPERT_PASS' ||
+      (it.scoring.method === 'OBJECTIVE' && it.scoring.kind === 'PASS_FAIL'),
   );
-  const rawScoreSum = scoreItems.reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
+  // 总满分 = 非加分计分项满分直接相加；及格线先按总满分的 80% 预设，请按原表核对。
+  const maxScoreSum = dimensions.reduce((acc, d) => acc + (dimensionScoreSum(d.items) ?? 0), 0);
+  const passScore = maxScoreSum > 0 ? Math.round(maxScoreSum * 0.8 * 2) / 2 : undefined;
 
-  const evaluationMode: EvaluationMode =
-    scoreItems.length === 0 ? 'GATE_ONLY' : gateItems.length > 0 ? 'HYBRID' : 'SCORE_ONLY';
-
-  const shouldNormalize =
-    evaluationMode !== 'GATE_ONLY' &&
-    rawScoreSum > 0 &&
-    (Math.abs(rawScoreSum - 100) > 0.01 || hasWeightColumnOrSignal);
-
-  const totalTargetScore = evaluationMode === 'GATE_ONLY' ? undefined : 100;
-  const passScore =
-    evaluationMode === 'GATE_ONLY'
-      ? undefined
-      : shouldNormalize
-        ? 80
-        : Math.round(rawScoreSum * 0.8 * 100) / 100;
-
-  if (shouldNormalize && Math.abs(rawScoreSum - 100) > 0.01) {
+  if (passScore !== undefined) {
     warnings.push(
-      `各打分项原始满分合计为 ${rawScoreSum}，已自动开启 normalizeToTarget=true 折算至 100 分制（合格线 80 分）。`,
+      `总满分为 ${maxScoreSum} 分（各计分项满分直接相加，不折算），及格线已按 80% 预设为 ${passScore} 分，请按原表核对。`,
+    );
+  }
+  if (hasWeightColumnOrSignal) {
+    warnings.push('原表含权重或占比：3.0 不设权重，已把权重百分比作为对应项的满分，请逐项核对。');
+  }
+  if (allItems.some((it) => it.scoring.method === 'OBJECTIVE')) {
+    warnings.push(
+      '含客观项：每次评审由录入人录入实际值后按公式判定；客观数据录入功能上线前，含客观项的评审不能出分。',
     );
   }
   if (extracted.totalNotesCount > 0) {
@@ -600,37 +615,33 @@ export function compileExcelHeuristically(
     sopMarkdown = upsertSopAnchor(
       '',
       'item_01',
-      '### 默认评分细则\n- 请核对各项分值与门禁条件后保存发布。',
+      '### 默认评分细则\n- 请核对各项分值与通过条件后保存发布。',
     );
   }
 
   const baseSummaryNote =
-    evaluationMode === 'HYBRID'
-      ? '同时满足所有一票否决/阈值门禁，且折算总分达到合格线方可通过。'
-      : evaluationMode === 'GATE_ONLY'
-        ? '所有门禁与阈值项均需满足方可通过。'
-        : '专家均分达到合格线方可通过。';
+    hasScoreItems && hasPassItems
+      ? '所有通过项均通过，且总分达到及格线方可通过。'
+      : hasPassItems
+        ? '所有通过项均通过方可通过。'
+        : '总分达到及格线方可通过。';
 
   const customSummaryNote = detectedCustomNoteSnippet
     ? `${baseSummaryNote} 补充说明：${detectedCustomNoteSnippet}`
     : baseSummaryNote;
 
   const candidate: HybridRubricSchemaDTO = {
-    schemaVersion: '2.0',
+    schemaVersion: '3.0',
     scoreStep: 0.5,
     requireOverallComment: true,
     verdictRule: {
-      evaluationMode,
-      requireAllGateItemsPass: true,
-      totalTargetScore,
-      passScore,
-      normalizeToTarget: shouldNormalize,
+      ...(passScore !== undefined ? { passScore } : {}),
       customSummaryNote,
     },
     defaultRetryPolicy: {
       allowRetry: true,
       maxAttempts: 2,
-      attemptScoreCaps: evaluationMode === 'GATE_ONLY' ? [] : [100, 90],
+      attemptScoreCaps: hasScoreItems ? [100, 90] : [],
     },
     dimensions,
   };
@@ -657,7 +668,7 @@ export function compileExcelHeuristically(
 export function createHybridRubricCopilotTools(): RegisteredTool[] {
   const compileHybridRubric: RegisteredTool = {
     name: 'compile_hybrid_rubric',
-    description: '冷启动生成或替换完整异构评分体系 HybridRubricSchemaDTO、SOP 说明及 AI 推断注解',
+    description: '冷启动生成或替换完整评分体系（3.0）、SOP 说明及 AI 推断注解',
     permissionLevel: 'DRAFT_WRITE',
     parameters: z.object({
       schemaJson: z.record(z.string(), z.unknown()),
@@ -667,7 +678,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
           z.object({
             itemId: z.string(),
             title: z.string(),
-            inferredType: z.enum(['SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT']),
+            inferredType: z.enum(['EXPERT_SCORE', 'EXPERT_PASS', 'EXPERT_COMMENT', 'OBJECTIVE']),
             inferredRule: z.string(),
             reason: z.string(),
           }),
@@ -716,29 +727,35 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
 
   const upsertItem: RegisteredTool = {
     name: 'upsert_item',
-    description: '新增或更新异构评估项（支持 SCORE / PASS_FAIL / THRESHOLD / TEXT）',
+    description:
+      '新增或更新评估项（3.0）：method 取 EXPERT_SCORE 主观计分 / EXPERT_PASS 主观通过 / EXPERT_COMMENT 主观意见 / OBJECTIVE 客观；客观项只能用公式范本 template 生成公式',
     permissionLevel: 'DRAFT_WRITE',
     parameters: z.object({
       dimensionId: z.string().min(1),
       itemId: z.string().regex(/^[a-z0-9_]+$/),
       title: z.string().min(1),
-      itemType: z.enum(['SCORE', 'PASS_FAIL', 'THRESHOLD', 'TEXT']),
-      aggregationRule: z.enum([
-        'MEAN',
-        'UNANIMOUS_PASS',
-        'MAJORITY_PASS',
-        'AVG_THEN_COMPARE',
-        'COLLECT_COMMENTS',
-      ]),
+      method: z.enum(['EXPERT_SCORE', 'EXPERT_PASS', 'EXPERT_COMMENT', 'OBJECTIVE']),
       categoryTag: z.string().optional(),
-      isGate: z.boolean().optional(),
-      isVeto: z.boolean().optional(),
+      bonus: z.boolean().optional(),
       maxScore: z.number().positive().optional(),
       requireCommentBelowRatio: z.number().min(0).max(1).optional(),
-      operator: z.enum(['>=', '>', '<=', '<', '==']).optional(),
-      targetValue: z.number().optional(),
-      unit: z.string().optional(),
-      majorityThresholdRatio: z.number().positive().max(1).optional(),
+      voteRule: z.enum(['UNANIMOUS', 'MAJORITY']).optional(),
+      majorityRatio: z.number().positive().max(1).optional(),
+      objectiveKind: z.enum(['SCORE', 'PASS_FAIL']).optional(),
+      template: z
+        .object({
+          kind: z.enum([
+            'RULE_TIERS',
+            'RATIO_SCORE',
+            'DEDUCTION',
+            'COUNT_SCORE',
+            'BOOL_SCORE',
+            'COMPARE_PASS',
+            'BOOL_PASS',
+          ]),
+          params: z.record(z.string(), z.unknown()),
+        })
+        .optional(),
     }),
     async execute(params, ctx) {
       const draft = getDraft(ctx);
@@ -747,24 +764,60 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
         return { error: `维度 ${params.dimensionId} 不存在` };
       }
 
+      let scoring: ScoringMethodDTO;
+      switch (params.method) {
+        case 'EXPERT_SCORE':
+          if (!params.maxScore) return { error: '主观计分项需要 maxScore' };
+          scoring = expertScoreMethod(params.maxScore, params.requireCommentBelowRatio ?? 0.8);
+          break;
+        case 'EXPERT_PASS':
+          scoring = expertPassMethod(params.voteRule ?? 'UNANIMOUS', params.majorityRatio);
+          break;
+        case 'EXPERT_COMMENT':
+          scoring = { method: 'EXPERT_COMMENT' };
+          break;
+        default: {
+          if (!params.template) {
+            return { error: '客观项需要公式范本 template（kind 与 params）' };
+          }
+          const kind = params.objectiveKind ?? 'PASS_FAIL';
+          if (kind === 'SCORE' && !params.maxScore) {
+            return { error: '客观计分项需要 maxScore' };
+          }
+          try {
+            const built = templateToFormula(
+              params.template.kind as FormulaTemplateKind,
+              params.template.params,
+              kind === 'SCORE' ? params.maxScore : undefined,
+            );
+            scoring = {
+              method: 'OBJECTIVE',
+              kind,
+              ...(kind === 'SCORE' ? { maxScore: params.maxScore } : {}),
+              inputs: built.inputs,
+              formula: built.formula,
+              template: {
+                kind: params.template.kind as FormulaTemplateKind,
+                params: params.template.params,
+              },
+            };
+          } catch (err) {
+            if (err instanceof FormulaError) return { error: err.message };
+            throw err;
+          }
+        }
+      }
+
+      const isScoreItem =
+        scoring.method === 'EXPERT_SCORE' ||
+        (scoring.method === 'OBJECTIVE' && scoring.kind === 'SCORE');
       const nextItem: HybridRubricItemDTO = {
         itemId: params.itemId,
         title: params.title,
-        itemType: params.itemType,
-        aggregationRule: params.aggregationRule,
         categoryTag: params.categoryTag,
         sopAnchor: params.itemId,
-        isGate: params.isGate ?? Boolean(params.isVeto),
-        isVeto: params.isVeto ?? false,
-        requireCommentWhenFailed: true,
-        required: true,
-        maxScore: params.itemType === 'SCORE' ? params.maxScore : undefined,
-        requireCommentBelowRatio:
-          params.itemType === 'SCORE' ? (params.requireCommentBelowRatio ?? 0.8) : undefined,
-        operator: params.itemType === 'THRESHOLD' ? params.operator : undefined,
-        targetValue: params.itemType === 'THRESHOLD' ? params.targetValue : undefined,
-        unit: params.itemType === 'THRESHOLD' ? params.unit : undefined,
-        majorityThresholdRatio: params.majorityThresholdRatio,
+        ...(params.bonus && isScoreItem ? { bonus: true } : {}),
+        scoring,
       };
 
       const idx = dim.items.findIndex((it) => it.itemId === params.itemId);
@@ -773,38 +826,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
       } else {
         dim.items.push(nextItem);
       }
-
-      const scoreSum = dim.items
-        .filter((it) => it.itemType === 'SCORE')
-        .reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
-      dim.maxScore = scoreSum > 0 ? Math.round(scoreSum * 100) / 100 : undefined;
-
-      // Sync evaluationMode & score scale dynamically
-      const allItems = draft.schemaJson.dimensions.flatMap((d) => d.items);
-      const scoreItems = allItems.filter((it) => it.itemType === 'SCORE');
-      const hasScore = scoreItems.length > 0;
-      const hasGate = allItems.some(
-        (it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD',
-      );
-      if (hasScore && hasGate) draft.schemaJson.verdictRule.evaluationMode = 'HYBRID';
-      else if (!hasScore && hasGate) draft.schemaJson.verdictRule.evaluationMode = 'GATE_ONLY';
-      else if (hasScore && !hasGate) draft.schemaJson.verdictRule.evaluationMode = 'SCORE_ONLY';
-
-      if (hasScore) {
-        const totalRawScore = scoreItems.reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
-        if (!draft.schemaJson.verdictRule.totalTargetScore) {
-          draft.schemaJson.verdictRule.totalTargetScore = 100;
-        }
-        if (!draft.schemaJson.verdictRule.passScore) {
-          draft.schemaJson.verdictRule.passScore = 80;
-        }
-        if (
-          !draft.schemaJson.verdictRule.normalizeToTarget &&
-          draft.schemaJson.verdictRule.passScore > totalRawScore
-        ) {
-          draft.schemaJson.verdictRule.normalizeToTarget = true;
-        }
-      }
+      dim.maxScore = dimensionScoreSum(dim.items);
 
       return { ok: true, itemId: params.itemId };
     },
@@ -821,10 +843,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
       const draft = getDraft(ctx);
       for (const dim of draft.schemaJson.dimensions) {
         dim.items = dim.items.filter((it) => it.itemId !== params.itemId);
-        const sum = dim.items
-          .filter((it) => it.itemType === 'SCORE')
-          .reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
-        dim.maxScore = sum > 0 ? Math.round(sum * 100) / 100 : undefined;
+        dim.maxScore = dimensionScoreSum(dim.items);
       }
       draft.schemaJson.dimensions = draft.schemaJson.dimensions.filter((d) => d.items.length > 0);
       draft.sopMarkdown = removeSopAnchor(draft.sopMarkdown, params.itemId);
@@ -834,14 +853,11 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
 
   const setVerdictAndRetryRule: RegisteredTool = {
     name: 'set_verdict_and_retry_rule',
-    description: '配置总体判定规则与再评策略，并立即执行一次确定性试算模拟',
+    description:
+      '配置及格线（passScore，null 表示不设）、判定说明与再评策略（轮次总分上限），并立即执行一次确定性试算模拟',
     permissionLevel: 'DRAFT_WRITE',
     parameters: z.object({
-      evaluationMode: z.enum(['SCORE_ONLY', 'HYBRID', 'GATE_ONLY']).optional(),
-      requireAllGateItemsPass: z.boolean().optional(),
-      totalTargetScore: z.number().positive().optional(),
-      passScore: z.number().positive().optional(),
-      normalizeToTarget: z.boolean().optional(),
+      passScore: z.number().positive().nullable().optional(),
       customSummaryNote: z.string().optional(),
       allowRetry: z.boolean().optional(),
       maxAttempts: z.number().int().min(1).max(20).nullable().optional(),
@@ -849,23 +865,13 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
     }),
     async execute(params, ctx) {
       const draft = getDraft(ctx);
-      draft.schemaJson.verdictRule = {
-        ...draft.schemaJson.verdictRule,
-        ...(params.evaluationMode !== undefined ? { evaluationMode: params.evaluationMode } : {}),
-        ...(params.requireAllGateItemsPass !== undefined
-          ? { requireAllGateItemsPass: params.requireAllGateItemsPass }
-          : {}),
-        ...(params.totalTargetScore !== undefined
-          ? { totalTargetScore: params.totalTargetScore }
-          : {}),
-        ...(params.passScore !== undefined ? { passScore: params.passScore } : {}),
-        ...(params.normalizeToTarget !== undefined
-          ? { normalizeToTarget: params.normalizeToTarget }
-          : {}),
-        ...(params.customSummaryNote !== undefined
-          ? { customSummaryNote: params.customSummaryNote }
-          : {}),
-      };
+      const nextRule = { ...draft.schemaJson.verdictRule };
+      if (params.passScore === null) delete nextRule.passScore;
+      else if (params.passScore !== undefined) nextRule.passScore = params.passScore;
+      if (params.customSummaryNote !== undefined) {
+        nextRule.customSummaryNote = params.customSummaryNote;
+      }
+      draft.schemaJson.verdictRule = nextRule;
       draft.schemaJson.defaultRetryPolicy = {
         ...draft.schemaJson.defaultRetryPolicy,
         ...(params.allowRetry !== undefined ? { allowRetry: params.allowRetry } : {}),
@@ -918,7 +924,7 @@ function createExcelCompileMockResponder(
     const alreadyCalledTools = messages.some((m) => m.role === 'tool');
     if (alreadyCalledTools) {
       return {
-        content: `已完成 Excel 异构评分表智能编译，共生成 ${preCompiled.schemaJson.dimensions.length} 个维度、${preCompiled.aiInferences.length} 条评估项推断（含聚合规则与阈值解析），请核对草稿后发布。`,
+        content: `已完成 Excel 评分表编译，共生成 ${preCompiled.schemaJson.dimensions.length} 个维度、${preCompiled.aiInferences.length} 条评估项推断（含计分方式与客观项公式），请核对草稿后发布。`,
         toolCalls: [],
       };
     }
@@ -975,7 +981,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
 
   if (alreadyCalledTools && !lastUserMsg.includes('确定性校验未通过')) {
     return {
-      content: `已根据要求更新异构评分体系草稿并通过 HybridRubricSchema 校验，可在右侧编辑器继续微调或试算后发布。`,
+      content: `已根据要求更新评分体系草稿并通过结构校验，可在右侧编辑器继续微调或试算后发布。`,
       toolCalls: [],
     };
   }
@@ -995,14 +1001,15 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     };
   }
 
-  // Case 2: Modify maxScore of named SCORE item(s) (supports multiple items in one sentence)
+  // Case 2: 修改主观计分项满分（一句话可改多项）
+  const isExpertScore = (it: HybridRubricItemDTO) => it.scoring.method === 'EXPERT_SCORE';
   if (
-    mentionedItems.some((h) => h.item.itemType === 'SCORE') &&
+    mentionedItems.some((h) => isExpertScore(h.item)) &&
     /(改为|改成|调整为|调为|设为|满分|分值)/.test(lastUserMsg)
   ) {
     const scoreUpdates: Array<{ id: string; name: string; argumentsJson: string }> = [];
     for (const hit of mentionedItems) {
-      if (hit.item.itemType !== 'SCORE') continue;
+      if (hit.item.scoring.method !== 'EXPERT_SCORE') continue;
       const re = new RegExp(
         `${escapeRegex(hit.item.title)}[^，。；;\n]{0,16}?(?:改为|改成|调整为|调为|设为|满分[为是]?|分值[为是]?)\\s*(\\d+(?:\\.\\d+)?)\\s*分?`,
       );
@@ -1016,13 +1023,11 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             dimensionId: hit.dim.dimensionId,
             itemId: hit.item.itemId,
             title: hit.item.title,
-            itemType: 'SCORE',
-            aggregationRule: hit.item.aggregationRule,
+            method: 'EXPERT_SCORE',
             categoryTag: hit.item.categoryTag,
-            isGate: hit.item.isGate ?? false,
-            isVeto: hit.item.isVeto ?? false,
+            bonus: hit.item.bonus ?? false,
             maxScore: nextMax,
-            requireCommentBelowRatio: hit.item.requireCommentBelowRatio ?? 0.8,
+            requireCommentBelowRatio: hit.item.scoring.requireCommentBelowRatio ?? 0.8,
           }),
         });
       }
@@ -1032,7 +1037,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     }
   }
 
-  // Case 3: Modify existing THRESHOLD target/operator (named item(s), named dimension, or all threshold items)
+  // Case 3: 修改客观比较通过项的目标值/比较符（点名的项、点名的维度，或全部）
+  const isCompareItem = (it: HybridRubricItemDTO) =>
+    it.scoring.method === 'OBJECTIVE' && it.scoring.template?.kind === 'COMPARE_PASS';
   const isUpdatingExistingThreshold =
     !/(新增|添加|增加|补充)/.test(lastUserMsg) &&
     /(阈值|完成率|达标率|覆盖率|不低于|不高于|>=|<=|%)/.test(lastUserMsg) &&
@@ -1040,19 +1047,19 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
   if (isUpdatingExistingThreshold) {
     const targetThresholds: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> =
       [];
-    const namedThresholds = mentionedItems.filter((h) => h.item.itemType === 'THRESHOLD');
+    const namedThresholds = mentionedItems.filter((h) => isCompareItem(h.item));
     if (namedThresholds.length > 0) {
       targetThresholds.push(...namedThresholds);
     } else if (mentionedDims.length > 0) {
       for (const d of mentionedDims) {
         for (const it of d.items) {
-          if (it.itemType === 'THRESHOLD') targetThresholds.push({ dim: d, item: it });
+          if (isCompareItem(it)) targetThresholds.push({ dim: d, item: it });
         }
       }
     } else if (/所有|全部|统一/.test(lastUserMsg)) {
       for (const d of draft.schemaJson.dimensions) {
         for (const it of d.items) {
-          if (it.itemType === 'THRESHOLD') targetThresholds.push({ dim: d, item: it });
+          if (isCompareItem(it)) targetThresholds.push({ dim: d, item: it });
         }
       }
     }
@@ -1073,103 +1080,78 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             : undefined;
         return {
           content: '',
-          toolCalls: targetThresholds.map((hit, idx) => ({
-            id: `call_thr_upd_${idx}`,
-            name: 'upsert_item',
-            argumentsJson: JSON.stringify({
-              dimensionId: hit.dim.dimensionId,
-              itemId: hit.item.itemId,
-              title: hit.item.title,
-              itemType: 'THRESHOLD',
-              aggregationRule: hit.item.aggregationRule,
-              categoryTag: hit.item.categoryTag,
-              isGate: hit.item.isGate ?? true,
-              isVeto: hit.item.isVeto ?? false,
-              operator: explicitOp ?? hit.item.operator ?? '>=',
-              targetValue: nextValue,
-              unit: valMatch?.[2] || detected.unit || hit.item.unit,
-              majorityThresholdRatio: hit.item.majorityThresholdRatio,
-            }),
-          })),
+          toolCalls: targetThresholds.map((hit, idx) => {
+            const old =
+              hit.item.scoring.method === 'OBJECTIVE'
+                ? (hit.item.scoring.template?.params ?? {})
+                : {};
+            return {
+              id: `call_thr_upd_${idx}`,
+              name: 'upsert_item',
+              argumentsJson: JSON.stringify({
+                dimensionId: hit.dim.dimensionId,
+                itemId: hit.item.itemId,
+                title: hit.item.title,
+                method: 'OBJECTIVE',
+                objectiveKind: 'PASS_FAIL',
+                categoryTag: hit.item.categoryTag,
+                template: {
+                  kind: 'COMPARE_PASS',
+                  params: {
+                    ...old,
+                    operator: explicitOp ?? old.operator ?? '>=',
+                    targetValue: nextValue,
+                    ...(valMatch?.[2] || detected.unit
+                      ? { unit: valMatch?.[2] || detected.unit }
+                      : {}),
+                  },
+                },
+              }),
+            };
+          }),
         };
       }
     }
   }
 
-  // Case 4: Modify gate / veto / aggregation rule on existing named item(s) or dimension
-  const isUpdatingGateOrAgg =
+  // Case 4: 修改主观通过项的判定规则（全票 / 多数）
+  const isUpdatingVoteRule =
     !/(新增|添加|增加|补充)/.test(lastUserMsg) &&
     (mentionedItems.length > 0 || mentionedDims.length > 0) &&
-    /(非门禁|取消门禁|设为门禁|取消一票否决|取消否决|设为一票否决|多数通过|过半通过|全票通过|均值比较)/.test(
-      lastUserMsg,
-    );
-  if (isUpdatingGateOrAgg) {
+    /(多数通过|过半通过|全票通过)/.test(lastUserMsg);
+  if (isUpdatingVoteRule) {
+    const isExpertPass = (it: HybridRubricItemDTO) => it.scoring.method === 'EXPERT_PASS';
     const targets: Array<{ dim: HybridRubricDimensionDTO; item: HybridRubricItemDTO }> =
       mentionedItems.length > 0
-        ? mentionedItems.filter((h) => h.item.itemType !== 'TEXT')
+        ? mentionedItems.filter((h) => isExpertPass(h.item))
         : mentionedDims.flatMap((d) =>
-            d.items
-              .filter((it) => it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD')
-              .map((item) => ({ dim: d, item })),
+            d.items.filter(isExpertPass).map((item) => ({ dim: d, item })),
           );
-
     if (targets.length > 0) {
-      const disableGate = /非门禁|取消门禁|软提醒/.test(lastUserMsg);
-      const enableGate = /设为门禁|开启门禁/.test(lastUserMsg);
-      const disableVeto = /取消一票否决|取消否决|非否决/.test(lastUserMsg);
-      const enableVeto = /设为一票否决|开启一票否决/.test(lastUserMsg);
-      const toMajority = /多数通过|过半通过/.test(lastUserMsg);
-      const toUnanimous = /全票通过/.test(lastUserMsg);
-      const toAvgCompare = /均值比较/.test(lastUserMsg);
-
+      const voteRule: PassVoteRule = /多数通过|过半通过/.test(lastUserMsg)
+        ? 'MAJORITY'
+        : 'UNANIMOUS';
       return {
         content: '',
-        toolCalls: targets.map((hit, idx) => {
-          let nextAgg = hit.item.aggregationRule;
-          if (hit.item.itemType === 'PASS_FAIL' || hit.item.itemType === 'THRESHOLD') {
-            if (toMajority) nextAgg = 'MAJORITY_PASS';
-            else if (toUnanimous) nextAgg = 'UNANIMOUS_PASS';
-            else if (toAvgCompare && hit.item.itemType === 'THRESHOLD')
-              nextAgg = 'AVG_THEN_COMPARE';
-          }
-          const nextIsVeto = disableVeto ? false : enableVeto ? true : (hit.item.isVeto ?? false);
-          const nextIsGate = disableGate
-            ? false
-            : enableGate || nextIsVeto
-              ? true
-              : (hit.item.isGate ?? false);
-
-          return {
-            id: `call_gate_upd_${idx}`,
-            name: 'upsert_item',
-            argumentsJson: JSON.stringify({
-              dimensionId: hit.dim.dimensionId,
-              itemId: hit.item.itemId,
-              title: hit.item.title,
-              itemType: hit.item.itemType,
-              aggregationRule: nextAgg,
-              categoryTag: hit.item.categoryTag,
-              isGate: nextIsGate,
-              isVeto: nextIsVeto,
-              maxScore: hit.item.maxScore,
-              requireCommentBelowRatio: hit.item.requireCommentBelowRatio,
-              operator: hit.item.operator,
-              targetValue: hit.item.targetValue,
-              unit: hit.item.unit,
-              majorityThresholdRatio:
-                nextAgg === 'MAJORITY_PASS'
-                  ? (hit.item.majorityThresholdRatio ?? 0.5001)
-                  : undefined,
-            }),
-          };
-        }),
+        toolCalls: targets.map((hit, idx) => ({
+          id: `call_vote_upd_${idx}`,
+          name: 'upsert_item',
+          argumentsJson: JSON.stringify({
+            dimensionId: hit.dim.dimensionId,
+            itemId: hit.item.itemId,
+            title: hit.item.title,
+            method: 'EXPERT_PASS',
+            categoryTag: hit.item.categoryTag,
+            voteRule,
+          }),
+        })),
       };
     }
   }
 
   // Case 5: Adjust verdict rule or retry policy
-  if (/合格线|封顶|再评|重评|次数|归一化|总分|所有门禁|全部门禁/.test(lastUserMsg)) {
-    const passMatch = lastUserMsg.match(/合格线[^\d]*(\d+(?:\.\d+)?)/);
+  if (/合格线|及格线|封顶|上限|再评|重评|次数/.test(lastUserMsg)) {
+    const passMatch = lastUserMsg.match(/(?:合格线|及格线)[^\d]*(\d+(?:\.\d+)?)/);
     const maxAttemptsMatch = lastUserMsg.match(/最多(?:允许|可|支持)?\s*(\d+)\s*次/);
     const allowRetry = /不允许再评|禁止再评|不可再评/.test(lastUserMsg)
       ? false
@@ -1178,11 +1160,6 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
         : undefined;
     const secondCapMatch = lastUserMsg.match(/第[二2]次[^\d]*(\d+(?:\.\d+)?)/);
     const thirdCapMatch = lastUserMsg.match(/第[三3]次[^\d]*(\d+(?:\.\d+)?)/);
-    const normalizeToTarget = /取消归一化|关闭归一化/.test(lastUserMsg)
-      ? false
-      : /归一化|折算/.test(lastUserMsg)
-        ? true
-        : undefined;
 
     const caps = [...(draft.schemaJson.defaultRetryPolicy.attemptScoreCaps ?? [100, 90])];
     if (secondCapMatch) {
@@ -1206,17 +1183,14 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             ...(allowRetry !== undefined ? { allowRetry } : {}),
             ...(maxAttemptsMatch ? { maxAttempts: Number(maxAttemptsMatch[1]) } : {}),
             ...(secondCapMatch || thirdCapMatch ? { attemptScoreCaps: caps } : {}),
-            ...(normalizeToTarget !== undefined
-              ? { normalizeToTarget, totalTargetScore: 100 }
-              : {}),
           }),
         },
       ],
     };
   }
 
-  // Case 6: Add veto PASS_FAIL item
-  if (/否决|红线|门禁/.test(lastUserMsg)) {
+  // Case 6: 新增全票通过的主观通过项（原「一票否决」）
+  if (/否决|红线|门禁|通过项/.test(lastUserMsg)) {
     const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[0];
     const customTitle = extractQuotedName(lastUserMsg);
     if (targetDim) {
@@ -1229,12 +1203,10 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             argumentsJson: JSON.stringify({
               dimensionId: targetDim.dimensionId,
               itemId: `veto_${Date.now().toString(36).slice(-4)}`,
-              title: customTitle || '新增安全红线一票否决检查',
-              itemType: 'PASS_FAIL',
-              aggregationRule: 'UNANIMOUS_PASS',
+              title: customTitle || '新增安全红线检查',
+              method: 'EXPERT_PASS',
+              voteRule: 'UNANIMOUS',
               categoryTag: 'SECURITY',
-              isGate: true,
-              isVeto: true,
             }),
           },
         ],
@@ -1242,7 +1214,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
     }
   }
 
-  // Case 7: Add threshold item
+  // Case 7: 新增客观比较通过项
   if (/阈值|覆盖率|耗时|>=|<=/.test(lastUserMsg)) {
     const targetDim = mentionedDims[0] ?? draft.schemaJson.dimensions[0];
     const targetMatch = lastUserMsg.match(/(\d+(?:\.\d+)?)\s*(%|ms|s)?/);
@@ -1257,14 +1229,19 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
             argumentsJson: JSON.stringify({
               dimensionId: targetDim.dimensionId,
               itemId: `thr_${Date.now().toString(36).slice(-4)}`,
-              title: customTitle || '新增量化指标阈值项',
-              itemType: 'THRESHOLD',
-              aggregationRule: 'AVG_THEN_COMPARE',
+              title: customTitle || '新增量化指标通过项',
+              method: 'OBJECTIVE',
+              objectiveKind: 'PASS_FAIL',
               categoryTag: 'QUALITY',
-              isGate: true,
-              operator: /<=|不高于|小于等于/.test(lastUserMsg) ? '<=' : '>=',
-              targetValue: targetMatch ? Number(targetMatch[1]) : 80,
-              unit: targetMatch?.[2] || '%',
+              template: {
+                kind: 'COMPARE_PASS',
+                params: {
+                  inputName: OBJECTIVE_INPUT_NAME,
+                  operator: /<=|不高于|小于等于/.test(lastUserMsg) ? '<=' : '>=',
+                  targetValue: targetMatch ? Number(targetMatch[1]) : 80,
+                  unit: targetMatch?.[2] || '%',
+                },
+              },
             }),
           },
         ],
@@ -1288,8 +1265,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
               dimensionId: targetDim.dimensionId,
               itemId: `txt_${Date.now().toString(36).slice(-4)}`,
               title: customTitle || '专家综合评审与整改意见',
-              itemType: 'TEXT',
-              aggregationRule: 'COLLECT_COMMENTS',
+              method: 'EXPERT_COMMENT',
               categoryTag: 'COMMENT',
             }),
           },
@@ -1314,9 +1290,9 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
               dimensionId: targetDim.dimensionId,
               itemId: `scr_${Date.now().toString(36).slice(-4)}`,
               title: customTitle || '新增评分项',
-              itemType: 'SCORE',
-              aggregationRule: 'MEAN',
+              method: 'EXPERT_SCORE',
               categoryTag: 'SCORE',
+              bonus: /加分|附加/.test(lastUserMsg),
               maxScore: roundToHalf(Number(scoreMatch[1])),
               requireCommentBelowRatio: 0.8,
             }),
@@ -1408,9 +1384,10 @@ export async function compileExcelToRubric(params: {
     async assembleContext(input) {
       return {
         systemPrompt: [
-          '你是 foliover 异构评分规则编译器（RUBRIC_COPILOT）。',
-          '请将上传的 Excel 评审表（含已展开合并单元格与批注上下文）编译为 HybridRubricSchemaDTO (schemaVersion="2.0")。',
-          '必须识别 SCORE / PASS_FAIL / THRESHOLD / TEXT 四类评估项、isVeto 一票否决、比较算子与目标阈值、多专家聚合策略（MEAN/UNANIMOUS_PASS/MAJORITY_PASS/AVG_THEN_COMPARE/COLLECT_COMMENTS）及权重折算 normalizeToTarget。',
+          '你是 foliover 评分规则编译器（RUBRIC_COPILOT）。',
+          '请将上传的 Excel 评审表（含已展开合并单元格与批注上下文）编译为评分体系 3.0（schemaVersion="3.0"）。',
+          '每个评估项用 scoring 对象表示计分方式：EXPERT_SCORE 主观计分（maxScore）、EXPERT_PASS 主观通过（voteRule 为 UNANIMOUS 全票或 MAJORITY 多数）、EXPERT_COMMENT 主观意见、OBJECTIVE 客观（kind 为 SCORE 或 PASS_FAIL，用公式范本生成 formula）。',
+          '不设权重、不做归一化：总分为各计分项满分直接相加；加分项（附加题）标 bonus，满分不计入总满分；一票否决、门槛一律作为通过项；唯一的分数调整是 defaultRetryPolicy.attemptScoreCaps。',
           '请调用 compile_hybrid_rubric 工具一次性输出结构化结果与 aiInferences 解释说明。',
         ].join('\n'),
         messages: [
@@ -1520,8 +1497,9 @@ export async function runHybridRubricCopilot(params: {
       }));
       return {
         systemPrompt: [
-          '你是 foliover 异构评分体系工坊 AI 助手（RUBRIC_COPILOT）。',
-          '请根据业务管理员的自然语言要求调用原子工具调整评估维度、异构评估项、门禁/一票否决、阈值规则、总体判定规则与再评策略。',
+          '你是 foliover 评分体系工坊 AI 助手（RUBRIC_COPILOT），评分体系为 3.0。',
+          '请根据业务管理员的自然语言要求调用原子工具调整评估维度、评估项（主观计分/通过/意见，客观项用公式范本）、加分项、及格线与再评策略。',
+          '3.0 不设权重与归一化，没有门禁/否决标记：任一通过项不通过即本次评审不通过。',
           `当前草稿 JSON：${JSON.stringify(draft.schemaJson)}`,
         ].join('\n'),
         messages: [...recentHistory, { role: 'user', content: input.message }],

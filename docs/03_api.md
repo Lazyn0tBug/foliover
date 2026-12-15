@@ -4,7 +4,7 @@
 >
 > **文档版本**：v7.0（在 v6 上把共享评分契约升级为评分体系 3.0，并新增客观数据录入接口与评审录入人）
 >
-> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。标注「v7」的内容（§2 评分契约 3.0、§3.5 客观数据接口、评审录入人、`OBJECTIVE_DATA_INCOMPLETE`）为 2026-12-15 确认的设计，**尚未实现**，代码仍为评分体系 2.0；实施步骤见 `DOC-06` 阶段 P5。
+> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。标注「v7」的内容为 2026-12-15 确认的设计：P5.1（§2 评分契约 3.0、主观评分全链路、出分写入总体评分、`OBJECTIVE_DATA_INCOMPLETE`）已实现；§3.5 客观数据录入接口与评审录入人设置（P5.2）、工坊公式编辑与 AI（P5.3）**尚未实现**，在此之前含客观项的评分体系可以编辑与发布，但出分会返回 `422 OBJECTIVE_DATA_INCOMPLETE`。实施步骤见 `DOC-06` 阶段 P5。
 >
 > **上游依据**：领域本体 `DOC-00-ONTOLOGY` $\cdot$ 业务需求 `DOC-01-PRD` $\cdot$ 系统架构 `DOC-02-ARCH`
 >
@@ -164,7 +164,9 @@ export interface ExpertScoreDTO {
 // 总体评分：出分时写入一次，含全部评估项
 export interface OverallItemScoreDTO extends ItemScoreDTO {
   source: 'SUBJECTIVE' | 'OBJECTIVE';
+  itemType: 'SCORE' | 'PASS_FAIL' | 'TEXT';
   bonus?: boolean;
+  maxScore?: number; // 计分项满分
   votes?: { passed: number; total: number }; // 主观通过项的票数
   inputs?: Record<string, number | boolean>; // 客观项的录入值（抄自录入记录）
 }
@@ -173,11 +175,15 @@ export interface OverallScoreDTO {
   subjectiveScore: number; // 主观计分项（不含加分项）之和
   objectiveScore: number; // 客观计分项（不含加分项）之和
   bonusScore: number; // 加分项之和
-  totalScore: number; // 三者之和，封顶前
-  finalScore: number; // 按轮次上限截断后
+  totalScore: number | null; // 三者之和，封顶前；没有计分项时为 null
+  maxScoreSum: number | null; // 总满分 = 非加分计分项满分之和
+  scoreCap: number | null; // 本轮总分上限；不封顶为 null
+  finalScore: number | null; // 按轮次上限截断后
   capped: boolean;
+  passScore: number | null; // 及格线，与 finalScore 比较
   failedPassItemIds: string[]; // 未通过的通过项
   outcome: 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL';
+  expertCount: number; // 参与汇总的专家人数
 }
 ```
 
@@ -276,7 +282,7 @@ export interface ObjectiveValueViewDTO extends ObjectiveValueDTO {
 | `GET`      | `/executions/{execId}`                          | `BIZ_ADMIN` / 本次专家 / 项目成员 | 返回执行详情、冻结的材料说明与评分表结构（`SCORING` 期间不返回任何他人分数）；v7 附 `objectiveProgress: { total, entered }`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `GET`      | `/executions/{execId}/submissions/me`           | 本次专家                          | v7：返回评分表结构与细则、本人已提交的 `ExpertScoreDTO`（未提交为空），以及只读的已录入客观数据与算出结果。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST`     | `/executions/{execId}/submissions/me/submit`    | 本次专家                          | v7：`ExpertScoreDTO`，确定性校验全部主观项（计分、通过、意见）必填后整份写入；出分前可重新提交覆盖本人上次的评分，出分后 `409 INVALID_STATE_TRANSITION`。不设草稿接口与退回接口。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `GET`      | `/executions/{execId}/progress`                 | `BIZ_ADMIN`                       | 仅返回每位专家是否已提交与提交时间（严禁返回分数）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `GET`      | `/executions/{execId}/progress`                 | `BIZ_ADMIN`                       | 仅返回每位专家的 `submitted`、`submittedAt` 与分配状态（严禁返回分数）；已提交的专家不能更换。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST`     | `/executions/{execId}/experts/{userId}/replace` | `BIZ_ADMIN`                       | 更换尚未提交的专家 `{ newUserId, reason }`（回避校验；v6 为三条规则，并把该项目移到新专家的任务）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `POST`     | `/executions/{execId}/complete`                 | `BIZ_ADMIN`                       | `{ summaryComment?: string }`：全部有效专家提交且客观数据录全后（否则 `409 NOT_ALL_SUBMITTED` / `422 OBJECTIVE_DATA_INCOMPLETE`），调用 `evaluateExecutionVerdict` 生成 `OverallScoreDTO` 并一次写入（v7），置 `lifecycleStatus = 'COMPLETED'`、`outcome ∈ {'PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL'}`，并重算活动投影状态。                                                                                                                                                                                                                                                                                                                                                              |
 | `POST`     | `/executions/{execId}/revoke`                   | `BIZ_ADMIN`                       | **分支链表撤回**：`{ reason: string }`。<br>• 若节点为 `COMPLETED`：强制校验为当前主链末端节点（否则 `409 NOT_LEAF_EXECUTION`），置 `isRevoked = true`（`lifecycleStatus` 与 `outcome` 不变）；<br>• 若节点处于 `PREPARING / SCORING`（异常收口）：置 `lifecycleStatus = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`（仅作 `COMPLETED` 非空占位，因 `isRevoked = true` 不进入有效主链且即使 `allowRetry = false` 亦允许重新发起）、`isRevoked = true`、`submittedExpertCount = 0`、`overallScoreJson = { abortedBeforeCompletion: true }`。<br>重算活动投影状态（解锁主链回退至父节点），写只追加审计日志。                                                                                  |

@@ -353,8 +353,8 @@ async function main(): Promise<void> {
 
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, data_entry_user_ids_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -370,6 +370,7 @@ async function main(): Promise<void> {
           r.dispatch_params_json === null || r.dispatch_params_json === undefined
             ? null
             : jsonValueToSqliteText(r.dispatch_params_json, 'null'),
+          jsonValueToSqliteText(r.data_entry_user_ids_json, '[]'),
           r.created_by,
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
@@ -399,7 +400,7 @@ async function main(): Promise<void> {
         (a, b) => Number(a.depth) - Number(b.depth),
       );
       const insExec = sqliteDb.prepare(
-        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, avg_score, final_score, is_capped, result_summary_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
+        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of execRows) {
@@ -421,14 +422,14 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.materials_snapshot_json, '[]'),
           r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
           r.submitted_expert_count ?? null,
-          r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
+          r.total_score === null || r.total_score === undefined ? null : Number(r.total_score),
           r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
           r.is_capped === null || r.is_capped === undefined
             ? null
             : booleanToSqliteInt(r.is_capped),
-          r.result_summary_json === null || r.result_summary_json === undefined
+          r.overall_score_json === null || r.overall_score_json === undefined
             ? null
-            : jsonValueToSqliteText(r.result_summary_json, 'null'),
+            : jsonValueToSqliteText(r.overall_score_json, 'null'),
           r.summary_comment ?? null,
           r.completed_by ?? null,
           pgTimestampToSqliteUtc(r.completed_at),
@@ -457,46 +458,36 @@ async function main(): Promise<void> {
       }
 
       const insSub = sqliteDb.prepare(
-        `INSERT INTO review_submission (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, return_count, last_return_reason, submitted_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_submission')) {
         insSub.run(
           r.id,
           r.execution_id,
           r.expert_id,
-          r.status,
-          jsonValueToSqliteText(r.responses_json, '{"items":[]}'),
-          r.computed_total_score === null || r.computed_total_score === undefined
-            ? null
-            : Number(r.computed_total_score),
+          jsonValueToSqliteText(r.score_json, '{"items":[],"overallComment":""}'),
           r.overall_comment ?? '',
-          Number(r.return_count ?? 0),
-          r.last_return_reason ?? null,
           pgTimestampToSqliteUtc(r.submitted_at),
-          pgTimestampToSqliteUtc(r.created_at),
-          pgTimestampToSqliteUtc(r.updated_at),
         );
       }
 
-      const insItem = sqliteDb.prepare(
-        `INSERT INTO review_submission_item (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      const insObjective = sqliteDb.prepare(
+        `INSERT INTO review_execution_objective (execution_id, item_id, values_json, result_score, result_passed, comment, entered_by, entered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      for (const r of rowsOf('review_submission_item')) {
-        insItem.run(
-          r.id,
-          r.submission_id,
+      for (const r of rowsOf('review_execution_objective')) {
+        insObjective.run(
           r.execution_id,
           r.item_id,
-          r.item_type,
-          r.category_tag ?? null,
-          r.score_value === null || r.score_value === undefined ? null : Number(r.score_value),
-          r.bool_value === null || r.bool_value === undefined
+          jsonValueToSqliteText(r.values_json, '{}'),
+          r.result_score === null || r.result_score === undefined ? null : Number(r.result_score),
+          r.result_passed === null || r.result_passed === undefined
             ? null
-            : booleanToSqliteInt(r.bool_value),
-          r.metric_value === null || r.metric_value === undefined ? null : Number(r.metric_value),
+            : booleanToSqliteInt(r.result_passed),
           r.comment ?? '',
+          r.entered_by,
+          pgTimestampToSqliteUtc(r.entered_at),
         );
       }
 

@@ -74,16 +74,12 @@ export const RetryPolicyInputSchema = z.looseObject(
   { error: 'retryPolicy 必须为对象' },
 );
 
-export const SubmissionItemResponseSchema = z.looseObject({
-  itemId: required('评分项 itemId'),
-  scoreValue: nullToUndefined(z.number().finite()),
-  passedValue: nullToUndefined(z.boolean()),
-  metricValue: nullToUndefined(z.number().finite()),
-  comment: z.string().optional().default(''),
-});
-
-export const SubmissionResponsesSchema = z.object({
-  items: z.array(SubmissionItemResponseSchema, { error: 'responses.items 必须为数组' }),
+/** v7：一个评估项的专家评分（计分项填 score，通过项填 passed，意见项只有 comment） */
+export const ItemScoreSchema = z.object({
+  itemId: required('评估项 itemId'),
+  score: nullToUndefined(z.number({ error: '得分必须为数字' }).finite()),
+  passed: nullToUndefined(z.boolean({ error: '通过与否必须为真假值' })),
+  comment: z.string({ error: '说明必须为字符串' }).optional().default(''),
 });
 
 export const Req = {
@@ -244,9 +240,10 @@ export const Req = {
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
   }),
+  /** v7：专家评分 ExpertScoreDTO，只含主观项；值域、必填等按评分体系由 rubric-core 校验 */
   submission: z.object({
+    items: z.array(ItemScoreSchema, { error: 'items 必须为数组' }),
     overallComment: optionalText('总体评语'),
-    responses: SubmissionResponsesSchema.optional(),
   }),
   reason: z.object({
     reason: optionalText('原因'),

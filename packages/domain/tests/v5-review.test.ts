@@ -8,26 +8,25 @@ import {
   assertCanViewExecutionScores,
   completeReviewExecution,
   planRevokeOrAbortExecution,
+  validateExpertScoreSubmission,
   prepareNewExecution,
   projectReviewActivityState,
   sortActivitiesByStageAndOrder,
   validateMaterialRefs,
   validateOrderedStages,
   type Activity,
+  type ExecutionExpertAssignment,
+  type ExecutionSubmission,
   type ReviewExecution,
   type SkeletonProject,
   type UserRecord,
 } from '../src/index.ts';
 
 const baseRubric: HybridRubricSchemaDTO = {
-  schemaVersion: '2.0',
+  schemaVersion: '3.0',
   scoreStep: 0.5,
   requireOverallComment: true,
-  verdictRule: {
-    evaluationMode: 'HYBRID',
-    requireAllGateItemsPass: true,
-    passScore: 80,
-  },
+  verdictRule: { passScore: 80 },
   defaultRetryPolicy: {
     allowRetry: true,
     maxAttempts: 3,
@@ -42,24 +41,77 @@ const baseRubric: HybridRubricSchemaDTO = {
         {
           itemId: 'item_score',
           title: '综合方案评分',
-          itemType: 'SCORE',
           sopAnchor: 'item_score',
-          aggregationRule: 'MEAN',
-          maxScore: 100,
-          requireCommentBelowRatio: 0.8,
+          scoring: { method: 'EXPERT_SCORE', maxScore: 100, requireCommentBelowRatio: 0.8 },
         },
         {
           itemId: 'item_veto',
-          title: '安全一票否决',
-          itemType: 'PASS_FAIL',
+          title: '安全通过项',
           sopAnchor: 'item_veto',
-          isVeto: true,
-          aggregationRule: 'UNANIMOUS_PASS',
+          scoring: { method: 'EXPERT_PASS', voteRule: 'UNANIMOUS' },
         },
       ],
     },
   ],
 };
+
+/** 含客观项的评分体系：P5.2 之前客观数据无法录入，出分应给出 422 */
+const objectiveRubric: HybridRubricSchemaDTO = {
+  ...baseRubric,
+  dimensions: [
+    {
+      ...baseRubric.dimensions[0],
+      items: [
+        ...baseRubric.dimensions[0].items,
+        {
+          itemId: 'item_cov',
+          title: '测试覆盖率',
+          sopAnchor: 'item_cov',
+          scoring: {
+            method: 'OBJECTIVE',
+            kind: 'PASS_FAIL',
+            inputs: [{ name: '覆盖率', type: 'NUMBER', unit: '%' }],
+            formula: '覆盖率 >= 80',
+          },
+        },
+      ],
+    },
+  ],
+};
+
+function makeAssignment(executionId: string, userId: string): ExecutionExpertAssignment {
+  return {
+    id: `as_${userId}`,
+    executionId,
+    userId,
+    assignMode: 'MANUAL',
+    status: 'ASSIGNED',
+    assignedBy: 'biz_1',
+    assignedAt: '',
+  };
+}
+
+function makeSubmission(
+  executionId: string,
+  expertId: string,
+  score: number,
+  passed: boolean,
+): ExecutionSubmission {
+  return {
+    id: `sub_${expertId}`,
+    executionId,
+    expertId,
+    score: {
+      items: [
+        { itemId: 'item_score', score, comment: score < 80 ? '扣分说明' : '' },
+        { itemId: 'item_veto', passed, comment: passed ? '' : '存在高危漏洞' },
+      ],
+      overallComment: '评语',
+    },
+    overallComment: '评语',
+    submittedAt: '2026-11-02T00:00:00Z',
+  };
+}
 
 const noMembers: ReadonlySet<string> = new Set();
 
@@ -332,39 +384,15 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       execution: e3bScoring,
       allExecutions: [e1, e2, e3aRevoked, e3bScoring],
       retryPolicy: policy,
-      assignments: [
-        {
-          id: 'as_1',
-          executionId: 'e3b',
-          userId: 'exp1',
-          assignMode: 'MANUAL',
-          status: 'ASSIGNED',
-          assignedBy: 'biz_1',
-          assignedAt: '',
-        },
-      ],
-      submissions: [
-        {
-          id: 'sub_1',
-          executionId: 'e3b',
-          expertId: 'exp1',
-          status: 'SUBMITTED',
-          responses: {
-            items: [
-              { itemId: 'item_score', scoreValue: 92, comment: '' },
-              { itemId: 'item_veto', passedValue: true, comment: '' },
-            ],
-          },
-          overallComment: '整改到位，通过',
-          returnCount: 0,
-          createdAt: '',
-          updatedAt: '',
-        },
-      ],
+      assignments: [makeAssignment('e3b', 'exp1')],
+      submissions: [makeSubmission('e3b', 'exp1', 92, true)],
+      objectiveValues: [],
     });
     expect(completed3b.outcome).toBe('PASSED');
-    expect(completed3b.verdict.capped).toBe(true);
-    expect(completed3b.verdict.finalScore).toBe(85);
+    expect(completed3b.overallScore.capped).toBe(true);
+    expect(completed3b.overallScore.totalScore).toBe(92);
+    expect(completed3b.overallScore.finalScore).toBe(85);
+    expect(completed3b.overallScore.subjectiveScore).toBe(92);
     expect(completed3b.projectedActivityState).toEqual({
       status: 'PASSED',
       currentExecutionId: 'e3b',
@@ -453,7 +481,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       expect(abortPlan.outcome).toBe('FAILED_RETRYABLE');
       expect(abortPlan.isRevoked).toBe(true);
       expect(abortPlan.submittedExpertCount).toBe(0);
-      expect(abortPlan.resultSummary).toEqual({ abortedBeforeCompletion: true, items: [] });
+      expect(abortPlan.overallScore).toEqual({ abortedBeforeCompletion: true, items: [] });
       expect(abortPlan.projectedActivityState).toEqual({
         status: 'PENDING',
         currentExecutionId: null,
@@ -468,7 +496,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       lifecycleStatus: 'COMPLETED',
       outcome: 'FAILED_RETRYABLE',
       isRevoked: true,
-      resultSummary: { abortedBeforeCompletion: true, items: [] },
+      overallScore: { abortedBeforeCompletion: true, items: [] },
     });
 
     // Revoked execution is viewable read-only by BIZ_ADMIN (still blocked for SYS_ADMIN)
@@ -529,7 +557,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       projectMemberIds: noMembers,
     });
 
-    // Replace expert blocks replacing SUBMITTED expert, allows DRAFT replacement with non-same-industry expert
+    // v7：已提交评分的专家不能更换；未提交的可以换成不同行业的专家
     const scoringExec = makeExec({ id: 'e_sc', lifecycleStatus: 'SCORING', outcome: null });
     const oldAssign = {
       id: 'a1',
@@ -544,17 +572,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       assertCanReplaceExecutionExpert({
         execution: scoringExec,
         oldAssignment: oldAssign,
-        oldSubmission: {
-          id: 's1',
-          executionId: 'e_sc',
-          expertId: 'e_ok',
-          status: 'SUBMITTED',
-          responses: { items: [] },
-          overallComment: '',
-          returnCount: 0,
-          createdAt: '',
-          updatedAt: '',
-        },
+        oldSubmission: makeSubmission('e_sc', 'e_ok', 90, true),
         newExpert: makeExpert('e_new', 'IND_ENERGY'),
         project,
         projectMemberIds: noMembers,
@@ -573,5 +591,140 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
       activeExpertIds: new Set(['e_ok']),
       reason: '原专家出差无法参评',
     });
+  });
+
+  test('v7 submit: resubmit before finalize is allowed, 409 after finalize or revoke', () => {
+    const scoring = makeExec({ id: 'e_s', lifecycleStatus: 'SCORING', outcome: null });
+    const assignment = makeAssignment('e_s', 'exp1');
+    const score = makeSubmission('e_s', 'exp1', 90, true).score;
+
+    // 首次提交与出分前重新提交走同一校验
+    const first = validateExpertScoreSubmission({ execution: scoring, assignment, score });
+    expect(first.items.find((i) => i.itemId === 'item_score')?.score).toBe(90);
+    const again = validateExpertScoreSubmission({
+      execution: scoring,
+      assignment,
+      score: makeSubmission('e_s', 'exp1', 70, true).score,
+    });
+    expect(again.items.find((i) => i.itemId === 'item_score')?.score).toBe(70);
+
+    // 低于说明线没写说明：拒绝
+    expect(() =>
+      validateExpertScoreSubmission({
+        execution: scoring,
+        assignment,
+        score: {
+          items: [
+            { itemId: 'item_score', score: 50, comment: '' },
+            { itemId: 'item_veto', passed: true, comment: '' },
+          ],
+          overallComment: '评语',
+        },
+      }),
+    ).toThrow(DomainError);
+
+    // 出分后、撤回后都不能再提交
+    for (const exec of [
+      makeExec({ id: 'e_s', lifecycleStatus: 'COMPLETED', outcome: 'PASSED' }),
+      makeExec({ id: 'e_s', lifecycleStatus: 'SCORING', outcome: null, isRevoked: true }),
+    ]) {
+      try {
+        validateExpertScoreSubmission({ execution: exec, assignment, score });
+        throw new Error('should have thrown');
+      } catch (err) {
+        expect(err).toBeInstanceOf(DomainError);
+        expect((err as DomainError).code).toBe('INVALID_STATE_TRANSITION');
+        expect((err as DomainError).httpStatus).toBe(409);
+      }
+    }
+
+    // 不是本次评审的有效专家
+    expect(() =>
+      validateExpertScoreSubmission({ execution: scoring, assignment: undefined, score }),
+    ).toThrow(DomainError);
+  });
+
+  test('v7 finalize: subjective mean, failed pass item fails the review, missing submissions and objective data', () => {
+    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3 };
+    const scoring = makeExec({
+      id: 'e_f',
+      lifecycleStatus: 'SCORING',
+      outcome: null,
+      scoreCap: null,
+    });
+    const assignments = [makeAssignment('e_f', 'exp1'), makeAssignment('e_f', 'exp2')];
+
+    // 主观得分取平均：(90 + 85) / 2 = 87.5
+    const ok = completeReviewExecution({
+      execution: scoring,
+      allExecutions: [scoring],
+      retryPolicy: policy,
+      assignments,
+      submissions: [
+        makeSubmission('e_f', 'exp1', 90, true),
+        makeSubmission('e_f', 'exp2', 85, true),
+      ],
+      objectiveValues: [],
+    });
+    expect(ok.outcome).toBe('PASSED');
+    expect(ok.overallScore.subjectiveScore).toBe(87.5);
+    expect(ok.overallScore.finalScore).toBe(87.5);
+    expect(ok.overallScore.expertCount).toBe(2);
+    expect(ok.submittedExpertCount).toBe(2);
+    const veto = ok.overallScore.items.find((i) => i.itemId === 'item_veto');
+    expect(veto?.votes).toEqual({ passed: 2, total: 2 });
+
+    // 全票通过的通过项有一票不通过：分数够也不通过
+    const failed = completeReviewExecution({
+      execution: scoring,
+      allExecutions: [scoring],
+      retryPolicy: policy,
+      assignments,
+      submissions: [
+        makeSubmission('e_f', 'exp1', 95, true),
+        makeSubmission('e_f', 'exp2', 95, false),
+      ],
+      objectiveValues: [],
+    });
+    expect(failed.outcome).toBe('FAILED_RETRYABLE');
+    expect(failed.overallScore.failedPassItemIds).toEqual(['item_veto']);
+
+    // 有专家未提交
+    try {
+      completeReviewExecution({
+        execution: scoring,
+        allExecutions: [scoring],
+        retryPolicy: policy,
+        assignments,
+        submissions: [makeSubmission('e_f', 'exp1', 90, true)],
+        objectiveValues: [],
+      });
+      throw new Error('should have thrown');
+    } catch (err) {
+      expect((err as DomainError).code).toBe('NOT_ALL_SUBMITTED');
+    }
+
+    // 含客观项但未录入：422 OBJECTIVE_DATA_INCOMPLETE
+    const objExec = makeExec({
+      id: 'e_o',
+      lifecycleStatus: 'SCORING',
+      outcome: null,
+      rubricSnapshot: objectiveRubric,
+    });
+    try {
+      completeReviewExecution({
+        execution: objExec,
+        allExecutions: [objExec],
+        retryPolicy: policy,
+        assignments: [makeAssignment('e_o', 'exp1')],
+        submissions: [makeSubmission('e_o', 'exp1', 90, true)],
+        objectiveValues: [],
+      });
+      throw new Error('should have thrown');
+    } catch (err) {
+      expect(err).toBeInstanceOf(DomainError);
+      expect((err as DomainError).code).toBe('OBJECTIVE_DATA_INCOMPLETE');
+      expect((err as DomainError).httpStatus).toBe(422);
+    }
   });
 });

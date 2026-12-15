@@ -22,9 +22,15 @@ describe('API request schemas', () => {
 
   it('turns null scores into undefined for the rubric engine', () => {
     const parsed = Req.submission.parse({
-      responses: { items: [{ itemId: 'a', scoreValue: null }] },
+      items: [{ itemId: 'a', score: null, passed: null }],
     });
-    expect(parsed.responses.items[0]).toEqual({ itemId: 'a', scoreValue: undefined, comment: '' });
+    expect(parsed.items[0]).toEqual({
+      itemId: 'a',
+      score: undefined,
+      passed: undefined,
+      comment: '',
+    });
+    expect(Req.submission.safeParse({ responses: { items: [] } }).success).toBe(false);
   });
 
   it('clamps paging and reads boolean query flags', () => {

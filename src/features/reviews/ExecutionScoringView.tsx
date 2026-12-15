@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Save, Send } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Send } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import type { SubmissionResponsesDTO } from '../../../packages/rubric-core/src/index.ts';
-import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
+import type { ItemScoreDTO } from '../../../packages/rubric-core/src/index.ts';
+import {
+  RubricFormRenderer,
+  type ObjectiveValueView,
+} from '../../components/sdui/RubricFormRenderer.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 
@@ -17,90 +20,49 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
   const [activity, setActivity] = useState<any | null>(null);
   const [project, setProject] = useState<any | null>(null);
   const [submission, setSubmission] = useState<any | null>(null);
-  const [responses, setResponses] = useState<SubmissionResponsesDTO>({ items: [] });
+  const [scoreItems, setScoreItems] = useState<ItemScoreDTO[]>([]);
+  const [objectiveValues, setObjectiveValues] = useState<ObjectiveValueView[]>([]);
   const [overallComment, setOverallComment] = useState('');
   const [loading, setLoading] = useState(true);
-  const [savingDraft, setSavingDraft] = useState(false);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const debounceRef = useRef<number | null>(null);
-  const hydratedRef = useRef(false);
-
   useEffect(() => {
     setLoading(true);
     setError(null);
-    hydratedRef.current = false;
     apiFetch<any>(`/executions/${execId}/submissions/me`)
       .then((res) => {
         setExecution(res.execution);
         setActivity(res.activity);
         setProject(res.project);
         setSubmission(res.submission);
-        setResponses(res.submission?.responses ?? { items: [] });
+        setScoreItems(res.submission?.score?.items ?? []);
         setOverallComment(res.submission?.overallComment ?? '');
-        hydratedRef.current = true;
+        setObjectiveValues(Array.isArray(res.objectiveValues) ? res.objectiveValues : []);
       })
       .catch((err) => setError(err instanceof Error ? err.message : '加载评分表失败'))
       .finally(() => setLoading(false));
   }, [execId]);
-
-  useEffect(() => {
-    if (
-      !hydratedRef.current ||
-      !submission ||
-      submission.status !== 'DRAFT' ||
-      execution?.isRevoked ||
-      execution?.lifecycleStatus !== 'SCORING'
-    ) {
-      return;
-    }
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => {
-      void saveDraft(responses, overallComment, true);
-    }, 1500);
-
-    return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    };
-  }, [responses, overallComment]);
-
-  const saveDraft = async (
-    nextResponses: SubmissionResponsesDTO,
-    nextComment: string,
-    silent = false,
-  ) => {
-    setSavingDraft(true);
-    try {
-      const updated = await apiFetch<any>(`/executions/${execId}/submissions/me/draft`, {
-        method: 'PUT',
-        body: JSON.stringify({ responses: nextResponses, overallComment: nextComment }),
-      });
-      setSubmission(updated);
-      setLastSavedAt(new Date().toLocaleTimeString('zh-CN'));
-      if (!silent) setSuccessMsg('草稿已保存');
-    } catch (err) {
-      if (!silent) setError(err instanceof Error ? err.message : '保存草稿失败');
-    } finally {
-      setSavingDraft(false);
-    }
-  };
 
   const handleSubmit = async () => {
     setError(null);
     setSuccessMsg(null);
     setSubmitting(true);
     try {
+      const resubmit = Boolean(submission);
       const submitted = await apiFetch<any>(`/executions/${execId}/submissions/me/submit`, {
         method: 'POST',
-        body: JSON.stringify({ responses, overallComment }),
+        body: JSON.stringify({ items: scoreItems, overallComment }),
       });
       setSubmission(submitted);
-      setSuccessMsg('评审表已正式提交！业务管理员汇总出分后结果将公开。');
+      setSuccessMsg(
+        resubmit
+          ? '已重新提交，本人上次的评分已被覆盖。'
+          : '评分已提交。出分前如需修改，可改完后重新提交。',
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : '提交评审失败');
+      setError(err instanceof Error ? err.message : '提交评分失败');
     } finally {
       setSubmitting(false);
     }
@@ -127,10 +89,11 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
     );
   }
 
-  const isReadOnly =
-    execution.isRevoked ||
-    execution.lifecycleStatus !== 'SCORING' ||
-    submission?.status === 'SUBMITTED';
+  // v7：出分前可重新提交覆盖；出分或撤回后只读
+  const isReadOnly = execution.isRevoked || execution.lifecycleStatus !== 'SCORING';
+  const submittedAtText = submission?.submittedAt
+    ? new Date(submission.submittedAt).toLocaleString('zh-CN', { hour12: false })
+    : null;
   const materials: MaterialRef[] = Array.isArray(execution.materialsSnapshot)
     ? execution.materialsSnapshot
     : [];
@@ -172,59 +135,40 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
               {execution.isRevoked ? '已撤回作废' : lifeMeta.label}
             </span>
             <span aria-hidden="true">·</span>
-            <span>本次封顶 {execution.scoreCap ?? '不封顶'}</span>
+            <span>本轮上限 {execution.scoreCap ?? '不设上限'}</span>
             {execution.rubricSnapshot.verdictRule.passScore !== undefined && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>合格线 {execution.rubricSnapshot.verdictRule.passScore}</span>
+                <span>及格线 {execution.rubricSnapshot.verdictRule.passScore}</span>
               </>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {!isReadOnly && (
-            <>
-              <span className="text-[11px] text-slate-400 tabular-nums">
-                {savingDraft
-                  ? '正在自动保存...'
-                  : lastSavedAt
-                    ? `草稿已于 ${lastSavedAt} 保存`
-                    : '支持 1.5s 自动保存'}
-              </span>
-              <button
-                type="button"
-                onClick={() => saveDraft(responses, overallComment, false)}
-                disabled={savingDraft}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Save className="w-3.5 h-3.5" /> 暂存草稿
-              </button>
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-              >
-                <Send className="w-3.5 h-3.5" /> {submitting ? '正在提交...' : '正式提交评审'}
-              </button>
-            </>
-          )}
-          {submission?.status === 'SUBMITTED' && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700">
+          {submission && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 tabular-nums">
               <CheckCircle2 className="w-4 h-4" /> 已提交
-              {submission.computedTotalScore !== null && submission.computedTotalScore !== undefined
-                ? `（分值小计 ${submission.computedTotalScore}）`
-                : ''}
+              {submittedAtText ? `（${submittedAtText}）` : ''}
             </div>
+          )}
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" />{' '}
+              {submitting ? '正在提交...' : submission ? '重新提交' : '提交评分'}
+            </button>
           )}
         </div>
       </div>
 
-      {submission?.lastReturnReason && submission?.status === 'DRAFT' && (
-        <div className="p-4 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900">
-          <span className="font-semibold">本填报曾被业务管理员退回修改：</span>
-          {submission.lastReturnReason}
+      {!isReadOnly && !submission && (
+        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-600">
+          评分不会自动保存，请填完后提交。出分前可以修改后重新提交。
         </div>
       )}
 
@@ -296,10 +240,11 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
       <RubricFormRenderer
         rubric={execution.rubricSnapshot}
         sopMarkdown={execution.sopSnapshot ?? ''}
-        responses={responses}
+        scoreItems={scoreItems}
         overallComment={overallComment}
+        objectiveValues={objectiveValues}
         readOnly={isReadOnly}
-        onChangeResponses={setResponses}
+        onChangeScoreItems={setScoreItems}
         onChangeOverallComment={setOverallComment}
       />
     </div>

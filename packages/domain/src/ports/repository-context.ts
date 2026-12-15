@@ -1,8 +1,8 @@
 import type {
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
-  HybridVerdictResultDTO,
+  OverallScoreDTO,
   RetryPolicyDTO,
-  SubmissionResponsesDTO,
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { VisibilityScope } from '../common/types.ts';
 import type { DashboardItemRow } from '../activities/review/dashboard.ts';
@@ -22,6 +22,7 @@ import type {
   ExecutionAssignMode,
   ExecutionExpertAssignment,
   ExecutionLifecycleStatus,
+  ExecutionObjectiveValue,
   ExecutionSubmission,
   ReviewActivitySpec,
   ReviewExecution,
@@ -112,7 +113,12 @@ export interface ReviewRepository {
   findReviewById(reviewId: string): Promise<Review | undefined>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
   createReview(
-    input: Omit<Review, 'status' | 'dispatchParams' | 'createdAt' | 'updatedAt'>,
+    input: Omit<
+      Review,
+      'status' | 'dispatchParams' | 'dataEntryUserIds' | 'createdAt' | 'updatedAt'
+    > & {
+      dataEntryUserIds?: string[];
+    },
   ): Promise<void>;
   updateReview(
     reviewId: string,
@@ -123,6 +129,7 @@ export interface ReviewRepository {
       retryPolicy?: Review['retryPolicy'];
       status?: ReviewStatus;
       dispatchParams?: DispatchParams | null;
+      dataEntryUserIds?: string[];
     },
   ): Promise<void>;
 }
@@ -299,8 +306,9 @@ export interface MyScoringExecutionTodo {
   stageName: string;
   depth: number;
   scoreCap: number | null;
-  submissionStatus: string;
-  lastReturnReason: string | null;
+  /** v7：本人是否已提交评分（出分前仍可重新提交）。 */
+  submitted: boolean;
+  submittedAt: string | null;
 }
 
 export interface AdminExecutionTodo {
@@ -372,52 +380,29 @@ export interface ReviewExecutionRepository {
     newUserId: string;
     reason: string;
     actorId: string;
-    discardSubmissionId?: string;
   }): Promise<void>;
+  /** v7：执行节点上全部专家评分（每位专家至多一份，均为已提交）。 */
   listExecutionSubmissions(executionId: string): Promise<ExecutionSubmission[]>;
-  listSubmittedExecutionSubmissionsWithUsers(
-    executionId: string,
-  ): Promise<ExecutionSubmissionWithUser[]>;
-  findExecutionSubmissionById(
-    submissionId: string,
-    executionId: string,
-  ): Promise<ExecutionSubmission | undefined>;
-  findActiveExecutionSubmission(
+  listExecutionSubmissionsWithUsers(executionId: string): Promise<ExecutionSubmissionWithUser[]>;
+  findExecutionSubmission(
     executionId: string,
     expertId: string,
   ): Promise<ExecutionSubmission | undefined>;
-  saveDraftSubmission(input: {
+  /** v7：提交专家评分；同一专家已提交过则整份覆盖并更新提交时间（id 保持不变）。 */
+  upsertExecutionSubmission(input: {
     id: string;
     executionId: string;
     expertId: string;
-    responses: SubmissionResponsesDTO;
-    computedTotalScore: number | null;
+    score: ExpertScoreDTO;
     overallComment: string;
   }): Promise<void>;
-  submitExecutionSubmission(params: {
-    submissionId: string;
-    executionId: string;
-    expertId: string;
-    responses: SubmissionResponsesDTO;
-    computedTotalScore: number | null;
-    overallComment: string;
-    expandedItems: Array<{
-      id: string;
-      itemId: string;
-      itemType: 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
-      categoryTag?: string | null;
-      scoreValue?: number | null;
-      boolValue?: boolean | null;
-      metricValue?: number | null;
-      comment: string;
-    }>;
-  }): Promise<void>;
-  returnSubmissionToDraft(submissionId: string, reason: string): Promise<void>;
+  /** v7：执行节点上已录入的客观数据（结果在保存时已算出）。 */
+  listExecutionObjectiveValues(executionId: string): Promise<ExecutionObjectiveValue[]>;
   completeExecution(
     executionId: string,
     params: {
       submittedExpertCount: number;
-      verdict: HybridVerdictResultDTO;
+      overallScore: OverallScoreDTO;
       summaryComment: string | null;
       completedBy: string;
     },
@@ -430,7 +415,7 @@ export interface ReviewExecutionRepository {
       revokedBy: string;
       reason: string;
       submittedExpertCount?: number;
-      resultSummary?: AbortedExecutionSummary;
+      overallScore?: AbortedExecutionSummary;
     },
   ): Promise<void>;
   listMyScoringExecutions(userId: string): Promise<MyScoringExecutionTodo[]>;

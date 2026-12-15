@@ -1,23 +1,49 @@
+import {
+  FormulaError,
+  MAX_SCORE_VAR,
+  evaluateFormula,
+  parseFormula,
+  type FormulaValue,
+} from './formula.ts';
 import type {
   ExecutionOutcome,
-  HybridDimensionAverageDTO,
-  HybridItemCommentSummaryDTO,
-  HybridItemEvaluationDTO,
+  ExpertScoreDTO,
   HybridRubricItemDTO,
   HybridRubricSchemaDTO,
   HybridSimulationCaseInput,
   HybridSimulationCaseResult,
-  HybridSubmissionInput,
-  HybridVerdictResultDTO,
+  ItemScoreDTO,
+  ObjectiveMethodDTO,
+  ObjectiveResultDTO,
+  ObjectiveValueDTO,
+  OverallItemScoreDTO,
+  OverallScoreDTO,
   RetryPolicyDTO,
-  SubmissionItemResponseDTO,
-  SubmissionResponsesDTO,
+  StoredObjectiveValueDTO,
 } from './hybrid-types.ts';
-import { compareThresholdValue } from './hybrid-schema.ts';
+import { itemMaxScore, itemSource, itemType } from './hybrid-types.ts';
 import { roundHalfUp2 } from './numeric.ts';
 
-function roundMetric4(value: number): number {
-  return Math.round((value + 1e-12) * 10000) / 10000;
+const EPSILON = 1e-6;
+
+/** 出分时仍有客观项没有录入 */
+export class ObjectiveDataIncompleteError extends Error {
+  readonly missingItemIds: string[];
+  constructor(missingItemIds: string[]) {
+    super(`客观数据未录全：${missingItemIds.join('、')}`);
+    this.name = 'ObjectiveDataIncompleteError';
+    this.missingItemIds = missingItemIds;
+  }
+}
+
+/** 录入值不合法或公式无法计算 */
+export class ObjectiveValueError extends Error {
+  readonly itemId: string;
+  constructor(itemId: string, message: string) {
+    super(message);
+    this.name = 'ObjectiveValueError';
+    this.itemId = itemId;
+  }
 }
 
 export function resolveAttemptScoreCap(retryPolicy: RetryPolicyDTO, depth: number): number | null {
@@ -28,310 +54,220 @@ export function resolveAttemptScoreCap(retryPolicy: RetryPolicyDTO, depth: numbe
   return retryPolicy.attemptScoreCaps[idx] ?? null;
 }
 
-export function calculateHybridSubmissionTotal(
-  schema: HybridRubricSchemaDTO,
-  responses: SubmissionResponsesDTO,
-): { rawScoreSum: number | null; normalizedScore: number | null } {
-  const responseMap = new Map<string, SubmissionItemResponseDTO>();
-  for (const item of responses.items) {
-    responseMap.set(item.itemId, item);
+/**
+ * 按客观项的公式计算一次录入：校验录入值齐全且类型正确，求值并检查结果范围。
+ * 录入保存与试算共用；计分结果超出 0~满分、除以零等抛 ObjectiveValueError。
+ */
+export function evaluateObjectiveItem(
+  item: HybridRubricItemDTO,
+  inputs: Record<string, unknown>,
+): ObjectiveResultDTO {
+  const s = item.scoring;
+  if (s.method !== 'OBJECTIVE') {
+    throw new ObjectiveValueError(item.itemId, `「${item.title}」不是客观项`);
   }
-
-  let hasScoreItem = false;
-  let scoreCents = 0;
-  let maxCents = 0;
-
-  for (const dim of schema.dimensions) {
-    for (const item of dim.items) {
-      if (item.itemType !== 'SCORE') continue;
-      hasScoreItem = true;
-      maxCents += Math.round((item.maxScore ?? 0) * 100);
-      const val = responseMap.get(item.itemId)?.scoreValue ?? 0;
-      scoreCents += Math.round(val * 100);
+  if (!inputs || typeof inputs !== 'object') {
+    throw new ObjectiveValueError(item.itemId, `「${item.title}」缺少录入值`);
+  }
+  const env = new Map<string, FormulaValue>();
+  for (const def of s.inputs) {
+    const v = (inputs as Record<string, unknown>)[def.name];
+    const label = def.label ?? def.name;
+    if (def.type === 'NUMBER') {
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        throw new ObjectiveValueError(item.itemId, `「${item.title}」的「${label}」需要填写数字`);
+      }
+    } else if (typeof v !== 'boolean') {
+      throw new ObjectiveValueError(item.itemId, `「${item.title}」的「${label}」需要选择是或否`);
     }
+    env.set(def.name, v);
   }
-
-  if (!hasScoreItem) {
-    return { rawScoreSum: null, normalizedScore: null };
+  const extra = Object.keys(inputs).filter((k) => !s.inputs.some((d) => d.name === k));
+  if (extra.length > 0) {
+    throw new ObjectiveValueError(item.itemId, `「${item.title}」没有录入值：${extra.join('、')}`);
   }
-
-  const rawScoreSum = scoreCents / 100;
-  const rawMax = maxCents / 100;
-  const { normalizeToTarget, totalTargetScore } = schema.verdictRule;
-  if (normalizeToTarget && totalTargetScore && rawMax > 0) {
-    const normalizedScore = roundHalfUp2((rawScoreSum * totalTargetScore) / rawMax);
-    return { rawScoreSum, normalizedScore };
+  if (s.kind === 'SCORE') env.set(MAX_SCORE_VAR, s.maxScore ?? 0);
+  let value: FormulaValue;
+  try {
+    value = evaluateFormula(parseFormula(s.formula), env);
+  } catch (e) {
+    const why = e instanceof FormulaError ? e.message : String(e);
+    throw new ObjectiveValueError(
+      item.itemId,
+      `「${item.title}」按公式无法计算（${why}），请联系评分体系维护人修正公式`,
+    );
   }
-
-  return { rawScoreSum, normalizedScore: rawScoreSum };
+  if (s.kind === 'SCORE') {
+    if (typeof value !== 'number') {
+      throw new ObjectiveValueError(item.itemId, `「${item.title}」的公式没有算出分数`);
+    }
+    const max = s.maxScore ?? 0;
+    if (value < -EPSILON || value > max + EPSILON) {
+      throw new ObjectiveValueError(
+        item.itemId,
+        `「${item.title}」算出 ${roundHalfUp2(value)} 分，超出 0 ~ ${max}，请联系评分体系维护人修正公式`,
+      );
+    }
+    return { score: roundHalfUp2(Math.min(Math.max(value, 0), max)) };
+  }
+  if (typeof value !== 'boolean') {
+    throw new ObjectiveValueError(item.itemId, `「${item.title}」的公式没有算出是否通过`);
+  }
+  return { passed: value };
 }
 
+/** 把一次录入算好结果，供存库或试算（录入保存时调用） */
+export function computeObjectiveValue(
+  item: HybridRubricItemDTO,
+  value: ObjectiveValueDTO,
+): StoredObjectiveValueDTO {
+  const result = evaluateObjectiveItem(item, value.inputs);
+  const out: StoredObjectiveValueDTO = { itemId: item.itemId, inputs: value.inputs, result };
+  if (typeof value.comment === 'string' && value.comment.trim()) out.comment = value.comment.trim();
+  return out;
+}
+
+/** 规则说明：结果页与导出用，例如“专家打分，满分 20”“公式：MIN(覆盖率*0.1, 1)*满分” */
+export function describeItemRule(item: HybridRubricItemDTO): string {
+  const s = item.scoring;
+  const bonus = item.bonus ? '（加分项）' : '';
+  switch (s.method) {
+    case 'EXPERT_SCORE':
+      return `专家打分，满分 ${s.maxScore}${bonus}`;
+    case 'EXPERT_PASS':
+      return s.voteRule === 'UNANIMOUS'
+        ? '专家判定，全票通过'
+        : `专家判定，${s.majorityRatio ? `通过票达 ${Math.round(s.majorityRatio * 100)}%` : '过半'}通过`;
+    case 'EXPERT_COMMENT':
+      return '专家意见';
+    case 'OBJECTIVE':
+      return s.kind === 'SCORE'
+        ? `客观计分，满分 ${s.maxScore}${bonus}；公式：${s.formula}`
+        : `客观判定；公式：${s.formula}`;
+  }
+}
+
+/**
+ * 汇总出分：生成总体评分。
+ * 1. 主观项：计分项按定点整数求多位专家的平均得主观得分；通过项全票或多数；意见项归集在专家评分里。
+ * 2. 客观项：直接抄录入保存时已算出的结果，不重算；缺任何一项即抛 ObjectiveDataIncompleteError。
+ * 3. 任一通过项不通过即不通过。
+ * 4. 总分 = 全部计分项得分直接相加（含加分），按轮次上限截断后与及格线比较。
+ * 5. 结合再评约定与深度给出结论。
+ */
 export function evaluateExecutionVerdict(params: {
   schema: HybridRubricSchemaDTO;
   retryPolicy: RetryPolicyDTO;
   depth: number;
   activeAttemptCap?: number | null;
-  submissions: HybridSubmissionInput[];
-}): HybridVerdictResultDTO {
-  const { schema, retryPolicy, depth, activeAttemptCap, submissions } = params;
-  if (submissions.length === 0) {
-    throw new Error('至少需要 1 份有效人类专家填报才能执行汇总判定');
-  }
+  expertScores: ExpertScoreDTO[];
+  objectiveValues?: StoredObjectiveValueDTO[];
+}): OverallScoreDTO {
+  const { schema, retryPolicy, depth, activeAttemptCap, expertScores } = params;
+  const objectiveValues = params.objectiveValues ?? [];
   if (!Number.isInteger(depth) || depth < 1) {
     throw new Error(`执行节点深度 depth (${depth}) 必须为正整数`);
   }
+  const allItems = schema.dimensions.flatMap((d) => d.items);
+  if (allItems.some((i) => itemSource(i) === 'SUBJECTIVE') && expertScores.length === 0) {
+    throw new Error('至少需要 1 份专家评分才能汇总出分');
+  }
 
-  const responseMaps = submissions.map((sub) => {
-    const m = new Map<string, SubmissionItemResponseDTO>();
-    for (const entry of sub.responses.items) {
-      m.set(entry.itemId, entry);
-    }
-    return { expertId: sub.expertId, map: m };
-  });
+  const objectiveById = new Map(objectiveValues.map((v) => [v.itemId, v]));
+  const missing = allItems
+    .filter((i) => itemSource(i) === 'OBJECTIVE' && !objectiveById.has(i.itemId))
+    .map((i) => i.itemId);
+  if (missing.length > 0) throw new ObjectiveDataIncompleteError(missing);
 
-  const allItems: HybridRubricItemDTO[] = schema.dimensions.flatMap((d) => d.items);
-  const hasExplicitGate = allItems.some((it) => Boolean(it.isGate || it.isVeto));
-  const isGateOnlyFallback = schema.verdictRule.evaluationMode === 'GATE_ONLY' && !hasExplicitGate;
+  const expertMaps = expertScores.map((e) => new Map(e.items.map((i) => [i.itemId, i])));
+  const n = expertScores.length;
 
-  const itemEvaluations: HybridItemEvaluationDTO[] = [];
-  const dimensionAverages: HybridDimensionAverageDTO[] = [];
-  const failedGateItemIds: string[] = [];
+  const items: OverallItemScoreDTO[] = [];
+  const failedPassItemIds: string[] = [];
+  let subjectiveCents = 0;
+  let objectiveCents = 0;
+  let bonusCents = 0;
+  let maxCents = 0;
+  let hasScore = false;
 
-  let hasScoreItems = false;
-  let rawMaxScoreCents = 0;
+  for (const item of allItems) {
+    const source = itemSource(item);
+    const type = itemType(item);
+    const out: OverallItemScoreDTO = { itemId: item.itemId, source, itemType: type, comment: '' };
+    if (item.bonus) out.bonus = true;
+    const max = itemMaxScore(item);
+    if (max !== undefined) out.maxScore = max;
 
-  for (const dim of schema.dimensions) {
-    let dimHasScore = false;
-    let dimScoreCentsSum = 0;
-    let dimMaxScoreCents = 0;
-
-    for (const item of dim.items) {
-      const effectiveGate = Boolean(
-        item.isGate ||
-        item.isVeto ||
-        (isGateOnlyFallback && (item.itemType === 'PASS_FAIL' || item.itemType === 'THRESHOLD')),
-      );
-      const comments: HybridItemCommentSummaryDTO[] = [];
-
-      if (item.itemType === 'SCORE') {
-        hasScoreItems = true;
-        dimHasScore = true;
-        const itemMax = item.maxScore ?? 0;
-        dimMaxScoreCents += Math.round(itemMax * 100);
-        rawMaxScoreCents += Math.round(itemMax * 100);
-
-        let itemCentsSum = 0;
-        for (const sub of responseMaps) {
-          const val = sub.map.get(item.itemId)?.scoreValue ?? 0;
-          const comment = (sub.map.get(item.itemId)?.comment ?? '').trim();
-          itemCentsSum += Math.round(val * 100);
-          if (comment.length > 0) {
-            comments.push({
-              expertId: sub.expertId,
-              valueSummary: `${val}/${itemMax}`,
-              comment,
-            });
-          }
+    if (source === 'SUBJECTIVE') {
+      const s = item.scoring;
+      if (s.method === 'EXPERT_SCORE') {
+        let cents = 0;
+        for (const m of expertMaps) {
+          const v = m.get(item.itemId)?.score;
+          cents += Math.round((typeof v === 'number' && Number.isFinite(v) ? v : 0) * 100);
         }
-        dimScoreCentsSum += itemCentsSum;
-        const avgScore = roundHalfUp2(itemCentsSum / 100 / submissions.length);
-        itemEvaluations.push({
-          itemId: item.itemId,
-          dimensionId: dim.dimensionId,
-          title: item.title,
-          itemType: 'SCORE',
-          aggregationRule: item.aggregationRule,
-          isGate: effectiveGate,
-          isVeto: Boolean(item.isVeto),
-          passed: null,
-          avgScore,
-          maxScore: itemMax,
-          totalResponses: submissions.length,
-          comments,
-        });
-      } else if (item.itemType === 'PASS_FAIL') {
+        out.score = roundHalfUp2(cents / 100 / n);
+      } else if (s.method === 'EXPERT_PASS') {
         let passCount = 0;
-        let failCount = 0;
-        for (const sub of responseMaps) {
-          const entry = sub.map.get(item.itemId);
-          const ok = Boolean(entry?.passedValue);
-          if (ok) passCount += 1;
-          else failCount += 1;
-          const comment = (entry?.comment ?? '').trim();
-          if (comment.length > 0 || !ok) {
-            comments.push({
-              expertId: sub.expertId,
-              valueSummary: ok ? '通过' : '不通过',
-              comment,
-            });
-          }
-        }
-
-        const ratio = item.majorityThresholdRatio ?? 0.5001;
+        for (const m of expertMaps) if (m.get(item.itemId)?.passed === true) passCount += 1;
         const passed =
-          item.aggregationRule === 'UNANIMOUS_PASS'
-            ? failCount === 0
-            : passCount / submissions.length >= ratio;
-
-        if (effectiveGate && !passed) {
-          failedGateItemIds.push(item.itemId);
-        }
-
-        itemEvaluations.push({
-          itemId: item.itemId,
-          dimensionId: dim.dimensionId,
-          title: item.title,
-          itemType: 'PASS_FAIL',
-          aggregationRule: item.aggregationRule,
-          isGate: effectiveGate,
-          isVeto: Boolean(item.isVeto),
-          passed,
-          passCount,
-          failCount,
-          totalResponses: submissions.length,
-          comments,
-        });
-      } else if (item.itemType === 'THRESHOLD') {
-        const operator = item.operator ?? '>=';
-        const targetValue = item.targetValue ?? 0;
-        let metricSum = 0;
-        let passCount = 0;
-        let failCount = 0;
-
-        for (const sub of responseMaps) {
-          const entry = sub.map.get(item.itemId);
-          const metricVal = entry?.metricValue ?? 0;
-          metricSum += metricVal;
-          const ok = compareThresholdValue(metricVal, operator, targetValue);
-          if (ok) passCount += 1;
-          else failCount += 1;
-          const comment = (entry?.comment ?? '').trim();
-          if (comment.length > 0 || !ok) {
-            comments.push({
-              expertId: sub.expertId,
-              valueSummary: `${metricVal}${item.unit ?? ''} (${ok ? '达标' : '未达标'})`,
-              comment,
-            });
-          }
-        }
-
-        const avgMetricValue = roundMetric4(metricSum / submissions.length);
-        const ratio = item.majorityThresholdRatio ?? 0.5001;
-        let passed: boolean;
-        if (item.aggregationRule === 'AVG_THEN_COMPARE') {
-          passed = compareThresholdValue(avgMetricValue, operator, targetValue);
-        } else if (item.aggregationRule === 'UNANIMOUS_PASS') {
-          passed = failCount === 0;
-        } else {
-          passed = passCount / submissions.length >= ratio;
-        }
-
-        if (effectiveGate && !passed) {
-          failedGateItemIds.push(item.itemId);
-        }
-
-        itemEvaluations.push({
-          itemId: item.itemId,
-          dimensionId: dim.dimensionId,
-          title: item.title,
-          itemType: 'THRESHOLD',
-          aggregationRule: item.aggregationRule,
-          isGate: effectiveGate,
-          isVeto: Boolean(item.isVeto),
-          passed,
-          avgMetricValue,
-          operator,
-          targetValue,
-          unit: item.unit,
-          passCount,
-          failCount,
-          totalResponses: submissions.length,
-          comments,
-        });
+          s.voteRule === 'UNANIMOUS'
+            ? passCount === n
+            : passCount / n >= (s.majorityRatio ?? 0.5001) - 1e-9;
+        out.passed = passed;
+        out.votes = { passed: passCount, total: n };
+      }
+    } else {
+      const stored = objectiveById.get(item.itemId)!;
+      out.inputs = stored.inputs;
+      if (stored.comment) out.comment = stored.comment;
+      if (type === 'SCORE') {
+        const v = stored.result?.score;
+        out.score = typeof v === 'number' && Number.isFinite(v) ? v : 0;
       } else {
-        // TEXT
-        for (const sub of responseMaps) {
-          const comment = (sub.map.get(item.itemId)?.comment ?? '').trim();
-          if (comment.length > 0) {
-            comments.push({
-              expertId: sub.expertId,
-              valueSummary: '定性意见',
-              comment,
-            });
-          }
-        }
-        itemEvaluations.push({
-          itemId: item.itemId,
-          dimensionId: dim.dimensionId,
-          title: item.title,
-          itemType: 'TEXT',
-          aggregationRule: item.aggregationRule,
-          isGate: false,
-          isVeto: false,
-          passed: null,
-          totalResponses: submissions.length,
-          comments,
-        });
+        out.passed = stored.result?.passed === true;
       }
     }
 
-    dimensionAverages.push({
-      dimensionId: dim.dimensionId,
-      title: dim.title,
-      maxScore: dimHasScore ? dimMaxScoreCents / 100 : undefined,
-      avgScore: dimHasScore ? roundHalfUp2(dimScoreCentsSum / 100 / submissions.length) : undefined,
-    });
+    if (type === 'SCORE') {
+      hasScore = true;
+      const cents = Math.round((out.score ?? 0) * 100);
+      if (item.bonus) {
+        bonusCents += cents;
+      } else {
+        maxCents += Math.round((max ?? 0) * 100);
+        if (source === 'SUBJECTIVE') subjectiveCents += cents;
+        else objectiveCents += cents;
+      }
+    } else if (type === 'PASS_FAIL' && out.passed === false) {
+      failedPassItemIds.push(item.itemId);
+    }
+    items.push(out);
   }
 
-  const gatePassed =
-    schema.verdictRule.requireAllGateItemsPass === false ? true : failedGateItemIds.length === 0;
-
-  let rawScoreSum: number | null = null;
-  let rawMaxScoreSum: number | null = null;
-  let normalizedScore: number | null = null;
-  let scoreCap: number | null = null;
+  let totalScore: number | null = null;
   let finalScore: number | null = null;
+  let scoreCap: number | null = null;
   let capped = false;
   let passScore: number | null = null;
   let scorePassed = true;
-
-  if (hasScoreItems && schema.verdictRule.evaluationMode !== 'GATE_ONLY') {
-    let expertTotalCentsSum = 0;
-    for (const sub of submissions) {
-      const subTotals = calculateHybridSubmissionTotal(schema, sub.responses);
-      expertTotalCentsSum += Math.round((subTotals.rawScoreSum ?? 0) * 100);
-    }
-    rawScoreSum = roundHalfUp2(expertTotalCentsSum / 100 / submissions.length);
-    rawMaxScoreSum = rawMaxScoreCents / 100;
-
-    if (
-      schema.verdictRule.normalizeToTarget &&
-      schema.verdictRule.totalTargetScore &&
-      rawMaxScoreSum > 0
-    ) {
-      normalizedScore = roundHalfUp2(
-        (rawScoreSum * schema.verdictRule.totalTargetScore) / rawMaxScoreSum,
-      );
-    } else {
-      normalizedScore = rawScoreSum;
-    }
-
+  if (hasScore) {
+    totalScore = (subjectiveCents + objectiveCents + bonusCents) / 100;
     scoreCap =
       activeAttemptCap !== undefined
         ? activeAttemptCap
         : resolveAttemptScoreCap(retryPolicy, depth);
-    capped = scoreCap !== null && normalizedScore > scoreCap;
-    finalScore = capped && scoreCap !== null ? scoreCap : normalizedScore;
+    capped = scoreCap !== null && totalScore > scoreCap + EPSILON;
+    finalScore = capped && scoreCap !== null ? scoreCap : totalScore;
     passScore = schema.verdictRule.passScore ?? 0;
-    scorePassed = finalScore >= passScore;
+    scorePassed = finalScore + EPSILON >= passScore;
   }
 
-  const passed = gatePassed && scorePassed;
+  const passed = failedPassItemIds.length === 0 && scorePassed;
   const maxAttemptsReached =
     retryPolicy.maxAttempts !== null &&
     retryPolicy.maxAttempts !== undefined &&
     depth >= retryPolicy.maxAttempts;
-
   const outcome: ExecutionOutcome = passed
     ? 'PASSED'
     : !retryPolicy.allowRetry || maxAttemptsReached
@@ -339,29 +275,119 @@ export function evaluateExecutionVerdict(params: {
       : 'FAILED_RETRYABLE';
 
   return {
-    outcome,
-    passed,
-    gatePassed,
-    scorePassed,
-    rawScoreSum,
-    rawMaxScoreSum,
-    normalizedScore,
+    items,
+    subjectiveScore: subjectiveCents / 100,
+    objectiveScore: objectiveCents / 100,
+    bonusScore: bonusCents / 100,
+    totalScore,
+    maxScoreSum: hasScore ? maxCents / 100 : null,
     scoreCap,
     finalScore,
     capped,
     passScore,
-    failedGateItemIds,
-    items: itemEvaluations,
-    dimensionAverages,
+    failedPassItemIds,
+    outcome,
+    expertCount: n,
   };
 }
 
+// —— 试算 ——
+
+const NUMBER_CANDIDATES = [0, 1, 2, 5, 10, 20, 50, 80, 90, 95, 99, 100, 200, 1000];
+
+/** 为客观项找一组样例录入值：want='high' 尽量高分/通过，'low' 尽量低分/不通过 */
+function sampleObjectiveInputs(
+  item: HybridRubricItemDTO,
+  want: 'high' | 'low',
+): Record<string, number | boolean> | null {
+  const s = item.scoring as ObjectiveMethodDTO;
+  const nums = s.inputs.filter((i) => i.type === 'NUMBER');
+  const bools = s.inputs.filter((i) => i.type === 'BOOLEAN');
+  let best: { inputs: Record<string, number | boolean>; rank: number } | null = null;
+  const numberSets: number[][] = nums.length === 0 ? [[]] : [];
+  if (nums.length > 0) {
+    for (const v of NUMBER_CANDIDATES) numberSets.push(nums.map(() => v));
+    // 第一个录入值变化、其余取 100（常见的“实际/目标”）
+    for (const v of NUMBER_CANDIDATES) numberSets.push(nums.map((_, k) => (k === 0 ? v : 100)));
+  }
+  for (const ns of numberSets) {
+    for (const b of bools.length === 0 ? [true] : [true, false]) {
+      const inputs: Record<string, number | boolean> = {};
+      nums.forEach((d, k) => (inputs[d.name] = ns[k]));
+      bools.forEach((d) => (inputs[d.name] = b));
+      let res: ObjectiveResultDTO;
+      try {
+        res = evaluateObjectiveItem(item, inputs);
+      } catch {
+        continue;
+      }
+      const value = s.kind === 'SCORE' ? (res.score ?? 0) : res.passed ? 1 : 0;
+      const rank = want === 'high' ? value : -value;
+      if (!best || rank > best.rank) best = { inputs, rank };
+    }
+  }
+  return best?.inputs ?? null;
+}
+
+function buildExpertScore(schema: HybridRubricSchemaDTO, factor: number): ExpertScoreDTO {
+  const items: ItemScoreDTO[] = [];
+  for (const dim of schema.dimensions) {
+    for (const item of dim.items) {
+      const s = item.scoring;
+      if (s.method === 'EXPERT_SCORE') {
+        const raw = s.maxScore * factor;
+        const stepped = Math.min(
+          s.maxScore,
+          Math.max(0, Math.round(raw / schema.scoreStep) * schema.scoreStep),
+        );
+        items.push({
+          itemId: item.itemId,
+          score: stepped,
+          comment: factor < 0.8 ? '有待改进' : '',
+        });
+      } else if (s.method === 'EXPERT_PASS') {
+        items.push({ itemId: item.itemId, passed: true, comment: '' });
+      } else if (s.method === 'EXPERT_COMMENT') {
+        items.push({ itemId: item.itemId, comment: '整体方案可行，按规范推进。' });
+      }
+    }
+  }
+  return { items, overallComment: '试算样例。' };
+}
+
+function buildObjectiveValues(
+  schema: HybridRubricSchemaDTO,
+  want: 'high' | 'low',
+): ObjectiveValueDTO[] {
+  const out: ObjectiveValueDTO[] = [];
+  for (const dim of schema.dimensions) {
+    for (const item of dim.items) {
+      if (itemSource(item) !== 'OBJECTIVE') continue;
+      const inputs = sampleObjectiveInputs(item, want);
+      if (inputs) out.push({ itemId: item.itemId, inputs });
+    }
+  }
+  return out;
+}
+
+function storeAll(
+  schema: HybridRubricSchemaDTO,
+  values: ObjectiveValueDTO[],
+): StoredObjectiveValueDTO[] {
+  const byId = new Map(schema.dimensions.flatMap((d) => d.items).map((i) => [i.itemId, i]));
+  return values.flatMap((v) => {
+    const item = byId.get(v.itemId);
+    return item && itemSource(item) === 'OBJECTIVE' ? [computeObjectiveValue(item, v)] : [];
+  });
+}
+
+/** 评分体系工坊试算：未给样例时自动构造典型样例 */
 export function simulateRubricVerdict(
   schema: HybridRubricSchemaDTO,
   sampleCases?: HybridSimulationCaseInput[],
 ): HybridSimulationCaseResult[] {
   const cases =
-    sampleCases && sampleCases.length > 0 ? sampleCases : buildDefaultHybridSimulationCases(schema);
+    sampleCases && sampleCases.length > 0 ? sampleCases : buildDefaultSimulationCases(schema);
   return cases.map((c, idx) => ({
     label: c.label ?? `试算样例 ${idx + 1}`,
     depth: c.depth ?? 1,
@@ -370,105 +396,79 @@ export function simulateRubricVerdict(
       retryPolicy: schema.defaultRetryPolicy,
       depth: c.depth ?? 1,
       activeAttemptCap: c.activeAttemptCap,
-      submissions: c.submissions,
+      expertScores: c.expertScores,
+      objectiveValues: storeAll(schema, c.objectiveValues ?? []),
     }),
   }));
 }
 
-function buildIdealPassSubmission(
-  schema: HybridRubricSchemaDTO,
-  scoreFactor = 0.92,
-): HybridSubmissionInput {
-  const items: SubmissionItemResponseDTO[] = [];
-  for (const dim of schema.dimensions) {
-    for (const item of dim.items) {
-      if (item.itemType === 'SCORE') {
-        const raw = (item.maxScore ?? 0) * scoreFactor;
-        const stepped = Math.min(
-          item.maxScore ?? 0,
-          Math.max(0, Math.round(raw / schema.scoreStep) * schema.scoreStep),
-        );
-        items.push({ itemId: item.itemId, scoreValue: stepped, comment: '' });
-      } else if (item.itemType === 'PASS_FAIL') {
-        items.push({ itemId: item.itemId, passedValue: true, comment: '' });
-      } else if (item.itemType === 'THRESHOLD') {
-        const t = item.targetValue ?? 0;
-        const op = item.operator ?? '>=';
-        const val = op === '<' || op === '<=' ? Math.max(0, t - 5) : t + 5;
-        items.push({ itemId: item.itemId, metricValue: val, comment: '' });
-      } else {
-        items.push({ itemId: item.itemId, comment: '整体方案可行，按规范推进。' });
+function buildDefaultSimulationCases(schema: HybridRubricSchemaDTO): HybridSimulationCaseInput[] {
+  const all = schema.dimensions.flatMap((d) => d.items);
+  const hasScore = all.some((i) => itemType(i) === 'SCORE');
+  const high = buildObjectiveValues(schema, 'high');
+  const cases: HybridSimulationCaseInput[] = [
+    {
+      label: '全部满分且通过',
+      depth: 1,
+      expertScores: [buildExpertScore(schema, 1), buildExpertScore(schema, 1)],
+      objectiveValues: high,
+    },
+  ];
+
+  const passItem = all.find((i) => itemType(i) === 'PASS_FAIL');
+  if (passItem) {
+    const e1 = buildExpertScore(schema, 0.95);
+    const e2 = buildExpertScore(schema, 0.9);
+    let objectiveValues = high;
+    if (passItem.scoring.method === 'EXPERT_PASS') {
+      for (const e of [e1, e2]) {
+        const t = e.items.find((x) => x.itemId === passItem.itemId);
+        if (t) {
+          t.passed = false;
+          t.comment = '存在关键不合规项';
+        }
       }
-    }
-  }
-  return { expertId: 'sim_expert_1', responses: { items }, overallComment: '建议通过。' };
-}
-
-function buildDefaultHybridSimulationCases(
-  schema: HybridRubricSchemaDTO,
-): HybridSimulationCaseInput[] {
-  const cases: HybridSimulationCaseInput[] = [];
-  const passSub1 = buildIdealPassSubmission(schema, 0.94);
-  const passSub2 = buildIdealPassSubmission(schema, 0.9);
-
-  cases.push({
-    label: '全项达标 · 正常通过',
-    depth: 1,
-    submissions: [passSub1, passSub2],
-  });
-
-  const gateItem = schema.dimensions
-    .flatMap((d) => d.items)
-    .find(
-      (it) =>
-        (it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD') &&
-        (it.isVeto || it.isGate || schema.verdictRule.evaluationMode === 'GATE_ONLY'),
-    );
-
-  if (gateItem) {
-    const vetoFailSub = structuredClone(passSub1);
-    const target = vetoFailSub.responses.items.find((x) => x.itemId === gateItem.itemId);
-    if (target) {
-      if (gateItem.itemType === 'PASS_FAIL') {
-        target.passedValue = false;
-        target.comment = '存在关键门禁不合规项';
-      } else if (gateItem.itemType === 'THRESHOLD') {
-        const tv = gateItem.targetValue ?? 0;
-        const op = gateItem.operator ?? '>=';
-        target.metricValue = op === '<' || op === '<=' ? tv + 10 : Math.max(0, tv - 20);
-        target.comment = '实测指标未达到最低阈值';
+    } else {
+      const low = sampleObjectiveInputs(passItem, 'low');
+      if (low) {
+        objectiveValues = high.map((v) =>
+          v.itemId === passItem.itemId ? { ...v, inputs: low } : v,
+        );
       }
     }
     cases.push({
-      label: gateItem.isVeto
-        ? `触发一票否决（${gateItem.title}）`
-        : `门禁未达标（${gateItem.title}）`,
+      label: `通过项不通过（${passItem.title}）`,
       depth: 1,
-      submissions: [vetoFailSub, passSub2],
+      expertScores: [e1, e2],
+      objectiveValues,
     });
   }
 
-  if (schema.verdictRule.evaluationMode !== 'GATE_ONLY') {
-    const lowSub1 = buildIdealPassSubmission(schema, 0.55);
-    const lowSub2 = buildIdealPassSubmission(schema, 0.6);
-    const maxDepth = schema.defaultRetryPolicy.allowRetry
-      ? (schema.defaultRetryPolicy.maxAttempts ?? 2)
-      : 1;
-    if (schema.defaultRetryPolicy.allowRetry) {
+  if (hasScore) {
+    const low = buildObjectiveValues(schema, 'low');
+    cases.push({
+      label: '总分不足',
+      depth: 1,
+      expertScores: [buildExpertScore(schema, 0.5), buildExpertScore(schema, 0.55)],
+      objectiveValues: low,
+    });
+    if (all.some((i) => i.bonus)) {
       cases.push({
-        label: '总分不足 · 未通过可再评',
+        label: '加分使总分超过满分',
         depth: 1,
-        submissions: [lowSub1, lowSub2],
+        expertScores: [buildExpertScore(schema, 1)],
+        objectiveValues: high,
       });
     }
-    if (schema.defaultRetryPolicy.maxAttempts || !schema.defaultRetryPolicy.allowRetry) {
+    const policy = schema.defaultRetryPolicy;
+    if (policy.allowRetry && policy.maxAttempts) {
       cases.push({
-        label: `达到再评终局（第 ${maxDepth} 次）· 未通过不可再评`,
-        depth: maxDepth,
-        submissions: [lowSub1, lowSub2],
+        label: `达到再评上限（第 ${policy.maxAttempts} 次）· 总分不足`,
+        depth: policy.maxAttempts,
+        expertScores: [buildExpertScore(schema, 0.5)],
+        objectiveValues: low,
       });
     }
   }
-
   return cases;
 }

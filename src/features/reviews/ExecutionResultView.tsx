@@ -9,19 +9,48 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import type {
-  HybridItemEvaluationDTO,
-  HybridRubricSchemaDTO,
-  HybridVerdictResultDTO,
+import {
+  describeItemRule,
+  type HybridRubricSchemaDTO,
+  type ItemScoreDTO,
+  type OverallItemScoreDTO,
+  type OverallScoreDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
 import {
-  AGGREGATION_RULE_LABELS,
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
+  ITEM_SOURCE_LABELS,
   ITEM_TYPE_LABELS,
   SUBMISSION_PROGRESS_LABELS,
 } from '../../lib/labels.ts';
+
+function formatInputs(inputs: Record<string, number | boolean> | undefined): string {
+  if (!inputs) return '';
+  return Object.entries(inputs)
+    .map(([k, v]) => `${k} ${typeof v === 'boolean' ? (v ? '是' : '否') : v}`)
+    .join('，');
+}
+
+/** 总体评分中一项的显示文字 */
+function overallCell(it: OverallItemScoreDTO | undefined): string {
+  if (!it) return '—';
+  if (it.itemType === 'SCORE')
+    return `${it.score ?? '—'}${it.maxScore !== undefined ? ` / ${it.maxScore}` : ''}`;
+  if (it.itemType === 'PASS_FAIL') {
+    const label = it.passed ? '通过' : '不通过';
+    return it.votes ? `${label}（${it.votes.passed}/${it.votes.total} 票通过）` : label;
+  }
+  return '';
+}
+
+/** 专家评分中一项的显示文字 */
+function expertCell(itemType: string, entry: ItemScoreDTO | undefined): string {
+  if (!entry) return '—';
+  if (itemType === 'SCORE') return entry.score !== undefined ? `${entry.score}` : '—';
+  if (itemType === 'PASS_FAIL') return entry.passed ? '通过' : '不通过';
+  return '';
+}
 
 export function ExecutionResultView({
   execId,
@@ -42,7 +71,6 @@ export function ExecutionResultView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [returnTarget, setReturnTarget] = useState<any | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<any | null>(null);
   const [showRevokeModal, setShowRevokeModal] = useState<'ABORT' | 'LEAF' | null>(null);
   const [summaryComment, setSummaryComment] = useState('');
@@ -113,11 +141,10 @@ export function ExecutionResultView({
   const activeAssigned = (progress?.experts ?? []).filter(
     (e: any) => e.assignStatus === 'ASSIGNED',
   );
-  const allSubmitted =
-    activeAssigned.length > 0 &&
-    activeAssigned.every((e: any) => e.submissionStatus === 'SUBMITTED');
+  const submittedCount = activeAssigned.filter((e: any) => e.submitted).length;
+  const allSubmitted = activeAssigned.length > 0 && submittedCount === activeAssigned.length;
 
-  const verdict: HybridVerdictResultDTO | null = resultData?.verdict ?? null;
+  const overall: OverallScoreDTO | null = resultData?.overallScore ?? null;
   const rubricSnapshot: HybridRubricSchemaDTO | undefined =
     resultData?.execution?.rubricSnapshot ?? exec?.rubricSnapshot;
 
@@ -159,9 +186,9 @@ export function ExecutionResultView({
           </div>
           {exec && activity && (
             <div className="text-xs text-slate-500 tabular-nums">
-              阶段 {activity.stageName} · 封顶阈值 {exec.scoreCap ?? '不封顶'}
+              阶段 {activity.stageName} · 本轮上限 {exec.scoreCap ?? '不设上限'}
               {exec.rubricSnapshot?.verdictRule?.passScore !== undefined
-                ? ` · 合格线 ${exec.rubricSnapshot.verdictRule.passScore}`
+                ? ` · 及格线 ${exec.rubricSnapshot.verdictRule.passScore}`
                 : ''}
             </div>
           )}
@@ -231,7 +258,7 @@ export function ExecutionResultView({
                   专家打分进度监控（盲评隔离）
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  出分前仅暴露填报状态与退回次数，严格隐藏任何分项打分或评语内容
+                  出分前只显示是否提交与提交时间，不显示任何打分或意见；专家出分前可自行重新提交
                 </p>
               </div>
               <span
@@ -239,7 +266,7 @@ export function ExecutionResultView({
               >
                 {allSubmitted
                   ? '全部有效专家已提交'
-                  : `已提交 ${activeAssigned.filter((e: any) => e.submissionStatus === 'SUBMITTED').length} / ${activeAssigned.length}`}
+                  : `已提交 ${submittedCount} / ${activeAssigned.length}`}
               </span>
             </div>
 
@@ -251,14 +278,13 @@ export function ExecutionResultView({
                     <th className="py-3 px-4">所属部门 / 行业</th>
                     <th className="py-3 px-4">指派状态</th>
                     <th className="py-3 px-4">填报进度</th>
-                    <th className="py-3 px-4">退回次数</th>
                     <th className="py-3 px-4">提交时间</th>
                     <th className="py-3 px-4 text-right">纠错操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {progress.experts.map((exp: any) => {
-                    const pKey = exp.submissionStatus ?? 'NOT_STARTED';
+                    const pKey = exp.submitted ? 'SUBMITTED' : 'NOT_SUBMITTED';
                     const pMeta = SUBMISSION_PROGRESS_LABELS[pKey] ?? {
                       label: pKey,
                       tone: 'text-slate-500',
@@ -280,31 +306,19 @@ export function ExecutionResultView({
                             : '有效指派'}
                         </td>
                         <td className={`py-3 px-4 ${pMeta.tone}`}>{pMeta.label}</td>
-                        <td className="py-3 px-4 font-mono tabular-nums">{exp.returnCount}</td>
                         <td className="py-3 px-4 font-mono tabular-nums">
                           {formatDateTime(exp.submittedAt)}
                         </td>
                         <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                          {exp.assignStatus === 'ASSIGNED' &&
-                            exp.submissionStatus === 'SUBMITTED' && (
-                              <button
-                                type="button"
-                                onClick={() => setReturnTarget(exp)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                              >
-                                <RotateCcw className="w-3 h-3" /> 退回修改
-                              </button>
-                            )}
-                          {exp.assignStatus === 'ASSIGNED' &&
-                            exp.submissionStatus !== 'SUBMITTED' && (
-                              <button
-                                type="button"
-                                onClick={() => setReplaceTarget(exp)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                              >
-                                <UserX className="w-3 h-3" /> 更换专家
-                              </button>
-                            )}
+                          {exp.assignStatus === 'ASSIGNED' && !exp.submitted && (
+                            <button
+                              type="button"
+                              onClick={() => setReplaceTarget(exp)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            >
+                              <UserX className="w-3 h-3" /> 更换专家
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -315,7 +329,7 @@ export function ExecutionResultView({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-            <h3 className="text-sm font-semibold text-slate-900">确定性汇总出分与门禁裁决</h3>
+            <h3 className="text-sm font-semibold text-slate-900">汇总出分</h3>
             <div>
               <label className="block text-xs text-slate-600 mb-1">综合评审结论备注（选填）</label>
               <textarea
@@ -328,7 +342,7 @@ export function ExecutionResultView({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <span className="text-xs text-slate-500">
-                确定性引擎将逐项聚合分数、红线一票否决与数值阈值并按本次评审的封顶分裁决
+                主观得分取专家打分的平均，客观项抄录录入结果，加总后按本轮上限截断再与及格线比较；任一通过项不通过即不通过
               </span>
               <button
                 type="button"
@@ -358,230 +372,197 @@ export function ExecutionResultView({
             </div>
           )}
 
-          {verdict && (
+          {overall && (
             <>
-              {/* Verdict Summary Strip */}
+              {/* 结论条 */}
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4 bg-white border border-slate-200 rounded-lg p-5">
                 <div>
-                  <div className="text-xs text-slate-500">最终裁决</div>
+                  <div className="text-xs text-slate-500">结论</div>
                   <div
-                    className={`text-xl font-bold mt-1 ${verdict.passed ? 'text-emerald-700' : 'text-red-700'}`}
+                    className={`text-xl font-bold mt-1 ${overall.outcome === 'PASSED' ? 'text-emerald-700' : 'text-red-700'}`}
                   >
-                    {EXECUTION_OUTCOME_META[verdict.outcome]?.label ?? verdict.outcome}
+                    {EXECUTION_OUTCOME_META[overall.outcome]?.label ?? overall.outcome}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">红线门禁校验</div>
+                  <div className="text-xs text-slate-500">通过项</div>
                   <div
-                    className={`text-lg font-bold mt-1.5 ${verdict.gatePassed ? 'text-emerald-700' : 'text-red-700'}`}
+                    className={`text-lg font-bold mt-1.5 ${overall.failedPassItemIds.length === 0 ? 'text-emerald-700' : 'text-red-700'}`}
                   >
-                    {verdict.gatePassed
+                    {overall.failedPassItemIds.length === 0
                       ? '全部通过'
-                      : `未通过 (${verdict.failedGateItemIds.length} 项)`}
+                      : `${overall.failedPassItemIds.length} 项不通过`}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">专家均分（折算前/后）</div>
-                  <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                    {verdict.normalizedScore ?? '—'}
+                  <div className="text-xs text-slate-500">主观得分 / 客观得分 / 加分</div>
+                  <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1.5">
+                    {overall.subjectiveScore} / {overall.objectiveScore} / {overall.bonusScore}
                   </div>
                 </div>
                 <div>
                   <div className="text-xs text-slate-500">
-                    最终得分 {verdict.capped ? `（封顶 ${verdict.scoreCap}）` : ''}
+                    最终得分{' '}
+                    {overall.capped
+                      ? `（总分 ${overall.totalScore}，按本轮上限 ${overall.scoreCap} 截断）`
+                      : overall.maxScoreSum !== null
+                        ? `（总满分 ${overall.maxScoreSum}）`
+                        : ''}
                   </div>
                   <div className="text-2xl font-bold font-mono tabular-nums text-blue-700 mt-1">
-                    {verdict.finalScore ?? '—'}
+                    {overall.finalScore ?? '—'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">及格分线</div>
+                  <div className="text-xs text-slate-500">及格线</div>
                   <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                    {verdict.passScore ?? '—'}
+                    {overall.passScore ?? '—'}
                   </div>
                 </div>
               </div>
 
-              {verdict.failedGateItemIds.length > 0 && (
+              {overall.failedPassItemIds.length > 0 && rubricSnapshot && (
                 <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>
-                    未通过的红线门禁/否决项：
-                    {verdict.items
-                      .filter((it) => verdict.failedGateItemIds.includes(it.itemId))
+                    未通过的通过项：
+                    {rubricSnapshot.dimensions
+                      .flatMap((d) => d.items)
+                      .filter((it) => overall.failedPassItemIds.includes(it.itemId))
                       .map((it) => it.title)
                       .join('、')}
                   </span>
                 </div>
               )}
 
-              {/* Heterogeneous Item Evaluation Comparison Matrix */}
+              {/* 打分记录表：各专家评分是总体评分的子列 */}
               {rubricSnapshot && (
                 <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-200">
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      专家 × 异构评价项汇总对照矩阵
-                    </h2>
+                    <h2 className="text-sm font-semibold text-slate-900">打分记录表</h2>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                          <th className="py-3 px-4">维度 / 条目</th>
-                          <th className="py-3 px-4">类型 · 聚合规则</th>
-                          <th className="py-3 px-4">确定性汇总结果</th>
+                          <th className="py-3 px-4">维度 / 评估项</th>
+                          <th className="py-3 px-4">来源 · 种类 · 规则</th>
                           {resultData.experts.map((e: any) => (
                             <th key={e.userId} className="py-3 px-4 text-right">
                               {e.displayName}
                             </th>
                           ))}
+                          <th className="py-3 px-4 text-right">总体</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {rubricSnapshot.dimensions.map((dim) => {
-                          const dimAvg = verdict.dimensionAverages.find(
-                            (d) => d.dimensionId === dim.dimensionId,
-                          );
-                          return (
-                            <Fragment key={dim.dimensionId}>
-                              <tr className="bg-slate-50/70 font-semibold text-slate-900">
-                                <td className="py-2.5 px-4">{dim.title}</td>
-                                <td className="py-2.5 px-4 text-slate-500">
-                                  {dim.maxScore ? `满分 ${dim.maxScore}` : '混合维度'}
-                                </td>
-                                <td className="py-2.5 px-4 font-mono tabular-nums">
-                                  {dimAvg?.avgScore !== undefined
-                                    ? `维度均分 ${dimAvg.avgScore}`
-                                    : '—'}
-                                </td>
-                                {resultData.experts.map((e: any) => (
-                                  <td
-                                    key={e.userId}
-                                    className="py-2.5 px-4 text-right text-slate-400"
-                                  >
-                                    —
+                        {rubricSnapshot.dimensions.map((dim) => (
+                          <Fragment key={dim.dimensionId}>
+                            <tr className="bg-slate-50/70 font-semibold text-slate-900">
+                              <td className="py-2.5 px-4" colSpan={3 + resultData.experts.length}>
+                                {dim.title}
+                                {dim.maxScore ? (
+                                  <span className="ml-2 font-normal text-slate-500">
+                                    满分 {dim.maxScore}
+                                  </span>
+                                ) : null}
+                              </td>
+                            </tr>
+                            {dim.items.map((item) => {
+                              const ov = overall.items.find((x) => x.itemId === item.itemId);
+                              const itemType = ov?.itemType ?? 'TEXT';
+                              const isObjective = item.scoring.method === 'OBJECTIVE';
+                              const failed = overall.failedPassItemIds.includes(item.itemId);
+                              return (
+                                <tr key={item.itemId} className="hover:bg-slate-50/50 align-top">
+                                  <td className="py-2.5 px-4 pl-8 text-slate-800">
+                                    <div>{item.title}</div>
+                                    {item.bonus && (
+                                      <span className="text-[11px] font-medium text-violet-700">
+                                        加分项
+                                      </span>
+                                    )}
                                   </td>
-                                ))}
-                              </tr>
-                              {dim.items.map((item) => {
-                                const ev: HybridItemEvaluationDTO | undefined = verdict.items.find(
-                                  (x) => x.itemId === item.itemId,
-                                );
-                                return (
-                                  <tr key={item.itemId} className="hover:bg-slate-50/50">
-                                    <td className="py-2.5 px-4 pl-8 text-slate-800">
-                                      <div>{item.title}</div>
-                                      {(item.isVeto || item.isGate) && (
-                                        <span className="text-[11px] font-medium text-red-700">
-                                          {item.isVeto ? '一票否决' : '门禁卡点'}
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="py-2.5 px-4 text-slate-600">
-                                      <div>{ITEM_TYPE_LABELS[item.itemType] ?? item.itemType}</div>
-                                      <div className="text-[11px] text-slate-400">
-                                        {AGGREGATION_RULE_LABELS[item.aggregationRule] ??
-                                          item.aggregationRule}
-                                      </div>
-                                    </td>
-                                    <td className="py-2.5 px-4 font-mono tabular-nums">
-                                      {item.itemType === 'SCORE' && (
-                                        <span className="text-blue-700 font-semibold">
-                                          {ev?.avgScore ?? '—'} / {item.maxScore}
-                                        </span>
-                                      )}
-                                      {item.itemType === 'PASS_FAIL' && (
-                                        <span
-                                          className={
-                                            ev?.passed
-                                              ? 'text-emerald-700 font-semibold'
-                                              : 'text-red-700 font-semibold'
-                                          }
-                                        >
-                                          {ev?.passed ? '通过' : '未通过'} ({ev?.passCount ?? 0}✓ /{' '}
-                                          {ev?.failCount ?? 0}✕)
-                                        </span>
-                                      )}
-                                      {item.itemType === 'THRESHOLD' && (
-                                        <span
-                                          className={
-                                            ev?.passed
-                                              ? 'text-emerald-700 font-semibold'
-                                              : 'text-red-700 font-semibold'
-                                          }
-                                        >
-                                          均值 {ev?.avgMetricValue ?? '—'}
-                                          {item.unit ?? ''} ({item.operator} {item.targetValue}
-                                          {item.unit ?? ''} · {ev?.passed ? '达标' : '不达标'})
-                                        </span>
-                                      )}
-                                      {item.itemType === 'TEXT' && (
-                                        <span className="text-slate-600 font-sans">
-                                          已收集 {ev?.totalResponses ?? 0} 条
-                                        </span>
-                                      )}
-                                    </td>
-                                    {resultData.experts.map((e: any) => {
-                                      const resp = (e.responses?.items ?? []).find(
-                                        (r: any) => r.itemId === item.itemId,
-                                      );
-                                      return (
-                                        <td
-                                          key={e.userId}
-                                          className="py-2.5 px-4 text-right font-mono tabular-nums align-top"
-                                        >
-                                          {item.itemType === 'SCORE' && (
-                                            <div>{resp?.scoreValue ?? 0} 分</div>
-                                          )}
-                                          {item.itemType === 'PASS_FAIL' && (
-                                            <div
-                                              className={
-                                                resp?.passedValue
+                                  <td className="py-2.5 px-4 text-slate-600">
+                                    <div>
+                                      {ITEM_SOURCE_LABELS[ov?.source ?? 'SUBJECTIVE']} ·{' '}
+                                      {ITEM_TYPE_LABELS[itemType] ?? itemType}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      {describeItemRule(item)}
+                                    </div>
+                                  </td>
+                                  {resultData.experts.map((e: any) => {
+                                    const entry: ItemScoreDTO | undefined = (
+                                      e.score?.items ?? []
+                                    ).find((r: ItemScoreDTO) => r.itemId === item.itemId);
+                                    return (
+                                      <td
+                                        key={e.userId}
+                                        className="py-2.5 px-4 text-right font-mono tabular-nums"
+                                      >
+                                        {isObjective ? (
+                                          <span className="text-slate-300">—</span>
+                                        ) : (
+                                          <div
+                                            className={
+                                              itemType === 'PASS_FAIL'
+                                                ? entry?.passed
                                                   ? 'text-emerald-700'
                                                   : 'text-red-700'
-                                              }
-                                            >
-                                              {resp?.passedValue ? '通过' : '未通过'}
-                                            </div>
-                                          )}
-                                          {item.itemType === 'THRESHOLD' && (
-                                            <div>
-                                              {resp?.metricValue ?? '—'} {item.unit ?? ''}
-                                            </div>
-                                          )}
-                                          {item.itemType === 'TEXT' && (
-                                            <div className="text-slate-400">文本意见</div>
-                                          )}
-                                          {resp?.comment && (
-                                            <div className="text-[11px] text-slate-600 font-sans text-left mt-0.5 max-w-[200px] ml-auto">
-                                              {resp.comment}
-                                            </div>
-                                          )}
-                                        </td>
-                                      );
-                                    })}
-                                  </tr>
-                                );
-                              })}
-                            </Fragment>
-                          );
-                        })}
+                                                : ''
+                                            }
+                                          >
+                                            {expertCell(itemType, entry)}
+                                          </div>
+                                        )}
+                                        {entry?.comment && (
+                                          <div className="text-[11px] text-slate-600 font-sans text-left mt-0.5 max-w-[200px] ml-auto">
+                                            {entry.comment}
+                                          </div>
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                                    <div
+                                      className={
+                                        itemType === 'PASS_FAIL'
+                                          ? failed
+                                            ? 'text-red-700 font-semibold'
+                                            : 'text-emerald-700 font-semibold'
+                                          : 'text-blue-700 font-semibold'
+                                      }
+                                    >
+                                      {overallCell(ov)}
+                                    </div>
+                                    {ov?.inputs && (
+                                      <div className="text-[11px] text-slate-500 font-sans">
+                                        {formatInputs(ov.inputs)}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </Fragment>
+                        ))}
                         <tr className="bg-slate-100/80 font-bold text-slate-900">
-                          <td className="py-3 px-4">个人分值合计（折算后）</td>
+                          <td className="py-3 px-4">合计</td>
                           <td className="py-3 px-4 text-slate-500 font-normal">
-                            仅针对 SCORE 条目
-                          </td>
-                          <td className="py-3 px-4 font-mono tabular-nums text-blue-700">
-                            {verdict.normalizedScore ?? '—'} → {verdict.finalScore ?? '—'}
+                            专家列为个人主观打分（含加分项）
                           </td>
                           {resultData.experts.map((e: any) => (
                             <td
                               key={e.userId}
                               className="py-3 px-4 text-right font-mono tabular-nums"
                             >
-                              {e.computedTotalScore ?? '—'}
+                              {sumScores(e.score?.items)}
                             </td>
                           ))}
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-blue-700">
+                            {overall.totalScore ?? '—'}
+                          </td>
                         </tr>
                       </tbody>
                     </table>
@@ -589,10 +570,10 @@ export function ExecutionResultView({
                 </div>
               )}
 
-              {/* Expert Overall Comments */}
+              {/* 专家总体评语 */}
               <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
                 <div className="px-5 py-3.5">
-                  <h2 className="text-sm font-semibold text-slate-900">全部专家综合评审意见</h2>
+                  <h2 className="text-sm font-semibold text-slate-900">专家总体评语</h2>
                 </div>
                 {resultData.experts.map((e: any) => (
                   <div key={e.userId} className="p-5 space-y-1.5">
@@ -600,14 +581,12 @@ export function ExecutionResultView({
                       <span className="font-semibold text-slate-900">
                         {e.displayName} ({e.deptCode} · {e.industryCode})
                       </span>
-                      <span className="font-mono tabular-nums text-slate-600">
-                        {e.computedTotalScore !== null && e.computedTotalScore !== undefined
-                          ? `分值小计 ${e.computedTotalScore}`
-                          : '无计分项'}
+                      <span className="font-mono tabular-nums text-slate-500">
+                        提交于 {formatDateTime(e.submittedAt)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-700 leading-relaxed">
-                      {e.overallComment || '（无综合文字意见）'}
+                      {e.overallComment || '（无总体评语）'}
                     </p>
                   </div>
                 ))}
@@ -618,26 +597,6 @@ export function ExecutionResultView({
       )}
 
       {/* Modals */}
-      {returnTarget && (
-        <ReasonModal
-          title={`退回专家评分：${returnTarget.displayName}`}
-          description="退回后该专家的填报恢复为草稿，其需修改后重新提交；退回操作写入审计日志（不含任何分值）。"
-          confirmText="确认退回修改"
-          onClose={() => setReturnTarget(null)}
-          onConfirm={async (reason) => {
-            await apiFetch(
-              `/executions/${execId}/submissions/${returnTarget.submissionId}/return`,
-              {
-                method: 'POST',
-                body: JSON.stringify({ reason }),
-              },
-            );
-            setReturnTarget(null);
-            await loadData();
-          }}
-        />
-      )}
-
       {replaceTarget && activity && (
         <ReplaceExpertModal
           execId={execId}
@@ -674,6 +633,12 @@ export function ExecutionResultView({
       )}
     </div>
   );
+}
+
+function sumScores(items: ItemScoreDTO[] | undefined): number | string {
+  const nums = (items ?? []).map((r) => r.score).filter((v): v is number => typeof v === 'number');
+  if (nums.length === 0) return '—';
+  return Math.round(nums.reduce((a, b) => a + b, 0) * 100) / 100;
 }
 
 function ReasonModal({

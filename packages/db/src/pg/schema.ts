@@ -352,6 +352,7 @@ export const review = pgTable(
     materialsJson: jsonb('materials_json').notNull().default([]),
     status: varchar('status', { length: 16 }).notNull().default('PLANNING'),
     dispatchParamsJson: jsonb('dispatch_params_json'),
+    dataEntryUserIdsJson: jsonb('data_entry_user_ids_json').notNull().default([]),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => sysUser.id),
@@ -460,10 +461,10 @@ export const reviewExecution = pgTable(
     materialsSnapshotJson: jsonb('materials_snapshot_json').notNull().default([]),
     scoreCap: numeric('score_cap', { precision: 6, scale: 2, mode: 'number' }),
     submittedExpertCount: integer('submitted_expert_count'),
-    avgScore: numeric('avg_score', { precision: 6, scale: 2, mode: 'number' }),
+    totalScore: numeric('total_score', { precision: 6, scale: 2, mode: 'number' }),
     finalScore: numeric('final_score', { precision: 6, scale: 2, mode: 'number' }),
     isCapped: boolean('is_capped'),
-    resultSummaryJson: jsonb('result_summary_json'),
+    overallScoreJson: jsonb('overall_score_json'),
     summaryComment: text('summary_comment'),
     completedBy: uuid('completed_by').references(() => sysUser.id),
     completedAt: timestamp('completed_at', { withTimezone: true }),
@@ -511,6 +512,7 @@ export const reviewExecutionExpert = pgTable(
   ],
 );
 
+// v7：专家评分（提交时写入，出分前重新提交覆盖）
 export const reviewSubmission = pgTable(
   'review_submission',
   {
@@ -521,44 +523,31 @@ export const reviewSubmission = pgTable(
     expertId: uuid('expert_id')
       .notNull()
       .references(() => sysUser.id),
-    status: varchar('status', { length: 16 }).notNull().default('DRAFT'),
-    responsesJson: jsonb('responses_json').notNull().default({ items: [] }),
-    computedTotalScore: numeric('computed_total_score', { precision: 6, scale: 2, mode: 'number' }),
+    scoreJson: jsonb('score_json').notNull(),
     overallComment: text('overall_comment').notNull().default(''),
-    returnCount: integer('return_count').notNull().default(0),
-    lastReturnReason: text('last_return_reason'),
-    submittedAt: timestamp('submitted_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    uniqueIndex('uq_exec_submission_expert').on(t.executionId, t.expertId),
-    index('idx_exec_submission_status').on(t.executionId, t.status),
-  ],
+  (t) => [uniqueIndex('uq_exec_submission_expert').on(t.executionId, t.expertId)],
 );
 
-export const reviewSubmissionItem = pgTable(
-  'review_submission_item',
+// v7：客观数据录入（每个执行节点每个客观项一条；保存时算出结果并存下）
+export const reviewExecutionObjective = pgTable(
+  'review_execution_objective',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
-    submissionId: uuid('submission_id')
-      .notNull()
-      .references(() => reviewSubmission.id, { onDelete: 'cascade' }),
     executionId: uuid('execution_id')
       .notNull()
       .references(() => reviewExecution.id, { onDelete: 'cascade' }),
     itemId: varchar('item_id', { length: 64 }).notNull(),
-    itemType: varchar('item_type', { length: 16 }).notNull(),
-    categoryTag: varchar('category_tag', { length: 64 }),
-    scoreValue: numeric('score_value', { precision: 6, scale: 2, mode: 'number' }),
-    boolValue: boolean('bool_value'),
-    metricValue: numeric('metric_value', { precision: 12, scale: 4, mode: 'number' }),
+    valuesJson: jsonb('values_json').notNull(),
+    resultScore: numeric('result_score', { precision: 6, scale: 2, mode: 'number' }),
+    resultPassed: boolean('result_passed'),
     comment: text('comment').notNull().default(''),
+    enteredBy: uuid('entered_by')
+      .notNull()
+      .references(() => sysUser.id),
+    enteredAt: timestamp('entered_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    uniqueIndex('uq_sub_item_id').on(t.submissionId, t.itemId),
-    index('idx_exec_sub_item_exec').on(t.executionId, t.itemType),
-  ],
+  (t) => [primaryKey({ columns: [t.executionId, t.itemId] })],
 );
 
 export const agentRunTrace = pgTable(
@@ -671,7 +660,7 @@ export const v5PgTables = {
   reviewExecution,
   reviewExecutionExpert,
   reviewSubmission,
-  reviewSubmissionItem,
+  reviewExecutionObjective,
   agentRunTrace,
   task,
   taskProject,

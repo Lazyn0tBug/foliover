@@ -13,6 +13,7 @@ export type ErrorCode =
   | 'EXECUTION_NOT_READY'
   | 'NOT_LEAF_EXECUTION'
   | 'NOT_ALL_SUBMITTED'
+  | 'OBJECTIVE_DATA_INCOMPLETE'
   | 'VERSION_CONFLICT'
   | 'EXPERT_AVOIDANCE_CONFLICT'
   | 'AVOIDANCE_CONFLICT'
@@ -59,6 +60,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'TASK_LOCKED':
       return 409;
     case 'EXPERT_AVOIDANCE_CONFLICT':
+    case 'OBJECTIVE_DATA_INCOMPLETE':
       return 422;
     case 'ACCOUNT_LOCKED':
       return 423;

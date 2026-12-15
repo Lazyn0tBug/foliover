@@ -1,17 +1,14 @@
 import { type HybridRubricSchemaDTO, upsertSopAnchor } from '../../rubric-core/src/index.ts';
 
+/** 新建评分体系的默认草稿（3.0）：两个主观计分项 + 一个主观通过项，总满分 100、及格线 80 */
 export function defaultHybridDraftSchema(): HybridRubricSchemaDTO {
   return {
-    schemaVersion: '2.0',
+    schemaVersion: '3.0',
     scoreStep: 0.5,
     requireOverallComment: true,
     verdictRule: {
-      evaluationMode: 'HYBRID',
-      requireAllGateItemsPass: true,
-      totalTargetScore: 100,
       passScore: 80,
-      normalizeToTarget: false,
-      customSummaryNote: '安全合规一票否决项须全票通过，且总分不低于 80 分。',
+      customSummaryNote: '安全合规红线须全票通过，且总分不低于 80 分。',
     },
     defaultRetryPolicy: {
       allowRetry: true,
@@ -27,12 +24,9 @@ export function defaultHybridDraftSchema(): HybridRubricSchemaDTO {
           {
             itemId: 'item_arch',
             title: '系统架构合理性与扩展性',
-            itemType: 'SCORE',
             categoryTag: 'ARCHITECTURE',
             sopAnchor: 'item_arch',
-            aggregationRule: 'MEAN',
-            maxScore: 60,
-            requireCommentBelowRatio: 0.8,
+            scoring: { method: 'EXPERT_SCORE', maxScore: 60, requireCommentBelowRatio: 0.8 },
           },
         ],
       },
@@ -44,23 +38,20 @@ export function defaultHybridDraftSchema(): HybridRubricSchemaDTO {
           {
             itemId: 'item_delivery',
             title: '里程碑计划与风险应对预案',
-            itemType: 'SCORE',
             categoryTag: 'DELIVERY',
             sopAnchor: 'item_delivery',
-            aggregationRule: 'MEAN',
-            maxScore: 40,
-            requireCommentBelowRatio: 0.8,
+            scoring: { method: 'EXPERT_SCORE', maxScore: 40, requireCommentBelowRatio: 0.8 },
           },
           {
             itemId: 'item_sec_veto',
             title: '安全合规与敏感数据隔离红线检查',
-            itemType: 'PASS_FAIL',
             categoryTag: 'SECURITY',
             sopAnchor: 'item_sec_veto',
-            isGate: true,
-            isVeto: true,
-            requireCommentWhenFailed: true,
-            aggregationRule: 'UNANIMOUS_PASS',
+            scoring: {
+              method: 'EXPERT_PASS',
+              voteRule: 'UNANIMOUS',
+              requireCommentWhenFailed: true,
+            },
           },
         ],
       },
@@ -83,7 +74,7 @@ export function defaultHybridSopMarkdown(): string {
   sop = upsertSopAnchor(
     sop,
     'item_sec_veto',
-    '### 安全合规红线（一票否决）\n- 严禁硬编码密钥或越权接口；任意专家判不通过即本轮失败。',
+    '### 安全合规红线（通过项，全票）\n- 严禁硬编码密钥或越权接口；任意专家判不通过即本次评审不通过。',
   );
   return sop;
 }

@@ -125,11 +125,8 @@ async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Promise<T
         );
         inCurrent = Boolean(assignment);
         if (inCurrent) {
-          const sub = await repos.executions.findActiveExecutionSubmission(
-            current.id,
-            task.assigneeId,
-          );
-          submissionStatus = sub?.status ?? null;
+          const sub = await repos.executions.findExecutionSubmission(current.id, task.assigneeId);
+          submissionStatus = sub ? 'SUBMITTED' : null;
         }
       }
       projectViews.push({

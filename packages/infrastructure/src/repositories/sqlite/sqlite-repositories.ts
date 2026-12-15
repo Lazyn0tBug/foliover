@@ -5,7 +5,8 @@ import type {
   ExecutionAssignMode,
   ExecutionExpertAssignment,
   ExecutionLifecycleStatus,
-  ExecutionResultSummary,
+  ExecutionObjectiveValue,
+  ExecutionOverallScore,
   ExecutionSubmission,
   Review,
   ReviewActivitySpec,
@@ -24,7 +25,6 @@ import type {
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type {
   PlatformRole,
-  SubmissionStatus,
   UserRecord,
   UserStatus,
   VisibilityScope,
@@ -82,9 +82,9 @@ import type {
 } from '../../../../domain/src/skeleton/types.ts';
 import type {
   ExecutionOutcome,
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
   RetryPolicyDTO,
-  SubmissionResponsesDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 import { recordAuditLog } from '../../audit.ts';
 
@@ -235,6 +235,7 @@ function mapReviewRow(r: Record<string, any>): Review {
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
     dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
+    dataEntryUserIds: parseJsonSafe<string[]>(r.data_entry_user_ids_json, []),
     createdBy: r.created_by,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -303,12 +304,13 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
       r.submitted_expert_count === null || r.submitted_expert_count === undefined
         ? null
         : Number(r.submitted_expert_count),
-    avgScore: r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
+    totalScore:
+      r.total_score === null || r.total_score === undefined ? null : Number(r.total_score),
     finalScore:
       r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
-    resultSummary: r.result_summary_json
-      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, {
+    overallScore: r.overall_score_json
+      ? parseJsonSafe<ExecutionOverallScore>(r.overall_score_json, {
           abortedBeforeCompletion: true,
           items: [],
         })
@@ -341,18 +343,24 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
     id: r.id,
     executionId: r.execution_id,
     expertId: r.expert_id,
-    status: r.status as SubmissionStatus,
-    responses: parseJsonSafe<SubmissionResponsesDTO>(r.responses_json, { items: [] }),
-    computedTotalScore:
-      r.computed_total_score === null || r.computed_total_score === undefined
-        ? null
-        : Number(r.computed_total_score),
+    score: parseJsonSafe<ExpertScoreDTO>(r.score_json, { items: [], overallComment: '' }),
     overallComment: r.overall_comment ?? '',
-    returnCount: Number(r.return_count ?? 0),
-    lastReturnReason: r.last_return_reason ?? null,
-    submittedAt: r.submitted_at ?? null,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    submittedAt: r.submitted_at,
+  };
+}
+
+function mapObjectiveRow(r: Record<string, any>): ExecutionObjectiveValue {
+  return {
+    executionId: r.execution_id,
+    itemId: r.item_id,
+    inputs: parseJsonSafe<Record<string, number | boolean>>(r.values_json, {}),
+    resultScore:
+      r.result_score === null || r.result_score === undefined ? null : Number(r.result_score),
+    resultPassed:
+      r.result_passed === null || r.result_passed === undefined ? null : Boolean(r.result_passed),
+    comment: r.comment ?? '',
+    enteredBy: r.entered_by,
+    enteredAt: r.entered_at,
   };
 }
 
@@ -1323,8 +1331,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
     async createReview(input) {
       db.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, data_entry_user_ids_json, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?, ?)`,
       ).run(
         input.id,
         input.reviewCode,
@@ -1334,6 +1342,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         input.rubricId ?? null,
         JSON.stringify(input.retryPolicy),
         JSON.stringify(input.materials ?? []),
+        JSON.stringify(input.dataEntryUserIds ?? []),
         input.createdBy,
       );
     },
@@ -1364,6 +1373,10 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       if (patch.dispatchParams !== undefined) {
         sets.push('dispatch_params_json = ?');
         args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
+      }
+      if (patch.dataEntryUserIds !== undefined) {
+        sets.push('data_entry_user_ids_json = ?');
+        args.push(JSON.stringify(patch.dataEntryUserIds));
       }
       if (sets.length === 0) return;
       sets.push(`updated_at = datetime('now')`);
@@ -1905,28 +1918,24 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
            assigned_by = excluded.assigned_by,
            assigned_at = datetime('now')`,
       ).run(params.newAssignmentId, params.executionId, params.newUserId, params.actorId);
-
-      if (params.discardSubmissionId) {
-        db.prepare(
-          `UPDATE review_submission SET status = 'DISCARDED', updated_at = datetime('now') WHERE id = ?`,
-        ).run(params.discardSubmissionId);
-      }
     },
 
     async listExecutionSubmissions(executionId) {
       const rows = db
-        .prepare(`SELECT * FROM review_submission WHERE execution_id = ? ORDER BY created_at ASC`)
+        .prepare(
+          `SELECT * FROM review_submission WHERE execution_id = ? ORDER BY submitted_at ASC, id ASC`,
+        )
         .all(executionId) as Array<Record<string, any>>;
       return rows.map(mapSubmissionRow);
     },
 
-    async listSubmittedExecutionSubmissionsWithUsers(executionId) {
+    async listExecutionSubmissionsWithUsers(executionId) {
       const rows = db
         .prepare(
           `SELECT s.*, u.username, u.display_name, u.dept_code, u.industry_code
            FROM review_submission s
            JOIN sys_user u ON u.id = s.expert_id
-           WHERE s.execution_id = ? AND s.status = 'SUBMITTED'
+           WHERE s.execution_id = ?
            ORDER BY s.submitted_at ASC, s.id ASC`,
         )
         .all(executionId) as Array<Record<string, any>>;
@@ -1939,127 +1948,62 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       }));
     },
 
-    async findExecutionSubmissionById(submissionId, executionId) {
+    async findExecutionSubmission(executionId, expertId) {
       const row = db
-        .prepare(`SELECT * FROM review_submission WHERE id = ? AND execution_id = ?`)
-        .get(submissionId, executionId) as Record<string, any> | undefined;
-      return row ? mapSubmissionRow(row) : undefined;
-    },
-
-    async findActiveExecutionSubmission(executionId, expertId) {
-      const row = db
-        .prepare(
-          `SELECT * FROM review_submission
-           WHERE execution_id = ? AND expert_id = ? AND status != 'DISCARDED'`,
-        )
+        .prepare(`SELECT * FROM review_submission WHERE execution_id = ? AND expert_id = ?`)
         .get(executionId, expertId) as Record<string, any> | undefined;
       return row ? mapSubmissionRow(row) : undefined;
     },
 
-    async saveDraftSubmission(input) {
+    async upsertExecutionSubmission(input) {
       db.prepare(
-        `INSERT INTO review_submission
-          (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, updated_at)
-         VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, datetime('now'))
+        `INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
+         VALUES (?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (execution_id, expert_id) DO UPDATE SET
-           status = 'DRAFT',
-           responses_json = excluded.responses_json,
-           computed_total_score = excluded.computed_total_score,
+           score_json = excluded.score_json,
            overall_comment = excluded.overall_comment,
-           updated_at = datetime('now')`,
+           submitted_at = datetime('now')`,
       ).run(
         input.id,
         input.executionId,
         input.expertId,
-        JSON.stringify(input.responses),
-        input.computedTotalScore ?? null,
+        JSON.stringify(input.score),
         input.overallComment ?? '',
       );
     },
 
-    async submitExecutionSubmission(params) {
-      db.prepare(
-        `INSERT INTO review_submission
-          (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at, updated_at)
-         VALUES (?, ?, ?, 'SUBMITTED', ?, ?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT (execution_id, expert_id) DO UPDATE SET
-           status = 'SUBMITTED',
-           responses_json = excluded.responses_json,
-           computed_total_score = excluded.computed_total_score,
-           overall_comment = excluded.overall_comment,
-           submitted_at = datetime('now'),
-           updated_at = datetime('now')`,
-      ).run(
-        params.submissionId,
-        params.executionId,
-        params.expertId,
-        JSON.stringify(params.responses),
-        params.computedTotalScore ?? null,
-        params.overallComment ?? '',
-      );
-
-      // Re-fetch real submissionId in case of conflict update on existing row
-      const actualRow = db
-        .prepare(`SELECT id FROM review_submission WHERE execution_id = ? AND expert_id = ?`)
-        .get(params.executionId, params.expertId) as { id: string };
-      const actualSubId = actualRow.id;
-
-      db.prepare(`DELETE FROM review_submission_item WHERE submission_id = ?`).run(actualSubId);
-      const insItem = db.prepare(
-        `INSERT INTO review_submission_item
-          (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const it of params.expandedItems) {
-        insItem.run(
-          it.id,
-          actualSubId,
-          params.executionId,
-          it.itemId,
-          it.itemType,
-          it.categoryTag ?? null,
-          it.scoreValue ?? null,
-          typeof it.boolValue === 'boolean' ? (it.boolValue ? 1 : 0) : null,
-          it.metricValue ?? null,
-          it.comment ?? '',
-        );
-      }
-    },
-
-    async returnSubmissionToDraft(submissionId, reason) {
-      db.prepare(
-        `UPDATE review_submission
-         SET status = 'DRAFT',
-             return_count = return_count + 1,
-             last_return_reason = ?,
-             submitted_at = NULL,
-             updated_at = datetime('now')
-         WHERE id = ?`,
-      ).run(reason, submissionId);
+    async listExecutionObjectiveValues(executionId) {
+      const rows = db
+        .prepare(
+          `SELECT * FROM review_execution_objective WHERE execution_id = ? ORDER BY item_id ASC`,
+        )
+        .all(executionId) as Array<Record<string, any>>;
+      return rows.map(mapObjectiveRow);
     },
 
     async completeExecution(executionId, params) {
+      const overall = params.overallScore;
       db.prepare(
         `UPDATE review_execution
          SET lifecycle_status = 'COMPLETED',
              outcome = ?,
              submitted_expert_count = ?,
-             avg_score = ?,
+             total_score = ?,
              final_score = ?,
              is_capped = ?,
-             result_summary_json = ?,
+             overall_score_json = ?,
              summary_comment = ?,
              completed_by = ?,
              completed_at = datetime('now'),
              updated_at = datetime('now')
          WHERE id = ?`,
       ).run(
-        params.verdict.outcome,
+        overall.outcome,
         params.submittedExpertCount,
-        params.verdict.normalizedScore ?? null,
-        params.verdict.finalScore ?? null,
-        params.verdict.capped ? 1 : 0,
-        JSON.stringify(params.verdict),
+        overall.totalScore ?? null,
+        overall.finalScore ?? null,
+        overall.capped ? 1 : 0,
+        JSON.stringify(overall),
         params.summaryComment ?? null,
         params.completedBy,
         executionId,
@@ -2067,7 +2011,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async revokeOrAbortExecution(executionId, params) {
-      const abortedJson = params.resultSummary ? JSON.stringify(params.resultSummary) : null;
+      const abortedJson = params.overallScore ? JSON.stringify(params.overallScore) : null;
       db.prepare(
         `UPDATE review_execution
          SET lifecycle_status = ?,
@@ -2077,7 +2021,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
              revoked_by = ?,
              revoked_at = datetime('now'),
              submitted_expert_count = COALESCE(?, submitted_expert_count),
-             result_summary_json = COALESCE(?, result_summary_json),
+             overall_score_json = COALESCE(?, overall_score_json),
              updated_at = datetime('now')
          WHERE id = ?`,
       ).run(
@@ -2097,13 +2041,12 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
           `SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
                   p.id AS project_id, p.name AS project_name, p.project_code,
                   a.stage_name, e.depth, e.score_cap,
-                  COALESCE(s.status, 'NOT_STARTED') AS submission_status,
-                  s.last_return_reason
+                  s.submitted_at
            FROM review_execution_expert ee
            JOIN review_execution e ON e.id = ee.execution_id
            JOIN activity a ON a.id = e.activity_id
            JOIN project p ON p.id = a.project_id
-           LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ? AND s.status != 'DISCARDED'
+           LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ?
            WHERE ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = 0
            ORDER BY e.created_at DESC`,
         )
@@ -2119,8 +2062,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         stageName: r.stage_name,
         depth: Number(r.depth),
         scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
-        submissionStatus: r.submission_status,
-        lastReturnReason: r.last_return_reason ?? null,
+        submitted: !!r.submitted_at,
+        submittedAt: r.submitted_at ?? null,
       }));
     },
 
@@ -2131,7 +2074,10 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
                   p.id AS project_id, p.name AS project_name, a.stage_name,
                   e.depth, e.lifecycle_status,
                   (SELECT COUNT(*) FROM review_execution_expert ee WHERE ee.execution_id = e.id AND ee.status = 'ASSIGNED') AS expert_total,
-                  (SELECT COUNT(*) FROM review_submission s WHERE s.execution_id = e.id AND s.status = 'SUBMITTED') AS expert_submitted
+                  (SELECT COUNT(*) FROM review_submission s
+                     JOIN review_execution_expert x
+                       ON x.execution_id = s.execution_id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
+                    WHERE s.execution_id = e.id) AS expert_submitted
            FROM review_execution e
            JOIN activity a ON a.id = e.activity_id
            JOIN project p ON p.id = a.project_id
@@ -2328,8 +2274,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
                      JOIN review_execution e ON e.id = s.execution_id
                      JOIN review_execution_expert x
                        ON x.execution_id = e.id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
-                    WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING'
-                      AND s.status = 'SUBMITTED') AS scoring_submitted
+                    WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING') AS scoring_submitted
            FROM activity a
            JOIN project p ON p.id = a.project_id
            ${where}

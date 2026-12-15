@@ -14,6 +14,7 @@ import {
   SEED_DICTS,
   SEED_EXEC1_INIT_ID,
   SEED_EXEC2_DESIGN_ID,
+  SEED_INIT_EXPERT_SCORES,
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
@@ -26,7 +27,7 @@ import {
   SEED_STAGES,
   SEED_SUB_ZHANG_ID,
   SEED_USERS,
-  SEED_ZHANG_DESIGN_RESPONSES,
+  SEED_ZHANG_DESIGN_SCORE,
   resolveSeedCredentialPolicy,
 } from './seed-data.ts';
 
@@ -42,42 +43,16 @@ export async function seedDatabase(db: DbClient): Promise<void> {
   const adminId = SEED_USERS[0].id;
   const zhangId = SEED_USERS[2].id;
   const liId = SEED_USERS[3].id;
-  const wangId = SEED_USERS[4].id;
   const chenId = SEED_USERS[6].id;
 
   const initRubric = SEED_RUBRICS[0];
   const designRubric = SEED_RUBRICS[1];
-  const initVerdict = evaluateExecutionVerdict({
+  const initOverall = evaluateExecutionVerdict({
     schema: initRubric.schemaJson,
     retryPolicy: initRubric.schemaJson.defaultRetryPolicy,
     depth: 1,
     activeAttemptCap: 100,
-    submissions: [
-      {
-        expertId: zhangId,
-        responses: {
-          items: [
-            { itemId: 'init_val_01', scoreValue: 23, comment: '' },
-            { itemId: 'init_val_02', scoreValue: 13.5, comment: '' },
-            { itemId: 'init_tech_01', scoreValue: 32, comment: '' },
-            { itemId: 'init_del_01', scoreValue: 22.5, comment: '' },
-          ],
-        },
-        overallComment: '立项目标明确，投入产出合理。',
-      },
-      {
-        expertId: wangId,
-        responses: {
-          items: [
-            { itemId: 'init_val_01', scoreValue: 22, comment: '' },
-            { itemId: 'init_val_02', scoreValue: 14, comment: '' },
-            { itemId: 'init_tech_01', scoreValue: 31, comment: '' },
-            { itemId: 'init_del_01', scoreValue: 22, comment: '' },
-          ],
-        },
-        overallComment: '同意立项。',
-      },
-    ],
+    expertScores: SEED_INIT_EXPERT_SCORES.map((s) => s.score),
   });
 
   withTransaction(db, () => {
@@ -223,7 +198,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     ).run(SEED_ACT1_INIT_ID, initRubric.id);
     db.prepare(
       `INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, avg_score, final_score, is_capped, result_summary_json, summary_comment, completed_by, completed_at, created_by)
+        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
        VALUES (?, ?, NULL, 1, 1, 'COMPLETED', 'PASSED', 0, ?, ?, ?, ?, 100, 2, ?, ?, 0, ?, '立项目标明确，通过立项评审。', ?, datetime('now', '-2 days'), ?)`,
     ).run(
       SEED_EXEC1_INIT_ID,
@@ -239,17 +214,35 @@ export async function seedDatabase(db: DbClient): Promise<void> {
           versionTag: 'v1.0',
         },
       ]),
-      initVerdict.normalizedScore,
-      initVerdict.finalScore,
-      JSON.stringify(initVerdict),
+      initOverall.totalScore,
+      initOverall.finalScore,
+      JSON.stringify(initOverall),
       pmoId,
       pmoId,
     );
+    // v7：立项评审的两位专家与他们的评分（打分记录表据此展示）
+    for (const s of SEED_INIT_EXPERT_SCORES) {
+      const expertId = SEED_USERS[s.expertIndex].id;
+      db.prepare(
+        `INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by, assigned_at)
+         VALUES (?, ?, ?, 'MANUAL', 'ASSIGNED', ?, datetime('now', '-4 days'))`,
+      ).run(crypto.randomUUID(), SEED_EXEC1_INIT_ID, expertId, pmoId);
+      db.prepare(
+        `INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
+         VALUES (?, ?, ?, ?, ?, datetime('now', '-3 days'))`,
+      ).run(
+        s.submissionId,
+        SEED_EXEC1_INIT_ID,
+        expertId,
+        JSON.stringify(s.score),
+        s.score.overallComment,
+      );
+    }
 
-    // Activity 2: 设计评审 IN_PROGRESS (hybrid rubric; zhang_arch SUBMITTED, li_sec DRAFT)
+    // Activity 2: 设计评审 IN_PROGRESS（混合评分体系；张已提交，李未提交）
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
-       VALUES (?, ?, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值、安全一票否决及 P99 性能阈值。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,
+       VALUES (?, ?, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,
     ).run(
       SEED_ACT2_DESIGN_ID,
       SEED_PROJ1_ID,
@@ -284,40 +277,17 @@ export async function seedDatabase(db: DbClient): Promise<void> {
        VALUES (?, ?, ?, 'TASK', 'ASSIGNED', ?)`,
     ).run(crypto.randomUUID(), SEED_EXEC2_DESIGN_ID, liId, pmoId);
 
+    // v7：张专家已提交设计评审评分，李专家尚未提交（不设草稿）
     db.prepare(
-      `INSERT INTO review_submission (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at)
-       VALUES (?, ?, ?, 'SUBMITTED', ?, 88.5, '总体架构清晰、安全红线合规，建议补充设备接入限流预案。', datetime('now'))`,
+      `INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
+       VALUES (?, ?, ?, ?, ?, datetime('now'))`,
     ).run(
       SEED_SUB_ZHANG_ID,
       SEED_EXEC2_DESIGN_ID,
       zhangId,
-      JSON.stringify(SEED_ZHANG_DESIGN_RESPONSES),
+      JSON.stringify(SEED_ZHANG_DESIGN_SCORE),
+      SEED_ZHANG_DESIGN_SCORE.overallComment,
     );
-
-    const insSubItem = db.prepare(
-      `INSERT INTO review_submission_item (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    const metaMap = new Map(
-      designRubric.schemaJson.dimensions.flatMap((d) =>
-        d.items.map((it) => [it.itemId, it] as const),
-      ),
-    );
-    for (const r of SEED_ZHANG_DESIGN_RESPONSES.items) {
-      const meta = metaMap.get(r.itemId)!;
-      insSubItem.run(
-        crypto.randomUUID(),
-        SEED_SUB_ZHANG_ID,
-        SEED_EXEC2_DESIGN_ID,
-        r.itemId,
-        meta.itemType,
-        meta.categoryTag ?? null,
-        r.scoreValue ?? null,
-        typeof r.passedValue === 'boolean' ? (r.passedValue ? 1 : 0) : null,
-        r.metricValue ?? null,
-        r.comment,
-      );
-    }
 
     // Activity 3: 初验准出（依赖设计评审通过，demonstrates soft explicit dependency）
     db.prepare(

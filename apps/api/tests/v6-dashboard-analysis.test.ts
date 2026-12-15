@@ -24,10 +24,11 @@ const EXPERTS = {
 const EXPERT_IDS: string[] = Object.values(EXPERTS);
 const USERNAME_BY_ID = new Map(Object.entries(EXPERTS).map(([name, id]) => [id, name]));
 const SCORES = [
-  { itemId: 'init_val_01', scoreValue: 10, comment: '论证不足' },
-  { itemId: 'init_val_02', scoreValue: 5, comment: '边界不清' },
-  { itemId: 'init_tech_01', scoreValue: 10, comment: '基线缺失' },
-  { itemId: 'init_del_01', scoreValue: 10, comment: '排期粗略' },
+  { itemId: 'init_val_01', score: 10, comment: '论证不足' },
+  { itemId: 'init_val_02', score: 5, comment: '边界不清' },
+  { itemId: 'init_tech_01', score: 10, comment: '基线缺失' },
+  { itemId: 'init_del_01', score: 10, comment: '排期粗略' },
+  { itemId: 'init_bonus_01', score: 0, comment: '' },
 ];
 
 /** 读出 SSE 文本中各事件（event + data）。 */
@@ -285,7 +286,7 @@ describe('v6 step 6: dashboard AI analysis', () => {
         tokens.get(USERNAME_BY_ID.get(uid)!)!,
         'POST',
         `/executions/${execId}/submissions/me/submit`,
-        { overallComment: `意见${i + 1}：预算依据不足。`, responses: { items: SCORES } },
+        { overallComment: `意见${i + 1}：预算依据不足。`, items: SCORES },
       );
       expect(submit.status).toBe(200);
     }
@@ -301,7 +302,10 @@ describe('v6 step 6: dashboard AI analysis', () => {
     expect(projectDetail.reviewItems[0].materials).toBeDefined();
     const subs = (await dataSource.getRoundSubmissions(execId)) as any;
     expect(subs.experts.map((e: any) => e.no)).toEqual([1, 2]);
-    expect(subs.experts[0].items).toHaveLength(4);
+    expect(subs.experts[0].items).toHaveLength(5);
+    // v7：主观得分 = 两位专家打分的平均（10 + 5 + 10 + 10 + 附加题 0）
+    expect(subs.experts[0].subjectiveTotal).toBe(35);
+    expect(subs.overall.subjectiveScore).toBe(35);
     expect(subs.experts[0].items[0].title.length).toBeGreaterThan(0);
     expect(subs.experts.map((e: any) => e.overallComment)).toContain('意见1：预算依据不足。');
     expect(subs.rubric.dimensions.length).toBeGreaterThan(0);

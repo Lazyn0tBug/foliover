@@ -1,7 +1,6 @@
 export type PlatformRole = 'SYS_ADMIN' | 'BIZ_ADMIN' | 'USER';
 export type UserStatus = 'ACTIVE' | 'DISABLED';
 export type VisibilityScope = 'PUBLIC_INTERNAL' | 'DEPT_ONLY' | 'RESTRICTED';
-export type SubmissionStatus = 'DRAFT' | 'SUBMITTED' | 'DISCARDED';
 
 export interface UserRecord {
   id: string;

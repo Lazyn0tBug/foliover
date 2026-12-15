@@ -1,14 +1,13 @@
 import crypto from 'node:crypto';
 import {
   assertCanReplaceExecutionExpert,
-  assertCanReturnExecutionSubmission,
   assertCanStartExecution,
   assertCanViewExecutionScores,
   completeReviewExecution,
   planRevokeOrAbortExecution,
-  validateAndScoreHybridSubmission,
-  validateHybridDraftSubmission,
+  validateExpertScoreSubmission,
 } from '../../domain/src/activities/review/actions.ts';
+import { isOverallScore } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -20,9 +19,8 @@ import { validateMaterialRefs } from '../../domain/src/skeleton/actions.ts';
 import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
 import {
   HybridRubricSchema,
+  type ExpertScoreDTO,
   type HybridRubricSchemaDTO,
-  type HybridVerdictResultDTO,
-  type SubmissionResponsesDTO,
 } from '../../rubric-core/src/index.ts';
 import {
   defaultRetryPolicy,
@@ -279,19 +277,11 @@ export async function getMySubmission(ctx: UseCaseContext, input: { execId: stri
   const activity = await repos.activities.findActivityById(exec.activityId);
   const project = activity ? await repos.projects.findProjectById(activity.projectId) : undefined;
 
-  let submission = await repos.executions.findActiveExecutionSubmission(execId, actor.id);
-  if (!submission && !exec.isRevoked && exec.lifecycleStatus === 'SCORING') {
-    const subId = crypto.randomUUID();
-    await repos.executions.saveDraftSubmission({
-      id: subId,
-      executionId: execId,
-      expertId: actor.id,
-      responses: { items: [] },
-      computedTotalScore: null,
-      overallComment: '',
-    });
-    submission = await repos.executions.findActiveExecutionSubmission(execId, actor.id);
-  }
+  // v7：不设服务端草稿；未提交时 submission 为空。客观数据只读展示（录入在 P5.2）。
+  const [submission, objectiveValues] = await Promise.all([
+    repos.executions.findExecutionSubmission(execId, actor.id),
+    repos.executions.listExecutionObjectiveValues(execId),
+  ]);
 
   return {
     execution: {
@@ -309,48 +299,14 @@ export async function getMySubmission(ctx: UseCaseContext, input: { execId: stri
     activity,
     project,
     submission: submission ?? null,
+    objectiveValues,
   };
 }
 
-export async function saveMyDraft(
-  ctx: UseCaseContext,
-  input: { execId: string; body: ReqBody<'submission'> },
-) {
-  const { repos, actor } = ctx;
-  const execId = String(input.execId);
-  const body = input.body;
-  const responses: SubmissionResponsesDTO = body.responses ?? { items: [] };
-  const overallComment = typeof body.overallComment === 'string' ? body.overallComment : '';
-
-  const exec = await repos.executions.findExecutionById(execId);
-  if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-  const [assignment, existingSub] = await Promise.all([
-    repos.executions.findActiveExecutionAssignment(execId, actor.id),
-    repos.executions.findActiveExecutionSubmission(execId, actor.id),
-  ]);
-
-  const totals = validateHybridDraftSubmission({
-    execution: exec,
-    assignment,
-    submission: existingSub,
-    responses,
-  });
-
-  const subId = existingSub?.id ?? crypto.randomUUID();
-  await repos.executions.saveDraftSubmission({
-    id: subId,
-    executionId: execId,
-    expertId: actor.id,
-    responses,
-    computedTotalScore: totals.normalizedScore,
-    overallComment,
-  });
-
-  const saved = await repos.executions.findActiveExecutionSubmission(execId, actor.id);
-  return saved!;
-}
-
+/**
+ * v7：提交专家评分。整份写入，只含主观项；出分前可重新提交覆盖本人上次的评分（提交时间随之更新）。
+ * 不设草稿：未提交前什么都不存。
+ */
 export async function submitMySubmission(
   ctx: UseCaseContext,
   input: { execId: string; body: ReqBody<'submission'> },
@@ -358,8 +314,10 @@ export async function submitMySubmission(
   const { repos, actor, traceId, clientIp } = ctx;
   const execId = String(input.execId);
   const body = input.body;
-  const responses: SubmissionResponsesDTO = body.responses ?? { items: [] };
-  const overallComment = typeof body.overallComment === 'string' ? body.overallComment : '';
+  const score: ExpertScoreDTO = {
+    items: body.items,
+    overallComment: typeof body.overallComment === 'string' ? body.overallComment : '',
+  };
 
   const submitted = await repos.runInTx(async (tx) => {
     const exec = await tx.executions.findExecutionByIdForUpdate(execId);
@@ -367,80 +325,41 @@ export async function submitMySubmission(
 
     const [assignment, existingSub, activity] = await Promise.all([
       tx.executions.findActiveExecutionAssignment(execId, actor.id),
-      tx.executions.findActiveExecutionSubmission(execId, actor.id),
+      tx.executions.findExecutionSubmission(execId, actor.id),
       tx.activities.findActivityById(exec.activityId),
     ]);
     const project = activity ? await tx.projects.findProjectById(activity.projectId) : undefined;
 
-    const totals = validateAndScoreHybridSubmission({
-      execution: exec,
-      assignment,
-      submission: existingSub,
-      responses,
-      overallComment,
-    });
-
-    const itemMetaMap = new Map(
-      exec.rubricSnapshot.dimensions.flatMap((d) => d.items.map((it) => [it.itemId, it] as const)),
-    );
-    const respMap = new Map(responses.items.map((r) => [r.itemId, r] as const));
-
-    const expandedItems: Array<{
-      id: string;
-      itemId: string;
-      itemType: 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
-      categoryTag?: string | null;
-      scoreValue?: number | null;
-      boolValue?: boolean | null;
-      metricValue?: number | null;
-      comment: string;
-    }> = [];
-
-    for (const [itemId, meta] of itemMetaMap.entries()) {
-      const r = respMap.get(itemId);
-      expandedItems.push({
-        id: crypto.randomUUID(),
-        itemId,
-        itemType: meta.itemType,
-        categoryTag: meta.categoryTag ?? null,
-        scoreValue: meta.itemType === 'SCORE' ? (r?.scoreValue ?? null) : null,
-        boolValue: meta.itemType === 'PASS_FAIL' ? (r?.passedValue ?? null) : null,
-        metricValue: meta.itemType === 'THRESHOLD' ? (r?.metricValue ?? null) : null,
-        comment: (r?.comment ?? '').trim(),
-      });
-    }
+    const normalized = validateExpertScoreSubmission({ execution: exec, assignment, score });
 
     const subId = existingSub?.id ?? crypto.randomUUID();
-    await tx.executions.submitExecutionSubmission({
-      submissionId: subId,
+    await tx.executions.upsertExecutionSubmission({
+      id: subId,
       executionId: execId,
       expertId: actor.id,
-      responses,
-      computedTotalScore: totals.normalizedScore,
-      overallComment,
-      expandedItems,
+      score: normalized,
+      overallComment: normalized.overallComment,
     });
 
-    // Notify BIZ_ADMIN if all assigned experts have submitted
+    // 全部有效专家都已提交时提醒业务管理员出分（重新提交不重复提醒）
     const [assignments, subs] = await Promise.all([
       tx.executions.listExecutionAssignments(execId),
       tx.executions.listExecutionSubmissions(execId),
     ]);
     const activeExpertIds = assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId);
-    const submittedExpertIds = new Set(
-      subs.filter((s) => s.status === 'SUBMITTED').map((s) => s.expertId),
-    );
+    const submittedExpertIds = new Set(subs.map((sub) => sub.expertId));
     const allSubmitted =
       activeExpertIds.length > 0 && activeExpertIds.every((id) => submittedExpertIds.has(id));
+    const resubmitted = Boolean(existingSub);
 
-    if (allSubmitted && project && activity) {
+    if (allSubmitted && !resubmitted && project && activity) {
       for (const admId of await tx.projects.listActiveBizAdminIds()) {
         await tx.notifications.insertNotification({
           id: crypto.randomUUID(),
           recipientId: admId,
           category: 'TODO_COMPLETE',
           title: `待出分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-          content: '所有有效分配专家均已提交评审，可执行确定性汇总出分。',
+          content: '所有有效分配专家均已提交评分，客观数据录入齐全后即可汇总出分。',
           targetUrl: `/activities/${activity.id}`,
           refEntityId: execId,
         });
@@ -451,14 +370,14 @@ export async function submitMySubmission(
       traceId,
       actorId: actor.id,
       actorRole: actor.platformRole,
-      action: 'SUBMISSION_SUBMITTED',
+      action: resubmitted ? 'SUBMISSION_RESUBMITTED' : 'SUBMISSION_SUBMITTED',
       targetType: 'REVIEW_SUBMISSION',
       targetId: subId,
       diffSnapshot: { executionId: execId, allSubmitted },
       clientIp: clientIp,
     });
 
-    return (await tx.executions.findActiveExecutionSubmission(execId, actor.id))!;
+    return (await tx.executions.findExecutionSubmission(execId, actor.id))!;
   });
 
   return submitted;
@@ -474,9 +393,7 @@ export async function getExecutionProgress(ctx: UseCaseContext, input: { execId:
     repos.executions.listExecutionAssignmentsWithUsers(execId),
     repos.executions.listExecutionSubmissions(execId),
   ]);
-  const subMap = new Map(
-    submissions.filter((s) => s.status !== 'DISCARDED').map((s) => [s.expertId, s] as const),
-  );
+  const subMap = new Map(submissions.map((sub) => [sub.expertId, sub] as const));
 
   // Strictly NO scores or comments returned here
   return {
@@ -496,60 +413,11 @@ export async function getExecutionProgress(ctx: UseCaseContext, input: { execId:
         assignStatus: a.status,
         replaceReason: a.replaceReason ?? null,
         submissionId: sub?.id ?? null,
-        submissionStatus: sub?.status ?? null,
-        returnCount: sub?.returnCount ?? 0,
-        lastReturnReason: sub?.lastReturnReason ?? null,
+        submitted: Boolean(sub),
         submittedAt: sub?.submittedAt ?? null,
       };
     }),
   };
-}
-
-export async function returnSubmission(
-  ctx: UseCaseContext,
-  input: { execId: string; subId: string; body: ReqBody<'reason'> },
-) {
-  const { repos, actor, traceId, clientIp } = ctx;
-  const execId = String(input.execId);
-  const subId = String(input.subId);
-  const body = input.body;
-  const reason = String(body.reason ?? '').trim();
-
-  await repos.runInTx(async (tx) => {
-    const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-    if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-    const sub = await tx.executions.findExecutionSubmissionById(subId, execId);
-    assertCanReturnExecutionSubmission(exec, sub, reason);
-
-    await tx.executions.returnSubmissionToDraft(subId, reason);
-
-    const activity = await tx.activities.findActivityById(exec.activityId);
-    const project = activity ? await tx.projects.findProjectById(activity.projectId) : undefined;
-    await tx.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId: sub!.expertId,
-      category: 'SUBMISSION_RETURNED',
-      title: `评分被退回修改：${project?.name ?? ''} · ${activity?.title ?? ''}`,
-      content: `退回原因：${reason}`,
-      targetUrl: `/executions/${execId}/score`,
-      refEntityId: execId,
-    });
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actor.platformRole,
-      action: 'SUBMISSION_RETURNED',
-      targetType: 'REVIEW_SUBMISSION',
-      targetId: subId,
-      reason,
-      diffSnapshot: { executionId: execId, expertId: sub!.expertId },
-      clientIp: clientIp,
-    });
-  });
-
-  return { returned: true };
 }
 
 export async function replaceExecutionExpert(
@@ -578,7 +446,7 @@ export async function replaceExecutionExpert(
 
     const [assignments, oldSubmission, newExpert] = await Promise.all([
       tx.executions.listExecutionAssignments(execId),
-      tx.executions.findActiveExecutionSubmission(execId, oldUserId),
+      tx.executions.findExecutionSubmission(execId, oldUserId),
       tx.admin.findUserById(newUserId),
     ]);
 
@@ -607,7 +475,6 @@ export async function replaceExecutionExpert(
       newUserId,
       reason,
       actorId: actor.id,
-      discardSubmissionId: oldSubmission?.id,
     });
 
     // v6：更换专家是锁定任务唯一允许的调整——项目从原专家的任务移到新专家的任务。
@@ -679,11 +546,12 @@ export async function completeExecution(
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 
-    const [spec, allExecutions, assignments, submissions] = await Promise.all([
+    const [spec, allExecutions, assignments, submissions, objectiveValues] = await Promise.all([
       tx.executions.findReviewSpec(exec.activityId),
       tx.executions.listExecutionsByActivity(exec.activityId),
       tx.executions.listExecutionAssignments(execId),
       tx.executions.listExecutionSubmissions(execId),
+      tx.executions.listExecutionObjectiveValues(execId),
     ]);
 
     const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
@@ -693,11 +561,13 @@ export async function completeExecution(
       retryPolicy,
       assignments,
       submissions,
+      objectiveValues,
     });
+    const overall = plan.overallScore;
 
     await tx.executions.completeExecution(execId, {
       submittedExpertCount: plan.submittedExpertCount,
-      verdict: plan.verdict,
+      overallScore: overall,
       summaryComment,
       completedBy: actor.id,
     });
@@ -714,11 +584,11 @@ export async function completeExecution(
         id: crypto.randomUUID(),
         recipientId: uid,
         category: 'EXECUTION_COMPLETED',
-        title: `评审结果已出：${project.name} · ${activity.title}（${plan.verdict.passed ? '通过' : '未通过'}）`,
+        title: `评审结果已出：${project.name} · ${activity.title}（${overall.outcome === 'PASSED' ? '通过' : '未通过'}）`,
         content:
-          plan.verdict.finalScore !== null
-            ? `最终得分 ${plan.verdict.finalScore}，结论：${plan.verdict.outcome}`
-            : `门禁结论：${plan.verdict.outcome}`,
+          overall.finalScore !== null
+            ? `最终得分 ${overall.finalScore}，结论：${overall.outcome}`
+            : `通过项结论：${overall.outcome}`,
         targetUrl: `/executions/${execId}/result`,
         refEntityId: execId,
       });
@@ -734,8 +604,8 @@ export async function completeExecution(
       diffSnapshot: {
         activityId: activity.id,
         outcome: plan.outcome,
-        finalScore: plan.verdict.finalScore,
-        gatePassed: plan.verdict.gatePassed,
+        finalScore: overall.finalScore,
+        failedPassItemIds: overall.failedPassItemIds,
         projectedActivityStatus: plan.projectedActivityState.status,
       },
       clientIp: clientIp,
@@ -743,7 +613,7 @@ export async function completeExecution(
 
     return {
       execution: (await tx.executions.findExecutionById(execId))!,
-      verdict: plan.verdict,
+      overallScore: overall,
       activityStatus: plan.projectedActivityState.status,
     };
   });
@@ -793,7 +663,7 @@ export async function revokeExecution(
       reason,
       submittedExpertCount:
         plan.mode === 'ABORT_AND_REVOKE' ? plan.submittedExpertCount : undefined,
-      resultSummary: plan.mode === 'ABORT_AND_REVOKE' ? plan.resultSummary : undefined,
+      overallScore: plan.mode === 'ABORT_AND_REVOKE' ? plan.overallScore : undefined,
     });
 
     await tx.activities.updateActivityProjection(
@@ -870,39 +740,38 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
   assertCanViewExecutionScores(actor.platformRole, exec);
 
   const project = await repos.projects.findProjectById(activity.projectId);
-  const summary = exec.resultSummary;
+  const overall = exec.overallScore;
 
-  if (summary && 'abortedBeforeCompletion' in summary && summary.abortedBeforeCompletion) {
+  if (!isOverallScore(overall)) {
     return {
       execution: exec,
       activity,
       project,
       abortedBeforeCompletion: true,
       revokeReason: exec.revokeReason ?? null,
-      verdict: null,
+      overallScore: null,
       experts: [],
     };
   }
 
-  const expertSubmissions =
-    await repos.executions.listSubmittedExecutionSubmissionsWithUsers(execId);
+  // v7 打分记录表：总体评分与各专家评分并列（专家评分是总体评分的子列）
+  const expertSubmissions = await repos.executions.listExecutionSubmissionsWithUsers(execId);
   return {
     execution: exec,
     activity,
     project,
     abortedBeforeCompletion: false,
     revokeReason: exec.revokeReason ?? null,
-    verdict: summary as HybridVerdictResultDTO,
-    experts: expertSubmissions.map((s) => ({
-      submissionId: s.id,
-      userId: s.expertId,
-      displayName: s.displayName,
-      deptCode: s.deptCode,
-      industryCode: s.industryCode,
-      computedTotalScore: s.computedTotalScore,
-      overallComment: s.overallComment,
-      responses: s.responses,
-      submittedAt: s.submittedAt,
+    overallScore: overall,
+    experts: expertSubmissions.map((sub) => ({
+      submissionId: sub.id,
+      userId: sub.expertId,
+      displayName: sub.displayName,
+      deptCode: sub.deptCode,
+      industryCode: sub.industryCode,
+      score: sub.score,
+      overallComment: sub.overallComment,
+      submittedAt: sub.submittedAt,
     })),
   };
 }
@@ -924,15 +793,15 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
   const project = await assertCanViewProject(repos, actor, activity.projectId);
   assertCanViewExecutionScores(actor.platformRole, exec);
 
-  const summary = exec.resultSummary;
-  if (!summary || ('abortedBeforeCompletion' in summary && summary.abortedBeforeCompletion)) {
+  const overall = exec.overallScore;
+  if (!isOverallScore(overall)) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
       '该评审在打分完成前已中止撤回，无可导出的汇总成绩表',
     );
   }
 
-  const experts = await repos.executions.listSubmittedExecutionSubmissionsWithUsers(execId);
+  const experts = await repos.executions.listExecutionSubmissionsWithUsers(execId);
   const workbook = await services.buildExecutionExportWorkbook({
     projectName: project.name,
     projectCode: project.projectCode,
@@ -941,12 +810,11 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
     depth: exec.depth,
     sequenceNo: exec.sequenceNo,
     rubric: exec.rubricSnapshot,
-    verdict: summary as HybridVerdictResultDTO,
+    overallScore: overall,
     experts: experts.map((e) => ({
       displayName: e.displayName,
-      computedTotalScore: e.computedTotalScore ?? null,
-      overallComment: e.overallComment,
-      responses: e.responses,
+      score: e.score,
+      submittedAt: e.submittedAt,
     })),
   });
 

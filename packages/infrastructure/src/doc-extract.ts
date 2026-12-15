@@ -1,12 +1,16 @@
 import ExcelJS from 'exceljs';
 import mammoth from 'mammoth';
 import type {
-  CompareOperator,
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
-  HybridVerdictResultDTO,
-  SubmissionItemResponseDTO,
-  SubmissionResponsesDTO,
+  ItemScoreDTO,
+  OverallScoreDTO,
 } from '../../rubric-core/src/hybrid-types.ts';
+import { itemSource, itemType } from '../../rubric-core/src/hybrid-types.ts';
+import { describeItemRule } from '../../rubric-core/src/hybrid-verdict.ts';
+
+/** 从表格文字里识别出的比较符（只用于导入时生成客观项公式的提示） */
+type CompareOperator = '>=' | '<=' | '>' | '<' | '==';
 
 export interface ExcelExtractedRow {
   sheetName: string;
@@ -619,6 +623,31 @@ function normalizeRole(val?: string): 'SYS_ADMIN' | 'BIZ_ADMIN' | 'USER' {
   return 'USER';
 }
 
+function outcomeText(outcome: OverallScoreDTO['outcome']): string {
+  return outcome === 'PASSED'
+    ? '通过'
+    : outcome === 'FAILED_RETRYABLE'
+      ? '未通过（可再评）'
+      : '未通过（终局）';
+}
+
+function itemScoreCell(score: ItemScoreDTO | undefined, type: string): string | number {
+  if (!score) return '-';
+  const comment = score.comment?.trim();
+  if (type === 'SCORE') {
+    return comment ? `${score.score ?? '-'}（${comment}）` : (score.score ?? '-');
+  }
+  if (type === 'PASS_FAIL') {
+    const tag = score.passed === undefined ? '-' : score.passed ? '通过' : '不通过';
+    return comment ? `${tag}（${comment}）` : tag;
+  }
+  return comment || '-';
+}
+
+/**
+ * v7 打分记录表导出：每个评估项一行，专家 1~n 与总体并列（专家评分是总体评分的子列）。
+ * 客观项的专家列留空，总体列给出录入值与算出结果。数字全部抄自出分时写入的结果，不重算。
+ */
 export async function buildHybridExecutionExportWorkbook(params: {
   projectName: string;
   projectCode: string;
@@ -627,140 +656,123 @@ export async function buildHybridExecutionExportWorkbook(params: {
   depth: number;
   sequenceNo: number;
   rubric: HybridRubricSchemaDTO;
-  verdict: HybridVerdictResultDTO;
+  overallScore: OverallScoreDTO;
   experts: Array<{
     displayName: string;
-    computedTotalScore: number | null;
-    overallComment: string;
-    responses: SubmissionResponsesDTO;
+    score: ExpertScoreDTO;
+    submittedAt: string;
   }>;
 }): Promise<Buffer> {
+  const overall = params.overallScore;
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('混合评审汇总结果');
-
-  const outcomeLabel =
-    params.verdict.outcome === 'PASSED'
-      ? '通过 (PASSED)'
-      : params.verdict.outcome === 'FAILED_RETRYABLE'
-        ? '未通过-可再评 (FAILED_RETRYABLE)'
-        : '未通过-终局 (FAILED_FINAL)';
+  const ws = wb.addWorksheet('打分记录表');
 
   ws.addRow(['项目编号', params.projectCode, '项目名称', params.projectName]);
   ws.addRow([
     '所属阶段',
     params.stageName,
-    '评审活动',
+    '评审',
     `${params.activityTitle}（有效深度第 ${params.depth} 次 / 序号 #${params.sequenceNo}）`,
   ]);
   ws.addRow([
-    '判定模式',
-    params.rubric.verdictRule.evaluationMode,
-    '门禁校验',
-    params.verdict.gatePassed
-      ? '全部门禁通过'
-      : `门禁失败 (${params.verdict.failedGateItemIds.join(', ')})`,
-    '原始均分/折算分',
-    params.verdict.normalizedScore ?? '-',
-    '本次封顶上限',
-    params.verdict.scoreCap ?? '无限制',
+    '主观得分',
+    overall.subjectiveScore,
+    '客观得分',
+    overall.objectiveScore,
+    '加分',
+    overall.bonusScore,
+    '总分',
+    overall.totalScore ?? '-',
+    '总满分',
+    overall.maxScoreSum ?? '-',
+    '本轮上限',
+    overall.scoreCap ?? '不封顶',
     '最终得分',
-    params.verdict.finalScore ?? '-',
-    '合格线',
-    params.verdict.passScore ?? '-',
-    '最终结论',
-    outcomeLabel,
+    overall.finalScore !== null
+      ? `${overall.finalScore}${overall.capped ? '（已按上限截断）' : ''}`
+      : '-',
+    '及格线',
+    overall.passScore ?? '-',
+    '结论',
+    outcomeText(overall.outcome),
   ]);
+  if (overall.failedPassItemIds.length > 0) {
+    ws.addRow(['未通过的通过项', overall.failedPassItemIds.join('、')]);
+  }
   ws.addRow([]);
 
-  const header = [
+  const headerRow = ws.addRow([
     '维度',
     '评估项',
-    '题型',
-    '门禁/否决',
-    '标准/阈值',
-    '聚合汇总结果',
+    '来源',
+    '种类',
+    '规则',
     ...params.experts.map((e) => e.displayName),
-  ];
-  const headerRow = ws.addRow(header);
+    '总体',
+  ]);
   headerRow.font = { bold: true };
 
-  const itemVerdictMap = new Map(params.verdict.items.map((i) => [i.itemId, i]));
-  const expertRespMaps = params.experts.map((e) => {
-    const m = new Map<string, SubmissionItemResponseDTO>();
-    for (const r of e.responses.items) {
-      m.set(r.itemId, r);
-    }
-    return m;
-  });
+  const overallMap = new Map(overall.items.map((i) => [i.itemId, i] as const));
+  const expertMaps = params.experts.map(
+    (e) => new Map(e.score.items.map((i) => [i.itemId, i] as const)),
+  );
+  const typeLabel: Record<string, string> = {
+    SCORE: '计分项',
+    PASS_FAIL: '通过项',
+    TEXT: '意见项',
+  };
 
   for (const dim of params.rubric.dimensions) {
     for (const item of dim.items) {
-      const iv = itemVerdictMap.get(item.itemId);
-      const gateText = item.isVeto ? '一票否决' : item.isGate ? '关键门禁' : '-';
-
-      let standardText = '-';
-      let summaryText = '-';
-      if (item.itemType === 'SCORE') {
-        standardText = `满分 ${item.maxScore ?? 0}`;
-        summaryText = `均分 ${iv?.avgScore ?? 0}`;
-      } else if (item.itemType === 'PASS_FAIL') {
-        standardText = item.aggregationRule === 'UNANIMOUS_PASS' ? '全票通过' : '多数通过';
-        summaryText = `${iv?.passed ? '通过' : '不通过'} (${iv?.passCount ?? 0}/${iv?.totalResponses ?? 0})`;
-      } else if (item.itemType === 'THRESHOLD') {
-        standardText = `${item.operator ?? '>='} ${item.targetValue ?? 0}${item.unit ?? ''}`;
-        summaryText = `均值 ${iv?.avgMetricValue ?? 0}${item.unit ?? ''} · ${iv?.passed ? '达标' : '未达标'}`;
-      } else {
-        standardText = '定性文字意见';
-        summaryText = `收集 ${iv?.comments.length ?? 0} 条意见`;
+      const source = itemSource(item);
+      const type = itemType(item);
+      const o = overallMap.get(item.itemId);
+      let overallCell: string | number = '-';
+      if (o) {
+        if (type === 'SCORE') overallCell = o.score ?? '-';
+        else if (type === 'PASS_FAIL') {
+          const tag = o.passed ? '通过' : '不通过';
+          overallCell = o.votes ? `${tag}（${o.votes.passed}/${o.votes.total} 票）` : tag;
+        } else overallCell = o.comment || '-';
+        if (o.inputs) {
+          const inputs = Object.entries(o.inputs)
+            .map(([k, v]) => `${k}=${typeof v === 'boolean' ? (v ? '是' : '否') : v}`)
+            .join('，');
+          overallCell = `${overallCell}（录入：${inputs}）`;
+        }
       }
-
-      const expertCells = expertRespMaps.map((m) => {
-        const resp = m.get(item.itemId);
-        if (!resp) return '-';
-        if (item.itemType === 'SCORE') {
-          return resp.comment
-            ? `${resp.scoreValue ?? 0}（${resp.comment}）`
-            : (resp.scoreValue ?? 0);
-        }
-        if (item.itemType === 'PASS_FAIL') {
-          const tag = resp.passedValue ? '通过' : '不通过';
-          return resp.comment ? `${tag}（${resp.comment}）` : tag;
-        }
-        if (item.itemType === 'THRESHOLD') {
-          const val = `${resp.metricValue ?? 0}${item.unit ?? ''}`;
-          return resp.comment ? `${val}（${resp.comment}）` : val;
-        }
-        return resp.comment || '-';
-      });
-
       ws.addRow([
         dim.title,
         item.title,
-        item.itemType,
-        gateText,
-        standardText,
-        summaryText,
-        ...expertCells,
+        source === 'OBJECTIVE' ? '客观' : '主观',
+        `${typeLabel[type] ?? type}${item.bonus ? '（加分）' : ''}`,
+        describeItemRule(item),
+        ...expertMaps.map((m) =>
+          source === 'OBJECTIVE' ? '' : itemScoreCell(m.get(item.itemId), type),
+        ),
+        overallCell,
       ]);
     }
   }
 
-  if (params.verdict.finalScore !== null) {
+  if (overall.totalScore !== null) {
     ws.addRow([
       '合计',
-      '专家数值总分 / 最终裁定分',
-      'SCORE',
+      '主观计分项合计（各专家）/ 最终得分（总体）',
       '-',
-      params.verdict.passScore !== null ? `合格线 ${params.verdict.passScore}` : '-',
-      `最终分 ${params.verdict.finalScore}${params.verdict.capped ? '（已封顶截断）' : ''}`,
-      ...params.experts.map((e) => e.computedTotalScore ?? '-'),
+      '-',
+      overall.passScore !== null ? `及格线 ${overall.passScore}` : '-',
+      ...params.experts.map((e) =>
+        e.score.items.reduce((sum, i) => sum + (typeof i.score === 'number' ? i.score : 0), 0),
+      ),
+      overall.finalScore ?? '-',
     ]);
   }
 
   ws.addRow([]);
-  ws.addRow(['专家综合评审意见']);
+  ws.addRow(['专家总体评语', '', '提交时间']);
   for (const e of params.experts) {
-    ws.addRow([e.displayName, e.overallComment || '无']);
+    ws.addRow([e.displayName, e.score.overallComment || '无', e.submittedAt]);
   }
 
   ws.columns.forEach((col) => {

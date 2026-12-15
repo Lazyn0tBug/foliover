@@ -18,7 +18,13 @@ import {
 } from '../../domain/src/activities/review/dashboard.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { sortActivitiesByStageAndOrder } from '../../domain/src/skeleton/actions.ts';
-import type { HybridVerdictResultDTO } from '../../rubric-core/src/index.ts';
+import { isOverallScore } from '../../domain/src/activities/review/types.ts';
+import {
+  describeItemRule,
+  itemSource,
+  itemType,
+  sumExpertScore,
+} from '../../rubric-core/src/index.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
 import { getDashboardOverview } from './dashboard.ts';
 import { loadProjectProgress } from './projects.ts';
@@ -219,49 +225,42 @@ export function buildDashboardAnalysisDataSource(
             : null,
         };
       }
-      const verdict =
-        e.resultSummary && !('abortedBeforeCompletion' in e.resultSummary)
-          ? (e.resultSummary as HybridVerdictResultDTO)
-          : null;
-      const dimTitle = new Map(
-        e.rubricSnapshot.dimensions.flatMap((d) => d.items.map((it) => [it.itemId, d.title])),
+      const overall = isOverallScore(e.overallScore) ? e.overallScore : null;
+      const meta = new Map(
+        e.rubricSnapshot.dimensions.flatMap((d) =>
+          d.items.map((it) => [it.itemId, { dimension: d.title, title: it.title }] as const),
+        ),
       );
       return {
         ...base,
         state: 'RELEASED',
         outcome: e.outcome ?? null,
         finalScore: e.finalScore ?? null,
-        passScore: verdict?.passScore ?? null,
+        passScore: overall?.passScore ?? null,
         capped: e.isCapped ?? false,
         submittedExpertCount: e.submittedExpertCount ?? null,
         completedAt: e.completedAt ?? null,
         summaryComment: e.summaryComment ?? null,
-        failedGateItems: verdict
-          ? verdict.items
-              .filter((i) => verdict.failedGateItemIds.includes(i.itemId))
-              .map((i) => i.title)
-          : [],
-        itemResults: (verdict?.items ?? []).map((i) => ({
-          dimension: dimTitle.get(i.itemId) ?? null,
-          title: i.title,
-          itemType: i.itemType,
-          isGate: i.isGate,
-          isVeto: i.isVeto,
-          passed: i.passed,
-          avgScore: i.avgScore ?? null,
-          maxScore: i.maxScore ?? null,
-          avgMetricValue: i.avgMetricValue ?? null,
-          operator: i.operator ?? null,
-          targetValue: i.targetValue ?? null,
-          unit: i.unit ?? null,
-          passCount: i.passCount ?? null,
-          failCount: i.failCount ?? null,
-        })),
-        dimensionAverages: (verdict?.dimensionAverages ?? []).map((d) => ({
-          title: d.title,
-          avgScore: d.avgScore ?? null,
-          maxScore: d.maxScore ?? null,
-        })),
+        subjectiveScore: overall?.subjectiveScore ?? null,
+        objectiveScore: overall?.objectiveScore ?? null,
+        bonusScore: overall?.bonusScore ?? null,
+        totalScore: overall?.totalScore ?? null,
+        maxScoreSum: overall?.maxScoreSum ?? null,
+        failedPassItems: (overall?.failedPassItemIds ?? []).map((id) => meta.get(id)?.title ?? id),
+        itemResults: (overall?.items ?? [])
+          .filter((i) => i.itemType !== 'TEXT')
+          .map((i) => ({
+            dimension: meta.get(i.itemId)?.dimension ?? null,
+            title: meta.get(i.itemId)?.title ?? i.itemId,
+            source: i.source,
+            itemType: i.itemType,
+            bonus: i.bonus ?? false,
+            score: i.score ?? null,
+            maxScore: i.maxScore ?? null,
+            passed: i.itemType === 'PASS_FAIL' ? (i.passed ?? null) : null,
+            votes: i.votes ?? null,
+            inputs: i.inputs ?? null,
+          })),
       };
     });
   };
@@ -369,7 +368,7 @@ export function buildDashboardAnalysisDataSource(
       }
       const [assignments, submitted] = await Promise.all([
         repos.executions.listExecutionAssignments(e.id),
-        repos.executions.listSubmittedExecutionSubmissionsWithUsers(e.id),
+        repos.executions.listExecutionSubmissionsWithUsers(e.id),
       ]);
       const active = new Set(
         assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
@@ -383,36 +382,41 @@ export function buildDashboardAnalysisDataSource(
         roundId: e.id,
         rubric: {
           passScore: e.rubricSnapshot.verdictRule.passScore ?? null,
-          totalTargetScore: e.rubricSnapshot.verdictRule.totalTargetScore ?? null,
           dimensions: e.rubricSnapshot.dimensions.map((d) => ({
             title: d.title,
             maxScore: d.maxScore ?? null,
             items: d.items.map((it) => ({
               title: it.title,
-              itemType: it.itemType,
-              maxScore: it.maxScore ?? null,
-              operator: it.operator ?? null,
-              targetValue: it.targetValue ?? null,
-              unit: it.unit ?? null,
-              isGate: it.isGate ?? false,
-              isVeto: it.isVeto ?? false,
+              source: itemSource(it),
+              itemType: itemType(it),
+              bonus: it.bonus ?? false,
+              rule: describeItemRule(it),
             })),
           })),
         },
+        overall: isOverallScore(e.overallScore)
+          ? {
+              subjectiveScore: e.overallScore.subjectiveScore,
+              objectiveScore: e.overallScore.objectiveScore,
+              bonusScore: e.overallScore.bonusScore,
+              totalScore: e.overallScore.totalScore,
+              finalScore: e.overallScore.finalScore,
+              outcome: e.overallScore.outcome,
+            }
+          : null,
         experts: submitted
           .filter((sub) => active.has(sub.expertId))
           .map((sub, idx) => ({
             no: idx + 1,
-            totalScore: sub.computedTotalScore ?? null,
+            subjectiveTotal: sumExpertScore(e.rubricSnapshot, sub.score),
             overallComment: sub.overallComment.trim(),
-            items: sub.responses.items.map((r) => {
-              const meta = itemById.get(r.itemId);
+            items: sub.score.items.map((r) => {
+              const m = itemById.get(r.itemId);
               return {
-                dimension: meta?.dimension ?? null,
-                title: meta?.item.title ?? r.itemId,
-                score: r.scoreValue ?? null,
-                passed: r.passedValue ?? null,
-                metric: r.metricValue ?? null,
+                dimension: m?.dimension ?? null,
+                title: m?.item.title ?? r.itemId,
+                score: r.score ?? null,
+                passed: r.passed ?? null,
                 comment: r.comment,
               };
             }),

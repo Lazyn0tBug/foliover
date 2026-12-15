@@ -55,25 +55,31 @@ export const RUBRIC_SOURCE_LABELS: Record<string, string> = {
   CLONE: '版本克隆',
 };
 
+/** v7：评估项种类 */
 export const ITEM_TYPE_LABELS: Record<string, string> = {
-  SCORE: '数值打分 (SCORE)',
-  PASS_FAIL: '通过 / 否决 (PASS_FAIL)',
-  THRESHOLD: '数值阈值 (THRESHOLD)',
-  TEXT: '定性意见 (TEXT)',
+  SCORE: '计分项',
+  PASS_FAIL: '通过项',
+  TEXT: '意见项',
 };
 
-export const AGGREGATION_RULE_LABELS: Record<string, string> = {
-  MEAN: '专家算术均值',
-  UNANIMOUS_PASS: '全票通过',
-  MAJORITY_PASS: '多数通过',
-  AVG_THEN_COMPARE: '均值再与阈值比较',
-  COLLECT_COMMENTS: '汇总全部定性意见',
+/** v7：评估项来源 */
+export const ITEM_SOURCE_LABELS: Record<string, string> = {
+  SUBJECTIVE: '主观（专家填）',
+  OBJECTIVE: '客观（录入）',
 };
 
-export const EVALUATION_MODE_LABELS: Record<string, string> = {
-  SCORE_ONLY: '纯数值打分制 (SCORE_ONLY)',
-  HYBRID: '门禁红线 + 数值打分 (HYBRID)',
-  GATE_ONLY: '纯红线门禁准出 (GATE_ONLY)',
+/** v7：计分方式 */
+export const SCORING_METHOD_LABELS: Record<string, string> = {
+  EXPERT_SCORE: '主观计分',
+  EXPERT_PASS: '主观通过',
+  EXPERT_COMMENT: '主观意见',
+  OBJECTIVE: '客观',
+};
+
+/** v7：主观通过项的多人判定规则 */
+export const PASS_VOTE_RULE_LABELS: Record<string, string> = {
+  UNANIMOUS: '全票通过',
+  MAJORITY: '多数通过',
 };
 
 export const VISIBILITY_LABELS: Record<string, string> = {
@@ -83,8 +89,7 @@ export const VISIBILITY_LABELS: Record<string, string> = {
 };
 
 export const SUBMISSION_PROGRESS_LABELS: Record<string, { label: string; tone: string }> = {
-  NOT_STARTED: { label: '未开始', tone: 'text-slate-500' },
-  DRAFT: { label: '填写中（草稿）', tone: 'text-amber-700' },
+  NOT_SUBMITTED: { label: '未提交', tone: 'text-slate-500' },
   SUBMITTED: { label: '已提交', tone: 'text-emerald-700 font-medium' },
 };
 

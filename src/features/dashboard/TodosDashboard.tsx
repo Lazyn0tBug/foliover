@@ -164,10 +164,9 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
           ) : (
             <div className="divide-y divide-slate-100">
               {todos.myScoringExecutions.map((r) => {
-                const subMeta = SUBMISSION_PROGRESS_LABELS[r.submissionStatus] ?? {
-                  label: r.submissionStatus,
-                  tone: 'text-slate-600',
-                };
+                const subMeta = SUBMISSION_PROGRESS_LABELS[
+                  r.submitted ? 'SUBMITTED' : 'NOT_SUBMITTED'
+                ] ?? { label: '', tone: 'text-slate-600' };
                 return (
                   <div
                     key={r.executionId}
@@ -183,21 +182,21 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
                         <span>{r.stageName}</span>
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums font-mono">
-                          第 {r.depth} 次评审（封顶 {r.scoreCap ?? '不限'}）
+                          第 {r.depth} 次评审（本轮上限 {r.scoreCap ?? '不设'}）
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className={subMeta.tone}>{subMeta.label}</span>
+                        <span className={subMeta.tone}>
+                          {subMeta.label}
+                          {r.submittedAt ? `（${formatDateTime(r.submittedAt)}）` : ''}
+                        </span>
                       </div>
-                      {r.lastReturnReason && (
-                        <div className="text-xs text-red-600">被退回原因：{r.lastReturnReason}</div>
-                      )}
                     </div>
                     <button
                       type="button"
                       onClick={() => onNavigate(`/executions/${r.executionId}/score`)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap shrink-0"
                     >
-                      {r.submissionStatus === 'SUBMITTED' ? '已提交' : '去打分'}
+                      {r.submitted ? '查看或重新提交' : '去打分'}
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>

@@ -13,7 +13,8 @@ import type {
   ExecutionAssignMode,
   ExecutionExpertAssignment,
   ExecutionLifecycleStatus,
-  ExecutionResultSummary,
+  ExecutionObjectiveValue,
+  ExecutionOverallScore,
   ExecutionSubmission,
   Review,
   ReviewActivitySpec,
@@ -32,7 +33,6 @@ import type {
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type {
   PlatformRole,
-  SubmissionStatus,
   UserRecord,
   UserStatus,
   VisibilityScope,
@@ -92,9 +92,9 @@ import type {
 } from '../../../../domain/src/skeleton/types.ts';
 import type {
   ExecutionOutcome,
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
   RetryPolicyDTO,
-  SubmissionResponsesDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 
 const execFileAsync = promisify(execFile);
@@ -236,6 +236,7 @@ function mapReviewRow(r: Record<string, any>): Review {
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
     dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
+    dataEntryUserIds: parseJsonSafe<string[]>(r.data_entry_user_ids_json, []),
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
@@ -304,12 +305,13 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
       r.submitted_expert_count === null || r.submitted_expert_count === undefined
         ? null
         : Number(r.submitted_expert_count),
-    avgScore: r.avg_score === null || r.avg_score === undefined ? null : Number(r.avg_score),
+    totalScore:
+      r.total_score === null || r.total_score === undefined ? null : Number(r.total_score),
     finalScore:
       r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
-    resultSummary: r.result_summary_json
-      ? parseJsonSafe<ExecutionResultSummary>(r.result_summary_json, {
+    overallScore: r.overall_score_json
+      ? parseJsonSafe<ExecutionOverallScore>(r.overall_score_json, {
           abortedBeforeCompletion: true,
           items: [],
         })
@@ -342,18 +344,24 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
     id: r.id,
     executionId: r.execution_id,
     expertId: r.expert_id,
-    status: r.status as SubmissionStatus,
-    responses: parseJsonSafe<SubmissionResponsesDTO>(r.responses_json, { items: [] }),
-    computedTotalScore:
-      r.computed_total_score === null || r.computed_total_score === undefined
-        ? null
-        : Number(r.computed_total_score),
+    score: parseJsonSafe<ExpertScoreDTO>(r.score_json, { items: [], overallComment: '' }),
     overallComment: r.overall_comment ?? '',
-    returnCount: Number(r.return_count ?? 0),
-    lastReturnReason: r.last_return_reason ?? null,
-    submittedAt: toIsoString(r.submitted_at),
-    createdAt: toIsoStringRequired(r.created_at),
-    updatedAt: toIsoStringRequired(r.updated_at),
+    submittedAt: toIsoStringRequired(r.submitted_at),
+  };
+}
+
+function mapObjectiveRow(r: Record<string, any>): ExecutionObjectiveValue {
+  return {
+    executionId: r.execution_id,
+    itemId: r.item_id,
+    inputs: parseJsonSafe<Record<string, number | boolean>>(r.values_json, {}),
+    resultScore:
+      r.result_score === null || r.result_score === undefined ? null : Number(r.result_score),
+    resultPassed:
+      r.result_passed === null || r.result_passed === undefined ? null : Boolean(r.result_passed),
+    comment: r.comment ?? '',
+    enteredBy: r.entered_by,
+    enteredAt: toIsoStringRequired(r.entered_at),
   };
 }
 
@@ -1184,8 +1192,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async createReview(input) {
         await q`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
-          VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.rubricId ?? null}, ${q.json(input.retryPolicy as any)}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${input.createdBy})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, data_entry_user_ids_json, created_by)
+          VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.rubricId ?? null}, ${q.json(input.retryPolicy as any)}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${q.json((input.dataEntryUserIds ?? []) as any)}, ${input.createdBy})
         `;
       },
 
@@ -1215,6 +1223,10 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         if (patch.dispatchParams !== undefined) {
           args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
           sets.push(`dispatch_params_json = $${args.length}::jsonb`);
+        }
+        if (patch.dataEntryUserIds !== undefined) {
+          args.push(JSON.stringify(patch.dataEntryUserIds));
+          sets.push(`data_entry_user_ids_json = $${args.length}::jsonb`);
         }
         if (sets.length === 0) return;
         sets.push('updated_at = NOW()');
@@ -1689,26 +1701,22 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
             assigned_by = EXCLUDED.assigned_by,
             assigned_at = NOW()
         `;
-        if (params.discardSubmissionId) {
-          await q`
-            UPDATE review_submission SET status = 'DISCARDED', updated_at = NOW() WHERE id = ${params.discardSubmissionId}
-          `;
-        }
       },
 
       async listExecutionSubmissions(executionId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_submission WHERE execution_id = ${executionId} ORDER BY created_at ASC
+          SELECT * FROM review_submission WHERE execution_id = ${executionId}
+          ORDER BY submitted_at ASC, id ASC
         `;
         return rows.map(mapSubmissionRow);
       },
 
-      async listSubmittedExecutionSubmissionsWithUsers(executionId) {
+      async listExecutionSubmissionsWithUsers(executionId) {
         const rows = await q<Record<string, any>[]>`
           SELECT s.*, u.username, u.display_name, u.dept_code, u.industry_code
           FROM review_submission s
           JOIN sys_user u ON u.id = s.expert_id
-          WHERE s.execution_id = ${executionId} AND s.status = 'SUBMITTED'
+          WHERE s.execution_id = ${executionId}
           ORDER BY s.submitted_at ASC, s.id ASC
         `;
         return rows.map((r): ExecutionSubmissionWithUser => ({
@@ -1720,82 +1728,44 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         }));
       },
 
-      async findExecutionSubmissionById(submissionId, executionId) {
-        const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_submission WHERE id = ${submissionId} AND execution_id = ${executionId}
-        `;
-        return rows[0] ? mapSubmissionRow(rows[0]) : undefined;
-      },
-
-      async findActiveExecutionSubmission(executionId, expertId) {
+      async findExecutionSubmission(executionId, expertId) {
         const rows = await q<Record<string, any>[]>`
           SELECT * FROM review_submission
-          WHERE execution_id = ${executionId} AND expert_id = ${expertId} AND status <> 'DISCARDED'
+          WHERE execution_id = ${executionId} AND expert_id = ${expertId}
         `;
         return rows[0] ? mapSubmissionRow(rows[0]) : undefined;
       },
 
-      async saveDraftSubmission(input) {
+      async upsertExecutionSubmission(input) {
         await q`
-          INSERT INTO review_submission
-            (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, updated_at)
-          VALUES (${input.id}, ${input.executionId}, ${input.expertId}, 'DRAFT', ${q.json(input.responses as any)}, ${input.computedTotalScore ?? null}, ${input.overallComment ?? ''}, NOW())
+          INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
+          VALUES (${input.id}, ${input.executionId}, ${input.expertId}, ${q.json(input.score as any)}, ${input.overallComment ?? ''}, NOW())
           ON CONFLICT (execution_id, expert_id) DO UPDATE SET
-            status = 'DRAFT',
-            responses_json = EXCLUDED.responses_json,
-            computed_total_score = EXCLUDED.computed_total_score,
+            score_json = EXCLUDED.score_json,
             overall_comment = EXCLUDED.overall_comment,
-            updated_at = NOW()
+            submitted_at = NOW()
         `;
       },
 
-      async submitExecutionSubmission(params) {
-        const rows = await q<{ id: string }[]>`
-          INSERT INTO review_submission
-            (id, execution_id, expert_id, status, responses_json, computed_total_score, overall_comment, submitted_at, updated_at)
-          VALUES (${params.submissionId}, ${params.executionId}, ${params.expertId}, 'SUBMITTED', ${q.json(params.responses as any)}, ${params.computedTotalScore ?? null}, ${params.overallComment ?? ''}, NOW(), NOW())
-          ON CONFLICT (execution_id, expert_id) DO UPDATE SET
-            status = 'SUBMITTED',
-            responses_json = EXCLUDED.responses_json,
-            computed_total_score = EXCLUDED.computed_total_score,
-            overall_comment = EXCLUDED.overall_comment,
-            submitted_at = NOW(),
-            updated_at = NOW()
-          RETURNING id
+      async listExecutionObjectiveValues(executionId) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM review_execution_objective WHERE execution_id = ${executionId}
+          ORDER BY item_id ASC
         `;
-        const actualSubId = rows[0].id;
-        await q`DELETE FROM review_submission_item WHERE submission_id = ${actualSubId}`;
-        for (const it of params.expandedItems) {
-          await q`
-            INSERT INTO review_submission_item
-              (id, submission_id, execution_id, item_id, item_type, category_tag, score_value, bool_value, metric_value, comment)
-            VALUES (${it.id}, ${actualSubId}, ${params.executionId}, ${it.itemId}, ${it.itemType}, ${it.categoryTag ?? null}, ${it.scoreValue ?? null}, ${typeof it.boolValue === 'boolean' ? it.boolValue : null}, ${it.metricValue ?? null}, ${it.comment ?? ''})
-          `;
-        }
-      },
-
-      async returnSubmissionToDraft(submissionId, reason) {
-        await q`
-          UPDATE review_submission
-          SET status = 'DRAFT',
-              return_count = return_count + 1,
-              last_return_reason = ${reason},
-              submitted_at = NULL,
-              updated_at = NOW()
-          WHERE id = ${submissionId}
-        `;
+        return rows.map(mapObjectiveRow);
       },
 
       async completeExecution(executionId, params) {
+        const overall = params.overallScore;
         await q`
           UPDATE review_execution
           SET lifecycle_status = 'COMPLETED',
-              outcome = ${params.verdict.outcome},
+              outcome = ${overall.outcome},
               submitted_expert_count = ${params.submittedExpertCount},
-              avg_score = ${params.verdict.normalizedScore ?? null},
-              final_score = ${params.verdict.finalScore ?? null},
-              is_capped = ${params.verdict.capped},
-              result_summary_json = ${q.json(params.verdict as any)},
+              total_score = ${overall.totalScore ?? null},
+              final_score = ${overall.finalScore ?? null},
+              is_capped = ${overall.capped},
+              overall_score_json = ${q.json(overall as any)},
               summary_comment = ${params.summaryComment ?? null},
               completed_by = ${params.completedBy},
               completed_at = NOW(),
@@ -1814,7 +1784,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
               revoked_by = ${params.revokedBy},
               revoked_at = NOW(),
               submitted_expert_count = COALESCE(${params.submittedExpertCount ?? null}, submitted_expert_count),
-              result_summary_json = COALESCE(${params.resultSummary ? q.json(params.resultSummary as any) : null}, result_summary_json),
+              overall_score_json = COALESCE(${params.overallScore ? q.json(params.overallScore as any) : null}, overall_score_json),
               updated_at = NOW()
           WHERE id = ${executionId}
         `;
@@ -1825,13 +1795,12 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
                  p.id AS project_id, p.name AS project_name, p.project_code,
                  a.stage_name, e.depth, e.score_cap,
-                 COALESCE(s.status, 'NOT_STARTED') AS submission_status,
-                 s.last_return_reason
+                 s.submitted_at
           FROM review_execution_expert ee
           JOIN review_execution e ON e.id = ee.execution_id
           JOIN activity a ON a.id = e.activity_id
           JOIN project p ON p.id = a.project_id
-          LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ${userId} AND s.status <> 'DISCARDED'
+          LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ${userId}
           WHERE ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
           ORDER BY e.created_at DESC
         `;
@@ -1845,8 +1814,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           stageName: r.stage_name,
           depth: Number(r.depth),
           scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
-          submissionStatus: r.submission_status,
-          lastReturnReason: r.last_return_reason ?? null,
+          submitted: !!r.submitted_at,
+          submittedAt: toIsoString(r.submitted_at),
         }));
       },
 
@@ -1856,7 +1825,10 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
                  p.id AS project_id, p.name AS project_name, a.stage_name,
                  e.depth, e.lifecycle_status,
                  (SELECT COUNT(*)::int FROM review_execution_expert ee WHERE ee.execution_id = e.id AND ee.status = 'ASSIGNED') AS expert_total,
-                 (SELECT COUNT(*)::int FROM review_submission s WHERE s.execution_id = e.id AND s.status = 'SUBMITTED') AS expert_submitted
+                 (SELECT COUNT(*)::int FROM review_submission s
+                    JOIN review_execution_expert x
+                      ON x.execution_id = s.execution_id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
+                   WHERE s.execution_id = e.id) AS expert_submitted
           FROM review_execution e
           JOIN activity a ON a.id = e.activity_id
           JOIN project p ON p.id = a.project_id
@@ -2005,8 +1977,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
                      JOIN review_execution e ON e.id = s.execution_id
                      JOIN review_execution_expert x
                        ON x.execution_id = e.id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
-                    WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING'
-                      AND s.status = 'SUBMITTED') AS scoring_submitted
+                    WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING') AS scoring_submitted
            FROM activity a
            JOIN project p ON p.id = a.project_id
            ${where}

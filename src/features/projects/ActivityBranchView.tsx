@@ -435,11 +435,11 @@ export function ActivityBranchView({
                           0}{' '}
                         项
                       </span>
-                      <span>本次封顶：{exec.scoreCap ?? '不封顶'}</span>
+                      <span>本轮上限：{exec.scoreCap ?? '不设上限'}</span>
                       {!isSysAdmin && exec.finalScore !== null && exec.finalScore !== undefined && (
                         <span className="font-mono font-semibold text-slate-900">
-                          均分 {exec.avgScore ?? '—'} → 最终 {exec.finalScore} 分
-                          {exec.isCapped ? '（已截断）' : ''}
+                          总分 {exec.totalScore ?? '—'} → 最终 {exec.finalScore} 分
+                          {exec.isCapped ? '（按本轮上限截断）' : ''}
                         </span>
                       )}
                       <span className="text-slate-400 font-mono">
@@ -501,7 +501,7 @@ export function ActivityBranchView({
                         >
                           查看结果明细
                         </button>
-                        {!exec.resultSummary?.abortedBeforeCompletion && (
+                        {!exec.isRevoked && (
                           <a
                             href={`/api/v1/executions/${exec.id}/export`}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"

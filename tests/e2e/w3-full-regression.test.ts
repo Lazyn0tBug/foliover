@@ -6,9 +6,9 @@ import ExcelJS from 'exceljs';
 import type { RepositoryContext } from '../../packages/domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../../packages/infrastructure/src/repositories/factory.ts';
 import type {
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
-  SubmissionItemResponseDTO,
-  SubmissionResponsesDTO,
+  ItemScoreDTO,
 } from '../../packages/rubric-core/src/hybrid-types.ts';
 import { createApiApp } from '../../apps/api/src/app.ts';
 import { runWorkerTick } from '../../apps/worker/src/worker.ts';
@@ -125,15 +125,18 @@ class CookieHttpClient {
  * - THRESHOLD items respect `thresholdOverride` or passing threshold value
  * - TEXT items fill non-empty qualitative opinions
  */
-function buildHybridResponsesForRubric(
+/**
+ * 按 3.0 评分体系为一位专家生成打分：非加分的计分项凑出 targetTotal（默认满分的 90%），
+ * 加分项给 0，通过项默认通过，意见项填写意见；客观项不由专家填写，跳过。
+ */
+function buildExpertScoreForRubric(
   rubric: HybridRubricSchemaDTO,
   opts: {
     targetTotal?: number;
     defaultPass?: boolean;
     passFailOverrides?: Record<string, boolean>;
-    thresholdOverrides?: Record<string, number>;
   } = {},
-): SubmissionResponsesDTO {
+): Pick<ExpertScoreDTO, 'items'> {
   const step = rubric.scoreStep || 0.5;
   const scoreItems: Array<{
     itemId: string;
@@ -147,14 +150,14 @@ function buildHybridResponsesForRubric(
 
   for (const dim of rubric.dimensions) {
     for (const it of dim.items) {
-      if (it.itemType === 'SCORE') {
-        const ms = it.maxScore ?? 10;
+      if (it.scoring.method === 'EXPERT_SCORE' && !it.bonus) {
+        const ms = it.scoring.maxScore;
         totalMaxScore += ms;
         scoreItems.push({
           itemId: it.itemId,
           title: it.title,
           maxScore: ms,
-          ratio: it.requireCommentBelowRatio ?? 0.8,
+          ratio: it.scoring.requireCommentBelowRatio ?? 0.8,
           units: 0,
           maxUnits: Math.round(ms / step),
         });
@@ -191,47 +194,40 @@ function buildHybridResponsesForRubric(
   }
 
   const scoreById = new Map(scoreItems.map((s) => [s.itemId, s] as const));
-  const items: SubmissionItemResponseDTO[] = [];
+  const items: ItemScoreDTO[] = [];
 
   for (const dim of rubric.dimensions) {
     for (const it of dim.items) {
-      if (it.itemType === 'SCORE') {
+      const m = it.scoring;
+      if (m.method === 'EXPERT_SCORE') {
+        if (it.bonus) {
+          items.push({ itemId: it.itemId, score: 0, comment: '本轮不加分。' });
+          continue;
+        }
         const s = scoreById.get(it.itemId)!;
         const val = Number((s.units * step).toFixed(2));
         const needsComment = val < s.maxScore * s.ratio;
         items.push({
           itemId: it.itemId,
-          scoreValue: val,
+          score: val,
           comment: needsComment
             ? `E2E 扣分整改意见：${it.title}需补充量化佐证`
             : '设计方案清晰可行。',
         });
-      } else if (it.itemType === 'PASS_FAIL') {
+      } else if (m.method === 'EXPERT_PASS') {
         const passed = opts.passFailOverrides?.[it.itemId] ?? opts.defaultPass ?? true;
         items.push({
           itemId: it.itemId,
-          passedValue: passed,
-          comment: passed ? '红线核查通过。' : `E2E 红线阻断说明：${it.title}未达标`,
+          passed,
+          comment: passed ? '红线核查通过。' : `E2E 不通过说明：${it.title}未达标`,
         });
-      } else if (it.itemType === 'THRESHOLD') {
-        const override = opts.thresholdOverrides?.[it.itemId];
-        let val = override;
-        if (val === undefined) {
-          const t = it.targetValue ?? 100;
-          const op = it.operator ?? '<=';
-          val = op === '<=' || op === '<' ? Math.max(0, t - 20) : t + 10;
-        }
-        items.push({
-          itemId: it.itemId,
-          metricValue: val,
-          comment: `E2E 实测指标记录：${val}${it.unit ?? ''}`,
-        });
-      } else {
+      } else if (m.method === 'EXPERT_COMMENT') {
         items.push({
           itemId: it.itemId,
           comment: `E2E 定性建议（${it.title}）：建议补充灰度回滚观测指标。`,
         });
       }
+      // OBJECTIVE：由录入人录入，专家不填
     }
   }
 
@@ -406,7 +402,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       targetTotal?: number;
       defaultPass?: boolean;
       passFailOverrides?: Record<string, boolean>;
-      thresholdOverrides?: Record<string, number>;
       overallComment?: string;
     } = {},
   ) {
@@ -414,11 +409,11 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       `/api/v1/executions/${execId}/submissions/me`,
     );
     expect(me.status).toBe(200);
-    const responses = buildHybridResponsesForRubric(me.body.data.execution.rubricSnapshot, opts);
+    const built = buildExpertScoreForRubric(me.body.data.execution.rubricSnapshot, opts);
     return client.json(`/api/v1/executions/${execId}/submissions/me/submit`, {
       method: 'POST',
       jsonBody: {
-        responses,
+        items: built.items,
         overallComment: opts.overallComment ?? 'E2E 异构评审综合结论完整。',
       },
     });
@@ -657,7 +652,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       degraded: boolean;
     }>;
     expect(compiledEnv.data.rubric.status).toBe('DRAFT');
-    expect(compiledEnv.data.rubric.schemaJson.schemaVersion).toBe('2.0');
+    expect(compiledEnv.data.rubric.schemaJson.schemaVersion).toBe('3.0');
     expect(compiledEnv.data.aiInferences.length).toBeGreaterThanOrEqual(1);
     const compiledId = compiledEnv.data.rubric.id;
 
@@ -685,18 +680,13 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(sseText).toContain('event: progress');
     expect(sseText).toContain('event: done');
 
-    // 4. Calibrate clean Hybrid Rubric with all 4 item types (SCORE + PASS_FAIL + THRESHOLD + TEXT) & publish
+    // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item, then publish.
+    //    客观项在 P5.2 提供录入前无法出分，因此端到端流程使用纯主观评分体系。
     const calibratedSchema: HybridRubricSchemaDTO = {
-      schemaVersion: '2.0',
+      schemaVersion: '3.0',
       scoreStep: 0.5,
       requireOverallComment: true,
-      verdictRule: {
-        evaluationMode: 'HYBRID',
-        requireAllGateItemsPass: true,
-        totalTargetScore: 100,
-        passScore: 80,
-        normalizeToTarget: false,
-      },
+      verdictRule: { passScore: 80 },
       defaultRetryPolicy: {
         allowRetry: true,
         maxAttempts: 2,
@@ -711,55 +701,42 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
             {
               itemId: 'e2e_score_arch',
               title: '系统分层与事务锁设计',
-              itemType: 'SCORE',
               categoryTag: 'ARCHITECTURE',
               sopAnchor: 'e2e_score_arch',
-              aggregationRule: 'MEAN',
-              maxScore: 60,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 60, requireCommentBelowRatio: 0.8 },
             },
             {
               itemId: 'e2e_score_del',
               title: '契约测试与灰度发布准备',
-              itemType: 'SCORE',
               categoryTag: 'DELIVERY',
               sopAnchor: 'e2e_score_del',
-              aggregationRule: 'MEAN',
-              maxScore: 40,
-              requireCommentBelowRatio: 0.8,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 40, requireCommentBelowRatio: 0.8 },
+            },
+            {
+              itemId: 'e2e_bonus_innov',
+              title: '技术创新加分',
+              categoryTag: 'GENERAL',
+              sopAnchor: 'e2e_bonus_innov',
+              bonus: true,
+              scoring: { method: 'EXPERT_SCORE', maxScore: 5, requireCommentBelowRatio: 0 },
             },
             {
               itemId: 'e2e_veto_sec',
-              title: '安全漏洞与权限隔离红线（一票否决）',
-              itemType: 'PASS_FAIL',
+              title: '安全漏洞与权限隔离红线',
               categoryTag: 'SECURITY',
               sopAnchor: 'e2e_veto_sec',
-              isGate: true,
-              isVeto: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'UNANIMOUS_PASS',
-            },
-            {
-              itemId: 'e2e_thresh_p99',
-              title: '核心接口 P99 响应耗时',
-              itemType: 'THRESHOLD',
-              categoryTag: 'OPS',
-              sopAnchor: 'e2e_thresh_p99',
-              isGate: true,
-              requireCommentWhenFailed: true,
-              aggregationRule: 'AVG_THEN_COMPARE',
-              operator: '<=',
-              targetValue: 200,
-              unit: 'ms',
+              scoring: {
+                method: 'EXPERT_PASS',
+                voteRule: 'UNANIMOUS',
+                requireCommentWhenFailed: true,
+              },
             },
             {
               itemId: 'e2e_text_risk',
               title: '专家关键风险提示',
-              itemType: 'TEXT',
               categoryTag: 'ARCHITECTURE',
               sopAnchor: 'e2e_text_risk',
-              required: true,
-              aggregationRule: 'COLLECT_COMMENTS',
+              scoring: { method: 'EXPERT_COMMENT' },
             },
           ],
         },
@@ -928,11 +905,12 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await submitHybridScore(liClient, execB1Id, { targetTotal: 92 })).status).toBe(200);
 
     const compB1 = await pmoClient.json<{
-      verdict: { finalScore: number };
+      overallScore: { finalScore: number; subjectiveScore: number };
       activityStatus: string;
     }>(`/api/v1/executions/${execB1Id}/complete`, { jsonBody: { summaryComment: 'B1 立项通过' } });
     expect(compB1.status).toBe(200);
-    expect(compB1.body.data.verdict.finalScore).toBe(91);
+    expect(compB1.body.data.overallScore.subjectiveScore).toBe(91);
+    expect(compB1.body.data.overallScore.finalScore).toBe(91);
     expect(compB1.body.data.activityStatus).toBe('PASSED');
 
     // SYS_ADMIN isolation on Project B activity/execution/result/export & audit masking
@@ -954,7 +932,9 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(adminAudit.status).toBe(200);
     expect(adminAudit.body.data.items.length).toBe(1);
     expect(adminAudit.body.data.items[0].diffSnapshot.finalScore).toBe('[MASKED_FOR_SYS_ADMIN]');
-    expect(adminAudit.body.data.items[0].diffSnapshot.gatePassed).toBe('[MASKED_FOR_SYS_ADMIN]');
+    expect(adminAudit.body.data.items[0].diffSnapshot.failedPassItemIds).toBe(
+      '[MASKED_FOR_SYS_ADMIN]',
+    );
 
     const pmoAudit = await pmoClient.json<{
       items: Array<{ diffSnapshot: Record<string, unknown> }>;
@@ -997,7 +977,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(startA2After.body.data.lifecycleStatus).toBe('SCORING');
   });
 
-  test('Scenario 4: Industry avoidance, expert replacement, blind scoring isolation & draft auto-save', async () => {
+  test('Scenario 4: Industry avoidance, expert replacement, blind scoring isolation & resubmit', async () => {
     // Create a clean activity on Project A (IND_MFG) -> zhao_mfg (IND_MFG) must be excluded everywhere
     const actAvoidId = await createReviewItem(pmoClient, {
       title: '制造行业回避与盲评隔离测试评审',
@@ -1093,23 +1073,17 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(goodReplace.status).toBe(200);
     expect((await wangClient.json(`/api/v1/executions/${execId}/submissions/me`)).status).toBe(403);
 
-    // 5. Draft auto-save -> Submit -> Blind isolation checks while SCORING
-    const me = await zhangClient.json<{ execution: { rubricSnapshot: HybridRubricSchemaDTO } }>(
+    // 5. Submit -> resubmit before finalize (overwrites) -> Blind isolation checks while SCORING
+    expect((await submitHybridScore(zhangClient, execId, { targetTotal: 86 })).status).toBe(200);
+    expect((await submitHybridScore(zhangClient, execId, { targetTotal: 90 })).status).toBe(200);
+    const mine = await zhangClient.json<{ submission: { score: ExpertScoreDTO } | null }>(
       `/api/v1/executions/${execId}/submissions/me`,
     );
-    const draftResp = buildHybridResponsesForRubric(me.body.data.execution.rubricSnapshot, {
-      targetTotal: 86,
-    });
-    expect(
-      (
-        await zhangClient.json(`/api/v1/executions/${execId}/submissions/me/draft`, {
-          method: 'PUT',
-          jsonBody: { responses: draftResp, overallComment: '暂存草稿' },
-        })
-      ).status,
-    ).toBe(200);
-
-    expect((await submitHybridScore(zhangClient, execId, { targetTotal: 90 })).status).toBe(200);
+    expect(mine.status).toBe(200);
+    const mineTotal = mine.body.data
+      .submission!.score.items.filter((i) => i.itemId !== 'e2e_bonus_innov')
+      .reduce((sum, i) => sum + (i.score ?? 0), 0);
+    expect(mineTotal).toBe(90);
 
     for (const cl of [pmoClient, zhangClient]) {
       const rRes = await cl.json(`/api/v1/executions/${execId}/result`);
@@ -1126,7 +1100,8 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(prog.status).toBe(200);
     for (const exp of prog.body.data.experts) {
       expect('computedTotalScore' in exp).toBe(false);
-      expect('responses' in exp).toBe(false);
+      expect('score' in exp).toBe(false);
+      expect('items' in exp).toBe(false);
     }
 
     // Also test Abort & Revoke on SCORING node (does NOT consume retry quota; export returns 409; /result has abortedBeforeCompletion)
@@ -1162,7 +1137,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(root2.body.data.execution.scoreCap).toBe(100);
   });
 
-  test('Scenario 5: Return submission, Hybrid Veto/Threshold gate, concurrent complete race, Leaf-only Revoke & Retry exhaustion, Export & Worker', async () => {
+  test('Scenario 5: Resubmit, failed pass item, concurrent complete race, Leaf-only Revoke & Retry exhaustion, Export & Worker', async () => {
     const actId = await createReviewItem(pmoClient, {
       title: '全链路异构裁决、竞态与分支链表验证活动',
       kindCode: 'PRE_ACCEPT_REVIEW',
@@ -1190,65 +1165,59 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(earlyComp.status).toBe(409);
     expect(earlyComp.body.code).toBe('NOT_ALL_SUBMITTED');
 
-    // zhang_arch submits 95, PMO returns zhang_arch's submission -> audit leaks NO scores
+    // zhang_arch submits 95, then resubmits with the security pass item failed; audit leaks NO scores
     expect((await submitHybridScore(zhangClient, d1Id, { targetTotal: 95 })).status).toBe(200);
     const prog1 = await pmoClient.json<{
-      experts: Array<{ userId: string; submissionId: string | null }>;
+      experts: Array<{ userId: string; submissionId: string | null; submitted: boolean }>;
     }>(`/api/v1/executions/${d1Id}/progress`);
-    const zhangSubId = prog1.body.data.experts.find(
-      (e) => e.userId === USER_IDS.zhang_arch,
-    )!.submissionId!;
+    const zhangProg = prog1.body.data.experts.find((e) => e.userId === USER_IDS.zhang_arch)!;
+    expect(zhangProg.submitted).toBe(true);
+    const zhangSubId = zhangProg.submissionId!;
 
-    expect(
-      (
-        await pmoClient.json(`/api/v1/executions/${d1Id}/submissions/${zhangSubId}/return`, {
-          jsonBody: { reason: '请复核安全一票否决与 P99 实测指标' },
-        })
-      ).status,
-    ).toBe(200);
-
-    const retLogs = await pmoClient.json<{
-      items: Array<{ diffSnapshot: Record<string, unknown> }>;
-    }>(`/api/v1/admin/audit-logs?action=SUBMISSION_RETURNED&targetId=${zhangSubId}`);
-    expect(retLogs.status).toBe(200);
-    expect('computedTotalScore' in retLogs.body.data.items[0].diffSnapshot).toBe(false);
-
-    // Hybrid Veto / Threshold test: both give numerical score 95 >= 80, BUT zhang_arch vetoes sec_veto & li_sec reports P99 280ms > 200ms -> FAILED_RETRYABLE!
+    // Both give numerical score 95 >= 80, BUT zhang_arch fails e2e_veto_sec (UNANIMOUS) -> FAILED_RETRYABLE
     expect(
       (
         await submitHybridScore(zhangClient, d1Id, {
           targetTotal: 95,
           passFailOverrides: { e2e_veto_sec: false },
-          thresholdOverrides: { e2e_thresh_p99: 150 },
         })
       ).status,
     ).toBe(200);
+
+    const resubLogs = await pmoClient.json<{
+      items: Array<{ diffSnapshot: Record<string, unknown> }>;
+    }>(`/api/v1/admin/audit-logs?action=SUBMISSION_RESUBMITTED&targetId=${zhangSubId}`);
+    expect(resubLogs.status).toBe(200);
+    expect(resubLogs.body.data.items.length).toBe(1);
+    expect('score' in resubLogs.body.data.items[0].diffSnapshot).toBe(false);
+    expect('items' in resubLogs.body.data.items[0].diffSnapshot).toBe(false);
+
     expect(
       (
         await submitHybridScore(liClient, d1Id, {
           targetTotal: 95,
           passFailOverrides: { e2e_veto_sec: true },
-          thresholdOverrides: { e2e_thresh_p99: 280 },
         })
       ).status,
     ).toBe(200);
 
     const d1Done = await pmoClient.json<{
       execution: { outcome: string };
-      verdict: {
+      overallScore: {
         finalScore: number;
-        gatePassed: boolean;
-        passed: boolean;
-        failedGateItemIds: string[];
+        outcome: string;
+        failedPassItemIds: string[];
+        items: Array<{ itemId: string; votes?: { passed: number; total: number } }>;
       };
       activityStatus: string;
     }>(`/api/v1/executions/${d1Id}/complete`, { jsonBody: {} });
     expect(d1Done.status).toBe(200);
-    expect(d1Done.body.data.verdict.finalScore).toBe(95);
-    expect(d1Done.body.data.verdict.gatePassed).toBe(false);
-    expect(d1Done.body.data.verdict.passed).toBe(false);
-    expect(d1Done.body.data.verdict.failedGateItemIds).toContain('e2e_veto_sec');
-    expect(d1Done.body.data.verdict.failedGateItemIds).toContain('e2e_thresh_p99');
+    expect(d1Done.body.data.overallScore.finalScore).toBe(95);
+    expect(d1Done.body.data.overallScore.outcome).toBe('FAILED_RETRYABLE');
+    expect(d1Done.body.data.overallScore.failedPassItemIds).toEqual(['e2e_veto_sec']);
+    expect(
+      d1Done.body.data.overallScore.items.find((i) => i.itemId === 'e2e_veto_sec')?.votes,
+    ).toEqual({ passed: 1, total: 2 });
     expect(d1Done.body.data.execution.outcome).toBe('FAILED_RETRYABLE');
     expect(d1Done.body.data.activityStatus).toBe('FAILED_RETRYABLE');
 
@@ -1315,7 +1284,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(d2Second.body.data.execution.scoreCap).toBe(85);
     const d2_2Id = d2Second.body.data.execution.id;
 
-    // Submit passing scores (raw 94 >= 80, gates pass) -> concurrent CompleteExecution race (3x -> 1x 200, 2x 409)
+    // Submit passing scores (total 94 >= 80, pass items pass) -> concurrent CompleteExecution race (3x -> 1x 200, 2x 409)
     expect((await submitHybridScore(zhangClient, d2_2Id, { targetTotal: 94 })).status).toBe(200);
     expect((await submitHybridScore(liClient, d2_2Id, { targetTotal: 94 })).status).toBe(200);
 
@@ -1338,10 +1307,10 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     ).toBe(2);
 
     const winner = raceResults.find((r) => r.status === 200)!;
-    expect(winner.body.data.verdict.normalizedScore).toBe(94);
-    expect(winner.body.data.verdict.finalScore).toBe(85);
-    expect(winner.body.data.verdict.capped).toBe(true);
-    expect(winner.body.data.verdict.passed).toBe(true);
+    expect(winner.body.data.overallScore.totalScore).toBe(94);
+    expect(winner.body.data.overallScore.finalScore).toBe(85);
+    expect(winner.body.data.overallScore.capped).toBe(true);
+    expect(winner.body.data.overallScore.outcome).toBe('PASSED');
     expect(winner.body.data.activityStatus).toBe('PASSED');
 
     // Strictly 1 EXECUTION_COMPLETED audit log for d2_2Id

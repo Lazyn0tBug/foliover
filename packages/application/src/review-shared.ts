@@ -16,15 +16,11 @@ export function defaultRetryPolicy(): RetryPolicyDTO {
 
 export function emptyPreparingSchema(): HybridRubricSchemaDTO {
   return {
-    schemaVersion: '2.0',
+    schemaVersion: '3.0',
     scoreStep: 0.5,
     requireOverallComment: true,
     verdictRule: {
-      evaluationMode: 'HYBRID',
-      requireAllGateItemsPass: true,
-      totalTargetScore: 100,
       passScore: 80,
-      normalizeToTarget: false,
     },
     defaultRetryPolicy: defaultRetryPolicy(),
     dimensions: [],
@@ -69,10 +65,10 @@ export function sanitizeExecutionForRole(
   }
   return {
     ...exec,
-    avgScore: null,
+    totalScore: null,
     finalScore: null,
     isCapped: null,
-    resultSummary: null,
+    overallScore: null,
     summaryComment: null,
   };
 }

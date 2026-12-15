@@ -13,7 +13,8 @@ import {
   summarizeDashboardItems,
 } from '../../domain/src/activities/review/dashboard.ts';
 import { sortActivitiesByStageAndOrder } from '../../domain/src/skeleton/actions.ts';
-import type { HybridVerdictResultDTO } from '../../rubric-core/src/index.ts';
+import { isOverallScore } from '../../domain/src/activities/review/types.ts';
+import { sumExpertScore } from '../../rubric-core/src/index.ts';
 import type { QueryInput, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
 
@@ -166,10 +167,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
             // 已出分的轮次给出本轮结论；打分中的轮次给出已提交专家的明细与提交人数；已废止的只给状态与原因。
             const released = e.lifecycleStatus === 'COMPLETED' && !e.isRevoked;
             const scoring = e.lifecycleStatus === 'SCORING';
-            const verdict =
-              released && e.resultSummary && !('abortedBeforeCompletion' in e.resultSummary)
-                ? (e.resultSummary as HybridVerdictResultDTO)
-                : null;
+            const overall = released && isOverallScore(e.overallScore) ? e.overallScore : null;
             let assignedCount: number | null = null;
             let submittedCount = 0;
             let details: Array<{
@@ -181,7 +179,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
             if (released || scoring) {
               const [assignments, submitted] = await Promise.all([
                 repos.executions.listExecutionAssignments(e.id),
-                repos.executions.listSubmittedExecutionSubmissionsWithUsers(e.id),
+                repos.executions.listExecutionSubmissionsWithUsers(e.id),
               ]);
               const active = new Set(
                 assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
@@ -196,7 +194,8 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
                 .filter(() => !inSameGroup)
                 .map((s, idx) => ({
                   no: idx + 1,
-                  totalScore: s.computedTotalScore ?? null,
+                  // 该专家主观计分项（含加分项）合计
+                  totalScore: sumExpertScore(e.rubricSnapshot, s.score),
                   comment: s.overallComment.trim(),
                   submittedAt: s.submittedAt ?? null,
                 }));
@@ -209,7 +208,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
               revokeReason: e.isRevoked ? (e.revokeReason ?? null) : null,
               outcome: released ? (e.outcome ?? null) : null,
               finalScore: released ? (e.finalScore ?? null) : null,
-              passScore: verdict?.passScore ?? null,
+              passScore: overall?.passScore ?? null,
               completedAt: e.completedAt ?? null,
               summaryComment: released ? (e.summaryComment ?? null) : null,
               /** 打分中的轮次：有效分配的专家人数与已提交人数（同组专家也可见人数）；其他轮次为 null。 */

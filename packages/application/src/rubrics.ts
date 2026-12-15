@@ -250,7 +250,8 @@ export async function publishRubric(ctx: UseCaseContext, input: { rubricId: stri
       diffSnapshot: {
         code: rubric.code,
         version: rubric.version,
-        evaluationMode: rubric.schemaJson.verdictRule.evaluationMode,
+        schemaVersion: rubric.schemaJson.schemaVersion,
+        passScore: rubric.schemaJson.verdictRule.passScore ?? null,
       },
       clientIp: clientIp,
     });

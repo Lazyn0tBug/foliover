@@ -4,9 +4,9 @@
  * 由 apps/api 在启动时用 packages/infrastructure 等实现注入。
  */
 import type {
+  ExpertScoreDTO,
   HybridRubricSchemaDTO,
-  HybridVerdictResultDTO,
-  SubmissionResponsesDTO,
+  OverallScoreDTO,
 } from '../../../rubric-core/src/index.ts';
 import type {
   DashboardAnalysisDataSource,
@@ -22,12 +22,13 @@ export interface ExecutionExportInput {
   depth: number;
   sequenceNo: number;
   rubric: HybridRubricSchemaDTO;
-  verdict: HybridVerdictResultDTO;
+  /** 总体评分（出分时写入的最终记录）。 */
+  overallScore: OverallScoreDTO;
+  /** 各位专家的评分（只含主观项）。 */
   experts: Array<{
     displayName: string;
-    computedTotalScore: number | null;
-    overallComment: string;
-    responses: SubmissionResponsesDTO;
+    score: ExpertScoreDTO;
+    submittedAt: string;
   }>;
 }
 

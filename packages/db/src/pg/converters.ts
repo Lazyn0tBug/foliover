@@ -20,6 +20,7 @@ export const V5_TABLE_TOPOLOGY = [
   'project_member',
   'activity',
   // Domain C: 评审体系、分支链表执行与 AI 编译追踪 (7 tables + v6 review_kind、review)
+  // v7：删除 review_submission_item，新增 review_execution_objective
   'rubric',
   'review_kind',
   'review',
@@ -27,7 +28,7 @@ export const V5_TABLE_TOPOLOGY = [
   'review_execution',
   'review_execution_expert',
   'review_submission',
-  'review_submission_item',
+  'review_execution_objective',
   'agent_run_trace',
   // v6 第 4 步：通用任务与分派
   'task',

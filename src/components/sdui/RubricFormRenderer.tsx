@@ -1,189 +1,193 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, BookOpen, Check, X } from 'lucide-react';
 import {
-  calculateHybridSubmissionTotal,
-  compareThresholdValue,
+  describeItemRule,
+  itemMaxScore,
+  itemSource,
   parseSopAnchors,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
-  type SubmissionItemResponseDTO,
-  type SubmissionResponsesDTO,
+  type ItemScoreDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-import { AGGREGATION_RULE_LABELS } from '../../lib/labels.ts';
+
+/** 已录入的客观数据（只读展示；录入在 P5.2） */
+export interface ObjectiveValueView {
+  itemId: string;
+  inputs: Record<string, number | boolean>;
+  resultScore: number | null;
+  resultPassed: boolean | null;
+}
 
 interface RubricFormRendererProps {
   rubric: HybridRubricSchemaDTO;
   sopMarkdown: string;
-  responses: SubmissionResponsesDTO;
+  /** 专家评分各项（只含主观项；未填的项可以缺省） */
+  scoreItems: ItemScoreDTO[];
   overallComment: string;
+  objectiveValues?: ObjectiveValueView[];
   readOnly?: boolean;
   previewMode?: boolean;
-  onChangeResponses: (next: SubmissionResponsesDTO) => void;
+  onChangeScoreItems: (next: ItemScoreDTO[]) => void;
   onChangeOverallComment: (next: string) => void;
 }
 
-function defaultResponseForItem(item: HybridRubricItemDTO): SubmissionItemResponseDTO {
-  if (item.itemType === 'SCORE') {
-    return { itemId: item.itemId, scoreValue: item.maxScore ?? 0, comment: '' };
-  }
-  if (item.itemType === 'PASS_FAIL') {
-    return { itemId: item.itemId, passedValue: true, comment: '' };
-  }
-  if (item.itemType === 'THRESHOLD') {
-    const t = item.targetValue ?? 0;
-    const op = item.operator ?? '>=';
-    return {
-      itemId: item.itemId,
-      metricValue: op === '<' || op === '<=' ? t : t,
-      comment: '',
-    };
-  }
-  return { itemId: item.itemId, comment: '' };
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
+function formatInputs(inputs: Record<string, number | boolean>): string {
+  return Object.entries(inputs)
+    .map(([k, v]) => `${k} ${typeof v === 'boolean' ? (v ? '是' : '否') : v}`)
+    .join('，');
+}
+
+/**
+ * v7 专家评分表：只填主观项（计分、通过、意见）；客观项由录入人录入，这里只读展示。
+ * 不设草稿：未打分的项保持空白，提交时由后端按评分体系校验必填。
+ */
 export function RubricFormRenderer({
   rubric,
   sopMarkdown,
-  responses,
+  scoreItems,
   overallComment,
+  objectiveValues = [],
   readOnly = false,
   previewMode = false,
-  onChangeResponses,
+  onChangeScoreItems,
   onChangeOverallComment,
 }: RubricFormRendererProps) {
   const [openSopItemId, setOpenSopItemId] = useState<string | null>(null);
   const sopMap = useMemo(() => parseSopAnchors(sopMarkdown), [sopMarkdown]);
 
-  const responseLookup = useMemo(() => {
-    const map = new Map<string, SubmissionItemResponseDTO>();
-    for (const r of responses.items) {
-      map.set(r.itemId, r);
-    }
-    return map;
-  }, [responses]);
-
-  const normalizedResponses: SubmissionResponsesDTO = useMemo(() => {
-    const items: SubmissionItemResponseDTO[] = [];
-    for (const dim of rubric.dimensions) {
-      for (const it of dim.items) {
-        items.push(responseLookup.get(it.itemId) ?? defaultResponseForItem(it));
-      }
-    }
-    return { items };
-  }, [rubric, responseLookup]);
-
-  const totalCalc = useMemo(
-    () => calculateHybridSubmissionTotal(rubric, normalizedResponses),
-    [rubric, normalizedResponses],
+  const lookup = useMemo(
+    () => new Map(scoreItems.map((r) => [r.itemId, r] as const)),
+    [scoreItems],
+  );
+  const objectiveLookup = useMemo(
+    () => new Map(objectiveValues.map((v) => [v.itemId, v] as const)),
+    [objectiveValues],
   );
 
-  const gateStats = useMemo(() => {
-    let gateCount = 0;
-    let failedGates = 0;
-    for (const dim of rubric.dimensions) {
-      for (const it of dim.items) {
-        const isGate = Boolean(
-          it.isGate ||
-          it.isVeto ||
-          (rubric.verdictRule.evaluationMode === 'GATE_ONLY' &&
-            (it.itemType === 'PASS_FAIL' || it.itemType === 'THRESHOLD')),
-        );
-        if (!isGate) continue;
-        gateCount += 1;
-        const entry = responseLookup.get(it.itemId) ?? defaultResponseForItem(it);
-        if (it.itemType === 'PASS_FAIL' && !entry.passedValue) failedGates += 1;
-        if (it.itemType === 'THRESHOLD') {
-          const val = entry.metricValue ?? 0;
-          if (!compareThresholdValue(val, it.operator ?? '>=', it.targetValue ?? 0))
-            failedGates += 1;
-        }
-      }
-    }
-    return { gateCount, failedGates };
-  }, [rubric, responseLookup]);
+  const allItems = useMemo(() => rubric.dimensions.flatMap((d) => d.items), [rubric]);
 
-  const updateItem = (item: HybridRubricItemDTO, patch: Partial<SubmissionItemResponseDTO>) => {
-    const nextMap = new Map<string, SubmissionItemResponseDTO>();
-    for (const dim of rubric.dimensions) {
-      for (const it of dim.items) {
-        const cur = responseLookup.get(it.itemId) ?? defaultResponseForItem(it);
-        nextMap.set(
-          it.itemId,
-          it.itemId === item.itemId ? { ...cur, ...patch, itemId: it.itemId } : cur,
-        );
+  const summary = useMemo(() => {
+    let subjectiveSum = 0;
+    let subjectiveMax = 0;
+    let bonusSum = 0;
+    let maxScoreSum = 0;
+    let unscored = 0;
+    let passCount = 0;
+    let failedPass = 0;
+    for (const it of allItems) {
+      const max = itemMaxScore(it);
+      if (max !== undefined && !it.bonus) maxScoreSum += max;
+      if (it.scoring.method === 'EXPERT_SCORE') {
+        const v = lookup.get(it.itemId)?.score;
+        if (typeof v !== 'number') unscored += 1;
+        if (it.bonus) bonusSum += v ?? 0;
+        else {
+          subjectiveSum += v ?? 0;
+          subjectiveMax += it.scoring.maxScore;
+        }
+      } else if (it.scoring.method === 'EXPERT_PASS') {
+        passCount += 1;
+        if (lookup.get(it.itemId)?.passed === false) failedPass += 1;
       }
     }
-    onChangeResponses({ items: Array.from(nextMap.values()) });
+    return {
+      subjectiveSum: round2(subjectiveSum),
+      subjectiveMax: round2(subjectiveMax),
+      bonusSum: round2(bonusSum),
+      maxScoreSum: round2(maxScoreSum),
+      unscored,
+      passCount,
+      failedPass,
+    };
+  }, [allItems, lookup]);
+
+  const updateItem = (item: HybridRubricItemDTO, patch: Partial<ItemScoreDTO>) => {
+    const next: ItemScoreDTO[] = [];
+    for (const it of allItems) {
+      if (itemSource(it) !== 'SUBJECTIVE') continue;
+      const cur = lookup.get(it.itemId);
+      if (it.itemId === item.itemId) {
+        next.push({ itemId: it.itemId, comment: '', ...cur, ...patch });
+      } else if (cur) {
+        next.push(cur);
+      }
+    }
+    onChangeScoreItems(next);
   };
 
-  const scoreItemCount = rubric.dimensions.reduce(
-    (acc, d) => acc + d.items.filter((it) => it.itemType === 'SCORE').length,
-    0,
+  const hasSubjectiveScore = allItems.some(
+    (it) => it.scoring.method === 'EXPERT_SCORE' && !it.bonus,
   );
-  const targetMax = rubric.verdictRule.normalizeToTarget
-    ? (rubric.verdictRule.totalTargetScore ?? 100)
-    : rubric.dimensions.reduce(
-        (acc, d) =>
-          acc +
-          d.items
-            .filter((it) => it.itemType === 'SCORE')
-            .reduce((s, it) => s + (it.maxScore ?? 0), 0),
-        0,
-      );
+  const hasBonus = allItems.some((it) => it.scoring.method === 'EXPERT_SCORE' && it.bonus);
 
   return (
     <div className="space-y-5">
-      {/* Live Evaluation Summary Bar */}
+      {/* 汇总条 */}
       <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-0.5">
           <div className="text-sm font-semibold text-slate-900">
-            {previewMode ? '实时评分表预览（专家填报视图）' : '专家独立评价与打分表'}
+            {previewMode ? '评分表预览（专家填报视图）' : '专家评分表'}
           </div>
           <div className="text-xs text-slate-500">
-            {rubric.verdictRule.evaluationMode === 'GATE_ONLY'
-              ? '纯红线门禁准出制 · 不计数值总分'
-              : `打分步长 ${rubric.scoreStep} 分 · ${
-                  rubric.verdictRule.normalizeToTarget
-                    ? `折算目标分 ${rubric.verdictRule.totalTargetScore ?? 100} 分`
-                    : `原始总分 ${targetMax} 分`
-                }${rubric.verdictRule.passScore !== undefined ? ` · 合格线 ${rubric.verdictRule.passScore} 分` : ''}`}
+            {summary.maxScoreSum > 0
+              ? `打分步长 ${rubric.scoreStep} 分 · 总满分 ${summary.maxScoreSum} 分${
+                  rubric.verdictRule.passScore !== undefined
+                    ? ` · 及格线 ${rubric.verdictRule.passScore} 分`
+                    : ''
+                }`
+              : '只有通过项与意见项 · 不计总分'}
           </div>
         </div>
 
         <div className="flex items-center gap-6">
-          {gateStats.gateCount > 0 && (
+          {summary.passCount > 0 && (
             <div className="text-right">
-              <div className="text-[11px] text-slate-500">红线 / 门禁自检</div>
+              <div className="text-[11px] text-slate-500">我的通过项判定</div>
               <div
                 className={`text-sm font-semibold tabular-nums mt-0.5 ${
-                  gateStats.failedGates > 0 ? 'text-red-700' : 'text-emerald-700'
+                  summary.failedPass > 0 ? 'text-red-700' : 'text-emerald-700'
                 }`}
               >
-                {gateStats.failedGates > 0
-                  ? `${gateStats.failedGates} / ${gateStats.gateCount} 项未达标`
-                  : `全部 ${gateStats.gateCount} 项达标`}
+                {summary.failedPass > 0
+                  ? `${summary.failedPass} / ${summary.passCount} 项判不通过`
+                  : `${summary.passCount} 项`}
               </div>
             </div>
           )}
 
-          {scoreItemCount > 0 && rubric.verdictRule.evaluationMode !== 'GATE_ONLY' && (
+          {hasSubjectiveScore && (
             <div className="flex items-baseline gap-1.5">
-              <span className="text-xs text-slate-500">个人总分</span>
+              <span className="text-xs text-slate-500">我的主观打分</span>
               <span className="text-2xl font-bold font-mono tabular-nums text-blue-700">
-                {(totalCalc.normalizedScore ?? 0).toFixed(1)}
+                {summary.subjectiveSum}
               </span>
-              <span className="text-xs font-mono tabular-nums text-slate-400">/ {targetMax}</span>
+              <span className="text-xs font-mono tabular-nums text-slate-400">
+                / {summary.subjectiveMax}
+              </span>
+              {hasBonus && (
+                <span className="text-xs font-mono tabular-nums text-violet-700">
+                  +加分 {summary.bonusSum}
+                </span>
+              )}
             </div>
+          )}
+          {!readOnly && summary.unscored > 0 && (
+            <div className="text-xs text-amber-700">还有 {summary.unscored} 项未打分</div>
           )}
         </div>
       </div>
 
-      {/* Dimensions & Heterogeneous Items */}
       {rubric.dimensions.map((dim) => {
-        const dimScoreItems = dim.items.filter((it) => it.itemType === 'SCORE');
-        const dimMax = dimScoreItems.reduce((acc, it) => acc + (it.maxScore ?? 0), 0);
+        const dimScoreItems = dim.items.filter(
+          (it) => it.scoring.method === 'EXPERT_SCORE' && !it.bonus,
+        );
+        const dimMax = dimScoreItems.reduce((acc, it) => acc + (itemMaxScore(it) ?? 0), 0);
         const dimSum = dimScoreItems.reduce(
-          (acc, it) => acc + (responseLookup.get(it.itemId)?.scoreValue ?? it.maxScore ?? 0),
+          (acc, it) => acc + (lookup.get(it.itemId)?.score ?? 0),
           0,
         );
 
@@ -196,45 +200,35 @@ export function RubricFormRenderer({
               <h3 className="text-sm font-semibold text-slate-900">{dim.title}</h3>
               {dimMax > 0 && (
                 <div className="text-xs font-mono tabular-nums text-slate-600">
-                  数值小计 <span className="font-semibold text-slate-900">{dimSum.toFixed(1)}</span>{' '}
-                  / {dimMax}
+                  主观小计 <span className="font-semibold text-slate-900">{round2(dimSum)}</span> /{' '}
+                  {dimMax}
                 </div>
               )}
             </div>
 
             <div className="divide-y divide-slate-100">
               {dim.items.map((item) => {
-                const entry = responseLookup.get(item.itemId) ?? defaultResponseForItem(item);
+                const s = item.scoring;
+                const entry = lookup.get(item.itemId);
+                const comment = entry?.comment ?? '';
                 const sopText = sopMap[item.sopAnchor] || sopMap[item.itemId];
                 const isSopOpen = openSopItemId === item.itemId;
 
                 let needsComment = false;
-                let commentMissing = false;
-                let thresholdOk = true;
-
-                if (item.itemType === 'SCORE') {
-                  const maxS = item.maxScore ?? 0;
-                  const val = entry.scoreValue ?? maxS;
-                  const ratio = item.requireCommentBelowRatio ?? 0.8;
-                  needsComment = maxS > 0 && val + 1e-6 < maxS * ratio;
-                  commentMissing = needsComment && entry.comment.trim().length === 0;
-                } else if (item.itemType === 'PASS_FAIL') {
-                  const failed = entry.passedValue === false;
-                  needsComment = failed && item.requireCommentWhenFailed !== false;
-                  commentMissing = needsComment && entry.comment.trim().length === 0;
-                } else if (item.itemType === 'THRESHOLD') {
-                  const val = entry.metricValue ?? 0;
-                  thresholdOk = compareThresholdValue(
-                    val,
-                    item.operator ?? '>=',
-                    item.targetValue ?? 0,
-                  );
-                  needsComment = !thresholdOk && item.requireCommentWhenFailed !== false;
-                  commentMissing = needsComment && entry.comment.trim().length === 0;
-                } else if (item.itemType === 'TEXT') {
-                  needsComment = Boolean(item.required);
-                  commentMissing = needsComment && entry.comment.trim().length === 0;
+                if (s.method === 'EXPERT_SCORE') {
+                  const ratio = s.requireCommentBelowRatio ?? 0.8;
+                  needsComment =
+                    typeof entry?.score === 'number' && entry.score + 1e-6 < s.maxScore * ratio;
+                } else if (s.method === 'EXPERT_PASS') {
+                  needsComment = entry?.passed === false && s.requireCommentWhenFailed !== false;
+                } else if (s.method === 'EXPERT_COMMENT') {
+                  needsComment = true;
                 }
+                const commentMissing = !readOnly && needsComment && comment.trim().length === 0;
+                const objective =
+                  s.method === 'OBJECTIVE' ? objectiveLookup.get(item.itemId) : undefined;
+                const commentRatio =
+                  s.method === 'EXPERT_SCORE' ? (s.requireCommentBelowRatio ?? 0.8) : 0;
 
                 return (
                   <div key={item.itemId} className="p-5 space-y-3">
@@ -242,14 +236,18 @@ export function RubricFormRenderer({
                       <div className="space-y-1 flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-medium text-slate-900">{item.title}</span>
-                          {item.isVeto && (
-                            <span className="text-xs font-semibold text-red-700">
-                              · 一票否决红线
+                          {item.bonus && (
+                            <span className="text-xs font-semibold text-violet-700">· 加分项</span>
+                          )}
+                          {(s.method === 'EXPERT_PASS' ||
+                            (s.method === 'OBJECTIVE' && s.kind === 'PASS_FAIL')) && (
+                            <span className="text-xs font-semibold text-amber-700">
+                              · 通过项（不通过即本次评审不通过）
                             </span>
                           )}
-                          {!item.isVeto && item.isGate && (
-                            <span className="text-xs font-semibold text-amber-700">
-                              · 准出硬门禁
+                          {s.method === 'OBJECTIVE' && (
+                            <span className="text-xs font-semibold text-slate-500">
+                              · 客观项（由录入人录入）
                             </span>
                           )}
                           {item.categoryTag && (
@@ -260,35 +258,15 @@ export function RubricFormRenderer({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          {item.itemType === 'SCORE' && (
+                          <span className="tabular-nums">{describeItemRule(item)}</span>
+                          {commentRatio > 0 && (
                             <>
-                              <span className="tabular-nums">满分 {item.maxScore} 分</span>
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">
-                                低于 {Math.round((item.requireCommentBelowRatio ?? 0.8) * 100)}%
-                                必填说明
+                                低于满分 {Math.round(commentRatio * 100)}% 须写说明
                               </span>
                             </>
                           )}
-                          {item.itemType === 'PASS_FAIL' && (
-                            <span>
-                              判定策略：
-                              {AGGREGATION_RULE_LABELS[item.aggregationRule] ??
-                                item.aggregationRule}
-                            </span>
-                          )}
-                          {item.itemType === 'THRESHOLD' && (
-                            <span className="tabular-nums">
-                              达标门槛 {item.operator ?? '>='} {item.targetValue ?? 0}{' '}
-                              {item.unit ?? ''} ·{' '}
-                              {AGGREGATION_RULE_LABELS[item.aggregationRule] ??
-                                item.aggregationRule}
-                            </span>
-                          )}
-                          {item.itemType === 'TEXT' && (
-                            <span>{item.required ? '必填定性评审意见' : '选填定性评审意见'}</span>
-                          )}
-
                           {sopText && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -298,60 +276,64 @@ export function RubricFormRenderer({
                                 className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 font-medium whitespace-nowrap"
                               >
                                 <BookOpen className="w-3.5 h-3.5" />
-                                {isSopOpen ? '收起口径说明' : '查看评分说明'}
+                                {isSopOpen ? '收起评分说明' : '查看评分说明'}
                               </button>
                             </>
                           )}
                         </div>
                       </div>
 
-                      {/* Right Control by Item Type */}
-                      {item.itemType === 'SCORE' && (
+                      {s.method === 'EXPERT_SCORE' && (
                         <div className="flex items-center gap-2 shrink-0">
                           <input
                             type="range"
                             min={0}
-                            max={item.maxScore ?? 0}
+                            max={s.maxScore}
                             step={rubric.scoreStep}
                             disabled={readOnly}
-                            value={entry.scoreValue ?? 0}
-                            onChange={(e) =>
-                              updateItem(item, { scoreValue: Number(e.target.value) })
-                            }
+                            value={entry?.score ?? 0}
+                            onChange={(e) => updateItem(item, { score: Number(e.target.value) })}
                             className="w-28 accent-blue-600"
+                            aria-label={`${item.title} 打分`}
                           />
                           <div className="flex items-center border border-slate-300 rounded-md overflow-hidden bg-white">
                             <input
                               type="number"
                               min={0}
-                              max={item.maxScore ?? 0}
+                              max={s.maxScore}
                               step={rubric.scoreStep}
                               disabled={readOnly}
-                              value={entry.scoreValue ?? 0}
+                              value={entry?.score ?? ''}
+                              placeholder="未打分"
                               onChange={(e) => {
+                                if (e.target.value === '') {
+                                  updateItem(item, { score: undefined });
+                                  return;
+                                }
                                 const raw = Number(e.target.value);
                                 if (!Number.isNaN(raw)) {
-                                  const clamped = Math.max(0, Math.min(item.maxScore ?? 0, raw));
-                                  updateItem(item, { scoreValue: clamped });
+                                  updateItem(item, {
+                                    score: Math.max(0, Math.min(s.maxScore, raw)),
+                                  });
                                 }
                               }}
-                              className="w-16 px-2 py-1.5 text-sm font-mono tabular-nums text-right text-slate-900 focus:outline-none"
+                              className="w-20 px-2 py-1.5 text-sm font-mono tabular-nums text-right text-slate-900 focus:outline-none"
                             />
                             <span className="px-2 py-1.5 text-xs font-mono tabular-nums text-slate-400 bg-slate-50 border-l border-slate-200">
-                              /{item.maxScore ?? 0}
+                              /{s.maxScore}
                             </span>
                           </div>
                         </div>
                       )}
 
-                      {item.itemType === 'PASS_FAIL' && (
+                      {s.method === 'EXPERT_PASS' && (
                         <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5 shrink-0">
                           <button
                             type="button"
                             disabled={readOnly}
-                            onClick={() => updateItem(item, { passedValue: true })}
+                            onClick={() => updateItem(item, { passed: true })}
                             className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                              entry.passedValue !== false
+                              entry?.passed === true
                                 ? 'bg-emerald-600 text-white'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
@@ -362,9 +344,9 @@ export function RubricFormRenderer({
                           <button
                             type="button"
                             disabled={readOnly}
-                            onClick={() => updateItem(item, { passedValue: false })}
+                            onClick={() => updateItem(item, { passed: false })}
                             className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                              entry.passedValue === false
+                              entry?.passed === false
                                 ? 'bg-red-600 text-white'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
@@ -375,35 +357,28 @@ export function RubricFormRenderer({
                         </div>
                       )}
 
-                      {item.itemType === 'THRESHOLD' && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="flex items-center border border-slate-300 rounded-md overflow-hidden bg-white">
-                            <input
-                              type="number"
-                              step="any"
-                              disabled={readOnly}
-                              value={entry.metricValue ?? 0}
-                              onChange={(e) => {
-                                const raw = Number(e.target.value);
-                                if (!Number.isNaN(raw)) {
-                                  updateItem(item, { metricValue: raw });
-                                }
-                              }}
-                              className="w-24 px-2.5 py-1.5 text-sm font-mono tabular-nums text-right text-slate-900 focus:outline-none"
-                            />
-                            {item.unit && (
-                              <span className="px-2 py-1.5 text-xs font-mono text-slate-500 bg-slate-50 border-l border-slate-200">
-                                {item.unit}
-                              </span>
-                            )}
-                          </div>
-                          <span
-                            className={`text-xs font-medium whitespace-nowrap tabular-nums ${
-                              thresholdOk ? 'text-emerald-700' : 'text-red-700'
-                            }`}
-                          >
-                            {thresholdOk ? '已达标' : '未达标'}
-                          </span>
+                      {s.method === 'OBJECTIVE' && (
+                        <div className="text-xs text-right shrink-0 space-y-0.5">
+                          {objective ? (
+                            <>
+                              <div className="text-slate-600">{formatInputs(objective.inputs)}</div>
+                              <div
+                                className={`font-semibold tabular-nums ${
+                                  objective.resultPassed === false
+                                    ? 'text-red-700'
+                                    : 'text-emerald-700'
+                                }`}
+                              >
+                                {s.kind === 'SCORE'
+                                  ? `得分 ${objective.resultScore ?? '—'} / ${s.maxScore ?? '—'}`
+                                  : objective.resultPassed
+                                    ? '通过'
+                                    : '不通过'}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="text-slate-400">尚未录入</div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -414,37 +389,38 @@ export function RubricFormRenderer({
                       </div>
                     )}
 
-                    {/* Item Comment */}
-                    <div>
-                      <textarea
-                        rows={item.itemType === 'TEXT' ? 3 : needsComment ? 2 : 1}
-                        disabled={readOnly}
-                        value={entry.comment}
-                        onChange={(e) => updateItem(item, { comment: e.target.value })}
-                        placeholder={
-                          item.itemType === 'TEXT'
-                            ? '请输入针对该定性评估项的专业意见与建议...'
-                            : needsComment
-                              ? '当前填报未达标/低于阈值，请务必写明具体问题描述与整改依据...'
-                              : '选填：补充本项评审意见'
-                        }
-                        className={`w-full rounded-md border px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 ${
-                          commentMissing
-                            ? 'border-red-300 bg-red-50/40 focus:ring-red-200 text-slate-900'
-                            : 'border-slate-200 bg-white focus:ring-blue-100 focus:border-blue-400 text-slate-800'
-                        }`}
-                      />
-                      {commentMissing && (
-                        <div className="mt-1 flex items-center gap-1 text-xs text-red-600">
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          <span>
-                            {item.itemType === 'TEXT'
-                              ? '该定性评议项为必填项，提交前请填写意见内容'
-                              : '触发必填说明条件（低于阈值或未通过），提交前请填写理由'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                    {s.method !== 'OBJECTIVE' && (
+                      <div>
+                        <textarea
+                          rows={s.method === 'EXPERT_COMMENT' ? 3 : needsComment ? 2 : 1}
+                          disabled={readOnly}
+                          value={comment}
+                          onChange={(e) => updateItem(item, { comment: e.target.value })}
+                          placeholder={
+                            s.method === 'EXPERT_COMMENT'
+                              ? '请填写对该项的意见与建议...'
+                              : needsComment
+                                ? '得分偏低或判不通过，请写明具体问题与依据...'
+                                : '选填：补充本项说明'
+                          }
+                          className={`w-full rounded-md border px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 ${
+                            commentMissing
+                              ? 'border-red-300 bg-red-50/40 focus:ring-red-200 text-slate-900'
+                              : 'border-slate-200 bg-white focus:ring-blue-100 focus:border-blue-400 text-slate-800'
+                          }`}
+                        />
+                        {commentMissing && (
+                          <div className="mt-1 flex items-center gap-1 text-xs text-red-600">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>
+                              {s.method === 'EXPERT_COMMENT'
+                                ? '意见项必填，提交前请填写'
+                                : '得分低于说明线或判不通过，提交前请填写理由'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -453,11 +429,9 @@ export function RubricFormRenderer({
         );
       })}
 
-      {/* Overall Comment */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
         <label className="block text-sm font-semibold text-slate-900">
-          综合评审结论与建议{' '}
-          {rubric.requireOverallComment && <span className="text-red-600">*</span>}
+          总体评语 {rubric.requireOverallComment && <span className="text-red-600">*</span>}
         </label>
         <textarea
           rows={3}
