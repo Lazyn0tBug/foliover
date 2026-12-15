@@ -2,9 +2,9 @@
 
 > **文档编号**：DOC-03-API
 >
-> **文档版本**：v6.0（在分支链表评审契约上新增项目批次、评审种类、跨项目评审、通用任务分派与结果看板接口）
+> **文档版本**：v7.0（在 v6 上把共享评分契约升级为评分体系 3.0，并新增客观数据录入接口与评审录入人）
 >
-> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现；全文与当前代码一致。
+> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。标注「v7」的内容（§2 评分契约 3.0、§3.5 客观数据接口、评审录入人、`OBJECTIVE_DATA_INCOMPLETE`）为 2026-12-15 确认的设计，**尚未实现**，代码仍为评分体系 2.0；实施步骤见 `DOC-06` 阶段 P5。
 >
 > **上游依据**：领域本体 `DOC-00-ONTOLOGY` $\cdot$ 业务需求 `DOC-01-PRD` $\cdot$ 系统架构 `DOC-02-ARCH`
 >
@@ -36,77 +36,100 @@
 | `409` | `AVOIDANCE_CONFLICT`        | 确认分派时预案命中回避规则，`data.details.conflicts` 返回冲突明细                          |
 | `409` | `TASK_LOCKED`               | 任务内已有评审项开评，不能再调整项目或取消                                                 |
 | `409` | `NOT_ALL_SUBMITTED`         | 汇总出分时仍有有效专家未提交                                                               |
+| `422` | `OBJECTIVE_DATA_INCOMPLETE` | v7：汇总出分时仍有客观项未录入，`data.details.missingItemIds` 列出缺少的评估项             |
 | `409` | `NOT_LEAF_EXECUTION`        | 试图撤回非有效主链最末端的历史节点                                                         |
-| `409` | `VERSION_CONFLICT`          | 草稿保存 `revision` 并发冲突                                                               |
+| `409` | `VERSION_CONFLICT`          | 保存时 `revision` 并发冲突（如评分体系编辑）                                               |
 | `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、同部门或为项目成员，不在专家库或账号已停用                               |
 | `423` | `ACCOUNT_LOCKED`            | 连续 5 次密码错误触发 15 分钟锁定                                                          |
 | `502` | `MODEL_GATEWAY_ERROR`       | 内部模型网关不可达或返回协议异常（Excel 编译接口可按配置降级）                             |
 
 ---
 
-## 2. 共享异构评分契约 DTO（`packages/rubric-core`）
+## 2. 共享评分契约 DTO（`packages/rubric-core`，v7 评分体系 3.0）
 
-### 2.1 `HybridRubricSchemaDTO`（异构评分体系与判定规则）
+业务含义见 `DOC-00-ONTOLOGY` §3.2。3.0 不兼容 2.0：`schemaVersion` 不是 `'3.0'` 的评分体系一律校验失败。
+
+### 2.1 `HybridRubricSchemaDTO`（评分体系与判定规则）
 
 ```typescript
-export type RubricItemType = 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
+export type RubricItemSource = 'SUBJECTIVE' | 'OBJECTIVE'; // 由计分方式推出，不单独存
+export type RubricItemType = 'SCORE' | 'PASS_FAIL' | 'TEXT'; // 计分项 / 通过项 / 意见项，由计分方式推出
 
-export type AggregationRule =
-  | 'MEAN' // SCORE 默认：专家打分算术平均（保留2位）
-  | 'UNANIMOUS_PASS' // PASS_FAIL / THRESHOLD：全票通过（任一不通过即失败 / 一票否决）
-  | 'MAJORITY_PASS' // PASS_FAIL / THRESHOLD：多数通过（比例 >= majorityThresholdRatio）
-  | 'AVG_THEN_COMPARE' // THRESHOLD：先取专家填报实测值均值，再与阈值比较
-  | 'COLLECT_COMMENTS'; // TEXT：汇总归集全部意见
+// —— 主观（每位专家填）——
+export interface ExpertScoreMethodDTO {
+  method: 'EXPERT_SCORE'; // 计分项：专家打分，定点整数求均值
+  maxScore: number; // > 0，且为 scoreStep 的整数倍
+  requireCommentBelowRatio?: number; // 得分/满分低于该比例时必填说明，默认 0.8
+}
+export interface ExpertPassMethodDTO {
+  method: 'EXPERT_PASS'; // 通过项：专家判断通过/不通过
+  voteRule: 'UNANIMOUS' | 'MAJORITY';
+  majorityRatio?: number; // MAJORITY 时生效，默认 0.5001（过半）
+  requireCommentWhenFailed?: boolean; // 默认 true
+}
+export interface ExpertCommentMethodDTO {
+  method: 'EXPERT_COMMENT'; // 意见项：只收文字
+}
 
-export type CompareOperator = '>=' | '>' | '<=' | '<' | '==';
+// —— 客观（每个执行节点录入一次）——
+export interface ObjectiveInputDTO {
+  name: string; // 公式中引用的名称，中文或英文，/^[\p{L}_][\p{L}\p{N}_]*$/u，不得与函数名、TRUE/FALSE、“满分”重名
+  type: 'NUMBER' | 'BOOLEAN';
+  label?: string; // 录入表上的显示文字，缺省用 name
+  unit?: string; // 如 "%"、"ms"、"项"
+}
+export type FormulaTemplateKind =
+  | 'RULE_TIERS' // 规则计分：按区间分档给分
+  | 'RATIO_SCORE' // 比例积分：满分 × 实际/目标，封顶满分
+  | 'DEDUCTION' // 扣分制：满分 − 次数 × 每次扣分，最低 0
+  | 'COUNT_SCORE' // 计数计分：每个计 n 分，封顶满分
+  | 'BOOL_SCORE' // 是/否计分：是得满分，否得 0
+  | 'COMPARE_PASS' // 数值比较（含比例通过）：通过项
+  | 'BOOL_PASS'; // 是/否通过：通过项
+export interface ObjectiveMethodDTO {
+  method: 'OBJECTIVE';
+  kind: 'SCORE' | 'PASS_FAIL'; // 客观项只能是计分项或通过项
+  maxScore?: number; // kind = 'SCORE' 时必填
+  inputs: ObjectiveInputDTO[]; // 1~5 个，名称在本项内唯一
+  formula: string; // Excel 式公式，可引用本项 inputs 的名称与“满分”；SCORE 结果为数值，PASS_FAIL 结果为真假
+  template?: { kind: FormulaTemplateKind; params: Record<string, unknown> }; // 由范本生成时记录，编辑台据此回填；计算只认 formula
+}
+
+export type ScoringMethodDTO =
+  | ExpertScoreMethodDTO
+  | ExpertPassMethodDTO
+  | ExpertCommentMethodDTO
+  | ObjectiveMethodDTO;
 
 export interface RubricItemDTO {
-  itemId: string; // 全表唯一标识 /^[a-z0-9_]+$/
+  itemId: string; // 全表唯一 /^[a-z0-9_]+$/
   title: string;
-  itemType: RubricItemType;
   categoryTag?: string;
   sopAnchor: string;
-  isGate?: boolean; // 是否为关键必过项（未通过则整轮判定失败）
-  isVeto?: boolean; // 一票否决标记（含义同硬门禁，汇总页重点高亮）
-  requireCommentWhenFailed?: boolean; // PASS_FAIL / THRESHOLD 判不通过时是否必填理由，默认 true
-  aggregationRule: AggregationRule;
-  majorityThresholdRatio?: number; // 当 aggregationRule='MAJORITY_PASS' 时生效，默认 0.5001（过半）
-
-  // itemType === 'SCORE' 专属
-  maxScore?: number; // 单项满分 (> 0)；Excel 含权重/子分制时由编译器折算或配合 totalTargetScore 归一化
-  requireCommentBelowRatio?: number; // 得分/满分 < 该比例时必填说明，默认 0.8
-
-  // itemType === 'THRESHOLD' 专属
-  operator?: CompareOperator;
-  targetValue?: number;
-  unit?: string; // 如 "%", "ms", "次"
+  bonus?: boolean; // 加分项（附加题）：只允许在计分项上；满分不计入总满分
+  scoring: ScoringMethodDTO;
 }
 
 export interface RubricDimensionDTO {
   dimensionId: string;
   title: string;
-  maxScore?: number; // 若含 SCORE 项，等于其下 SCORE 项 maxScore 之和
   items: RubricItemDTO[];
 }
 
 export interface VerdictRuleDTO {
-  evaluationMode: 'SCORE_ONLY' | 'HYBRID' | 'GATE_ONLY';
-  requireAllGateItemsPass: boolean; // 默认 true
-  totalTargetScore?: number; // 含数值项时的标尺总分（如 100，空则按原始满分总和）
-  passScore?: number; // 数值总分合格线（若存在 SCORE 项）
-  normalizeToTarget?: boolean; // 原始满分和 != totalTargetScore 时是否按比例折算（Excel 权重+子分制场景置 true）
+  passScore?: number; // 及格线；与含加分的总分（经轮次上限后）比较；没有计分项时不得设置
   customSummaryNote?: string; // AI 提取并由人工确认的判定逻辑文字说明
 }
 
 export interface RetryPolicyDTO {
-  allowRetry: boolean; // 未通过时是否允许再评
+  allowRetry: boolean;
   maxAttempts?: number | null; // null 表示不限有效次数
-  attemptScoreCaps?: number[]; // 可选：按主链深度生效的封顶上限（如 [100, 85, 85]）
+  attemptScoreCaps?: number[]; // 按主链深度生效的总分上限（如 [105, 85, 85]），唯一的计分调整
 }
 
 export interface HybridRubricSchemaDTO {
-  schemaVersion: '2.0';
-  scoreStep: number; // 默认 0.5
+  schemaVersion: '3.0';
+  scoreStep: number; // 主观计分项的打分步长，默认 0.5
   requireOverallComment: boolean; // 默认 true
   verdictRule: VerdictRuleDTO;
   defaultRetryPolicy: RetryPolicyDTO;
@@ -114,30 +137,82 @@ export interface HybridRubricSchemaDTO {
 }
 ```
 
-### 2.2 `SubmissionResponsesDTO`（专家异构填报与提交负载）
+保存与发布时的校验（失败返回 `400 VALIDATION_ERROR`，`details[]` 指出评估项与原因）：
+
+- `itemId` 全表唯一；`bonus` 只出现在计分项上；至少有一个评估项。
+- 客观项公式：语法正确、只引用本项录入值与 `满分`、函数名与参数个数合法、结果类型与 `kind` 一致；长度 $\le 1000$、嵌套深度 $\le 40$。
+- `template` 存在时，用其参数重新生成的公式必须与 `formula` 一致，否则提示“公式已手工修改”并清除 `template`（不报错）。
+
+### 2.2 评分记录：`ExpertScoreDTO` 与 `OverallScoreDTO`（v7）
+
+专家评分与总体评分是同一种逐项结构；专家评分只含主观项，在形式上是总体评分的子集。
 
 ```typescript
-export interface SubmissionItemResponseDTO {
+export interface ItemScoreDTO {
   itemId: string;
-  scoreValue?: number; // itemType === 'SCORE' 时必填，0 <= val <= maxScore 且为 scoreStep 整数倍
-  passedValue?: boolean; // itemType === 'PASS_FAIL' 时必填
-  metricValue?: number; // itemType === 'THRESHOLD' 时必填（实测数值/比例）
-  comment: string; // 说明或扣分/不达标原因
+  score?: number; // 计分项：主观项 0 <= val <= maxScore 且为 scoreStep 整数倍
+  passed?: boolean; // 通过项
+  comment: string; // 说明或扣分/不通过原因；意见项只有 comment
 }
 
-export interface SubmissionResponsesDTO {
-  items: SubmissionItemResponseDTO[];
+// 专家评分：提交（及出分前重新提交）时整份写入，只含主观项
+export interface ExpertScoreDTO {
+  items: ItemScoreDTO[];
+  overallComment: string;
+}
+
+// 总体评分：出分时写入一次，含全部评估项
+export interface OverallItemScoreDTO extends ItemScoreDTO {
+  source: 'SUBJECTIVE' | 'OBJECTIVE';
+  bonus?: boolean;
+  votes?: { passed: number; total: number }; // 主观通过项的票数
+  inputs?: Record<string, number | boolean>; // 客观项的录入值（抄自录入记录）
+}
+export interface OverallScoreDTO {
+  items: OverallItemScoreDTO[]; // 主观计分项 score 为主观得分（多位专家的平均）
+  subjectiveScore: number; // 主观计分项（不含加分项）之和
+  objectiveScore: number; // 客观计分项（不含加分项）之和
+  bonusScore: number; // 加分项之和
+  totalScore: number; // 三者之和，封顶前
+  finalScore: number; // 按轮次上限截断后
+  capped: boolean;
+  failedPassItemIds: string[]; // 未通过的通过项
+  outcome: 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL';
 }
 ```
 
-### 2.3 共享确定性引擎导出（`packages/rubric-core`）
+### 2.3 `ObjectiveValuesDTO`（客观数据录入，v7）
 
-| 导出函数                   | 输入                                                               | 确定性行为                                                                                                                                                                                                                                                                                                     |
-| :------------------------- | :----------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HybridRubricSchema`       | `unknown`                                                          | 校验异构条目字段完整性、`itemId` 唯一、聚合策略与条目类型匹配，以及 `SCORE` 分值步长。                                                                                                                                                                                                                         |
-| `buildSubmissionValidator` | `HybridRubricSchemaDTO`                                            | 按 `itemType` 动态校验必填值域、步长及低分/不通过强制原因。                                                                                                                                                                                                                                                    |
-| `evaluateExecutionVerdict` | `(schema, retryPolicy, depth, activeAttemptCap, humanSubmissions)` | 1. 对每个分项按 `aggregationRule` 确定性聚合（`SCORE` 定点整数均值、`PASS_FAIL`/`THRESHOLD` 全票或多数判定、`TEXT` 归集）；<br>2. 校验 `isVeto` / `isGate` 门禁；<br>3. 若含 `SCORE` 项，计算总均分、按 `activeAttemptCap` 截断并校验 `passScore`；<br>4. 结合 `retryPolicy` 与 `depth` 输出唯一结果态 `PASSED | FAILED_RETRYABLE | FAILED_FINAL` 与分项聚合明细。 |
-| `simulateRubricVerdict`    | `(schema, sampleSubmissions?)`                                     | 用于评分体系工坊试算预览：验证混合规则在“全部达标 / 触发一票否决 / 阈值未达标 / 分数不足”样例下的输出。                                                                                                                                                                                                        |
+```typescript
+export interface ObjectiveValueDTO {
+  itemId: string; // 只能是客观项
+  inputs: Record<string, number | boolean>; // 键为该项 inputs[].name，类型须匹配
+  comment?: string; // 数据来源或说明，≤ 1000 字
+}
+
+export interface ObjectiveValuesDTO {
+  values: ObjectiveValueDTO[];
+}
+
+// GET 返回：每项附带当前试算结果
+export interface ObjectiveValueViewDTO extends ObjectiveValueDTO {
+  result?: { score?: number; passed?: boolean }; // 已录入时按公式算出
+  enteredBy?: { userId: string; name: string };
+  enteredAt?: string;
+}
+```
+
+### 2.4 共享确定性引擎导出（`packages/rubric-core`）
+
+| 导出                       | 输入                                                                                | 确定性行为                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| :------------------------- | :---------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HybridRubricSchema`       | `unknown`                                                                           | 校验 3.0 结构与 §2.1 规则，含公式语法与类型检查。                                                                                                                                                                                                                                                                                                                                                                                         |
+| `parseFormula` 等公式函数  | 公式文本 / 语法树 / 变量表                                                          | `parseFormula`、`typeCheckFormula`、`evaluateFormula`：自写解析与求值，不使用 `eval`；除以零与结果越界报错。                                                                                                                                                                                                                                                                                                                              |
+| `templateToFormula`        | `(kind, params, maxScore?)`                                                         | 由范本与参数生成公式文本与录入值定义。                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `buildSubmissionValidator` | `HybridRubricSchemaDTO`                                                             | 校验 `ExpertScoreDTO`，只含主观项：必填、值域、步长及低分/不通过必填原因。                                                                                                                                                                                                                                                                                                                                                                |
+| `evaluateObjectiveItem`    | `(item, inputs)`                                                                    | 校验录入值类型并按公式求值，返回 `{ score }` 或 `{ passed }`；录入保存与试算共用。                                                                                                                                                                                                                                                                                                                                                        |
+| `evaluateExecutionVerdict` | `(schema, retryPolicy, depth, activeAttemptCap, humanSubmissions, objectiveValues)` | 1. 主观项按方式聚合（计分项按定点整数求多位专家的平均得主观得分、通过项全票或多数、意见归集）；<br>2. 客观项抄录录入保存时已算出的结果（不重算），缺值即报 `OBJECTIVE_DATA_INCOMPLETE`；<br>3. 任一通过项不通过即不通过；<br>4. 总分 = 全部计分项得分直接相加（含加分），按 `activeAttemptCap` 截断后与 `passScore` 比较；<br>5. 结合 `retryPolicy` 与 `depth` 输出 `OverallScoreDTO`（结论、主观分/客观分/加分/总分/最终分与逐项结果）。 |
+| `simulateRubricVerdict`    | `(schema, sample?)`                                                                 | 评分体系工坊试算：可给出样例专家打分与样例录入值；未给出时自动构造“全部满分且通过 / 通过项不通过 / 总分不足 / 加分超过满分”等样例。                                                                                                                                                                                                                                                                                                       |
 
 ---
 
@@ -166,16 +241,16 @@ export interface SubmissionResponsesDTO {
 
 ### 3.3 评分体系与 Excel AI 编译（`/api/v1/rubrics`）
 
-| 方法   | 路径                               | 权限                   | 请求体 / 响应说明                                                                                                                                                                                                                                                                             |
-| :----- | :--------------------------------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/rubrics`                         | `BIZ_ADMIN` / 专家     | 分页查询评分体系列表（支持按状态 `DRAFT/PUBLISHED/ARCHIVED` 与名称过滤）。                                                                                                                                                                                                                    |
-| `GET`  | `/rubrics/{rubricId}`              | `BIZ_ADMIN` / 关联专家 | 返回完整 `schemaJson`（`HybridRubricSchemaDTO`）、`sopMarkdown`、`sourceMetaJson`（含 AI 推断注解）与 `revision`。                                                                                                                                                                            |
-| `POST` | `/rubrics/compile-excel`           | `BIZ_ADMIN`            | `multipart/form-data` (`file`: `.xlsx`, `name?`)：**同步解析 Excel**（展开合并单元格 + 提取批注），调用 `RUBRIC_COPILOT` 编译异构项类型、比较阈值、多专家聚合策略与判定逻辑；无可用模型时自动降级确定性表格解析；直接创建 `DRAFT` 并返回 `{ rubric, aiInferences[], warnings[], degraded }`。 |
-| `POST` | `/rubrics`                         | `BIZ_ADMIN`            | 手工创建 `DRAFT` 或从已有模板克隆 `{ name, code?, cloneFromId?, schemaJson?, sopMarkdown? }`。                                                                                                                                                                                                |
-| `PUT`  | `/rubrics/{rubricId}`              | `BIZ_ADMIN`            | 人工微调更新 `DRAFT`（含条目类型、权重、聚合规则、`isVeto`、阈值、判定规则及 `sopMarkdown`），校验 `revision` 乐观锁与契约合法性。                                                                                                                                                            |
-| `POST` | `/rubrics/{rubricId}/simulate`     | `BIZ_ADMIN`            | 运行 `simulateRubricVerdict`，返回试算验证结果。                                                                                                                                                                                                                                              |
-| `POST` | `/rubrics/{rubricId}/copilot/chat` | `BIZ_ADMIN`            | **SSE 流式对话调整**：基于当前草稿与最近 6 轮消息，通过原子工具增删改异构项、阈值、聚合策略与判定条件，支持单步撤销。                                                                                                                                                                         |
-| `POST` | `/rubrics/{rubricId}/publish`      | `BIZ_ADMIN`            | 校验通过后发布为 `PUBLISHED`（不可原地篡改，供评审活动选用）。                                                                                                                                                                                                                                |
+| 方法   | 路径                               | 权限                   | 请求体 / 响应说明                                                                                                                                                                                                                                                                                                           |
+| :----- | :--------------------------------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/rubrics`                         | `BIZ_ADMIN` / 专家     | 分页查询评分体系列表（支持按状态 `DRAFT/PUBLISHED/ARCHIVED` 与名称过滤）。                                                                                                                                                                                                                                                  |
+| `GET`  | `/rubrics/{rubricId}`              | `BIZ_ADMIN` / 关联专家 | 返回完整 `schemaJson`（`HybridRubricSchemaDTO`）、`sopMarkdown`、`sourceMetaJson`（含 AI 推断注解）与 `revision`。                                                                                                                                                                                                          |
+| `POST` | `/rubrics/compile-excel`           | `BIZ_ADMIN`            | `multipart/form-data` (`file`: `.xlsx`, `name?`)：**同步解析 Excel**（展开合并单元格 + 提取批注），调用 `RUBRIC_COPILOT` 编译评估项的来源、种类、加分标记、主观通过规则、客观项的范本与公式及及格线（v7）；无可用模型时自动降级确定性表格解析；直接创建 `DRAFT` 并返回 `{ rubric, aiInferences[], warnings[], degraded }`。 |
+| `POST` | `/rubrics`                         | `BIZ_ADMIN`            | 手工创建 `DRAFT` 或从已有模板克隆 `{ name, code?, cloneFromId?, schemaJson?, sopMarkdown? }`。                                                                                                                                                                                                                              |
+| `PUT`  | `/rubrics/{rubricId}`              | `BIZ_ADMIN`            | 人工微调更新 `DRAFT`（v7：评估项的计分方式、加分标记、客观项的录入值定义与公式、及格线及 `sopMarkdown`），校验 `revision` 乐观锁与契约合法性（含公式检查）。                                                                                                                                                                |
+| `POST` | `/rubrics/{rubricId}/simulate`     | `BIZ_ADMIN`            | 运行 `simulateRubricVerdict`，返回试算验证结果；v7 可传 `{ submissions?, objectiveValues? }` 样例。                                                                                                                                                                                                                         |
+| `POST` | `/rubrics/{rubricId}/copilot/chat` | `BIZ_ADMIN`            | **SSE 流式对话调整**：基于当前草稿与最近 6 轮消息，通过原子工具增删改评估项、计分方式、公式与判定条件（v7），支持单步撤销。                                                                                                                                                                                                 |
+| `POST` | `/rubrics/{rubricId}/publish`      | `BIZ_ADMIN`            | 校验通过后发布为 `PUBLISHED`（不可原地篡改，供评审活动选用）。                                                                                                                                                                                                                                                              |
 
 ### 3.4 顶级骨架：项目与阶段活动（`/api/v1/projects`, `/api/v1/activities`）
 
@@ -192,24 +267,24 @@ export interface SubmissionResponsesDTO {
 
 ### 3.5 评审执行、专家分配、打分、汇总与分支链表撤回（`/api/v1/reviews`）
 
-| 方法       | 路径                                              | 权限                              | 请求体 / 响应说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| :--------- | :------------------------------------------------ | :-------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`      | `/activities/{activityId}/expert-candidates`      | `BIZ_ADMIN`                       | 更换专家时的候选人：满足回避规则的活跃专家及其进行中任务里尚未结束的项目数（`pendingCount`），按负荷、姓名排序。v6 起只用于更换专家，首次分派走 `/tasks/dispatch/preview`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `POST`     | `/activities/{activityId}/executions`             | `BIZ_ADMIN`                       | **筹备或发起一次评审执行节点（含首次发起、再评及撤回后再发起）**：<br>`{ rubricId?: string, rubricSnapshot?: HybridRubricSchemaDTO, sopSnapshot?: string, materialsSnapshot?: MaterialRef[], scoreCap?: number, startImmediately?: boolean }`。<br>v6：专家集合不由请求指定，首次开评取自该评审中包含本项目的任务承办人（`assignMode = 'TASK'`），再评沿用前一节点（`'CARRY_OVER'`）；传 `expertUserIds` 返回 `400`，尚未分派时开评返回 `409 EXECUTION_NOT_READY`。<br>校验：当前无进行中节点；若主链末端存在节点，须为 `FAILED_RETRYABLE`（或当前无有效节点），在当前主链末端（`parentExecutionId = tail?.id ?? null`）新建节点。若 `startImmediately = true` 则直接冻结快照进入 `SCORING`。 |
-| `PATCH`    | `/executions/{execId}`                            | `BIZ_ADMIN`                       | 当执行节点处于 `PREPARING` 时调整 `{ rubricId?, rubricSnapshot?, sopSnapshot?, materialsSnapshot?, scoreCap? }`；专家集合随任务变化，开评时按任务重新同步，`expertUserIds` 返回 `400`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `POST`     | `/executions/{execId}/start`                      | `BIZ_ADMIN`                       | 校验模型已就绪且有效专家 $\ge 1$，冻结 `rubricSnapshotJson` 与 `materialsSnapshotJson`，状态进入 `SCORING` 并通知专家。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `GET`      | `/executions/{execId}`                            | `BIZ_ADMIN` / 本次专家 / 项目成员 | 返回执行详情、冻结的材料说明与评分表结构（`SCORING` 期间不返回任何他人分数）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `GET`      | `/executions/{execId}/submissions/me`             | 本次专家                          | 获取或自动初始化本人填报草稿、评分表结构与细则（含退回原因）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `PUT`      | `/executions/{execId}/submissions/me/draft`       | 本次专家                          | 自动保存草稿 `{ responses: SubmissionResponsesDTO, overallComment: string }`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `POST`     | `/executions/{execId}/submissions/me/submit`      | 本次专家                          | 确定性校验所有 `SCORE` / `PASS_FAIL` / `THRESHOLD` / `TEXT` 必填项后提交锁定。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `GET`      | `/executions/{execId}/progress`                   | `BIZ_ADMIN`                       | 仅返回每位专家填报状态与退回次数（严禁返回分数）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `POST`     | `/executions/{execId}/submissions/{subId}/return` | `BIZ_ADMIN`                       | 退回已提交专家重改 `{ reason }`（审计日志不写分数）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `POST`     | `/executions/{execId}/experts/{userId}/replace`   | `BIZ_ADMIN`                       | 更换尚未提交的专家 `{ newUserId, reason }`（回避校验；v6 为三条规则，并把该项目移到新专家的任务）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `POST`     | `/executions/{execId}/complete`                   | `BIZ_ADMIN`                       | `{ summaryComment?: string }`：全部有效专家提交后，调用 `evaluateExecutionVerdict` 确定性汇总各项均分/通过率/门禁与总体结论，置 `lifecycleStatus = 'COMPLETED'`、`outcome ∈ {'PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL'}`，并重算活动投影状态。                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `POST`     | `/executions/{execId}/revoke`                     | `BIZ_ADMIN`                       | **分支链表撤回**：`{ reason: string }`。<br>• 若节点为 `COMPLETED`：强制校验为当前主链末端节点（否则 `409 NOT_LEAF_EXECUTION`），置 `isRevoked = true`（`lifecycleStatus` 与 `outcome` 不变）；<br>• 若节点处于 `PREPARING / SCORING`（异常收口）：置 `lifecycleStatus = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`（仅作 `COMPLETED` 非空占位，因 `isRevoked = true` 不进入有效主链且即使 `allowRetry = false` 亦允许重新发起）、`isRevoked = true`、`submittedExpertCount = 0`、`resultSummaryJson = { abortedBeforeCompletion: true, items: [] }`。<br>重算活动投影状态（解锁主链回退至父节点），写只追加审计日志。                                                                      |
-| `GET`      | `/executions/{execId}/result`                     | `BIZ_ADMIN` / 项目成员            | `SCORING` 期返回 `403`；完成后（含已撤回记录可只读审计查看）返回分项汇总（均分 / 通过率 / 阈值达标）、专家对比明细与全部评审意见汇编；若为打分中异常收口记录（`resultSummary.abortedBeforeCompletion === true`），直接返回中止标记与 `revokeReason` 而不读取缺失打分。                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `GET`      | `/executions/{execId}/export`                     | `BIZ_ADMIN` / 项目成员            | 导出 `.xlsx` 评审汇总结果表（适配异构分项列、结论与多专家意见）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `GET/POST` | `/notifications`, `/notifications/{id}/read`      | 本人                              | 站内待办与未读提醒。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 方法       | 路径                                            | 权限                              | 请求体 / 响应说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| :--------- | :---------------------------------------------- | :-------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`      | `/activities/{activityId}/expert-candidates`    | `BIZ_ADMIN`                       | 更换专家时的候选人：满足回避规则的活跃专家及其进行中任务里尚未结束的项目数（`pendingCount`），按负荷、姓名排序。v6 起只用于更换专家，首次分派走 `/tasks/dispatch/preview`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `POST`     | `/activities/{activityId}/executions`           | `BIZ_ADMIN`                       | **筹备或发起一次评审执行节点（含首次发起、再评及撤回后再发起）**：<br>`{ rubricId?: string, rubricSnapshot?: HybridRubricSchemaDTO, sopSnapshot?: string, materialsSnapshot?: MaterialRef[], scoreCap?: number, startImmediately?: boolean }`。<br>v6：专家集合不由请求指定，首次开评取自该评审中包含本项目的任务承办人（`assignMode = 'TASK'`），再评沿用前一节点（`'CARRY_OVER'`）；传 `expertUserIds` 返回 `400`，尚未分派时开评返回 `409 EXECUTION_NOT_READY`。<br>校验：当前无进行中节点；若主链末端存在节点，须为 `FAILED_RETRYABLE`（或当前无有效节点），在当前主链末端（`parentExecutionId = tail?.id ?? null`）新建节点。若 `startImmediately = true` 则直接冻结快照进入 `SCORING`。 |
+| `PATCH`    | `/executions/{execId}`                          | `BIZ_ADMIN`                       | 当执行节点处于 `PREPARING` 时调整 `{ rubricId?, rubricSnapshot?, sopSnapshot?, materialsSnapshot?, scoreCap? }`；专家集合随任务变化，开评时按任务重新同步，`expertUserIds` 返回 `400`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `POST`     | `/executions/{execId}/start`                    | `BIZ_ADMIN`                       | 校验模型已就绪且有效专家 $\ge 1$，冻结 `rubricSnapshotJson` 与 `materialsSnapshotJson`，状态进入 `SCORING` 并通知专家。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `GET`      | `/executions/{execId}`                          | `BIZ_ADMIN` / 本次专家 / 项目成员 | 返回执行详情、冻结的材料说明与评分表结构（`SCORING` 期间不返回任何他人分数）；v7 附 `objectiveProgress: { total, entered }`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `GET`      | `/executions/{execId}/submissions/me`           | 本次专家                          | v7：返回评分表结构与细则、本人已提交的 `ExpertScoreDTO`（未提交为空），以及只读的已录入客观数据与算出结果。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `POST`     | `/executions/{execId}/submissions/me/submit`    | 本次专家                          | v7：`ExpertScoreDTO`，确定性校验全部主观项（计分、通过、意见）必填后整份写入；出分前可重新提交覆盖本人上次的评分，出分后 `409 INVALID_STATE_TRANSITION`。不设草稿接口与退回接口。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `GET`      | `/executions/{execId}/progress`                 | `BIZ_ADMIN`                       | 仅返回每位专家是否已提交与提交时间（严禁返回分数）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `POST`     | `/executions/{execId}/experts/{userId}/replace` | `BIZ_ADMIN`                       | 更换尚未提交的专家 `{ newUserId, reason }`（回避校验；v6 为三条规则，并把该项目移到新专家的任务）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `POST`     | `/executions/{execId}/complete`                 | `BIZ_ADMIN`                       | `{ summaryComment?: string }`：全部有效专家提交且客观数据录全后（否则 `409 NOT_ALL_SUBMITTED` / `422 OBJECTIVE_DATA_INCOMPLETE`），调用 `evaluateExecutionVerdict` 生成 `OverallScoreDTO` 并一次写入（v7），置 `lifecycleStatus = 'COMPLETED'`、`outcome ∈ {'PASSED', 'FAILED_RETRYABLE', 'FAILED_FINAL'}`，并重算活动投影状态。                                                                                                                                                                                                                                                                                                                                                              |
+| `POST`     | `/executions/{execId}/revoke`                   | `BIZ_ADMIN`                       | **分支链表撤回**：`{ reason: string }`。<br>• 若节点为 `COMPLETED`：强制校验为当前主链末端节点（否则 `409 NOT_LEAF_EXECUTION`），置 `isRevoked = true`（`lifecycleStatus` 与 `outcome` 不变）；<br>• 若节点处于 `PREPARING / SCORING`（异常收口）：置 `lifecycleStatus = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`（仅作 `COMPLETED` 非空占位，因 `isRevoked = true` 不进入有效主链且即使 `allowRetry = false` 亦允许重新发起）、`isRevoked = true`、`submittedExpertCount = 0`、`overallScoreJson = { abortedBeforeCompletion: true }`。<br>重算活动投影状态（解锁主链回退至父节点），写只追加审计日志。                                                                                  |
+| `GET`      | `/executions/{execId}/result`                   | `BIZ_ADMIN` / 项目成员            | `SCORING` 期返回 `403`；完成后（含已撤回记录可只读审计查看）v7 返回打分记录表：`OverallScoreDTO` 与各专家的 `ExpertScoreDTO`（每个评估项一行，专家 1~n 与总体并列），及全部评审意见汇编；若为打分中异常收口记录（`overallScore.abortedBeforeCompletion === true`），直接返回中止标记与 `revokeReason` 而不读取缺失打分。                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET`      | `/executions/{execId}/export`                   | `BIZ_ADMIN` / 项目成员            | 导出 `.xlsx` 评审汇总结果表（适配异构分项列、结论与多专家意见）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `GET`      | `/executions/{execId}/objective`                | `BIZ_ADMIN` / 录入人 / 本次专家   | v7：返回全部客观项的定义与 `ObjectiveValueViewDTO[]`；专家只读。再评节点尚未录入时附 `previousValues`（上一节点的值）供带出。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `PUT`      | `/executions/{execId}/objective`                | `BIZ_ADMIN` / 录入人              | v7：`ObjectiveValuesDTO`，按评估项整条覆盖保存（可只传部分项）；仅 `SCORING` 节点可写（开评前评分体系还可修改，故不开放），否则 `409 INVALID_STATE_TRANSITION`；保存时按快照公式算出结果一并存下；录入值类型不符、公式除以零或计分结果超出 `0~满分` 返回 `400 VALIDATION_ERROR` 并指出评估项；审计日志记录录入人与评估项，不记数值。                                                                                                                                                                                                                                                                                                                                                          |
+| `GET/POST` | `/notifications`, `/notifications/{id}/read`    | 本人                              | 站内待办与未读提醒。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ### 3.6 v6 新增：项目批次、评审种类、跨项目评审、任务分派与结果看板
 
@@ -220,9 +295,9 @@ export interface SubmissionResponsesDTO {
 | `PUT`          | `/projects/batch`                  | `BIZ_ADMIN`            | （已实现）批量设置项目批次 `{ projectIds[], batchId \| null }`，`null` 表示移出批次。单个项目也可通过 `POST /projects` 与 `PATCH /projects/{projectId}` 设置（仅 `BIZ_ADMIN` 可调整）。                                                                                                                                                                                                    |
 | `GET/PUT`      | `/review-kinds`                    | 已登录 / `BIZ_ADMIN`   | （已实现）评审种类词表：`[{ kindCode, name, stageCode, defaultRubricId?, defaultRetryPolicy, allowLateJoin, sortOrder, isActive }]`，整表保存，可新增、修改、停用（提交中缺少的种类置为停用）；`GET` 默认只含启用的种类，`?includeInactive=true` 含全部。                                                                                                                                  |
 | `GET`          | `/reviews`                         | `BIZ_ADMIN`            | （已实现）评审列表，可按 `stageCode`、`kindCode`、`batchId`、`status` 过滤，返回各评审的评审项数量与结果分布。                                                                                                                                                                                                                                                                             |
-| `POST`         | `/reviews`                         | `BIZ_ADMIN`            | （已实现）`{ title, kindCode, rubricId?, retryPolicy?, materials?, projectIds: string[] }`：编码自动生成为 `RV-年份-序号`；阶段取自种类，未传的规则取种类默认值；为每个项目生成评审项（`activity.review_id`）。                                                                                                                                                                            |
+| `POST`         | `/reviews`                         | `BIZ_ADMIN`            | （已实现）`{ title, kindCode, rubricId?, retryPolicy?, materials?, projectIds: string[], dataEntryUserIds?: string[] }`（v7 新增录入人，须为启用账号）：编码自动生成为 `RV-年份-序号`；阶段取自种类，未传的规则取种类默认值；为每个项目生成评审项（`activity.review_id`）。                                                                                                                |
 | `GET`          | `/reviews/{reviewId}`              | `BIZ_ADMIN`            | （已实现）评审详情、评审项列表（项目、状态、当前执行摘要、`assignees` 承办专家、`needsDispatch`）与 `dispatch: { params, taskCount, needsDispatchCount }`（`params` 为上次确认分派的参数）。                                                                                                                                                                                               |
-| `PATCH`        | `/reviews/{reviewId}`              | `BIZ_ADMIN`            | （已实现）修改标题、通用材料说明（标题同步到仍沿用原标题的评审项）；评分体系与再评约定仅在所有评审项尚未开评时可改。                                                                                                                                                                                                                                                                       |
+| `PATCH`        | `/reviews/{reviewId}`              | `BIZ_ADMIN`            | （已实现）修改标题、通用材料说明（标题同步到仍沿用原标题的评审项）；v7 可随时修改 `dataEntryUserIds`；评分体系与再评约定仅在所有评审项尚未开评时可改。                                                                                                                                                                                                                                     |
 | `PUT`          | `/reviews/{reviewId}/projects`     | `BIZ_ADMIN`            | （已实现）`{ projectIds: string[] }`：加入项目生成评审项；评审开评后仅 `allowLateJoin` 的评审种类可加入。新加入的项目标为待分派，由管理员按上次参数生成预案并确认（不自动改动任务）；移出项目仅限尚未开评的评审项，否则 `409`，移出的项目同时从任务中摘除。                                                                                                                                |
 | `POST`         | `/reviews/{reviewId}/close`        | `BIZ_ADMIN`            | （已实现）全部评审项进入终态后关闭评审，否则 `409`；评审不设重新开放：关闭后其评审项不能再新建、修改或启动执行；唯一例外是撤回（废止）某评审项的结果，该项回到未结束状态，评审随之回到进行中，该项继续评审。                                                                                                                                                                               |
 | `POST`         | `/tasks/dispatch/preview`          | `BIZ_ADMIN`            | （已实现）`{ taskType?, sourceRef, projectIds?, candidateUserIds?, params }` $\rightarrow$ `DispatchPlanDTO` 加名册 `candidates`、`projects`（只计算，不写库）。范围为尚未开评的项目；已锁定任务保持不动，其项目数与范围外项目一并计入每位专家的上限，排满不再分派。评审任务 `params = { expertsPerProject, maxProjectsPerExpert? }`。                                                     |

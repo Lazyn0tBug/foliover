@@ -2,9 +2,9 @@
 
 > **文档编号**：DOC-02-ARCH
 >
-> **文档版本**：v6.0（四维正交：骨架 + 评审活动插件 + 通用任务与分派 + 结果看板读模型）
+> **文档版本**：v7.0（在 v6 上把 `rubric-core` 升级为通用评分模型：主观/客观 × 计分/通过/意见、加分、Excel 式公式引擎）
 >
-> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现；全文与当前代码一致。
+> **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。标注「v7」的内容（§2.2 及相关条目）为 2026-12-15 确认的设计，**尚未实现**，代码仍为评分体系 2.0；实施步骤见 `DOC-06` 阶段 P5。
 >
 > **上游依据**：领域本体 `DOC-00-ONTOLOGY` $\cdot$ 业务需求 `DOC-01-PRD`
 >
@@ -30,8 +30,8 @@
      - **`packages/domain/src/tasks/`（v6）**：通用任务子域，包含 `Task`（一位承办人）、`TaskProject`、分派引擎与回避规则库。任务子域**禁止引用** `activities/*`；各任务类型通过 `TaskTypeHandler` 端口注册（评审任务的处理器由 `activities/review/` 提供），由一致性门禁守卫。
      - **`skeleton/` 的 v6 扩展**：新增 `ProjectBatch`（项目属性，不设停用），`Project` 增加 `batchId` 并去掉手工 `status`（项目状态由评审通过的阶段推出，`StageDefinition` 增加 `projectStatusLabel`），人员增加职级 `jobGrade`（只记录，暂不参与回避或分派）。
 3. **编译期 AI 与执行期确定性引擎物理分离**：
-   - AI 仅作用于 **Rubric 编译期**（解析异构 Excel 表格并推断分项类型、比较阈值与多专家聚合策略），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成前端动态评分表；
-   - 一旦进入 `SCORING`，校验、汇总、门禁一票否决、阈值比对与结论判定 100% 由 `packages/rubric-core` 确定性执行。
+   - AI 仅作用于 **Rubric 编译期**（解析 Excel 表格并推断每项的来源、种类、加分标记、主观通过规则、客观项的公式范本或公式，v7），产出受 Zod/契约强校验的 `HybridRubricSchema` 草稿，经人工校准确认后生成专家评分表与客观数据录入表；
+   - 一旦进入 `SCORING`，校验、汇总、公式求值、通过项判定与结论判定 100% 由 `packages/rubric-core` 确定性执行。
    - v6：结果看板先用规则统计实现；之后引入 AI 做增强分析，作用范围不预先设限。评审判定仍由上述确定性引擎产生。
 4. **纯内网零多余中间件基线（统一 Bun 运行时）**：
    - 保留零外部依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19；开发期 Vite `3000` + API `3001`，生产 `bun run start` 单进程），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
@@ -55,7 +55,7 @@
 │    ├── skeleton/        : Project, ProjectBatch(v6), StageDefinition, Activity    │
 │    ├── activities/review: Review/ReviewKind(v6), 分支链表投影, 盲评隔离, Revoke     │
 │    ├── tasks/ (v6)      : Task, 分派引擎, 回避规则库（不依赖 activities）           │
-│    └── rubric-core/     : 异构 Schema 校验, 整数精度算分, 门禁/阈值聚合与总判定       │
+│    └── rubric-core/     : 评分模型校验, 公式引擎, 整数精度算分, 通过项与总判定(v7)   │
 ├────────────────────────────────────────▲─────────────────────────────────────────┤
 │                                        │ 实现仓储与网关端口 (Adapters)              │
 │ 4. 基础设施适配层 (Infrastructure & Persistence)                                   │
@@ -76,16 +76,22 @@
   - 列表/详情查询按 `(stageOrder ASC, activity.sortOrder ASC, createdAt ASC)` 稳定排序，呈现清晰的“项目 $\rightarrow$ 有序阶段 $\rightarrow$ 活动”层级视图；
   - 默认创建或启动活动时**不校验前序阶段是否通过**（阶段准入源于研发管理活动事实）；仅当某活动显式配置 `dependsOnActivityId` 时，在启动执行前校验前置活动状态是否为 `PASSED`。
 
-### 2.2 异构评分模型与确定性汇总引擎（`packages/rubric-core`）
+### 2.2 通用评分模型与确定性汇总引擎（`packages/rubric-core`，v7）
 
-`rubric-core` 从原有的“单一二维百分制”升级为统一的 **异构评价契约（`HybridRubricSchema`）**：
+v7 把评分体系升级为 3.0（`schemaVersion: '3.0'`），不兼容 2.0，数据从种子重建。业务含义见 `DOC-00-ONTOLOGY` §3.2。
 
-| 维度                                   | 设计规格                                                                                                                                                                                                                                                                                                                                                                    |
-| :------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **条目类型 (`itemType`)**              | `SCORE`（数值打分，支持自定义满分与权重）、`PASS_FAIL`（二元通过/否决）、`THRESHOLD`（比例/实测值比较：`>=`, `>`, `<=`, `<`, `==`）、`TEXT`（定性意见）                                                                                                                                                                                                                     |
-| **多专家聚合策略 (`aggregationRule`)** | • `SCORE`：`MEAN`（按 `×100` 定点整数累加 + Half-Up 四舍五入保留 2 位）<br>• `PASS_FAIL`：`UNANIMOUS_PASS`（全票通过 / 一票否决）或 `MAJORITY_PASS`（通过人数 / 有效专家数 $\ge$ `majorityThresholdRatio`，默认 `> 0.5`）<br>• `THRESHOLD`：`AVG_THEN_COMPARE`（先求实测均值再比阈值）、`UNANIMOUS_PASS` 或 `MAJORITY_PASS`<br>• `TEXT`：`COLLECT_COMMENTS`（归集全量意见） |
-| **总体判定逻辑 (`verdictRule`)**       | 1. 校验全部 `isVeto = true` 或 `isGate = true` 项聚合结论必须为通过；<br>2. 若存在数值分项且配置了总分规则，计算总分（支持直接累加或按 `totalTarget = 100` 归一化），结合再评封顶上限 `scoreCap` 得出 `finalScore`，校验 `finalScore >= passScore`；<br>3. 两者共同决定单次执行是否达标（若无 `SCORE` 项则纯由门禁/阈值判定）。                                             |
-| **可配置再评策略 (`RetryPolicy`)**     | 挂在评审活动上：`allowRetry: boolean`、`maxAttempts?: number                                                                                                                                                                                                                                                                                                                | null`、`attemptScoreCaps?: number[]`；`allowRetry = false`时首次未通过直接判`FAILED_FINAL`。 |
+| 维度                     | 设计规格                                                                                                                                                                                                                                                                                                                                        |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **评估项 (`item`)**      | `{ itemId, title, categoryTag?, sopAnchor, bonus?, scoring }`。`scoring` 是带 `method` 判别字段的计分方式对象，决定来源（主观/客观）与种类（计分/通过/意见）；`bonus = true` 只允许出现在计分项上                                                                                                                                               |
+| **主观计分方式**         | `EXPERT_SCORE { maxScore }`：专家打分，按 `×100` 定点整数求均值，Half-Up 保留 2 位<br>`EXPERT_PASS { voteRule: UNANIMOUS \| MAJORITY, majorityRatio? }`：专家判断通过，全票或多数（通过人数 / 有效专家数 $\ge$ 比例，默认 `> 0.5`）<br>`EXPERT_COMMENT`：意见归集                                                                               |
+| **客观计分方式**         | `OBJECTIVE { kind: SCORE \| PASS_FAIL, maxScore?, inputs[1..5], formula, template? }`。`inputs` 为录入值定义 `{ name, type: NUMBER \| BOOLEAN, unit?, label? }`；`formula` 为 Excel 式公式，可引用录入值名称与 `满分`；`template = { kind, params }` 记录由哪个范本生成，编辑台据此回填参数                                                     |
+| **公式引擎**             | `formula.ts`：自写的分词 + 递归下降解析器，**不使用 eval**。支持四则运算、比较、`MIN/MAX/IF/ROUND/ABS/INT/AND/OR/NOT`，中文名称，长度与嵌套深度上限。保存时做语法、名称、类型检查（计分项结果为数值、通过项为真假）；求值时除以零报错，比较带 `1e-9` 容差，计分结果须在 `0 ~ 满分`                                                              |
+| **公式范本**             | 规则计分、比例积分、扣分制、计数计分、是/否计分、数值比较（含比例通过）、是/否通过；范本只是“参数 $\rightarrow$ 公式文本”的生成器，存储与计算只认 `formula`                                                                                                                                                                                     |
+| **方式注册表**           | 每种计分方式一个模块，提供参数校验、录入/打分表单描述、汇总算法与说明文字；`hybrid-schema.ts` 与 `hybrid-verdict.ts` 只按 `method` 分派，新增方式不改汇总主流程                                                                                                                                                                                 |
+| **总体判定 (`verdict`)** | 1. 全部通过项（主观、客观）必须通过；<br>2. 总分 = 全部计分项得分直接相加（含加分项），不设权重、不做归一化；满分只累计非加分项；<br>3. 按轮次上限 `attemptScoreCaps` 截断总分得 `finalScore`（唯一的计分调整），校验 `finalScore >= passScore`；<br>4. 结果拆出主观分、客观分、加分；没有计分项时只看通过项                                    |
+| **可配置再评策略**       | 挂在评审上：`allowRetry: boolean`、`maxAttempts?: number \| null`、`attemptScoreCaps?: number[]`；`allowRetry = false` 时首次未通过直接判 `FAILED_FINAL`                                                                                                                                                                                        |
+| **评分记录**             | 专家评分与总体评分是同一种逐项结构（`ItemScore`：分数或通过 + 说明）。专家评分只含主观项，提交时写入 `review_submission.score_json`，出分前可重新提交覆盖；总体评分含全部评估项（主观项为主观得分与通过票数，客观项抄录录入时算出的结果），出分时一次写入 `review_execution.overall_score_json`，同时写总分、最终分与结论列；不设草稿与单人退回 |
+| **客观数据**             | 每个执行节点每个客观项一条录入值（`review_execution_objective`），由业务管理员或评审指定的录入人在 `SCORING` 期间录入（评分体系快照已冻结）；保存时按公式算出结果并存下，汇总出分时直接读取、不重算；汇总出分前必须齐全                                                                                                                         |
 
 ### 2.3 分支链表并发完整性与防竞态守卫
 
@@ -103,7 +109,7 @@
      - `NOT EXISTS (child FROM review_execution WHERE parent_execution_id = target.id AND is_revoked = 0)`；
      - 且不存在进行中（`PREPARING` / `SCORING`）子节点；
    - 校验通过后原子执行：`target.is_revoked = 1`（`lifecycle_status` 与 `outcome` 保持只读不变），写 `AuditRecord`，按剩余主链重新投影 `Activity.status`（若 `target.parent_execution_id` 为空则活动回到 `PENDING`，否则回退为父节点对应的 `FAILED_RETRYABLE`）。
-   - 若执行 `AbortAndRevokeExecution`（针对 `PREPARING` / `SCORING` 阶段异常中止），原子写入 `lifecycle_status = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`、`is_revoked = 1`、`submitted_expert_count = 0`、`result_summary_json = '{"abortedBeforeCompletion":true,"items":[]}'`；因 `is_revoked = 1` 节点不进入有效主链投影，即使活动 `allowRetry = false` 也不阻塞撤回后重启新评审。
+   - 若执行 `AbortAndRevokeExecution`（针对 `PREPARING` / `SCORING` 阶段异常中止），原子写入 `lifecycle_status = 'COMPLETED'`、`outcome = 'FAILED_RETRYABLE'`、`is_revoked = 1`、`submitted_expert_count = 0`、`overall_score_json = '{"abortedBeforeCompletion":true}'`；因 `is_revoked = 1` 节点不进入有效主链投影，即使活动 `allowRetry = false` 也不阻塞撤回后重启新评审。
 
 ### 2.4 状态投影公式（Deterministic Activity Status Projection）
 
@@ -179,7 +185,7 @@ function projectReviewActivityState(
 1. **认证与 CSRF 防护**：Argon2id（64MB / 3 次迭代）密码哈希；连续 5 次错密锁定 15 分钟；`HttpOnly; SameSite=Lax` Cookie + 内存 Bearer 降级通道；状态变更请求强制校验 `Origin` / `Referer`；禁用/重置密码即时吊销全部会话。
 2. **双层权限与盲评隔离**：
    - `SYS_ADMIN` 管理账号、字典与模型配置，**接口与审计日志中严禁回传任何具体评审分数与专家意见**；
-   - `SCORING` 期间：专家仅能读写本人提交；项目成员与非相关人员被 `403 SCORING_IN_PROGRESS` 拦截（v6 例外：单项目看板对 `BIZ_ADMIN` 与项目成员显示已提交专家的不署名明细，本轮同组专家除外，见 §2.6）；`BIZ_ADMIN` 进度接口仅返回状态标记而不含分数，且退回/换人审计日志剥离分值。
+   - `SCORING` 期间：专家仅能读写本人提交；项目成员与非相关人员被 `403 SCORING_IN_PROGRESS` 拦截（v6 例外：单项目看板对 `BIZ_ADMIN` 与项目成员显示已提交专家的不署名明细，本轮同组专家除外，见 §2.6）；`BIZ_ADMIN` 进度接口仅返回状态标记而不含分数，且换人审计日志不含分值。
 3. **材料 `isOnline` 平滑迁移边界**：
    - 原型期 `MaterialRef` 存储于 `activity.materials_json` 并在进入 `SCORING` 时深拷贝至 `review_execution.materials_snapshot_json`；
    - 当未来开启线上附件上传与文档预览时，仅需将 `isOnline = true` 条目的 `artifactId` / `previewUrl` 接入对象存储与 `pdf.js` 预览插槽，无需改动 `Activity` 或 `ReviewExecution` 主模型。
