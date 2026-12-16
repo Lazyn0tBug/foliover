@@ -29,7 +29,11 @@ export async function changePassword(
   }
 
   const nextHash = await services.hashPassword(newPassword);
-  await repos.auth.updatePasswordAndClearMustChange(user.id, nextHash);
+  // 改密码后其他设备上的登录一律失效，只保留当前会话（与禁用、重置密码一致）。
+  await repos.runInTx(async (tx) => {
+    await tx.auth.updatePasswordAndClearMustChange(user.id, nextHash);
+    await tx.auth.revokeActiveSessionsForUser(user.id, ctx.sessionId);
+  });
 
   return { changed: true };
 }

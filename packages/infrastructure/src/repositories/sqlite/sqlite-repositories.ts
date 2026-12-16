@@ -484,10 +484,22 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return row?.password_hash;
     },
 
-    async recordFailedLogin(userId, nextFailed, lockedUntil) {
-      db.prepare(
-        `UPDATE sys_user SET failed_login_attempts = ?, locked_until = ?, updated_at = datetime('now') WHERE id = ?`,
-      ).run(nextFailed, lockedUntil ?? null, userId);
+    async recordFailedLogin(userId, maxAttempts, lockedUntilIfReached) {
+      // 在库内加 1，并发的失败登录各自累加，不会因为读到同一个旧值而漏算。
+      const row = db
+        .prepare(
+          `UPDATE sys_user
+           SET failed_login_attempts = failed_login_attempts + 1,
+               locked_until = CASE WHEN failed_login_attempts + 1 >= ? THEN ? ELSE locked_until END,
+               updated_at = datetime('now')
+           WHERE id = ?
+           RETURNING failed_login_attempts`,
+        )
+        .get(maxAttempts, lockedUntilIfReached, userId) as
+        | { failed_login_attempts: number }
+        | undefined;
+      const attempts = Number(row?.failed_login_attempts ?? 0);
+      return { attempts, locked: attempts >= maxAttempts };
     },
 
     async upgradePasswordHash(userId, passwordHash) {
@@ -517,7 +529,14 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       db.prepare(`UPDATE sys_session SET revoked_at = datetime('now') WHERE id = ?`).run(sessionId);
     },
 
-    async revokeActiveSessionsForUser(userId) {
+    async revokeActiveSessionsForUser(userId, exceptSessionId) {
+      if (exceptSessionId) {
+        db.prepare(
+          `UPDATE sys_session SET revoked_at = datetime('now')
+           WHERE user_id = ? AND revoked_at IS NULL AND id <> ?`,
+        ).run(userId, exceptSessionId);
+        return;
+      }
       db.prepare(
         `UPDATE sys_session SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
       ).run(userId);

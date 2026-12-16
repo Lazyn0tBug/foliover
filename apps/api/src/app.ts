@@ -1,6 +1,14 @@
 import { Hono } from 'hono';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { type AppEnv, originCsrfGuard, sendError, sendOk, traceMiddleware } from './middleware.ts';
+import { DomainError } from '../../../packages/domain/src/common/errors.ts';
+import {
+  type AppEnv,
+  originCsrfGuard,
+  securityHeaders,
+  sendError,
+  sendOk,
+  traceMiddleware,
+} from './middleware.ts';
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
 import { registerDashboardRoutes } from './routes-dashboard.ts';
@@ -12,10 +20,12 @@ import { registerTasksRoutes } from './routes-tasks.ts';
 export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>().basePath('/api/v1');
 
+  app.use('*', securityHeaders);
   app.use('*', traceMiddleware);
   app.use('*', originCsrfGuard);
 
   app.onError((err, c) => sendError(c, err));
+  app.notFound((c) => sendError(c, new DomainError('NOT_FOUND', '接口不存在', 404)));
 
   app.get('/healthz', (c) => {
     const runtime = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined' ? 'bun' : 'node';

@@ -6,6 +6,7 @@ import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { startWorkerLoop, stopWorkerLoop } from '../../worker/src/worker.ts';
 import { createApiApp } from './app.ts';
+import { securityHeaders } from './middleware.ts';
 import { assertEnv } from '../../../packages/infrastructure/src/env.ts';
 
 const MIME_TYPES: Record<string, string> = {
@@ -25,7 +26,15 @@ const MIME_TYPES: Record<string, string> = {
 
 function createRootHonoApp(apiApp: ReturnType<typeof createApiApp>, serveStatic: boolean): Hono {
   const root = new Hono();
+  root.use('*', securityHeaders);
   root.route('/', apiApp);
+  // 没有匹配的接口路径回 404 JSON，不落到前端首页（否则调用方会拿到 200 的 HTML）。
+  root.all('/api/*', (c) =>
+    c.json(
+      { code: 'NOT_FOUND', message: '接口不存在', data: null, traceId: crypto.randomUUID() },
+      404,
+    ),
+  );
 
   if (serveStatic) {
     const distDir = path.resolve(process.cwd(), 'dist');

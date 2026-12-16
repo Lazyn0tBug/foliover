@@ -428,20 +428,22 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0]?.password_hash;
       },
 
-      async recordFailedLogin(userId, nextFailed, lockedUntil) {
-        if (lockedUntil) {
-          await q`
-            UPDATE sys_user
-            SET failed_login_attempts = ${nextFailed}, locked_until = ${lockedUntil}::timestamptz, updated_at = NOW()
-            WHERE id = ${userId}
-          `;
-        } else {
-          await q`
-            UPDATE sys_user
-            SET failed_login_attempts = ${nextFailed}, updated_at = NOW()
-            WHERE id = ${userId}
-          `;
-        }
+      async recordFailedLogin(userId, maxAttempts, lockedUntilIfReached) {
+        // 在库内加 1，并发的失败登录各自累加，不会因为读到同一个旧值而漏算。
+        const rows = await q<{ failed_login_attempts: number }[]>`
+          UPDATE sys_user
+          SET failed_login_attempts = failed_login_attempts + 1,
+              locked_until = CASE
+                WHEN failed_login_attempts + 1 >= ${maxAttempts}
+                  THEN ${lockedUntilIfReached}::timestamptz
+                ELSE locked_until
+              END,
+              updated_at = NOW()
+          WHERE id = ${userId}
+          RETURNING failed_login_attempts
+        `;
+        const attempts = Number(rows[0]?.failed_login_attempts ?? 0);
+        return { attempts, locked: attempts >= maxAttempts };
       },
 
       async upgradePasswordHash(userId, passwordHash) {
@@ -464,7 +466,14 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         await q`UPDATE sys_session SET revoked_at = NOW() WHERE id = ${sessionId}`;
       },
 
-      async revokeActiveSessionsForUser(userId) {
+      async revokeActiveSessionsForUser(userId, exceptSessionId) {
+        if (exceptSessionId) {
+          await q`
+            UPDATE sys_session SET revoked_at = NOW()
+            WHERE user_id = ${userId} AND revoked_at IS NULL AND id <> ${exceptSessionId}
+          `;
+          return;
+        }
         await q`UPDATE sys_session SET revoked_at = NOW() WHERE user_id = ${userId} AND revoked_at IS NULL`;
       },
 

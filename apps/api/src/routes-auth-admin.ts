@@ -56,6 +56,14 @@ import {
   updateUser,
 } from '../../../packages/application/src/users.ts';
 
+let dummyHashPromise: Promise<string> | null = null;
+
+/** 账号不存在时用来做一次“陪跑”校验的哈希（进程内只算一次）。 */
+function dummyPasswordHash(): Promise<string> {
+  dummyHashPromise ??= hashPassword(crypto.randomUUID());
+  return dummyHashPromise;
+}
+
 export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
   const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
@@ -75,6 +83,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
       const authRecord = await repos.auth.findUserAuthByUsername(username.trim());
       if (!authRecord) {
+        // 账号不存在时也做一次同等耗时的密码校验，避免按响应快慢判断账号是否存在。
+        await verifyPassword(password, await dummyPasswordHash());
         throw new DomainError('UNAUTHORIZED', '账号或密码错误');
       }
       const { user, passwordHash } = authRecord;
@@ -82,10 +92,13 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       if (user.status !== 'ACTIVE') {
         throw new DomainError('UNAUTHORIZED', '该账号已被禁用，请联系系统管理员');
       }
-      if (user.lockedUntil && new Date(user.lockedUntil).getTime() > Date.now()) {
+      const lockedRemainingMs = user.lockedUntil
+        ? new Date(user.lockedUntil).getTime() - Date.now()
+        : 0;
+      if (lockedRemainingMs > 0) {
         throw new DomainError(
           'ACCOUNT_LOCKED',
-          '连续输错密码次数过多，账号已临时锁定，请 15 分钟后再试',
+          `连续输错密码次数过多，账号已临时锁定，请 ${Math.ceil(lockedRemainingMs / 60000)} 分钟后再试`,
         );
       }
 
@@ -93,19 +106,21 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       const lockMinutes = await getSysConfigValue<number>(repos, 'auth.lockMinutes', 15);
 
       if (!(await verifyPassword(password, passwordHash))) {
-        const nextFailed = (user.failedLoginAttempts ?? 0) + 1;
-        if (nextFailed >= maxAttempts) {
-          const lockedUntil = new Date(Date.now() + lockMinutes * 60 * 1000).toISOString();
-          await repos.auth.recordFailedLogin(user.id, nextFailed, lockedUntil);
+        const lockedUntil = new Date(Date.now() + lockMinutes * 60 * 1000).toISOString();
+        const { attempts, locked } = await repos.auth.recordFailedLogin(
+          user.id,
+          maxAttempts,
+          lockedUntil,
+        );
+        if (locked) {
           throw new DomainError(
             'ACCOUNT_LOCKED',
             `连续登录失败 ${maxAttempts} 次，账号已锁定 ${lockMinutes} 分钟`,
           );
         }
-        await repos.auth.recordFailedLogin(user.id, nextFailed, null);
         throw new DomainError(
           'UNAUTHORIZED',
-          `账号或密码错误（连续失败 ${nextFailed}/${maxAttempts} 次将锁定）`,
+          `账号或密码错误（连续失败 ${attempts}/${maxAttempts} 次将锁定）`,
         );
       }
 

@@ -263,9 +263,31 @@ export const originCsrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
     } catch {
       return sendError(c, new DomainError('FORBIDDEN_ROLE', 'Referer 格式无效', 403));
     }
+  } else if (getCookie(c, SESSION_COOKIE_NAME) && !hasBearerToken(c)) {
+    // 浏览器靠 Cookie 自动带上登录状态，跨站伪造的请求也会带上；这类请求必须能核对来源。
+    // 用 Bearer 令牌的请求（脚本、内存令牌通道）不会被跨站自动带上，不受此限。
+    return sendError(
+      c,
+      new DomainError('FORBIDDEN_ROLE', '请求缺少 Origin / Referer，无法核对来源', 403),
+    );
   }
 
   await next();
+};
+
+function hasBearerToken(c: AppContext): boolean {
+  return Boolean(c.req.header('authorization')?.startsWith('Bearer '));
+}
+
+/**
+ * 安全响应头：禁止 MIME 嗅探；只允许同源页面嵌入（防点击劫持）；跨站跳转不带完整地址。
+ */
+export const securityHeaders: MiddlewareHandler = async (c, next) => {
+  await next();
+  c.res.headers.set('X-Content-Type-Options', 'nosniff');
+  c.res.headers.set('X-Frame-Options', 'SAMEORIGIN');
+  c.res.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
+  c.res.headers.set('Referrer-Policy', 'same-origin');
 };
 
 export function authSessionMiddleware(
@@ -339,10 +361,11 @@ function resolveCookieSecurity(c: AppContext): boolean {
 
 export function setSessionCookie(c: AppContext, rawToken: string): void {
   const isHttps = resolveCookieSecurity(c);
+  // SameSite=Lax：跨站发起的修改请求不带 Cookie（DOC-02 §4 第 1 点）；嵌入场景走内存 Bearer 通道。
   setCookie(c, SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'None' : 'Lax',
+    sameSite: 'Lax',
     path: '/',
     maxAge: 7 * 24 * 60 * 60,
   });
@@ -353,7 +376,7 @@ export function clearSessionCookie(c: AppContext): void {
   deleteCookie(c, SESSION_COOKIE_NAME, {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'None' : 'Lax',
+    sameSite: 'Lax',
     path: '/',
   });
 }
@@ -379,5 +402,12 @@ export function useCaseContext(c: AppContext, repos: RepositoryContext): UseCase
     services = createPlatformServices(repos);
     servicesByRepos.set(repos, services);
   }
-  return { repos, services, actor, traceId: c.get('traceId'), clientIp: c.get('clientIp') };
+  return {
+    repos,
+    services,
+    actor,
+    traceId: c.get('traceId'),
+    clientIp: c.get('clientIp'),
+    sessionId: c.get('sessionId'),
+  };
 }

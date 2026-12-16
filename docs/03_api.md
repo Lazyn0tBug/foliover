@@ -14,7 +14,7 @@
 
 ## 1. 通用通信协议与错误码契约
 
-- **基础前缀**：`/api/v1`（前后端同域）；状态变更接口强制 `Origin` / `Referer` 同源校验。
+- **基础前缀**：`/api/v1`（前后端同域）；靠 Cookie 鉴权的状态变更请求必须带同源 `Origin` 或 `Referer`（两者都缺返回 `403`），带 Bearer 的请求不受此限；未知路径返回 `404 NOT_FOUND`。
 - **会话鉴权**：`HttpOnly; SameSite=Lax` Cookie（`foliover_session`）与 `Authorization: Bearer <token>`（仅内存态）双通道兼容。
 - **统一响应信封**：`{ "code": "OK" | "<ERR_CODE>", "message": string, "data": T, "traceId": string }`（文件流导出与 SSE 流除外）。
 
@@ -264,7 +264,7 @@ export interface ObjectiveEntryViewDTO {
 | `POST`                      | `/auth/login`                                                                           | 公开                              | 账号密码登录（5 次错密锁 15 分钟），返回 `{ user, mustChangePwd, sessionToken }` 并写 Cookie。                      |
 | `POST`                      | `/auth/logout`                                                                          | 已登录                            | 吊销会话并清 Cookie。                                                                                               |
 | `GET`                       | `/auth/me`                                                                              | 已登录                            | 返回当前用户与未读待办数。                                                                                          |
-| `POST`                      | `/auth/change-password`                                                                 | 已登录                            | 修改密码并解除首次登录改密限制。                                                                                    |
+| `POST`                      | `/auth/change-password`                                                                 | 已登录                            | 修改密码并解除首次登录改密限制；同时吊销本会话以外的全部会话。                                                      |
 | `GET/POST/PATCH`            | `/admin/users`, `/admin/users/import`                                                   | `SYS_ADMIN` / `BIZ_ADMIN`（只读） | 人员管理、批量导入（`.xlsx`/`.csv` 含部门与行业）、禁用与重置密码即时踢出。                                         |
 | `GET/POST/PATCH/DELETE/PUT` | `/admin/models`, `/admin/models/{id}`, `/admin/models/{id}/test`, `/admin/models/order` | `SYS_ADMIN`                       | 本应用使用的模型清单：按优先顺序调用（第 1 个为主模型，其余依次备用），AES-256-GCM 密钥托管、连通探针、排序与删除。 |
 | `GET/PUT`                   | `/admin/configs`, `/admin/configs/{configKey}`                                          | `SYS_ADMIN`                       | 系统全局参数读取与维护。                                                                                            |

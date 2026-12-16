@@ -15,6 +15,8 @@ export interface UseCaseContext {
   actor: UserRecord;
   traceId: string;
   clientIp: string | null;
+  /** 当前登录会话（改密码时保留它、吊销其他会话）。 */
+  sessionId?: string;
 }
 
 export type ReqBody<K extends keyof typeof Req> = z.output<(typeof Req)[K]>;
