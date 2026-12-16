@@ -135,7 +135,7 @@ function objective(cov: number, patents: number, delivered: boolean) {
   ].map((v) => v!);
 }
 
-describe('评分体系 3.0 结构校验', () => {
+describe('评分模型 3.0 结构校验', () => {
   test('合法体系通过，维度满分不含加分项', () => {
     const res = HybridRubricSchema.safeParse(schema);
     expect(res.errors).toEqual([]);

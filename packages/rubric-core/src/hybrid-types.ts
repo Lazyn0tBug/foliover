@@ -1,5 +1,5 @@
 /**
- * 评分体系 3.0（通用评分规则模型，v7）。
+ * 评分模型 3.0（通用评分规则模型，v7）。
  *
  * 每个评估项 = 公共字段 + 一个「计分方式」对象（scoring，用 method 区分）。
  * - 来源：主观项（EXPERT_*）由每位专家填；客观项（OBJECTIVE）由业务管理员在开评前为每个执行节点录入一次。
@@ -237,7 +237,7 @@ export interface StoredObjectiveValueDTO {
   result?: ObjectiveItemResultDTO;
 }
 
-/** 录入页的一行（只含客观项，按评分体系顺序） */
+/** 录入页的一行（只含客观项，按评分模型顺序） */
 export interface ObjectiveEntryItemDTO {
   itemId: string;
   title: string;

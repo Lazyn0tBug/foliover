@@ -113,19 +113,33 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
     const { data: authData } = (await loginRes.json()) as { data: { sessionToken: string } };
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
-    // v7.3：评分模型只在评审里修改；新评审带上评审类型默认评分模型的最新完成版本
+    // v7.4：建评审时明确选用一个已完成的评分模型版本（种子立项评分模型 v1）
     const createReviewRes = await app.request('http://localhost:3000/api/v1/reviews', {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'SSE 评分模型助手测试', kindCode: 'INIT_REVIEW' }),
+      body: JSON.stringify({
+        title: 'SSE 评分模型助手测试',
+        kindCode: 'INIT_REVIEW',
+        rubricId: '33333333-3333-4333-8333-333333333301',
+      }),
     });
     expect(createReviewRes.status).toBe(200);
     const reviewJson = (await createReviewRes.json()) as { data: { review: { id: string } } };
     const reviewId = reviewJson.data.review.id;
     const rubricUrl = `http://localhost:3000/api/v1/reviews/${reviewId}/rubric`;
     const before = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
-      data: { rubric: { id: string; revision: number } };
+      data: { rubric: { id: string; schemaJson: unknown } };
     };
+
+    // 助手也要先持有修改锁
+    const noLock = await app.request(`${rubricUrl}/copilot/chat`, {
+      method: 'POST',
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '把合格线调整为 85 分' }),
+    });
+    expect(noLock.status).toBe(409);
+    const lockRes = await app.request(`${rubricUrl}/lock`, { method: 'POST', headers: authHeader });
+    expect(lockRes.status).toBe(200);
 
     const sseRes = await app.request(`${rubricUrl}/copilot/chat`, {
       method: 'POST',
@@ -138,12 +152,12 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
     expect(sseText).toContain('event: progress');
     expect(sseText).toContain('event: done');
 
-    // 助手只给方案，不写入：评审仍指向原版本，内容版本号不变
+    // 助手只给方案，不写入：评审仍指向原版本，内容不变
     const after = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
-      data: { rubric: { id: string; revision: number }; owned: boolean };
+      data: { rubric: { id: string; schemaJson: unknown }; owned: boolean };
     };
     expect(after.data.rubric.id).toBe(before.data.rubric.id);
-    expect(after.data.rubric.revision).toBe(before.data.rubric.revision);
+    expect(after.data.rubric.schemaJson).toEqual(before.data.rubric.schemaJson);
     expect(after.data.owned).toBe(false);
   });
 

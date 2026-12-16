@@ -128,7 +128,7 @@ export const SEED_STAGES: Array<{
 ];
 
 /**
- * v7：种子评分体系按 3.0 编写。
+ * v7：种子评分模型按 3.0 编写。
  * - 立项评分：主观计分 + 一个加分项（附加题，满分不计入总满分）。
  * - 系统设计：主观计分 + 主观通过项（全票）+ 意见项；种子设计评审正在打分，所以只含主观项。
  * - 上线准出：只有通过项（主观安全通过 + 两个客观通过项）+ 意见项，不设及格线；
@@ -148,7 +148,7 @@ export const SEED_RUBRICS: Array<{
   {
     id: '33333333-3333-4333-8333-333333333301',
     code: 'RUBRIC_INIT_SCORE',
-    name: '立项可行性量化评分体系',
+    name: '立项可行性量化评分模型',
     version: 1,
     sourceType: 'MANUAL',
     sourceMetaJson: {
@@ -421,15 +421,10 @@ export const SEED_BATCHES: Array<{
   },
 ];
 
-const SEED_RETRY_POLICY = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] as number[] };
-
 export const SEED_REVIEW_KINDS: Array<{
   kindCode: string;
   name: string;
   stageCode: string;
-  /** v7.3：默认评分体系指向编码，新建评审时取最新的完成版本 */
-  defaultRubricCode: string | null;
-  defaultRetryPolicy: typeof SEED_RETRY_POLICY;
   allowLateJoin: boolean;
   sortOrder: number;
 }> = [
@@ -437,8 +432,6 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'INIT_REVIEW',
     name: '立项评审',
     stageCode: 'INITIATION',
-    defaultRubricCode: 'RUBRIC_INIT_SCORE',
-    defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: true,
     sortOrder: 1,
   },
@@ -446,8 +439,6 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'DESIGN_REVIEW',
     name: '系统设计评审',
     stageCode: 'DESIGN',
-    defaultRubricCode: 'RUBRIC_DESIGN_HYBRID',
-    defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: false,
     sortOrder: 2,
   },
@@ -455,8 +446,6 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'PRE_ACCEPT_REVIEW',
     name: '初验评审',
     stageCode: 'PRE_ACCEPTANCE',
-    defaultRubricCode: 'RUBRIC_GATE_RELEASE',
-    defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: false,
     sortOrder: 3,
   },
@@ -464,8 +453,6 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'FINAL_ACCEPT_REVIEW',
     name: '终验评审',
     stageCode: 'FINAL_ACCEPTANCE',
-    defaultRubricCode: 'RUBRIC_GATE_RELEASE',
-    defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: false,
     sortOrder: 4,
   },
@@ -481,7 +468,7 @@ export const SEED_ACT4_PROJ2_INIT_ID = '55555555-5555-4555-8555-555555555504';
 
 /**
  * v6：种子评审。每个种子评审项都挂在一次评审下（评审项只能经评审创建）；
- * 评审的评分体系与再评约定和其评审项一致。
+ * 评审项的再评规则取自评审所用评分模型（v7.4）。
  */
 export const SEED_REVIEW_INIT_ID = '77777777-7777-4777-8777-777777777701';
 export const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';
@@ -494,7 +481,6 @@ export const SEED_REVIEWS: Array<{
   kindCode: string;
   stageCode: string;
   rubricId: string;
-  retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
   status: 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
   activityIds: string[];
 }> = [
@@ -505,7 +491,6 @@ export const SEED_REVIEWS: Array<{
     kindCode: 'INIT_REVIEW',
     stageCode: 'INITIATION',
     rubricId: '33333333-3333-4333-8333-333333333301',
-    retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
     status: 'IN_PROGRESS',
     activityIds: [SEED_ACT1_INIT_ID, SEED_ACT4_PROJ2_INIT_ID],
   },
@@ -516,7 +501,6 @@ export const SEED_REVIEWS: Array<{
     kindCode: 'DESIGN_REVIEW',
     stageCode: 'DESIGN',
     rubricId: '33333333-3333-4333-8333-333333333302',
-    retryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] },
     status: 'IN_PROGRESS',
     activityIds: [SEED_ACT2_DESIGN_ID],
   },
@@ -527,7 +511,6 @@ export const SEED_REVIEWS: Array<{
     kindCode: 'PRE_ACCEPT_REVIEW',
     stageCode: 'PRE_ACCEPTANCE',
     rubricId: '33333333-3333-4333-8333-333333333303',
-    retryPolicy: { allowRetry: true, maxAttempts: null, attemptScoreCaps: [] },
     status: 'PLANNING',
     activityIds: [SEED_ACT3_PRE_ACCEPT_ID],
   },

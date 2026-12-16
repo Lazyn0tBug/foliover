@@ -286,7 +286,7 @@ export const activity = pgTable(
 );
 
 // ============================================================
-// Domain C: 评分体系、分支链表执行与 AI 编译追踪 (7 tables)
+// Domain C: 评分模型、分支链表执行与 AI 编译追踪 (7 tables)
 // ============================================================
 
 export const rubric = pgTable(
@@ -301,7 +301,6 @@ export const rubric = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
     sourceType: varchar('source_type', { length: 24 }).notNull().default('MANUAL'),
     sourceMetaJson: jsonb('source_meta_json').notNull().default({}),
-    revision: integer('revision').notNull().default(1),
     schemaJson: jsonb('schema_json').notNull(),
     sopMarkdown: text('sop_markdown').notNull().default(''),
     createdBy: uuid('created_by')
@@ -316,18 +315,13 @@ export const rubric = pgTable(
   ],
 );
 
-// v6：评审种类（绑定研发阶段，带出默认评分体系与再评约定；只停用不删除）
+// v6：评审种类（绑定研发阶段；v7.4 起只用于分类，不再带出默认评分模型与再评规则；只停用不删除）
 export const reviewKind = pgTable('review_kind', {
   kindCode: varchar('kind_code', { length: 32 }).primaryKey(),
   name: varchar('name', { length: 64 }).notNull(),
   stageCode: varchar('stage_code', { length: 32 })
     .notNull()
     .references(() => stageDefinition.stageCode),
-  /** v7.3：指向评分模型编码，新建评审时取最新的完成版本 */
-  defaultRubricCode: varchar('default_rubric_code', { length: 64 }),
-  defaultRetryPolicyJson: jsonb('default_retry_policy_json')
-    .notNull()
-    .default({ allowRetry: true, maxAttempts: 3 }),
   allowLateJoin: boolean('allow_late_join').notNull().default(false),
   sortOrder: smallint('sort_order').notNull().default(1),
   isActive: boolean('is_active').notNull().default(true),
@@ -353,9 +347,11 @@ export const review = pgTable(
     rubricOwned: boolean('rubric_owned').notNull().default(false),
     rubricConfirmedBy: uuid('rubric_confirmed_by').references(() => sysUser.id),
     rubricConfirmedAt: timestamp('rubric_confirmed_at', { withTimezone: true }),
-    /** v7.3：确认时的内容修订号，与所选版本当前 revision 一致才有效 */
-    rubricConfirmedRevision: integer('rubric_confirmed_revision'),
-    retryPolicyJson: jsonb('retry_policy_json').notNull(),
+    /** v7.4：派生自哪次评审（外键 ON DELETE SET NULL，见迁移 0011） */
+    derivedFromReviewId: uuid('derived_from_review_id'),
+    /** v7.4：评分模型修改锁（业务锁）：持有人与到期时间，到期即视为无锁 */
+    rubricLockUserId: uuid('rubric_lock_user_id').references(() => sysUser.id),
+    rubricLockExpiresAt: timestamp('rubric_lock_expires_at', { withTimezone: true }),
     materialsJson: jsonb('materials_json').notNull().default([]),
     status: varchar('status', { length: 16 }).notNull().default('PLANNING'),
     dispatchParamsJson: jsonb('dispatch_params_json'),
@@ -367,6 +363,12 @@ export const review = pgTable(
   },
   (t) => [index('idx_review_kind_status').on(t.kindCode, t.status)],
 );
+
+// v7.4：评审编号计数（按年份原子递增；编号不复用）
+export const reviewCodeSeq = pgTable('review_code_seq', {
+  year: integer('year').primaryKey(),
+  lastSeq: integer('last_seq').notNull(),
+});
 
 // v6：通用任务（一位承办人 + 若干项目），评审项的参与专家取自包含该项目的任务
 export const task = pgTable(
@@ -664,6 +666,7 @@ export const v5PgTables = {
   rubric,
   reviewKind,
   review,
+  reviewCodeSeq,
   reviewActivitySpec,
   reviewExecution,
   reviewExecutionExpert,

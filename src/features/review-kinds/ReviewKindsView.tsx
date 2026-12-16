@@ -1,20 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Info, Plus, Save } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
-import { loadSelectableRubricVersions } from '../../lib/rubric-options.ts';
-
-interface RetryPolicy {
-  allowRetry: boolean;
-  maxAttempts?: number | null;
-  attemptScoreCaps?: number[];
-}
-
 interface KindItem {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricCode: string | null;
-  defaultRetryPolicy: RetryPolicy;
   allowLateJoin: boolean;
   sortOrder: number;
   isActive: boolean;
@@ -27,18 +17,14 @@ interface StageOption {
   isActive: boolean;
 }
 
-interface RubricOption {
-  code: string;
-  name: string;
-  latestVersion: number;
-}
-
-/** v6：评审种类词表维护页（业务管理员）。种类只停用不删除。 */
+/**
+ * v6：评审种类词表维护页（业务管理员）。种类只停用不删除。
+ * v7.4：种类只用于分类与绑定阶段，不带默认评分模型与再评规则；评审的评分模型派生自往次评审或另选。
+ */
 export function ReviewKindsView({ currentUser }: { currentUser: any }) {
   const [revision, setRevision] = useState(1);
   const [kinds, setKinds] = useState<KindItem[]>([]);
   const [stages, setStages] = useState<StageOption[]>([]);
-  const [rubrics, setRubrics] = useState<RubricOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [newCode, setNewCode] = useState('');
@@ -50,23 +36,13 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [kindData, stageData, rubricData] = await Promise.all([
+      const [kindData, stageData] = await Promise.all([
         apiFetch<{ revision: number; kinds: KindItem[] }>('/review-kinds?includeInactive=true'),
         apiFetch<{ stages: StageOption[] }>('/stages?includeInactive=true'),
-        loadSelectableRubricVersions(),
       ]);
       setRevision(kindData.revision);
       setKinds(kindData.kinds);
       setStages(stageData.stages);
-      // 默认评分模型按模型（编码）选，新评审取它最新的完成版本。
-      const byCode = new Map<string, RubricOption>();
-      for (const v of rubricData) {
-        const prev = byCode.get(v.code);
-        if (!prev || v.version > prev.latestVersion) {
-          byCode.set(v.code, { code: v.code, name: v.name, latestVersion: v.version });
-        }
-      }
-      setRubrics([...byCode.values()]);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : '加载评审种类失败' });
     } finally {
@@ -97,8 +73,6 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
         kindCode: code,
         name,
         stageCode: firstStage,
-        defaultRubricCode: null,
-        defaultRetryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] },
         allowLateJoin: false,
         sortOrder: prev.length + 1,
         isActive: true,
@@ -118,8 +92,6 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
           kindCode: k.kindCode,
           name: k.name.trim(),
           stageCode: k.stageCode,
-          defaultRubricCode: k.defaultRubricCode || null,
-          defaultRetryPolicy: k.defaultRetryPolicy,
           allowLateJoin: k.allowLateJoin,
           sortOrder: idx + 1,
           isActive: k.isActive,
@@ -144,7 +116,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
         <div>
           <h1 className="text-xl font-semibold text-slate-900">评审种类</h1>
           <p className="text-xs text-slate-500 mt-1">
-            评审种类说明“评什么”：所属研发阶段、默认评分模型与再评约定，可随时新增或停用。
+            评审种类说明“评什么”：所属研发阶段与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。
           </p>
         </div>
         {isBizAdmin && (
@@ -192,8 +164,6 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
                 <th className="text-left font-medium px-4 py-2">编码</th>
                 <th className="text-left font-medium px-3 py-2">名称</th>
                 <th className="text-left font-medium px-3 py-2">研发阶段</th>
-                <th className="text-left font-medium px-3 py-2">默认评分模型</th>
-                <th className="text-left font-medium px-3 py-2">最多评审次数</th>
                 <th className="text-left font-medium px-3 py-2">允许后加入项目</th>
                 <th className="text-left font-medium px-3 py-2">启用</th>
               </tr>
@@ -225,42 +195,6 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
                         </option>
                       ))}
                     </select>
-                  </td>
-                  <td className="px-3 py-2">
-                    <select
-                      disabled={!isBizAdmin}
-                      value={k.defaultRubricCode ?? ''}
-                      onChange={(e) =>
-                        patchKind(idx, { defaultRubricCode: e.target.value || null })
-                      }
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs max-w-56"
-                    >
-                      <option value="">（不指定）</option>
-                      {rubrics.map((r) => (
-                        <option key={r.code} value={r.code}>
-                          {r.name}（最新完成 v{r.latestVersion}）
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      disabled={!isBizAdmin}
-                      value={k.defaultRetryPolicy.maxAttempts ?? 3}
-                      onChange={(e) =>
-                        patchKind(idx, {
-                          defaultRetryPolicy: {
-                            ...k.defaultRetryPolicy,
-                            allowRetry: Number(e.target.value) > 1,
-                            maxAttempts: Math.max(1, Number(e.target.value) || 1),
-                          },
-                        })
-                      }
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs w-16 tabular-nums"
-                    />
                   </td>
                   <td className="px-3 py-2">
                     <input

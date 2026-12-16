@@ -39,7 +39,12 @@ import {
   refreshReviewTaskStatuses,
   resolveItemExpertIds,
 } from './review-tasks.ts';
-import { findItemReview, markReviewStarted, resumeReviewAfterRevoke } from './reviews.ts';
+import {
+  findItemReview,
+  lockExecutionChain,
+  markReviewStarted,
+  resumeReviewAfterRevoke,
+} from './reviews.ts';
 import { recomputeExecutionObjective } from './objective.ts';
 import {
   assertReviewRubricReady,
@@ -56,8 +61,7 @@ export async function updateExecution(
   assertNoManualExperts(body.expertUserIds);
 
   const updatedResult = await repos.runInTx(async (tx) => {
-    const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-    if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+    const { exec, activity } = await lockExecutionChain(tx, execId);
     if (exec.isRevoked || exec.lifecycleStatus !== 'PREPARING') {
       throw new DomainError(
         'INVALID_STATE_TRANSITION',
@@ -65,8 +69,6 @@ export async function updateExecution(
       );
     }
 
-    const activity = await tx.activities.findActivityById(exec.activityId);
-    if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
     const review = await findItemReview(tx, activity);
@@ -99,7 +101,7 @@ export async function updateExecution(
     if (body.rubricSnapshot !== undefined) {
       const check = HybridRubricSchema.safeParse(body.rubricSnapshot);
       if (!check.valid || !check.data) {
-        throw new DomainError('VALIDATION_ERROR', `评分体系快照无效：${check.errors.join('；')}`);
+        throw new DomainError('VALIDATION_ERROR', `评分模型快照无效：${check.errors.join('；')}`);
       }
       nextRubricSnapshot = check.data;
     }
@@ -117,7 +119,7 @@ export async function updateExecution(
       scoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
     });
 
-    // v7.2：评分体系快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
+    // v7.2：评分模型快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
     const clearedObjectiveItemIds =
       nextRubricSnapshot !== undefined
         ? await recomputeExecutionObjective(tx, execId, nextRubricSnapshot)
@@ -150,11 +152,8 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
   const execId = String(input.execId);
 
   const started = await repos.runInTx(async (tx) => {
-    const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-    if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-    const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
-    if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+    // 先锁评审：与评分模型修改、改选、废弃评审的加锁顺序一致。
+    const { exec, activity } = await lockExecutionChain(tx, execId);
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
     const dependencyActivity = activity.dependsOnActivityId
@@ -395,7 +394,7 @@ export async function submitMySubmission(
           recipientId: admId,
           category: 'TODO_COMPLETE',
           title: `待出分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-          content: '所有有效分配专家均已提交评分，客观数据录入齐全后即可汇总出分。',
+          content: '所有有效分配专家均已提交评分，可以汇总出分（客观数据已在开评前录齐）。',
           targetUrl: `/activities/${activity.id}`,
           refEntityId: execId,
         });
@@ -574,11 +573,7 @@ export async function completeExecution(
       : null;
 
   const completed = await repos.runInTx(async (tx) => {
-    const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-    if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-    const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
-    if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+    const { exec, activity } = await lockExecutionChain(tx, execId);
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 
@@ -667,11 +662,8 @@ export async function revokeExecution(
   const reason = String(body.reason ?? '').trim();
 
   const revoked = await repos.runInTx(async (tx) => {
-    const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-    if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-    const activity = await tx.activities.findActivityByIdForUpdate(exec.activityId);
-    if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+    // 先锁评审：撤回可能让已关闭的评审回到进行中，须与关闭评审互斥。
+    const { exec, activity } = await lockExecutionChain(tx, execId);
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 

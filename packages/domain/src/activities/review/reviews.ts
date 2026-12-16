@@ -22,15 +22,15 @@ export function normalizeReviewTitle(title: unknown): string {
   return t;
 }
 
-/** 评审编码：RV-年份-三位序号，序号取同年已有最大值加一。 */
-export function nextReviewCode(existingCodes: readonly string[], year: number): string {
-  const prefix = `RV-${year}-`;
-  const maxSeq = existingCodes.reduce((acc, code) => {
-    if (!code.startsWith(prefix)) return acc;
-    const n = Number.parseInt(code.slice(prefix.length), 10);
-    return Number.isFinite(n) ? Math.max(acc, n) : acc;
-  }, 0);
-  return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+/**
+ * 评审编码：RV-年份-三位序号（超过 999 时按实际位数）。
+ * v7.4：序号由按年份计数的表分配（并发新建不重号；废弃评审后序号不回收），这里只负责格式。
+ */
+export function formatReviewCode(year: number, seq: number): string {
+  if (!Number.isInteger(year) || !Number.isInteger(seq) || seq < 1) {
+    throw new DomainError('VALIDATION_ERROR', `评审编码序号无效：${year}-${seq}`);
+  }
+  return `RV-${year}-${String(seq).padStart(3, '0')}`;
 }
 
 /** 评审项是否已开评：有任何执行离开了筹备中。只在筹备中的执行可以随评审项一起删除。 */
@@ -41,14 +41,6 @@ export function hasReviewItemStarted(executions: readonly ReviewExecution[]): bo
 export function assertReviewNotClosed(review: Review): void {
   if (review.status === 'CLOSED') {
     throw new DomainError('INVALID_STATE_TRANSITION', `评审「${review.title}」已关闭`);
-  }
-}
-
-/** 评分体系与再评约定只在所有评审项尚未开评时可改，保证同一评审内评分规则一致。 */
-export function assertCanChangeReviewRules(review: Review): void {
-  assertReviewNotClosed(review);
-  if (review.status !== 'PLANNING') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '评审已开评，评分体系与再评约定不能再修改');
   }
 }
 
@@ -105,8 +97,8 @@ export function assertCanCloseReview(review: Review, items: readonly Activity[])
 }
 
 /**
- * 评审项的评分体系只在评审层设置：执行层不另选评分体系或快照。
- * 传入与评审相同的评分体系视为未改动。
+ * 评审项的评分模型只在评审层设置：执行层不另选评分模型或快照。
+ * 传入与评审相同的评分模型视为未改动。
  */
 export function assertExecutionKeepsReviewRubric(
   review: Review,
@@ -115,13 +107,13 @@ export function assertExecutionKeepsReviewRubric(
   if (requested.rubricSnapshot !== undefined) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '评审项的评分体系在评审中统一设置，不能另传评分体系快照',
+      '评审项的评分模型在评审中统一设置，不能另传评分模型快照',
     );
   }
   if (requested.rubricId !== undefined && (requested.rubricId || null) !== review.rubricId) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '评审项的评分体系在评审中统一设置，不能在单次执行中改用其他评分体系',
+      '评审项的评分模型在评审中统一设置，不能在单次执行中改用其他评分模型',
     );
   }
 }

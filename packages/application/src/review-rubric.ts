@@ -1,10 +1,15 @@
 import crypto from 'node:crypto';
 import {
-  assertNoFormulaErrors,
+  activeRubricLockHolder,
   assertReviewRubricEditable,
+  assertRubricConfirmable,
+  assertRubricEditLockHeld,
+  canTakeRubricEditLock,
   isReviewRubricConfirmed,
   listFormulaErrors,
   parseReviewRubricSchema,
+  retryPolicyOfRubric,
+  rubricEditLockExpiry,
 } from '../../domain/src/activities/review/rubric-model.ts';
 import type { Review, RubricRecord } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
@@ -18,9 +23,16 @@ import type { ReqBody, UseCaseContext } from './context.ts';
  * 修改、导入、确认与锁定都是评审的行为：
  * - 只有业务管理员能改，且评审须仍在筹备中（开评后 409 REVIEW_RUBRIC_LOCKED）；
  * - 第一次修改把所选的完成版本复制为同一编码的下一个版本（编辑中，归本评审所有），
- *   之后在这个版本上原地修改（revision 乐观锁）；
+ *   之后在这个版本上原地修改；
  * - 每次修改、导入或改选都清除确认，并同步筹备中的执行节点（快照与客观数据重算）；
- * - 确认须对应当前修订号且公式没有错误；开评时版本标为完成。
+ * - 确认须公式没有错误；开评时版本标为完成。
+ * v7.4：
+ * - 修改用业务锁：业务管理员打开评审的评分模型（POST .../rubric/lock）即持有，
+ *   离开页面释放，30 分钟内没有修改操作即过期；同一人多个页面算同一个持有人。
+ *   修改、导入、对话调整、改选与确认都须持锁（409 RUBRIC_EDIT_LOCK_REQUIRED），
+ *   修改类操作把到期时间延后；
+ * - 评审项的再评规则就是所用版本里的再评规则，随评分模型同步；
+ * - 确认时除检查公式，还用自动样例逐项求值（422 RUBRIC_FORMULA_INVALID）。
  */
 
 function assertBizAdmin(ctx: UseCaseContext): void {
@@ -43,18 +55,14 @@ async function loadReviewRubric(tx: RepositoryBundle, review: Review): Promise<R
   return rubric;
 }
 
-function assertRevision(rubric: RubricRecord, revision: number): void {
-  if (rubric.revision !== revision) {
-    throw new DomainError(
-      'VERSION_CONFLICT',
-      `评分模型已被修改（当前修订号 ${rubric.revision}），请刷新后再操作`,
-    );
-  }
+/** 修改类操作持锁后，锁的到期时间从现在起延后。 */
+export function renewedRubricLock(actorId: string, now: Date) {
+  return { userId: actorId, expiresAt: rubricEditLockExpiry(now) };
 }
 
 /**
- * 把评审的评分模型同步到各评审项：评审项规则改用新版本，筹备中的执行节点换快照并重算客观数据。
- * 返回同步的执行节点数与被清除的客观数据。
+ * 把评审的评分模型同步到各评审项：评审项规则（版本与再评规则）改用新版本，
+ * 筹备中的执行节点换快照并重算客观数据。返回同步的执行节点数与被清除的客观数据。
  */
 export async function syncReviewRubricToItems(
   tx: RepositoryBundle,
@@ -66,11 +74,12 @@ export async function syncReviewRubricToItems(
 }> {
   const cleared: Array<{ executionId: string; itemIds: string[] }> = [];
   let synced = 0;
+  const retryPolicy = retryPolicyOfRubric(rubric);
   for (const item of await tx.activities.listActivitiesByReview(review.id)) {
     await tx.executions.upsertReviewSpec({
       activityId: item.id,
       rubricId: rubric?.id ?? null,
-      retryPolicy: review.retryPolicy,
+      retryPolicy,
     });
     for (const exec of await tx.executions.listExecutionsByActivity(item.id)) {
       if (exec.isRevoked || exec.lifecycleStatus !== 'PREPARING') continue;
@@ -90,7 +99,7 @@ export async function syncReviewRubricToItems(
 }
 
 /**
- * 评审换掉自己的编辑中版本后（改选或重新导入），这个版本若已没有任何引用就删除，
+ * 评审换掉自己的编辑中版本后（改选、重新导入或废弃评审），这个版本若已没有任何引用就删除，
  * 避免留下没人能再用到的编辑中版本。返回是否删除。
  */
 export async function discardOwnedDraft(
@@ -105,7 +114,29 @@ export async function discardOwnedDraft(
   return true;
 }
 
-function buildView(review: Review, rubric: RubricRecord | undefined) {
+async function buildEditLock(
+  repos: Pick<RepositoryBundle, 'admin'>,
+  review: Review,
+  actorId: string,
+  now: Date,
+) {
+  const holderId = activeRubricLockHolder(review, now);
+  if (!holderId) return { heldByMe: false };
+  const holder = await repos.admin.findUserById(holderId);
+  return {
+    heldByMe: holderId === actorId,
+    holder: { userId: holderId, name: holder?.displayName ?? holder?.username ?? holderId },
+    expiresAt: review.rubricLockExpiresAt,
+  };
+}
+
+async function buildView(
+  repos: Pick<RepositoryBundle, 'admin'>,
+  review: Review,
+  rubric: RubricRecord | undefined,
+  actorId: string,
+  now: Date,
+) {
   const confirmed = isReviewRubricConfirmed(review, rubric);
   return {
     reviewId: review.id,
@@ -115,9 +146,9 @@ function buildView(review: Review, rubric: RubricRecord | undefined) {
     confirmation: {
       confirmedBy: review.rubricConfirmedBy,
       confirmedAt: review.rubricConfirmedAt,
-      confirmedRevision: review.rubricConfirmedRevision,
       current: confirmed,
     },
+    editLock: await buildEditLock(repos, review, actorId, now),
     formulaErrors: rubric ? listFormulaErrors(rubric.schemaJson) : [],
   };
 }
@@ -128,7 +159,59 @@ export async function getReviewRubric(ctx: UseCaseContext, input: { reviewId: st
   const rubric = review.rubricId
     ? await ctx.repos.rubrics.findRubricById(review.rubricId)
     : undefined;
-  return buildView(review, rubric);
+  return buildView(ctx.repos, review, rubric, ctx.actor.id, new Date());
+}
+
+/**
+ * 打开评审的评分模型时取锁。无人持锁、锁已过期或本人持锁时取得（并延后到期）；
+ * 他人持锁时不报错，返回只读视图与持有人。评审已开评时 409 REVIEW_RUBRIC_LOCKED。
+ * 只在取得或换了持有人时写审计（本人续期或多个页面不写）。
+ */
+export async function takeRubricEditLock(ctx: UseCaseContext, input: { reviewId: string }) {
+  assertBizAdmin(ctx);
+  const { repos, actor, traceId, clientIp } = ctx;
+  const reviewId = String(input.reviewId);
+  const now = new Date();
+  await repos.runInTx(async (tx) => {
+    const review = await loadReviewForUpdate(tx, reviewId);
+    assertReviewRubricEditable(review);
+    if (!canTakeRubricEditLock(review, actor.id, now)) return;
+    const previousHolder = activeRubricLockHolder(review, now);
+    await tx.reviews.updateReview(reviewId, { rubricLock: renewedRubricLock(actor.id, now) });
+    if (previousHolder !== actor.id) {
+      await tx.audit.recordAuditLog({
+        traceId,
+        actorId: actor.id,
+        actorRole: actor.platformRole,
+        action: 'REVIEW_RUBRIC_LOCK_TAKEN',
+        targetType: 'REVIEW',
+        targetId: reviewId,
+        diffSnapshot: { previousHolderId: review.rubricLockUserId },
+        clientIp,
+      });
+    }
+  });
+  return getReviewRubric(ctx, { reviewId });
+}
+
+/** 离开页面时释放：只有持锁人本人能释放，其他情况什么也不做。 */
+export async function releaseRubricEditLock(
+  ctx: UseCaseContext,
+  input: { reviewId: string },
+): Promise<void> {
+  const { repos, actor } = ctx;
+  const reviewId = String(input.reviewId);
+  await repos.runInTx(async (tx) => {
+    const review = await tx.reviews.findReviewByIdForUpdate(reviewId);
+    if (!review || review.rubricLockUserId !== actor.id) return;
+    await tx.reviews.updateReview(reviewId, { rubricLock: null });
+  });
+}
+
+/** 修改类操作的前置检查：业务管理员、筹备中、持锁。 */
+function assertCanWriteRubric(ctx: UseCaseContext, review: Review, now: Date): void {
+  assertReviewRubricEditable(review);
+  assertRubricEditLockHeld(review, ctx.actor.id, now);
 }
 
 /** 修改评审的评分模型（第一次修改时复制为新版本）。公式可以有错误，确认前须改正。 */
@@ -142,11 +225,11 @@ export async function updateReviewRubric(
   const body = input.body;
   const parsed = parseReviewRubricSchema(body.schemaJson);
 
+  const now = new Date();
   const result = await repos.runInTx(async (tx) => {
     const review = await loadReviewForUpdate(tx, reviewId);
-    assertReviewRubricEditable(review);
+    assertCanWriteRubric(ctx, review, now);
     const current = await loadReviewRubric(tx, review);
-    assertRevision(current, body.revision);
 
     const name =
       typeof body.name === 'string' && body.name.trim() ? body.name.trim() : current.name;
@@ -155,7 +238,7 @@ export async function updateReviewRubric(
     let copiedFrom: { id: string; version: number } | null = null;
 
     if (review.rubricOwned && !current.completedAt) {
-      await tx.rubrics.updateRubricContent(current.id, body.revision, {
+      await tx.rubrics.updateRubricContent(current.id, {
         name,
         schemaJson: parsed.schema,
         sopMarkdown: sop,
@@ -183,6 +266,7 @@ export async function updateReviewRubric(
       rubricId,
       rubricOwned: true,
       rubricConfirmation: null,
+      rubricLock: renewedRubricLock(actor.id, now),
     });
     const updatedReview = (await tx.reviews.findReviewById(reviewId))!;
     const rubric = (await tx.rubrics.findRubricById(rubricId))!;
@@ -199,7 +283,6 @@ export async function updateReviewRubric(
         rubricId,
         code: rubric.code,
         version: rubric.version,
-        revision: rubric.revision,
         copiedFrom,
         formulaErrorCount: parsed.formulaErrors.length,
         syncedExecutionCount: sync.syncedExecutionCount,
@@ -215,7 +298,6 @@ export async function updateReviewRubric(
   return {
     rubricId: result.rubric.id,
     version: result.rubric.version,
-    revision: result.rubric.revision,
     warnings: parsed.warnings,
     formulaErrors: parsed.formulaErrors,
     syncedExecutionCount: result.sync.syncedExecutionCount,
@@ -247,9 +329,10 @@ export async function importReviewRubric(
     .slice(0, 4)
     .toUpperCase()}`;
 
+  const now = new Date();
   await repos.runInTx(async (tx) => {
     const review = await loadReviewForUpdate(tx, reviewId);
-    assertReviewRubricEditable(review);
+    assertCanWriteRubric(ctx, review, now);
     const previousOwnedId = review.rubricOwned ? review.rubricId : null;
 
     await tx.rubrics.createRubricVersion({
@@ -266,6 +349,7 @@ export async function importReviewRubric(
       rubricId: input.rubricId,
       rubricOwned: true,
       rubricConfirmation: null,
+      rubricLock: renewedRubricLock(actor.id, now),
     });
     const updatedReview = (await tx.reviews.findReviewById(reviewId))!;
     const rubric = (await tx.rubrics.findRubricById(input.rubricId))!;
@@ -305,12 +389,12 @@ export async function loadWritableReviewRubric(
   assertBizAdmin(ctx);
   const review = await ctx.repos.reviews.findReviewById(String(input.reviewId));
   if (!review) throw new DomainError('NOT_FOUND', '评审不存在');
-  assertReviewRubricEditable(review);
+  assertCanWriteRubric(ctx, review, new Date());
   const rubric = await loadReviewRubric(ctx.repos, review);
   return { review, rubric };
 }
 
-/** 导入前的检查（导入要调用 AI，先确认评审还能改）。 */
+/** 导入前的检查（导入要调用 AI，先确认评审还能改、本人持锁）。 */
 export async function assertReviewRubricImportable(
   ctx: UseCaseContext,
   input: { reviewId: string },
@@ -318,7 +402,7 @@ export async function assertReviewRubricImportable(
   assertBizAdmin(ctx);
   const review = await ctx.repos.reviews.findReviewById(String(input.reviewId));
   if (!review) throw new DomainError('NOT_FOUND', '评审不存在');
-  assertReviewRubricEditable(review);
+  assertCanWriteRubric(ctx, review, new Date());
 }
 
 /** 公式检查结果（AI 建议随结果返回，供页面就地标出）。 */
@@ -326,23 +410,24 @@ export function reviewRubricFormulaErrors(schema: unknown) {
   return listFormulaErrors(schema);
 }
 
-/** 确认评审的评分模型：须对应当前修订号，且所有公式没有错误。 */
-export async function confirmReviewRubric(
-  ctx: UseCaseContext,
-  input: { reviewId: string; body: ReqBody<'confirmReviewRubric'> },
-) {
+/**
+ * 确认评审的评分模型：须持锁，公式没有错误，且自动样例逐项求值不出错。
+ * 持锁期间别人改不了，所以不需要再比对修订号。
+ */
+export async function confirmReviewRubric(ctx: UseCaseContext, input: { reviewId: string }) {
   assertBizAdmin(ctx);
   const { repos, actor, traceId, clientIp } = ctx;
   const reviewId = String(input.reviewId);
+  const now = new Date();
 
   await repos.runInTx(async (tx) => {
     const review = await loadReviewForUpdate(tx, reviewId);
-    assertReviewRubricEditable(review);
+    assertCanWriteRubric(ctx, review, now);
     const rubric = await loadReviewRubric(tx, review);
-    assertRevision(rubric, input.body.revision);
-    assertNoFormulaErrors(listFormulaErrors(rubric.schemaJson));
+    assertRubricConfirmable(rubric.schemaJson);
     await tx.reviews.updateReview(reviewId, {
-      rubricConfirmation: { confirmedBy: actor.id, revision: rubric.revision },
+      rubricConfirmation: { confirmedBy: actor.id },
+      rubricLock: renewedRubricLock(actor.id, now),
     });
     await tx.audit.recordAuditLog({
       traceId,
@@ -355,7 +440,6 @@ export async function confirmReviewRubric(
         rubricId: rubric.id,
         code: rubric.code,
         version: rubric.version,
-        revision: rubric.revision,
       },
       clientIp,
     });

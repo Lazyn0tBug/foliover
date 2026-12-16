@@ -43,11 +43,11 @@ export function runMigrations(db: DbClient): void {
       name: string;
     }>;
     const hasExecutionId = cols.some((c) => c.name === 'execution_id');
-    // v7：评分体系 3.0 不兼容 2.0（review_submission 改存专家评分 score_json）。
+    // v7：评分模型 3.0 不兼容 2.0（review_submission 改存专家评分 score_json）。
     // 旧库不自动删除，提示删除后按种子重建，避免误删数据。
     if (hasExecutionId && !cols.some((c) => c.name === 'score_json')) {
       throw new Error(
-        '本地数据库是评分体系 2.0 结构，v7（评分体系 3.0）不兼容：请执行 bun run db:reset -- --yes（或手动删除本地 SQLite 文件：默认 data/foliover.sqlite，或 DB_PATH 指向的文件）后重启，系统会按种子数据重建。',
+        '本地数据库是评分模型 2.0 结构，v7（评分模型 3.0）不兼容：请执行 bun run db:reset -- --yes（或手动删除本地 SQLite 文件：默认 data/foliover.sqlite，或 DB_PATH 指向的文件）后重启，系统会按种子数据重建。',
       );
     }
     if (!hasExecutionId) {
@@ -266,7 +266,7 @@ export function runMigrations(db: DbClient): void {
     );
     CREATE INDEX IF NOT EXISTS idx_activity_project_stage ON activity (project_id, stage_order, sort_order);
 
-    -- Domain C: 评分体系、分支链表执行与 AI 编译追踪 (7 tables)
+    -- Domain C: 评分模型、分支链表执行与 AI 编译追踪 (7 tables)
     ${rubricTableDdl('rubric')}
     CREATE INDEX IF NOT EXISTS idx_rubric_code ON rubric (code, version DESC);
 
@@ -275,8 +275,6 @@ export function runMigrations(db: DbClient): void {
       kind_code             TEXT PRIMARY KEY,
       name                  TEXT NOT NULL,
       stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
-      default_rubric_code   TEXT,
-      default_retry_policy_json TEXT NOT NULL DEFAULT '{"allowRetry":true,"maxAttempts":3}',
       allow_late_join       INTEGER NOT NULL DEFAULT 0,
       sort_order            INTEGER NOT NULL DEFAULT 1,
       is_active             INTEGER NOT NULL DEFAULT 1,
@@ -296,8 +294,9 @@ export function runMigrations(db: DbClient): void {
       rubric_owned          INTEGER NOT NULL DEFAULT 0,
       rubric_confirmed_by   TEXT REFERENCES sys_user(id),
       rubric_confirmed_at   TEXT,
-      rubric_confirmed_revision INTEGER,
-      retry_policy_json     TEXT NOT NULL,
+      derived_from_review_id TEXT REFERENCES review(id) ON DELETE SET NULL,
+      rubric_lock_user_id   TEXT REFERENCES sys_user(id),
+      rubric_lock_expires_at TEXT,
       materials_json        TEXT NOT NULL DEFAULT '[]',
       status                TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'IN_PROGRESS', 'CLOSED')),
       dispatch_params_json  TEXT,
@@ -306,6 +305,12 @@ export function runMigrations(db: DbClient): void {
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_review_kind_status ON review (kind_code, status);
+
+    -- v7.4：评审编号计数（按年份，原子递增；编号不复用，废弃的评审不退号）
+    CREATE TABLE IF NOT EXISTS review_code_seq (
+      year                  INTEGER PRIMARY KEY,
+      last_seq              INTEGER NOT NULL CHECK (last_seq >= 0)
+    );
 
     CREATE TABLE IF NOT EXISTS review_activity_spec (
       activity_id           TEXT PRIMARY KEY REFERENCES activity(id) ON DELETE CASCADE,
@@ -456,6 +461,116 @@ ${OBJECTIVE_TABLE_DDL}
   migrateTaskDispatch(db);
   migrateObjectiveCounts(db);
   migrateRubricVersions(db);
+  migrateV74(db);
+}
+
+/**
+ * v7.4（迁移 0011 的 SQLite 版）：评审增加派生来源与修改锁两列；
+ * 所有评审项的再评规则改取所用评分模型版本里的再评规则，与原设定不同的写一条审计
+ * （已有执行节点与结论不重算）；然后删除 rubric.revision、review 的确认修订号与再评约定、
+ * review_kind 的默认评分模型与默认再评规则。各步按列是否存在判断，可重复执行。
+ */
+function migrateV74(db: DbClient): void {
+  const cols = (t: string) =>
+    new Set(
+      (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name),
+    );
+  const review = cols('review');
+  if (!review.has('derived_from_review_id')) {
+    db.exec(`
+      ALTER TABLE review ADD COLUMN derived_from_review_id TEXT REFERENCES review(id) ON DELETE SET NULL;
+      ALTER TABLE review ADD COLUMN rubric_lock_user_id TEXT REFERENCES sys_user(id);
+      ALTER TABLE review ADD COLUMN rubric_lock_expires_at TEXT;
+    `);
+  }
+  const rubric = cols('rubric');
+  const kind = cols('review_kind');
+  const needsDrop =
+    rubric.has('revision') ||
+    review.has('rubric_confirmed_revision') ||
+    review.has('retry_policy_json') ||
+    kind.has('default_rubric_code') ||
+    kind.has('default_retry_policy_json');
+  if (!needsDrop) return;
+  withTransaction(db, () => {
+    syncSpecRetryFromRubric(db);
+    if (rubric.has('revision')) db.exec('ALTER TABLE rubric DROP COLUMN revision;');
+    if (review.has('rubric_confirmed_revision'))
+      db.exec('ALTER TABLE review DROP COLUMN rubric_confirmed_revision;');
+    if (review.has('retry_policy_json'))
+      db.exec('ALTER TABLE review DROP COLUMN retry_policy_json;');
+    if (kind.has('default_rubric_code'))
+      db.exec('ALTER TABLE review_kind DROP COLUMN default_rubric_code;');
+    if (kind.has('default_retry_policy_json'))
+      db.exec('ALTER TABLE review_kind DROP COLUMN default_retry_policy_json;');
+  });
+}
+
+interface SpecRetryRow {
+  activity_id: string;
+  rubric_id: string | null;
+  allow_retry: number;
+  max_attempts: number | null;
+  retry_score_caps_json: string;
+  schema_json: string | null;
+}
+
+/** 评审项的再评规则取所用版本（评审项自己的版本，没有则取评审的版本）里的 defaultRetryPolicy。 */
+function syncSpecRetryFromRubric(db: DbClient): void {
+  const rows = db
+    .prepare(
+      `SELECT s.activity_id, COALESCE(s.rubric_id, rv.rubric_id) AS rubric_id,
+              s.allow_retry, s.max_attempts, s.retry_score_caps_json, r.schema_json
+         FROM review_activity_spec s
+         JOIN activity a ON a.id = s.activity_id
+         JOIN review rv ON rv.id = a.review_id
+         LEFT JOIN rubric r ON r.id = COALESCE(s.rubric_id, rv.rubric_id)`,
+    )
+    .all() as unknown as SpecRetryRow[];
+  const update = db.prepare(
+    `UPDATE review_activity_spec
+        SET allow_retry = ?, max_attempts = ?, retry_score_caps_json = ?, updated_at = datetime('now')
+      WHERE activity_id = ?`,
+  );
+  const audit = db.prepare(
+    `INSERT INTO business_audit_log
+       (trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot)
+     VALUES ('migration-0011', NULL, 'SYSTEM', 'ACTIVITY_RETRY_POLICY_MIGRATED', 'ACTIVITY', ?, ?, ?)`,
+  );
+  for (const row of rows) {
+    if (!row.schema_json) continue;
+    const policy = (JSON.parse(row.schema_json) as { defaultRetryPolicy?: MigratedRetryPolicy })
+      .defaultRetryPolicy;
+    if (!policy) continue;
+    const after = {
+      allowRetry: !!policy.allowRetry,
+      maxAttempts: policy.maxAttempts ?? null,
+      attemptScoreCaps: policy.attemptScoreCaps ?? [],
+    };
+    const before = {
+      allowRetry: row.allow_retry === 1,
+      maxAttempts: row.max_attempts,
+      attemptScoreCaps: JSON.parse(row.retry_score_caps_json) as number[],
+    };
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    update.run(
+      after.allowRetry ? 1 : 0,
+      after.maxAttempts,
+      JSON.stringify(after.attemptScoreCaps),
+      row.activity_id,
+    );
+    audit.run(
+      row.activity_id,
+      'v7.4：再评规则改为所用评分模型版本里的再评规则',
+      JSON.stringify({ rubricId: row.rubric_id, before, after }),
+    );
+  }
+}
+
+interface MigratedRetryPolicy {
+  allowRetry: boolean;
+  maxAttempts?: number | null;
+  attemptScoreCaps?: number[];
 }
 
 /**
@@ -472,7 +587,6 @@ function rubricTableDdl(name: string): string {
       completed_at          TEXT,
       source_type           TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MANUAL', 'EXCEL_AI_COMPILED', 'CLONE')),
       source_meta_json      TEXT NOT NULL DEFAULT '{}',
-      revision              INTEGER NOT NULL DEFAULT 1,
       schema_json           TEXT NOT NULL,
       sop_markdown          TEXT NOT NULL DEFAULT '',
       created_by            TEXT NOT NULL REFERENCES sys_user(id),
@@ -487,7 +601,7 @@ function rubricTableDdl(name: string): string {
  * 按新结构建新表、搬数据、删旧表、改名（关掉外键检查，ID 不变，引用不受影响；
  * 不先改旧表名，因为 SQLite 改名会把其他表的外键一并改指旧表）：
  * 版本号在同一编码下按创建顺序重编为 1、2、3…，旧评分模型一律视为已完成；
- * 评审种类的默认评分体系改指编码；review 补上修改与确认列。
+ * 评审种类的默认评分模型改指编码；review 补上修改与确认列。
  */
 function migrateRubricVersions(db: DbClient): void {
   const reviewCols = db.prepare('PRAGMA table_info(review)').all() as Array<{ name: string }>;
@@ -513,11 +627,11 @@ function migrateRubricVersions(db: DbClient): void {
           DROP INDEX IF EXISTS idx_rubric_code;
           ${rubricTableDdl('rubric_v73')}
           INSERT INTO rubric_v73 (id, code, name, version, completed_at, source_type, source_meta_json,
-                              revision, schema_json, sop_markdown, created_by, created_at, updated_at)
+                              schema_json, sop_markdown, created_by, created_at, updated_at)
           SELECT id, code, name,
                  ROW_NUMBER() OVER (PARTITION BY code ORDER BY created_at, id),
                  COALESCE(published_at, updated_at), source_type, source_meta_json,
-                 revision, schema_json, sop_markdown, created_by, created_at, updated_at
+                 schema_json, sop_markdown, created_by, created_at, updated_at
             FROM rubric;
           DROP TABLE rubric;
           ALTER TABLE rubric_v73 RENAME TO rubric;

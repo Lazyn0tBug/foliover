@@ -98,7 +98,7 @@ describe('v6 step 3: cross-project reviews', () => {
     expect(res.status).toBe(400);
   });
 
-  test('a new review takes defaults from its kind and plans freely until it starts', async () => {
+  test('a new review uses the chosen rubric version and plans freely until it starts', async () => {
     const created = await call(pmo, 'POST', '/reviews', {
       title: '第二批立项评审',
       kindCode: 'INIT_REVIEW',
@@ -109,23 +109,22 @@ describe('v6 step 3: cross-project reviews', () => {
     const data = created.json.data;
     expect(data.review.reviewCode).toMatch(/^RV-\d{4}-\d{3}$/);
     expect(data.review.status).toBe('PLANNING');
-    expect(data.review.retryPolicy.maxAttempts).toBe(3);
+    expect(data.review.rubricId).toBe(RUBRIC_INIT_ID);
+    expect(data.review.derivedFromReviewId).toBeNull();
     expect(data.items).toHaveLength(1);
     const itemId = data.items[0].activity.id as string;
     expect(data.items[0].activity.reviewId).toBe(data.review.id);
     expect(data.items[0].activity.title).toBe('第二批立项评审');
     const reviewId = data.review.id as string;
 
-    // 标题同步到仍沿用旧标题的评审项；规则在筹备中可改
+    // 标题同步到仍沿用旧标题的评审项
     const patched = await call(pmo, 'PATCH', `/reviews/${reviewId}`, {
       title: '第二批立项评审（改）',
-      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
     });
     expect(patched.status).toBe(200);
     expect(patched.json.data.items[0].activity.title).toBe('第二批立项评审（改）');
-    expect(patched.json.data.review.retryPolicy.maxAttempts).toBe(2);
 
-    // 评分体系只在评审层设：评审项与单次执行都不能另改
+    // 评分模型只在评审层设：评审项与单次执行都不能另改
     const itemRubric = await call(pmo, 'PATCH', `/activities/${itemId}`, {
       rubricId: RUBRIC_DESIGN_ID,
     });
@@ -159,10 +158,10 @@ describe('v6 step 3: cross-project reviews', () => {
   });
 
   test('a started review locks its rules and its started items', async () => {
-    const rules = await call(pmo, 'PATCH', `/reviews/${SEED_REVIEW_DESIGN_ID}`, {
-      retryPolicy: { allowRetry: false, maxAttempts: 1, attemptScoreCaps: [] },
-    });
+    // 已开评：评分模型（含再评规则）不能再改，连修改锁也取不到
+    const rules = await call(pmo, 'POST', `/reviews/${SEED_REVIEW_DESIGN_ID}/rubric/lock`);
     expect(rules.status).toBe(409);
+    expect(rules.json.code).toBe('REVIEW_RUBRIC_LOCKED');
 
     // 设计评审不允许中途加入项目
     const lateJoin = await call(pmo, 'PUT', `/reviews/${SEED_REVIEW_DESIGN_ID}/projects`, {

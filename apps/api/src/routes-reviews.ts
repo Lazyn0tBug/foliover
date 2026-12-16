@@ -4,6 +4,7 @@ import type { RepositoryContext } from '../../../packages/domain/src/ports/repos
 import {
   closeReview,
   createReview,
+  discardReview,
   getReview,
   listReviews,
   setReviewProjects,
@@ -23,7 +24,7 @@ import {
 
 /**
  * v6 第 3 步：跨项目评审（业务管理员维护）。评审项只能经评审创建，
- * 评分体系与再评约定在评审层统一设置。
+ * 评分模型与再评约定在评审层统一设置。
  */
 export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
@@ -91,6 +92,17 @@ export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContex
         c,
         await closeReview(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
       );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  /** v7.4：废弃筹备中的评审（删除），响应 204。 */
+  app.post('/reviews/:reviewId/discard', requireAuth, bizAdmin, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.discardReview);
+      await discardReview(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId'), body });
+      return c.body(null, 204);
     } catch (err) {
       return sendError(c, err);
     }

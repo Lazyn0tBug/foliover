@@ -84,7 +84,6 @@ import type {
   ExecutionOutcome,
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
-  RetryPolicyDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 import { recordAuditLog } from '../../audit.ts';
 
@@ -186,11 +185,6 @@ function mapReviewKindRow(r: Record<string, any>): ReviewKind {
     kindCode: r.kind_code,
     name: r.name,
     stageCode: r.stage_code,
-    defaultRubricCode: r.default_rubric_code ?? null,
-    defaultRetryPolicy: parseJsonSafe<RetryPolicyDTO>(r.default_retry_policy_json, {
-      allowRetry: true,
-      maxAttempts: 3,
-    }),
     allowLateJoin: Boolean(r.allow_late_join),
     sortOrder: Number(r.sort_order ?? 1),
     isActive: Boolean(r.is_active),
@@ -231,14 +225,9 @@ function mapReviewRow(r: Record<string, any>): Review {
     rubricOwned: Boolean(r.rubric_owned),
     rubricConfirmedBy: r.rubric_confirmed_by ?? null,
     rubricConfirmedAt: r.rubric_confirmed_at ?? null,
-    rubricConfirmedRevision:
-      r.rubric_confirmed_revision === null || r.rubric_confirmed_revision === undefined
-        ? null
-        : Number(r.rubric_confirmed_revision),
-    retryPolicy: parseJsonSafe<RetryPolicyDTO>(r.retry_policy_json, {
-      allowRetry: true,
-      maxAttempts: 3,
-    }),
+    derivedFromReviewId: r.derived_from_review_id ?? null,
+    rubricLockUserId: r.rubric_lock_user_id ?? null,
+    rubricLockExpiresAt: r.rubric_lock_expires_at ?? null,
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
     dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
@@ -274,7 +263,6 @@ function mapRubricRow(r: Record<string, any>): RubricRecord {
     completedAt: r.completed_at ?? null,
     sourceType: r.source_type as RubricSourceType,
     sourceMetaJson: parseJsonSafe<Record<string, unknown>>(r.source_meta_json, {}),
-    revision: Number(r.revision ?? 1),
     schemaJson: parseJsonSafe<HybridRubricSchemaDTO>(r.schema_json, {} as HybridRubricSchemaDTO),
     sopMarkdown: r.sop_markdown ?? '',
     createdBy: r.created_by,
@@ -292,7 +280,6 @@ function mapRubricVersionRow(r: Record<string, any>): RubricVersionSummary {
     completed: !!r.completed_at,
     completedAt: r.completed_at ?? null,
     ownerReviewId: r.completed_at ? null : (r.owner_review_id ?? null),
-    revision: Number(r.revision ?? 1),
     sourceType: r.source_type as RubricSourceType,
     updatedAt: r.updated_at,
     usedByReviewCount: Number(r.used_by_review_count ?? 0),
@@ -1060,13 +1047,11 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async replaceReviewKinds(params) {
       db.prepare(`UPDATE review_kind SET is_active = 0`).run();
       const upsert = db.prepare(
-        `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        `INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (kind_code) DO UPDATE SET
            name = excluded.name,
            stage_code = excluded.stage_code,
-           default_rubric_code = excluded.default_rubric_code,
-           default_retry_policy_json = excluded.default_retry_policy_json,
            allow_late_join = excluded.allow_late_join,
            sort_order = excluded.sort_order,
            is_active = excluded.is_active,
@@ -1079,8 +1064,6 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
           k.kindCode,
           k.name,
           k.stageCode,
-          k.defaultRubricCode ?? null,
-          JSON.stringify(k.defaultRetryPolicy),
           k.allowLateJoin ? 1 : 0,
           k.sortOrder,
           k.isActive ? 1 : 0,
@@ -1353,11 +1336,21 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       }));
     },
 
-    async listReviewCodes() {
-      const rows = db.prepare(`SELECT review_code FROM review`).all() as Array<{
-        review_code: string;
-      }>;
-      return rows.map((r) => r.review_code);
+    async allocateReviewCodeSeq(year) {
+      // 计数表一行一年：第一次分配时从该年已有编码的最大序号接着编；之后行内加一。
+      // SQLite 写事务本身串行（BEGIN IMMEDIATE），不会两次拿到同一个序号。
+      const prefix = `RV-${year}-`;
+      const row = db
+        .prepare(
+          `INSERT INTO review_code_seq (year, last_seq)
+           VALUES (?, (SELECT COALESCE(MAX(CAST(substr(review_code, ?) AS INTEGER)), 0) + 1
+                         FROM review
+                        WHERE review_code LIKE ? AND substr(review_code, ?) GLOB '[0-9]*'))
+           ON CONFLICT (year) DO UPDATE SET last_seq = last_seq + 1
+           RETURNING last_seq`,
+        )
+        .get(year, prefix.length + 1, `${prefix}%`, prefix.length + 1) as { last_seq: number };
+      return Number(row.last_seq);
     },
 
     async findReviewById(reviewId) {
@@ -1373,7 +1366,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
     async createReview(input) {
       db.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, derived_from_review_id, materials_json, status, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
       ).run(
         input.id,
@@ -1382,7 +1375,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         input.kindCode,
         input.stageCode,
         input.rubricId ?? null,
-        JSON.stringify(input.retryPolicy),
+        input.derivedFromReviewId ?? null,
         JSON.stringify(input.materials ?? []),
         input.createdBy,
       );
@@ -1409,19 +1402,19 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       }
       if (patch.rubricConfirmation !== undefined) {
         if (patch.rubricConfirmation) {
-          sets.push(
-            `rubric_confirmed_by = ?, rubric_confirmed_at = datetime('now'), rubric_confirmed_revision = ?`,
-          );
-          args.push(patch.rubricConfirmation.confirmedBy, patch.rubricConfirmation.revision);
+          sets.push(`rubric_confirmed_by = ?, rubric_confirmed_at = datetime('now')`);
+          args.push(patch.rubricConfirmation.confirmedBy);
         } else {
-          sets.push(
-            'rubric_confirmed_by = NULL, rubric_confirmed_at = NULL, rubric_confirmed_revision = NULL',
-          );
+          sets.push('rubric_confirmed_by = NULL, rubric_confirmed_at = NULL');
         }
       }
-      if (patch.retryPolicy !== undefined) {
-        sets.push('retry_policy_json = ?');
-        args.push(JSON.stringify(patch.retryPolicy));
+      if (patch.rubricLock !== undefined) {
+        if (patch.rubricLock) {
+          sets.push('rubric_lock_user_id = ?, rubric_lock_expires_at = ?');
+          args.push(patch.rubricLock.userId, patch.rubricLock.expiresAt);
+        } else {
+          sets.push('rubric_lock_user_id = NULL, rubric_lock_expires_at = NULL');
+        }
       }
       if (patch.status !== undefined) {
         sets.push('status = ?');
@@ -1435,6 +1428,10 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       sets.push(`updated_at = datetime('now')`);
       args.push(reviewId);
       db.prepare(`UPDATE review SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    },
+
+    async deleteReview(reviewId) {
+      db.prepare(`DELETE FROM review WHERE id = ?`).run(reviewId);
     },
   };
 
@@ -1542,6 +1539,17 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       );
       projectIds.forEach((projectId, i) => ins.run(taskId, projectId, i + 1));
       db.prepare(`UPDATE task SET updated_at = datetime('now') WHERE id = ?`).run(taskId);
+    },
+
+    async deleteTasksBySource(sourceType, sourceId) {
+      db.prepare(
+        `DELETE FROM task_project
+          WHERE task_id IN (SELECT id FROM task WHERE source_type = ? AND source_id = ?)`,
+      ).run(sourceType, sourceId);
+      const res = db
+        .prepare(`DELETE FROM task WHERE source_type = ? AND source_id = ?`)
+        .run(sourceType, sourceId);
+      return Number(res.changes ?? 0);
     },
   };
 
@@ -1675,7 +1683,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const rows = db
         .prepare(
-          `SELECT r.id, r.code, r.name, r.version, r.completed_at, r.revision, r.source_type, r.updated_at,
+          `SELECT r.id, r.code, r.name, r.version, r.completed_at, r.source_type, r.updated_at,
                   (SELECT v.id FROM review v WHERE v.rubric_id = r.id AND v.rubric_owned = 1 LIMIT 1) AS owner_review_id,
                   (SELECT COUNT(*) FROM review v WHERE v.rubric_id = r.id) AS used_by_review_count
              FROM rubric r ${whereSql}
@@ -1704,8 +1712,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async createRubricVersion(input) {
       db.prepare(
         `INSERT INTO rubric
-          (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
-         VALUES (?, ?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM rubric WHERE code = ?), NULL, ?, ?, 1, ?, ?, ?)`,
+          (id, code, name, version, completed_at, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+         VALUES (?, ?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM rubric WHERE code = ?), NULL, ?, ?, ?, ?, ?)`,
       ).run(
         input.id,
         input.code,
@@ -1723,15 +1731,14 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return Number(row.version);
     },
 
-    async updateRubricContent(rubricId, expectedRevision, patch) {
+    async updateRubricContent(rubricId, patch) {
       const res = db
         .prepare(
           `UPDATE rubric
            SET name = ?, schema_json = ?, sop_markdown = ?,
                source_meta_json = COALESCE(?, source_meta_json),
-               revision = revision + 1,
                updated_at = datetime('now')
-           WHERE id = ? AND completed_at IS NULL AND revision = ?`,
+           WHERE id = ? AND completed_at IS NULL`,
         )
         .run(
           patch.name,
@@ -1739,14 +1746,9 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
           patch.sopMarkdown,
           patch.sourceMetaJson ? JSON.stringify(patch.sourceMetaJson) : null,
           rubricId,
-          expectedRevision,
         );
       if (Number(res.changes ?? 0) === 0) {
-        throw new DomainError(
-          'VERSION_CONFLICT',
-          '评分模型已被其他操作更新或已完成，请刷新后重试',
-          409,
-        );
+        throw new DomainError('VERSION_CONFLICT', '评分模型已完成，不能再原地修改', 409);
       }
     },
 

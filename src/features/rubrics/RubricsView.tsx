@@ -34,6 +34,7 @@ import {
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
 import { ObjectiveItemEditor, defaultObjectiveScoring } from './ObjectiveItemEditor.tsx';
 import { apiFetch, apiSsePost, apiUpload, formatDateTime } from '../../lib/api.ts';
+import { confirmLeave, useUnsavedGuard } from '../../lib/unsaved.ts';
 import {
   EXECUTION_OUTCOME_META,
   PASS_VOTE_RULE_LABELS,
@@ -296,7 +297,6 @@ export interface RubricModelRow {
     completed: boolean;
     completedAt: string | null;
     ownerReviewId: string | null;
-    revision: number;
     sourceType: string;
     updatedAt: string;
     usedByReviewCount: number;
@@ -428,7 +428,6 @@ export function CompileExcelModal({
 }
 
 export interface RubricSavePayload {
-  revision: number;
   name: string;
   schemaJson: HybridRubricSchemaDTO;
   sopMarkdown: string;
@@ -451,7 +450,7 @@ export function RubricWorkshop({
   editable: boolean;
   onClose: () => void;
   closeLabel?: string;
-  /** 保存：返回保存后的评分模型（新的修订号，第一次修改时是新版本） */
+  /** 保存：返回保存后的评分模型（第一次修改时是新版本） */
   onSave?: (payload: RubricSavePayload) => Promise<any>;
   copilotUrl?: string;
   /** 头部右侧附加内容（如评审的确认按钮） */
@@ -490,6 +489,13 @@ export function RubricWorkshop({
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isDraft = editable && !!onSave;
+  // 与最近一次保存（或打开时）的内容不同即为未保存
+  const dirty =
+    isDraft &&
+    (name !== rubric.name ||
+      sopMarkdown !== (rubric.sopMarkdown ?? '') ||
+      JSON.stringify(schemaJson) !== JSON.stringify(rubric.schemaJson));
+  useUnsavedGuard(dirty);
   const sopMap = useMemo(() => parseSopAnchors(sopMarkdown), [sopMarkdown]);
   // 保存允许公式有错误：结构错误挡保存，公式错误在确认时挡。
   const schemaCheck = useMemo(
@@ -527,7 +533,6 @@ export function RubricWorkshop({
     setBanner(null);
     try {
       const updated = await onSave({
-        revision: rubric.revision,
         name,
         schemaJson,
         sopMarkdown,
@@ -535,7 +540,7 @@ export function RubricWorkshop({
       setRubric(updated);
       setBanner({
         type: 'ok',
-        text: `已保存为 v${updated.version}（修订号 r${updated.revision}）${
+        text: `已保存为 v${updated.version}${
           schemaCheck.formulaErrors.length > 0
             ? `，还有 ${schemaCheck.formulaErrors.length} 个公式有错误，确认前须改正`
             : ''
@@ -789,7 +794,9 @@ export function RubricWorkshop({
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (confirmLeave(dirty, '评分模型修改')) onClose();
+            }}
             className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -810,8 +817,6 @@ export function RubricWorkshop({
               <span>总满分 {rawMaxScoreSum} 分</span>
               <span aria-hidden="true">·</span>
               <span>{summarizeRubricItems(schemaJson)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono">r{rubric.revision}</span>
             </div>
           </div>
         </div>
@@ -1005,7 +1010,7 @@ export function RubricWorkshop({
             {[
               { id: 'editor', label: '结构与聚合规则校准' },
               { id: 'preview', label: '评分表实时预览' },
-              { id: 'verdict', label: '再评政策与确定性试算' },
+              { id: 'verdict', label: '再评规则与确定性试算' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1480,11 +1485,14 @@ export function RubricWorkshop({
 
           {rightTab === 'verdict' && (
             <div className="space-y-4">
-              {/* Default Retry Policy Editor */}
+              {/* 再评规则：只存在评分模型里，选用它的评审按此执行（v7.4） */}
               <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  默认再评政策与满分封顶 (defaultRetryPolicy)
-                </h3>
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">再评规则与各次满分封顶</h3>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    再评规则是评分模型的一部分，选用这个版本的评审都按它执行；在评审里修改即产生新版本。
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
                   <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
                     <input

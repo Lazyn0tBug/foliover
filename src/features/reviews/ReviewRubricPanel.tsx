@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, Lock, Pencil, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, FileSpreadsheet, Lock, Pencil, RefreshCw, X } from 'lucide-react';
 import {
   describeItemRule,
   type FormulaIssueDTO,
   type HybridRubricSchemaDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { ApiError, apiFetch, formatDateTime } from '../../lib/api.ts';
 import {
   loadSelectableRubricVersions,
   rubricVersionLabel,
@@ -18,42 +18,64 @@ import {
 } from '../rubrics/RubricsView.tsx';
 
 /**
- * v7.3：评审里的评分模型。开评前业务管理员可以：改选一个完成的版本、从 Excel 导入、
- * 修改（第一次修改生成同一模型的新版本）、逐项检查后确认。开评须已确认当前内容；开评后只读。
+ * 评审里的评分模型。开评前业务管理员可以：改选一个完成的版本、从 Excel 导入、
+ * 修改（第一次修改生成同一模型的新版本）、逐项检查后确认。开评须已确认；开评后只读。
+ *
+ * v7.4 修改锁：打开本页即取锁（锁空闲、已过期或本人持有时取得），离开页面释放；
+ * 他人持锁时只读并显示谁在修改。锁失效时操作被拒绝（409），页面重新载入。
  */
+
+interface RubricContent {
+  id: string;
+  code: string;
+  name: string;
+  version: number;
+  completedAt: string | null;
+  schemaJson: HybridRubricSchemaDTO;
+  sopMarkdown: string;
+  sourceMetaJson?: Record<string, unknown>;
+}
 
 interface ReviewRubricView {
   reviewId: string;
-  rubric: {
-    id: string;
-    code: string;
-    name: string;
-    version: number;
-    completedAt: string | null;
-    revision: number;
-    schemaJson: HybridRubricSchemaDTO;
-    sopMarkdown: string;
-    sourceMetaJson?: Record<string, unknown>;
-  } | null;
+  rubric: RubricContent | null;
   owned: boolean;
   locked: boolean;
   confirmation: {
     confirmedBy: string | null;
     confirmedAt: string | null;
-    confirmedRevision: number | null;
     current: boolean;
+  };
+  editLock: {
+    heldByMe: boolean;
+    holder?: { userId: string; name: string };
+    expiresAt?: string | null;
   };
   formulaErrors: FormulaIssueDTO[];
 }
 
 const errText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
+const isLockLost = (err: unknown) =>
+  err instanceof ApiError && err.code === 'RUBRIC_EDIT_LOCK_REQUIRED';
+
+/** 只比较内容：第一次修改会换成新版本（id 不同），内容相同即没有别人改过。 */
+const sameContent = (a: RubricContent | null, b: RubricContent | null) =>
+  !!a &&
+  !!b &&
+  a.name === b.name &&
+  (a.sopMarkdown ?? '') === (b.sopMarkdown ?? '') &&
+  JSON.stringify(a.schemaJson) === JSON.stringify(b.schemaJson);
+
 export function ReviewRubricPanel({
   reviewId,
+  planning,
   closed,
   onChanged,
 }: {
   reviewId: string;
+  /** 评审筹备中（未开评）：打开即取修改锁 */
+  planning: boolean;
   closed: boolean;
   /** 评分模型变化后刷新评审详情 */
   onChanged: () => void;
@@ -66,12 +88,22 @@ export function ReviewRubricPanel({
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  /** 编辑台最近一次打开或保存时的内容，用于锁失效后判断能否接着保存 */
+  const workshopBase = useRef<RubricContent | null>(null);
+  const wantLock = planning && !closed;
 
-  const load = async () => {
+  /** 载入最新内容；筹备中时同时取锁（他人持锁则只读）。 */
+  const load = async (): Promise<ReviewRubricView | null> => {
     try {
-      setView(await apiFetch<ReviewRubricView>(`/reviews/${reviewId}/rubric`));
+      const next = await apiFetch<ReviewRubricView>(
+        `/reviews/${reviewId}/rubric${wantLock ? '/lock' : ''}`,
+        { method: wantLock ? 'POST' : 'GET' },
+      );
+      setView(next);
+      return next;
     } catch (err) {
       setBanner({ type: 'err', text: errText(err, '读取评审的评分模型失败') });
+      return null;
     }
   };
 
@@ -80,18 +112,32 @@ export function ReviewRubricPanel({
     loadSelectableRubricVersions()
       .then(setOptions)
       .catch(() => setOptions([]));
-  }, [reviewId]);
+    if (!wantLock) return;
+    // 离开页面释放锁；不持锁时服务端什么也不做。keepalive 保证关闭页面时也能发出。
+    const release = () => {
+      void apiFetch(`/reviews/${reviewId}/rubric/lock`, {
+        method: 'DELETE',
+        keepalive: true,
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', release);
+    return () => {
+      window.removeEventListener('pagehide', release);
+      release();
+    };
+  }, [reviewId, wantLock]);
 
   if (!view) {
     return (
       <section className="bg-white border border-slate-200 rounded-lg p-4 text-xs text-slate-400">
-        正在读取评分模型...
+        {banner ? banner.text : '正在读取评分模型...'}
       </section>
     );
   }
 
-  const { rubric, locked, confirmation } = view;
-  const editable = !locked && !closed;
+  const { rubric, locked, confirmation, editLock } = view;
+  const editable = !locked && !closed && editLock.heldByMe;
+  const heldByOther = !locked && !closed && !editLock.heldByMe && !!editLock.holder;
 
   const afterChange = async (text: string) => {
     await load();
@@ -99,7 +145,31 @@ export function ReviewRubricPanel({
     setBanner({ type: 'ok', text });
   };
 
-  const reselect = async () => {
+  /** 锁失效：重新载入，并说明原因。 */
+  const onLockLost = async (err: unknown) => {
+    const next = await load();
+    setBanner({
+      type: 'err',
+      text: `${errText(err, '修改锁已失效')}。已重新载入${
+        next?.editLock.heldByMe ? '，请检查最新内容后再操作' : ''
+      }。`,
+    });
+  };
+
+  const guarded = async (fn: () => Promise<void>, failText: string) => {
+    setBusy(true);
+    setBanner(null);
+    try {
+      await fn();
+    } catch (err) {
+      if (isLockLost(err)) await onLockLost(err);
+      else setBanner({ type: 'err', text: errText(err, failText) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reselect = () => {
     if (!pick) return;
     if (
       view.owned &&
@@ -107,19 +177,43 @@ export function ReviewRubricPanel({
     ) {
       return;
     }
-    setBusy(true);
-    setBanner(null);
-    try {
+    void guarded(async () => {
       await apiFetch(`/reviews/${reviewId}`, {
         method: 'PATCH',
         body: JSON.stringify({ rubricId: pick }),
       });
       setPick('');
       await afterChange('已改选评分模型，请检查后确认。');
+    }, '改选失败');
+  };
+
+  /**
+   * 编辑台保存。锁过期但无人改过（重新取锁后内容与编辑台打开时相同）时接着保存，
+   * 不让长时间编辑的内容白费；别人改过或正在修改时不覆盖，提示返回评审页。
+   */
+  const saveFromWorkshop = async (payload: RubricSavePayload) => {
+    const put = async () => {
+      const res = await apiFetch<{ rubricId: string }>(`/reviews/${reviewId}/rubric`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const saved = await apiFetch<RubricContent>(`/rubrics/${res.rubricId}`);
+      workshopBase.current = saved;
+      return saved;
+    };
+    try {
+      return await put();
     } catch (err) {
-      setBanner({ type: 'err', text: errText(err, '改选失败') });
-    } finally {
-      setBusy(false);
+      if (!isLockLost(err)) throw err;
+      const next = await load();
+      if (next?.editLock.heldByMe && sameContent(next.rubric, workshopBase.current)) {
+        return put();
+      }
+      throw new Error(
+        next?.editLock.holder && !next.editLock.heldByMe
+          ? `${next.editLock.holder.name} 正在修改这个评审的评分模型，本次修改没有保存`
+          : '评分模型在此期间已被修改，本次修改没有保存；请返回评审页查看最新内容',
+      );
     }
   };
 
@@ -127,9 +221,7 @@ export function ReviewRubricPanel({
     ? { label: '未选用', tone: 'text-slate-500' }
     : confirmation.current
       ? { label: '已确认', tone: 'text-emerald-700' }
-      : confirmation.confirmedRevision !== null
-        ? { label: '确认后有修改，需重新确认', tone: 'text-amber-700' }
-        : { label: '未确认', tone: 'text-amber-700' };
+      : { label: '未确认', tone: 'text-amber-700' };
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
@@ -142,6 +234,25 @@ export function ReviewRubricPanel({
           </span>
         )}
       </div>
+
+      {heldByOther && (
+        <div className="flex flex-wrap items-center gap-2 p-2.5 rounded border border-amber-200 bg-amber-50 text-xs text-amber-800">
+          <Lock className="w-3.5 h-3.5" />
+          <span>
+            {editLock.holder?.name} 正在修改，你只能查看
+            {editLock.expiresAt ? `（无修改时 ${formatDateTime(editLock.expiresAt)} 后释放）` : ''}
+            。
+          </span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300 bg-white text-[11px] hover:bg-amber-100"
+          >
+            <RefreshCw className="w-3 h-3" />
+            重新载入
+          </button>
+        </div>
+      )}
 
       {banner && (
         <div
@@ -188,7 +299,10 @@ export function ReviewRubricPanel({
         {rubric && (
           <button
             type="button"
-            onClick={() => setWorkshopOpen(true)}
+            onClick={() => {
+              workshopBase.current = rubric;
+              setWorkshopOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50"
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -235,7 +349,7 @@ export function ReviewRubricPanel({
             <button
               type="button"
               disabled={busy || !pick}
-              onClick={() => void reselect()}
+              onClick={reselect}
               className="px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               改选
@@ -246,7 +360,9 @@ export function ReviewRubricPanel({
       {editable && (
         <p className="text-[11px] text-slate-500">
           第一次修改会把所选版本复制为同一模型的新版本，归本评审修改；之后的修改都在这个版本上。
-          修改、导入或改选后须重新确认；开评须已确认，开评后这个版本即为完成，可被其他评审选用。
+          再评规则在编辑台「再评规则与确定性试算」里修改。修改、导入或改选后须重新确认；
+          开评须已确认，开评后这个版本即为完成，可被其他评审选用。你离开本页即释放修改锁， 30
+          分钟没有修改也会自动释放。
         </p>
       )}
 
@@ -261,21 +377,15 @@ export function ReviewRubricPanel({
               void load();
               onChanged();
             }}
-            onSave={
-              editable
-                ? async (payload: RubricSavePayload) => {
-                    const res = await apiFetch<{ rubricId: string }>(
-                      `/reviews/${reviewId}/rubric`,
-                      { method: 'PUT', body: JSON.stringify(payload) },
-                    );
-                    return apiFetch<any>(`/rubrics/${res.rubricId}`);
-                  }
-                : undefined
-            }
+            onSave={editable ? saveFromWorkshop : undefined}
             copilotUrl={editable ? `/reviews/${reviewId}/rubric/copilot/chat` : undefined}
             headerSlot={
               editable ? (
                 <span className="text-[11px] text-slate-500">保存后回到评审页确认</span>
+              ) : heldByOther ? (
+                <span className="text-[11px] text-amber-700">
+                  {editLock.holder?.name} 正在修改，只能查看
+                </span>
               ) : undefined
             }
           />
@@ -285,7 +395,10 @@ export function ReviewRubricPanel({
       {importOpen && (
         <CompileExcelModal
           uploadUrl={`/reviews/${reviewId}/rubric/import-excel`}
-          onClose={() => setImportOpen(false)}
+          onClose={() => {
+            setImportOpen(false);
+            void load();
+          }}
           onCompiled={(res) => {
             setImportOpen(false);
             const n = res.formulaErrors?.length ?? 0;
@@ -303,10 +416,14 @@ export function ReviewRubricPanel({
           rubric={rubric}
           onClose={() => setConfirmOpen(false)}
           onConfirm={async () => {
-            await apiFetch(`/reviews/${reviewId}/rubric/confirm`, {
-              method: 'POST',
-              body: JSON.stringify({ revision: rubric.revision }),
-            });
+            try {
+              await apiFetch(`/reviews/${reviewId}/rubric/confirm`, { method: 'POST' });
+            } catch (err) {
+              if (!isLockLost(err)) throw err;
+              setConfirmOpen(false);
+              await onLockLost(err);
+              return;
+            }
             setConfirmOpen(false);
             await afterChange('评分模型已确认，可以开评。');
           }}

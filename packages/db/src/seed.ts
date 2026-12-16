@@ -105,8 +105,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     const insRubric = db.prepare(
       `INSERT INTO rubric
-        (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
-       VALUES (?, ?, ?, ?, datetime('now'), ?, ?, 1, ?, ?, ?)`,
+        (id, code, name, version, completed_at, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+       VALUES (?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?)`,
     );
     for (const r of SEED_RUBRICS) {
       insRubric.run(
@@ -123,25 +123,16 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     }
 
     const insKind = db.prepare(
-      `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
+      `INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by)
+       VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
     );
     for (const k of SEED_REVIEW_KINDS) {
-      insKind.run(
-        k.kindCode,
-        k.name,
-        k.stageCode,
-        k.defaultRubricCode,
-        JSON.stringify(k.defaultRetryPolicy),
-        k.allowLateJoin ? 1 : 0,
-        k.sortOrder,
-        pmoId,
-      );
+      insKind.run(k.kindCode, k.name, k.stageCode, k.allowLateJoin ? 1 : 0, k.sortOrder, pmoId);
     }
 
     const insReview = db.prepare(
-      `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+      `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, materials_json, status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
     );
     for (const r of SEED_REVIEWS) {
       insReview.run(
@@ -151,7 +142,6 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         r.kindCode,
         r.stageCode,
         r.rubricId,
-        JSON.stringify(r.retryPolicy),
         r.status,
         pmoId,
       );
@@ -238,7 +228,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       );
     }
 
-    // Activity 2: 设计评审 IN_PROGRESS（混合评分体系；张已提交，李未提交）
+    // Activity 2: 设计评审 IN_PROGRESS（混合评分模型；张已提交，李未提交）
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
        VALUES (?, ?, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,

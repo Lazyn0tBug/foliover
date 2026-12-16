@@ -1,13 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import type { Activity, Review, ReviewExecution, ReviewKind } from '../src/index.ts';
 import {
-  assertCanChangeReviewRules,
+  activeRubricLockHolder,
   assertCanCloseReview,
   assertExecutionKeepsReviewRubric,
+  assertReviewRubricEditable,
+  assertRubricEditLockHeld,
+  canTakeRubricEditLock,
+  formatReviewCode,
   hasReviewItemStarted,
-  nextReviewCode,
   normalizeReviewTitle,
   planReviewProjects,
+  rubricEditLockExpiry,
 } from '../src/index.ts';
 
 const review = (over: Partial<Review> = {}): Review => ({
@@ -17,7 +21,12 @@ const review = (over: Partial<Review> = {}): Review => ({
   kindCode: 'INIT_REVIEW',
   stageCode: 'INITIATION',
   rubricId: 'r1',
-  retryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] },
+  rubricOwned: false,
+  rubricConfirmedBy: null,
+  rubricConfirmedAt: null,
+  derivedFromReviewId: null,
+  rubricLockUserId: null,
+  rubricLockExpiresAt: null,
   materials: [],
   status: 'PLANNING',
   createdBy: 'u1',
@@ -30,7 +39,6 @@ const kind = (over: Partial<ReviewKind> = {}): ReviewKind => ({
   kindCode: 'INIT_REVIEW',
   name: '立项评审',
   stageCode: 'INITIATION',
-  defaultRetryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] },
   allowLateJoin: true,
   sortOrder: 1,
   isActive: true,
@@ -45,10 +53,12 @@ const exec = (lifecycleStatus: ReviewExecution['lifecycleStatus']) =>
   ({ id: 'e', lifecycleStatus }) as ReviewExecution;
 
 describe('review basics', () => {
-  test('codes count up within the year and restart in a new year', () => {
-    expect(nextReviewCode([], 2026)).toBe('RV-2026-001');
-    expect(nextReviewCode(['RV-2026-001', 'RV-2026-007', 'RV-2025-020'], 2026)).toBe('RV-2026-008');
-    expect(nextReviewCode(['RV-2026-003'], 2027)).toBe('RV-2027-001');
+  test('codes are the year and a three-digit sequence from the counter', () => {
+    expect(formatReviewCode(2026, 1)).toBe('RV-2026-001');
+    expect(formatReviewCode(2026, 8)).toBe('RV-2026-008');
+    expect(formatReviewCode(2027, 1234)).toBe('RV-2027-1234');
+    expect(() => formatReviewCode(2026, 0)).toThrow();
+    expect(() => formatReviewCode(2026, 1.5)).toThrow();
   });
 
   test('titles are trimmed and limited to 100 characters', () => {
@@ -65,10 +75,37 @@ describe('review basics', () => {
 });
 
 describe('review rules', () => {
-  test('rubric and retry change only while planning', () => {
-    expect(() => assertCanChangeReviewRules(review())).not.toThrow();
-    expect(() => assertCanChangeReviewRules(review({ status: 'IN_PROGRESS' }))).toThrow('已开评');
-    expect(() => assertCanChangeReviewRules(review({ status: 'CLOSED' }))).toThrow('已关闭');
+  test('the rubric changes only while planning', () => {
+    expect(() => assertReviewRubricEditable(review())).not.toThrow();
+    expect(() => assertReviewRubricEditable(review({ status: 'IN_PROGRESS' }))).toThrow('已开评');
+    expect(() => assertReviewRubricEditable(review({ status: 'CLOSED' }))).toThrow();
+  });
+
+  test('the edit lock: free, held, expired, and the same user in several pages', () => {
+    const now = new Date('2026-12-16T10:00:00Z');
+    const held = review({
+      rubricLockUserId: 'u1',
+      rubricLockExpiresAt: rubricEditLockExpiry(new Date('2026-12-16T09:45:00Z')),
+    });
+    const expired = review({
+      rubricLockUserId: 'u1',
+      rubricLockExpiresAt: '2026-12-16T09:59:59.000Z',
+    });
+    expect(rubricEditLockExpiry(now)).toBe('2026-12-16T10:30:00.000Z');
+
+    expect(activeRubricLockHolder(review(), now)).toBeNull();
+    expect(canTakeRubricEditLock(review(), 'u2', now)).toBe(true);
+    expect(() => assertRubricEditLockHeld(review(), 'u1', now)).toThrow('未取得');
+
+    expect(activeRubricLockHolder(held, now)).toBe('u1');
+    expect(canTakeRubricEditLock(held, 'u1', now)).toBe(true);
+    expect(canTakeRubricEditLock(held, 'u2', now)).toBe(false);
+    expect(() => assertRubricEditLockHeld(held, 'u1', now)).not.toThrow();
+    expect(() => assertRubricEditLockHeld(held, 'u2', now)).toThrow('正在修改');
+
+    expect(activeRubricLockHolder(expired, now)).toBeNull();
+    expect(canTakeRubricEditLock(expired, 'u2', now)).toBe(true);
+    expect(() => assertRubricEditLockHeld(expired, 'u1', now)).toThrow();
   });
 
   test('executions keep the review rubric', () => {

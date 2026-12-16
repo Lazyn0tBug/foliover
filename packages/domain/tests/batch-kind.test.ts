@@ -11,24 +11,24 @@ import {
 const ctx = {
   stageCodes: new Set(['INITIATION', 'DESIGN', 'OLD']),
   activeStageCodes: new Set(['INITIATION', 'DESIGN']),
-  completedRubricCodes: new Set(['RUBRIC_A']),
 };
 
 describe('review kinds', () => {
-  test('normalizes code, defaults retry policy and sort order', () => {
+  test('normalizes code and defaults sort order (v7.4: no default rubric or retry policy)', () => {
     const [k] = validateReviewKinds(
       [{ kindCode: 'init_review', name: ' 立项评审 ', stageCode: 'INITIATION' }],
       ctx,
     );
     expect(k.kindCode).toBe('INIT_REVIEW');
     expect(k.name).toBe('立项评审');
-    expect(k.defaultRetryPolicy.maxAttempts).toBe(3);
+    expect('defaultRetryPolicy' in k).toBe(false);
+    expect('defaultRubricCode' in k).toBe(false);
     expect(k.sortOrder).toBe(1);
     expect(k.isActive).toBe(true);
     expect(k.allowLateJoin).toBe(false);
   });
 
-  test('rejects duplicate codes, unknown stages and models without a completed version', () => {
+  test('rejects duplicate codes and unknown stages', () => {
     expect(() =>
       validateReviewKinds(
         [
@@ -40,19 +40,6 @@ describe('review kinds', () => {
     ).toThrow('重复');
     expect(() =>
       validateReviewKinds([{ kindCode: 'A_REVIEW', name: 'a', stageCode: 'NOPE' }], ctx),
-    ).toThrow();
-    expect(() =>
-      validateReviewKinds(
-        [
-          {
-            kindCode: 'A_REVIEW',
-            name: 'a',
-            stageCode: 'INITIATION',
-            defaultRubricCode: 'RUBRIC_B',
-          },
-        ],
-        ctx,
-      ),
     ).toThrow();
   });
 
@@ -72,8 +59,6 @@ describe('review kinds', () => {
       kindCode: 'A_REVIEW',
       name: '甲评审',
       stageCode: 'INITIATION',
-      defaultRubricCode: null,
-      defaultRetryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] },
       allowLateJoin: false,
       sortOrder: 1,
       isActive: true,

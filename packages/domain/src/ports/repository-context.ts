@@ -110,7 +110,11 @@ export interface ReviewRepository {
     status?: ReviewStatus;
     batchId?: string;
   }): Promise<ReviewListItem[]>;
-  listReviewCodes(): Promise<string[]>;
+  /**
+   * v7.4：分配评审编码序号（按年份计数，行锁内加一，并发新建不重号；
+   * 某年第一次分配时从该年已有编码的最大序号接着编）。废弃评审后序号不回收。
+   */
+  allocateReviewCodeSeq(year: number): Promise<number>;
   findReviewById(reviewId: string): Promise<Review | undefined>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
   createReview(
@@ -121,7 +125,8 @@ export interface ReviewRepository {
       | 'rubricOwned'
       | 'rubricConfirmedBy'
       | 'rubricConfirmedAt'
-      | 'rubricConfirmedRevision'
+      | 'rubricLockUserId'
+      | 'rubricLockExpiresAt'
       | 'createdAt'
       | 'updatedAt'
     >,
@@ -135,12 +140,15 @@ export interface ReviewRepository {
       /** v7.3：所选版本是否由本评审产生 */
       rubricOwned?: boolean;
       /** v7.3：记下确认（时间取当前）；null 清除确认 */
-      rubricConfirmation?: { confirmedBy: string; revision: number } | null;
-      retryPolicy?: Review['retryPolicy'];
+      rubricConfirmation?: { confirmedBy: string } | null;
+      /** v7.4：评分模型修改锁；null 释放 */
+      rubricLock?: { userId: string; expiresAt: string } | null;
       status?: ReviewStatus;
       dispatchParams?: DispatchParams | null;
     },
   ): Promise<void>;
+  /** v7.4：删除评审行（废弃评审时，调用方已先删除评审项与任务）。 */
+  deleteReview(reviewId: string): Promise<void>;
 }
 
 /** v6：通用任务。任务内项目的先后顺序随任务保存。 */
@@ -158,6 +166,8 @@ export interface TaskRepository {
   updateTask(taskId: string, patch: { title?: string; status?: TaskStatus }): Promise<void>;
   /** 整表替换任务内的项目（按给定顺序）。 */
   setTaskProjects(taskId: string, projectIds: string[]): Promise<void>;
+  /** v7.4：删除来源的全部任务（含任务内项目），废弃评审时使用。返回删除的任务数。 */
+  deleteTasksBySource(sourceType: TaskSourceType, sourceId: string): Promise<number>;
 }
 
 export interface SkeletonProjectListItem {
@@ -278,10 +288,12 @@ export interface RubricRepository {
     sopMarkdown: string;
     createdBy: string;
   }): Promise<number>;
-  /** 原地修改编辑中的版本（revision 乐观锁，不符或已完成时 409 VERSION_CONFLICT） */
+  /**
+   * 原地修改编辑中的版本（已完成时 409 VERSION_CONFLICT）。
+   * v7.4：不再用修订号；同一时间只有持有评审修改锁的人能改。
+   */
   updateRubricContent(
     rubricId: string,
-    expectedRevision: number,
     patch: {
       name: string;
       schemaJson: HybridRubricSchemaDTO;

@@ -67,7 +67,9 @@ describe('v6 step 2: project batches and review kinds', () => {
       'FINAL_ACCEPT_REVIEW',
     ]);
     expect(kinds.filter((k) => k.allowLateJoin).map((k) => k.kindCode)).toEqual(['INIT_REVIEW']);
-    expect(kinds[0].defaultRetryPolicy.maxAttempts).toBe(3);
+    // v7.4：种类只管阶段与能否中途加入，不再带默认评分模型与再评约定
+    expect(kinds[0].defaultRetryPolicy).toBeUndefined();
+    expect(kinds[0].defaultRubricCode).toBeUndefined();
   });
 
   test('seed batch holds both seed projects and filters the project list', async () => {
@@ -220,9 +222,7 @@ describe('v6 step 2: project batches and review kinds', () => {
     expect(saved.json.data.revision).toBe(current.revision + 1);
     const all = saved.json.data.kinds as any[];
     expect(all.find((k) => k.kindCode === 'FINAL_ACCEPT_REVIEW').isActive).toBe(false);
-    expect(all.find((k) => k.kindCode === 'SECURITY_REVIEW').defaultRetryPolicy.maxAttempts).toBe(
-      3,
-    );
+    expect(all.find((k) => k.kindCode === 'SECURITY_REVIEW').stageCode).toBe('DEVELOPMENT');
 
     const activeOnly = (await call(chen, 'GET', '/review-kinds')).json.data.kinds as any[];
     expect(activeOnly.some((k) => k.kindCode === 'FINAL_ACCEPT_REVIEW')).toBe(false);
@@ -231,17 +231,5 @@ describe('v6 step 2: project batches and review kinds', () => {
       kinds: [{ kindCode: 'X_REVIEW', name: 'x', stageCode: 'NO_SUCH_STAGE' }],
     });
     expect(badStage.status).toBe(400);
-
-    const badRubric = await call(pmo, 'PUT', '/review-kinds', {
-      kinds: [
-        {
-          kindCode: 'X_REVIEW',
-          name: 'x',
-          stageCode: 'INITIATION',
-          defaultRubricCode: 'NO_SUCH_RUBRIC',
-        },
-      ],
-    });
-    expect(badRubric.status).toBe(400);
   });
 });

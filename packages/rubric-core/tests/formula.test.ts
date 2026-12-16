@@ -3,6 +3,7 @@ import {
   FORMULA_MODELS,
   FormulaError,
   checkFormula,
+  checkObjectiveSamples,
   evaluateFormula,
   formulaModel,
   parseFormula,
@@ -151,5 +152,46 @@ describe('checkFormula 与公式模型（v7.3）', () => {
     expect(evalModel('SHORTFALL_DEDUCTION', 9, 0, 10)).toBe(0);
     expect(evalModel('RATE_PASS', 5, 4)).toBe(true);
     expect(evalModel('COUNT_PASS', 3, 2)).toBe(false);
+  });
+});
+
+describe('确认时的自动样例（v7.4）', () => {
+  const schemaWith = (formula: string, method: 'PASS' | 'SCORE' = 'PASS') =>
+    ({
+      schemaVersion: '3.0',
+      defaultRetryPolicy: { allowRetry: false, maxAttempts: null, attemptScoreCaps: [] },
+      verdictRule: { passScore: 60 },
+      dimensions: [
+        {
+          dimensionId: 'd',
+          title: '客观',
+          items: [
+            {
+              itemId: 'o1',
+              title: '用例完成率',
+              scoring: { method: 'OBJECTIVE', resultKind: method, formula, maxScore: 10 },
+            },
+            { itemId: 's1', title: '主观', scoring: { method: 'EXPERT_SCORE', maxScore: 90 } },
+          ],
+        },
+      ],
+    }) as any;
+
+  test('能正常求值的公式没有问题', () => {
+    expect(checkObjectiveSamples(schemaWith('=完成率 >= 90'))).toEqual([]);
+  });
+
+  test('样例求值出错时指出评估项与所用样例', () => {
+    const issues = checkObjectiveSamples(schemaWith('=已完成 / (应完成 - 应完成) >= 1'));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.itemId).toBe('o1');
+    expect(issues[0]!.message).toContain('样例');
+    expect(issues[0]!.message).toContain('除以零');
+  });
+
+  test('可跳过指定的评估项（如已在公式检查里报过错的）', () => {
+    expect(
+      checkObjectiveSamples(schemaWith('=已完成 / (应完成 - 应完成) >= 1'), new Set(['o1'])),
+    ).toEqual([]);
   });
 });

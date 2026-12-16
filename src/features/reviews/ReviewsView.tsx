@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Info, Lock, Plus, Save, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Ban, Info, Lock, Plus, Save, Trash2, X } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import { apiFetch } from '../../lib/api.ts';
+import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import {
   loadSelectableRubricVersions,
   rubricVersionLabel,
@@ -15,28 +16,12 @@ import {
   REVIEW_STATUS_META,
 } from '../../lib/labels.ts';
 
-interface RetryPolicy {
-  allowRetry: boolean;
-  maxAttempts?: number | null;
-  attemptScoreCaps?: number[];
-}
-
 interface KindOption {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricCode: string | null;
-  defaultRetryPolicy: RetryPolicy;
   allowLateJoin: boolean;
   isActive: boolean;
-}
-
-/** 评审类型默认的评分模型：该模型最新的完成版本 */
-function latestCompletedOf(rubrics: RubricVersionOption[], code: string | null | undefined) {
-  if (!code) return '';
-  const versions = rubrics.filter((r) => r.code === code && r.completed);
-  versions.sort((a, b) => b.version - a.version);
-  return versions[0]?.id ?? '';
 }
 
 interface BatchOption {
@@ -62,9 +47,10 @@ interface ReviewRow {
 interface ReviewDetail {
   review: ReviewRow & {
     rubricId: string | null;
-    retryPolicy: RetryPolicy;
+    derivedFromReviewId: string | null;
     materials: MaterialRef[];
   };
+  derivedFrom: { id: string; reviewCode: string; title: string } | null;
   kind: { kindCode: string; name: string; allowLateJoin: boolean };
   stageName: string | null;
   rubricMeta: {
@@ -209,22 +195,40 @@ function CreateReviewModal({
   const activeKinds = kinds.filter((k) => k.isActive);
   const [title, setTitle] = useState('');
   const [kindCode, setKindCode] = useState(activeKinds[0]?.kindCode ?? '');
-  const kind = activeKinds.find((k) => k.kindCode === kindCode);
-  const [rubricId, setRubricId] = useState(latestCompletedOf(rubrics, kind?.defaultRubricCode));
-  const [maxAttempts, setMaxAttempts] = useState(kind?.defaultRetryPolicy.maxAttempts ?? 3);
+  // v7.4：评分模型须明确选择来源，不设默认
+  const [source, setSource] = useState<'' | 'derive' | 'version' | 'later'>('');
+  const [derivedId, setDerivedId] = useState('');
+  const [rubricId, setRubricId] = useState('');
+  const [pastReviews, setPastReviews] = useState<ReviewRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pickKind = (code: string) => {
-    setKindCode(code);
-    const k = activeKinds.find((x) => x.kindCode === code);
-    setRubricId(latestCompletedOf(rubrics, k?.defaultRubricCode));
-    setMaxAttempts(k?.defaultRetryPolicy.maxAttempts ?? 3);
-  };
+  useEffect(() => {
+    apiFetch<{ reviews: ReviewRow[] }>('/reviews')
+      .then((d) => setPastReviews((d.reviews ?? []).filter((r) => r.status !== 'PLANNING')))
+      .catch(() => setPastReviews([]));
+  }, []);
+
+  // 可派生的往次评审：已开评（所用版本已完成），同种类在前，再按新建时间从新到旧
+  const deriveOptions = useMemo(
+    () =>
+      [...pastReviews].sort(
+        (a, b) =>
+          Number(b.kindCode === kindCode) - Number(a.kindCode === kindCode) ||
+          b.createdAt.localeCompare(a.createdAt),
+      ),
+    [pastReviews, kindCode],
+  );
+
+  const sourceReady =
+    source === 'later' ||
+    (source === 'derive' && !!derivedId) ||
+    (source === 'version' && !!rubricId);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!sourceReady) return;
     setBusy(true);
     setError(null);
     try {
@@ -233,12 +237,8 @@ function CreateReviewModal({
         body: JSON.stringify({
           title: title.trim(),
           kindCode,
-          rubricId: rubricId || null,
-          retryPolicy: {
-            allowRetry: maxAttempts > 1,
-            maxAttempts,
-            attemptScoreCaps: kind?.defaultRetryPolicy.attemptScoreCaps ?? [],
-          },
+          ...(source === 'derive' ? { derivedFromReviewId: derivedId } : {}),
+          ...(source === 'version' ? { rubricId } : {}),
           projectIds: [...selected],
         }),
       });
@@ -249,6 +249,18 @@ function CreateReviewModal({
       setBusy(false);
     }
   };
+
+  const radio = (value: typeof source, label: string) => (
+    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+      <input
+        type="radio"
+        name="rubric-source"
+        checked={source === value}
+        onChange={() => setSource(value)}
+      />
+      {label}
+    </label>
+  );
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-900/40 flex items-center justify-center p-4">
@@ -279,7 +291,7 @@ function CreateReviewModal({
             <select
               required
               value={kindCode}
-              onChange={(e) => pickKind(e.target.value)}
+              onChange={(e) => setKindCode(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
             >
               {activeKinds.map((k) => (
@@ -289,35 +301,51 @@ function CreateReviewModal({
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-              最多评审次数
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={maxAttempts ?? 3}
-              onChange={(e) => setMaxAttempts(Math.max(1, Number(e.target.value) || 1))}
-              className="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-xs tabular-nums"
-            />
-          </div>
-          <div className="col-span-2">
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-              评分模型（只列完成的版本；创建后可在评审里修改或从 Excel 导入）
-            </label>
-            <select
-              value={rubricId}
-              onChange={(e) => setRubricId(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-            >
-              <option value="">（稍后指定）</option>
-              {rubrics.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {rubricVersionLabel(r)}
-                </option>
-              ))}
-            </select>
+          <div className="col-span-2 space-y-2">
+            <div className="text-[11px] font-medium text-slate-600">
+              评分模型（含再评规则；须选择一项，创建后可在评审里修改或从 Excel 导入）
+            </div>
+            <div className="flex flex-wrap gap-4">
+              {radio('derive', '派生自往次评审')}
+              {radio('version', '选用一个完成的版本')}
+              {radio('later', '暂不选，稍后导入或选用')}
+            </div>
+            {source === 'derive' && (
+              <select
+                value={derivedId}
+                onChange={(e) => setDerivedId(e.target.value)}
+                className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+              >
+                <option value="">请选择往次评审（只列已开评的，同种类在前）</option>
+                {deriveOptions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.reviewCode} {r.title}（{r.kindName}）
+                  </option>
+                ))}
+              </select>
+            )}
+            {source === 'derive' && deriveOptions.length === 0 && (
+              <div className="text-[11px] text-amber-700">还没有已开评的评审可以派生。</div>
+            )}
+            {source === 'version' && (
+              <select
+                value={rubricId}
+                onChange={(e) => setRubricId(e.target.value)}
+                className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+              >
+                <option value="">请选择一个完成的版本</option>
+                {rubrics.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {rubricVersionLabel(r)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {source === 'later' && (
+              <div className="text-[11px] text-slate-500">
+                评审先不带评分模型；开评前须在评审里导入或选用并确认。
+              </div>
+            )}
           </div>
         </div>
         <div>
@@ -341,7 +369,7 @@ function CreateReviewModal({
           </button>
           <button
             type="submit"
-            disabled={busy || !kindCode}
+            disabled={busy || !kindCode || !sourceReady}
             className="px-4 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {busy ? '创建中...' : '创建评审'}
@@ -514,7 +542,7 @@ export function ReviewsView({
         <div>
           <h1 className="text-xl font-semibold text-slate-900">评审</h1>
           <p className="text-xs text-slate-500 mt-1">
-            一个评审针对某个研发阶段，可包含多个项目；评分模型与再评约定在评审中统一设置。
+            一个评审针对某个研发阶段，可包含多个项目；评分模型（含再评规则）在评审中设置，可派生自往次评审。
           </p>
         </div>
         <button
@@ -641,8 +669,8 @@ export function ReviewDetailView({
   const [batches, setBatches] = useState<BatchOption[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [title, setTitle] = useState('');
-  const [maxAttempts, setMaxAttempts] = useState(3);
   const [materials, setMaterials] = useState<MaterialRef[]>([]);
+  const [discarded, setDiscarded] = useState(false);
   const [editingProjects, setEditingProjects] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -651,7 +679,6 @@ export function ReviewDetailView({
   const apply = (d: ReviewDetail) => {
     setDetail(d);
     setTitle(d.review.title);
-    setMaxAttempts(d.review.retryPolicy.maxAttempts ?? 3);
     setMaterials(d.review.materials ?? []);
     setSelected(new Set(d.items.map((i) => i.project.id)));
   };
@@ -679,6 +706,15 @@ export function ReviewDetailView({
     () => new Set((detail?.items ?? []).filter((i) => i.started).map((i) => i.project.id)),
     [detail],
   );
+
+  // 评审信息（名称与通用材料）未保存的修改
+  const infoDirty =
+    !!detail &&
+    !discarded &&
+    (title !== detail.review.title ||
+      JSON.stringify(cleanMaterials(materials)) !==
+        JSON.stringify(cleanMaterials(detail.review.materials ?? [])));
+  useUnsavedGuard(infoDirty);
 
   if (!detail) {
     return (
@@ -719,19 +755,7 @@ export function ReviewDetailView({
       () =>
         apiFetch<ReviewDetail>(`/reviews/${reviewId}`, {
           method: 'PATCH',
-          body: JSON.stringify(
-            planning
-              ? {
-                  title: title.trim(),
-                  materials: cleanMaterials(materials),
-                  retryPolicy: {
-                    allowRetry: maxAttempts > 1,
-                    maxAttempts,
-                    attemptScoreCaps: review.retryPolicy.attemptScoreCaps ?? [],
-                  },
-                }
-              : { title: title.trim(), materials: cleanMaterials(materials) },
-          ),
+          body: JSON.stringify({ title: title.trim(), materials: cleanMaterials(materials) }),
         }),
       '评审信息已保存。',
       '保存评审失败',
@@ -755,6 +779,32 @@ export function ReviewDetailView({
           : '参评项目已更新。',
       '调整项目失败',
     );
+  };
+
+  /** v7.4：废弃未开评的评审，即删除评审及其评审项、任务与自己产生的未完成版本，只留审计。 */
+  const discardReview = async () => {
+    if (
+      !window.confirm(
+        `确认废弃评审「${review.title}」？评审、评审项、分派任务与本评审修改中的评分模型版本都会被删除，不能恢复。`,
+      )
+    ) {
+      return;
+    }
+    const reason = window.prompt('请填写废弃原因（记入审计）')?.trim();
+    if (!reason) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      await apiFetch(`/reviews/${reviewId}/discard`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setDiscarded(true);
+      setTimeout(() => onNavigate('/reviews'), 0);
+    } catch (err) {
+      setBanner({ type: 'err', text: errText(err, '废弃评审失败') });
+      setBusy(false);
+    }
   };
 
   const closeReview = () => {
@@ -783,28 +833,55 @@ export function ReviewDetailView({
             <span className="font-mono">{review.reviewCode}</span> · {kind.name} ·{' '}
             {detail.stageName ?? review.stageName} ·{' '}
             <span className={statusMeta?.tone}>{statusMeta?.label ?? review.status}</span>
+            {detail.derivedFrom && (
+              <>
+                {' '}
+                · 派生自{' '}
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`/reviews/${detail.derivedFrom!.id}`)}
+                  className="text-blue-700 hover:underline"
+                >
+                  <span className="font-mono">{detail.derivedFrom.reviewCode}</span>{' '}
+                  {detail.derivedFrom.title}
+                </button>
+              </>
+            )}
           </p>
         </div>
-        {!closed && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={closeReview}
-            className="px-4 py-2 rounded-lg border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            关闭评审
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {planning && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void discardReview()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-red-200 text-xs text-red-700 hover:bg-red-50 disabled:opacity-60"
+            >
+              <Ban className="w-3.5 h-3.5" />
+              废弃评审
+            </button>
+          )}
+          {!closed && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={closeReview}
+              className="px-4 py-2 rounded-lg border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              关闭评审
+            </button>
+          )}
+        </div>
       </div>
 
       <Banner banner={banner} />
 
       <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">评审信息与再评约定</h2>
+        <h2 className="text-sm font-semibold text-slate-900">评审信息</h2>
         {!planning && !closed && (
           <div className="flex items-start gap-2 text-[11px] text-slate-600">
             <Info className="w-3.5 h-3.5 mt-0.5 text-blue-600 shrink-0" />
-            评审已开评，评分模型与再评约定保持不变；名称与通用材料仍可修改。
+            评审已开评，评分模型（含再评规则）保持不变；名称与通用材料仍可修改。
           </div>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -816,20 +893,6 @@ export function ReviewDetailView({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-              最多评审次数
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={20}
-              disabled={!planning}
-              value={maxAttempts}
-              onChange={(e) => setMaxAttempts(Math.max(1, Number(e.target.value) || 1))}
-              className="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-xs tabular-nums"
             />
           </div>
         </div>
@@ -852,7 +915,12 @@ export function ReviewDetailView({
         )}
       </section>
 
-      <ReviewRubricPanel reviewId={reviewId} closed={closed} onChanged={() => void load()} />
+      <ReviewRubricPanel
+        reviewId={reviewId}
+        planning={planning}
+        closed={closed}
+        onChanged={() => void load()}
+      />
 
       <section className="bg-white border border-slate-200 rounded-lg">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">

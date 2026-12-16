@@ -277,7 +277,7 @@ export const HybridRubricSchema = {
     if (!raw || typeof raw !== 'object') {
       return {
         valid: false,
-        errors: ['评分体系 schemaJson 必须为 JSON 对象'],
+        errors: ['评分模型 schemaJson 必须为 JSON 对象'],
         warnings,
         formulaErrors,
       };
@@ -285,7 +285,7 @@ export const HybridRubricSchema = {
 
     const obj = raw as Record<string, unknown>;
     if (obj.schemaVersion !== '3.0') {
-      errors.push('schemaVersion 必须为 "3.0"（评分体系 3.0 不兼容旧版本）');
+      errors.push('schemaVersion 必须为 "3.0"（评分模型 3.0 不兼容旧版本）');
     }
 
     const scoreStep = typeof obj.scoreStep === 'number' ? obj.scoreStep : 0.5;
@@ -439,7 +439,7 @@ export const HybridRubricSchema = {
       errors.push('没有计分项时不能设置及格线 passScore（只按通过项判定）');
     }
     if (Array.isArray(obj.dimensions) && scoreItemCount === 0 && passItemCount === 0) {
-      errors.push('评分体系至少需要 1 个计分项或通过项');
+      errors.push('评分模型至少需要 1 个计分项或通过项');
     }
     const verdictRule: VerdictRuleDTO = {};
     if (scoreItemCount > 0 && passScore !== undefined) verdictRule.passScore = passScore;
@@ -573,7 +573,7 @@ export function buildHybridSubmissionValidator(schema: HybridRubricSchemaDTO) {
 /** 文档中的名称 */
 export const buildSubmissionValidator = buildHybridSubmissionValidator;
 
-/** 把专家评分规整为只含主观项、按评分体系顺序、去掉多余字段的形式（存库前用） */
+/** 把专家评分规整为只含主观项、按评分模型顺序、去掉多余字段的形式（存库前用） */
 export function normalizeExpertScore(
   schema: HybridRubricSchemaDTO,
   score: ExpertScoreDTO,

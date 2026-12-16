@@ -1,12 +1,11 @@
 import crypto from 'node:crypto';
 import { assertReviewKindUsable } from '../../domain/src/activities/review/kinds.ts';
 import {
-  assertCanChangeReviewRules,
   assertCanCloseReview,
   assertReviewNotClosed,
+  formatReviewCode,
   hasReviewItemStarted,
   isTerminalReviewItemStatus,
-  nextReviewCode,
   normalizeReviewTitle,
   planReviewProjects,
 } from '../../domain/src/activities/review/reviews.ts';
@@ -14,6 +13,7 @@ import type {
   Review,
   ReviewExecution,
   ReviewStatus,
+  RubricRecord,
 } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -26,36 +26,33 @@ import type {
 } from '../../domain/src/skeleton/types.ts';
 import {
   assertReviewRubricEditable,
+  assertRubricEditLockHeld,
   assertRubricSelectable,
   isReviewRubricConfirmed,
+  retryPolicyOfRubric,
 } from '../../domain/src/activities/review/rubric-model.ts';
-import { type RetryPolicyDTO, validateRetryPolicy } from '../../rubric-core/src/index.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
 import {
   completeReviewRubric,
   discardOwnedDraft,
+  renewedRubricLock,
   syncReviewRubricToItems,
 } from './review-rubric.ts';
 import { detachProjectsFromReviewTasks, listActiveReviewTasks } from './review-tasks.ts';
 
 /**
  * v6 第 3 步：跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
- * 每个项目在评审内有一个评审项（activity.review_id）。评分体系与再评约定只在评审层设置，
- * 评审内所有评审项共用；专家仍在各评审项的执行中手工选择（任务分派在下一步）。
+ * 每个项目在评审内有一个评审项（activity.review_id）。评分模型只在评审层设置，
+ * 评审内所有评审项共用；专家来自评审任务分派。
+ * v7.4：新建评审时明确选“派生自”往次评审（带出其已完成的版本）、选一个完成版本，
+ * 或都不选（稍后导入）；评审种类不再带默认值。评审项的再评规则就是所用版本里的再评规则。
+ * 筹备中的评审可以废弃（删除评审、评审项、执行节点、任务与自己的未完成版本，审计保留）。
  */
 
 const REVIEW_STATUSES: ReadonlySet<string> = new Set(['PLANNING', 'IN_PROGRESS', 'CLOSED']);
 
 function uniqueIds(ids: ReadonlyArray<string | number> | undefined): string[] {
   return [...new Set((ids ?? []).map((x) => String(x).trim()))].filter(Boolean);
-}
-
-function parseRetryPolicy(raw: unknown): RetryPolicyDTO {
-  const rp = validateRetryPolicy(raw);
-  if (!rp.valid || !rp.data) {
-    throw new DomainError('VALIDATION_ERROR', `再评约定无效：${rp.errors.join('；')}`);
-  }
-  return rp.data;
 }
 
 /** 选用评分模型：只能选完成的版本。 */
@@ -80,12 +77,18 @@ async function assertProjectsExist(repos: RepositoryBundle, projectIds: string[]
   }
 }
 
-/** 为项目生成评审项：阶段取自评审，标题沿用评审标题，评分规则复制评审的设置。 */
+/** 为项目生成评审项：阶段取自评审，标题沿用评审标题，评分模型与再评规则取评审所用版本。 */
 async function createReviewItem(
   tx: RepositoryBundle,
-  params: { review: Review; stage: SkeletonStageDefinition; projectId: string; actorId: string },
+  params: {
+    review: Review;
+    rubric: RubricRecord | undefined;
+    stage: SkeletonStageDefinition;
+    projectId: string;
+    actorId: string;
+  },
 ): Promise<string> {
-  const { review, stage, projectId, actorId } = params;
+  const { review, rubric, stage, projectId, actorId } = params;
   const existing = await tx.activities.listActivitiesByProject(projectId);
   const activityId = crypto.randomUUID();
   await tx.activities.createActivity({
@@ -106,7 +109,7 @@ async function createReviewItem(
   await tx.executions.upsertReviewSpec({
     activityId,
     rubricId: review.rubricId,
-    retryPolicy: review.retryPolicy,
+    retryPolicy: retryPolicyOfRubric(rubric),
   });
   return activityId;
 }
@@ -142,12 +145,15 @@ export async function listReviews(
 export async function getReview(ctx: UseCaseContext, input: { reviewId: string }) {
   const { repos } = ctx;
   const review = await loadReview(repos, String(input.reviewId));
-  const [kind, rubric, items, stages, batches] = await Promise.all([
+  const [kind, rubric, items, stages, batches, derivedFrom] = await Promise.all([
     repos.reviewKinds.findReviewKind(review.kindCode),
     review.rubricId ? repos.rubrics.findRubricById(review.rubricId) : undefined,
     repos.activities.listActivitiesByReview(review.id),
     repos.stages.listStageDefinitions(true),
     repos.batches.listBatches(),
+    review.derivedFromReviewId
+      ? repos.reviews.findReviewById(review.derivedFromReviewId)
+      : undefined,
   ]);
   const batchNames = new Map(batches.map((b) => [b.id, b.name]));
   const tasks = await listActiveReviewTasks(repos, review.id);
@@ -220,10 +226,12 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
           name: rubric.name,
           version: rubric.version,
           completed: !!rubric.completedAt,
-          revision: rubric.revision,
           owned: review.rubricOwned,
           confirmed: isReviewRubricConfirmed(review, rubric),
         }
+      : null,
+    derivedFrom: derivedFrom
+      ? { id: derivedFrom.id, reviewCode: derivedFrom.reviewCode, title: derivedFrom.title }
       : null,
     items: itemViews,
     dispatch: {
@@ -249,23 +257,38 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
     );
   }
 
-  // v7.3：未指定时取评审种类默认评分模型的最新完成版本。
-  let rubricId: string | null = null;
-  if (body.rubricId !== undefined) {
-    const requested = body.rubricId?.trim();
-    rubricId = requested ? (await loadSelectableRubric(repos, requested)).id : null;
-  } else if (kind.defaultRubricCode) {
-    rubricId = (await repos.rubrics.findLatestCompletedRubric(kind.defaultRubricCode))?.id ?? null;
+  // v7.4：派生自往次评审（带出其已完成的版本）与选用版本二选一；都不传即不带评分模型。
+  const derivedId = body.derivedFromReviewId?.trim() || null;
+  const requestedRubricId = body.rubricId?.trim() || null;
+  if (derivedId && requestedRubricId) {
+    throw new DomainError('VALIDATION_ERROR', '“派生自往次评审”与“选用评分模型版本”只能选一种');
   }
-  const retryPolicy =
-    body.retryPolicy !== undefined ? parseRetryPolicy(body.retryPolicy) : kind.defaultRetryPolicy;
+  let rubric: RubricRecord | undefined;
+  let derivedFromReviewId: string | null = null;
+  if (derivedId) {
+    const source = await loadReview(repos, derivedId);
+    rubric = source.rubricId ? await repos.rubrics.findRubricById(source.rubricId) : undefined;
+    // 被派生的评审须已开评：开评时所用版本才完成，内容不会再变
+    if (source.status === 'PLANNING' || !rubric?.completedAt) {
+      throw new DomainError(
+        'RUBRIC_NOT_COMPLETED',
+        `评审「${source.title}」还没有开评，所用评分模型尚未完成，不能派生`,
+      );
+    }
+    derivedFromReviewId = source.id;
+  } else if (requestedRubricId) {
+    rubric = await loadSelectableRubric(repos, requestedRubricId);
+  }
+  const rubricId = rubric?.id ?? null;
   const materials = validateMaterialRefs(body.materials ?? []);
   const projectIds = uniqueIds(body.projectIds);
   await assertProjectsExist(repos, projectIds);
 
   const reviewId = crypto.randomUUID();
   await repos.runInTx(async (tx) => {
-    const reviewCode = nextReviewCode(await tx.reviews.listReviewCodes(), new Date().getFullYear());
+    // 审查第 2 项：编号由按年份的计数表原子递增，并发新建不会撞号；编号不复用。
+    const year = new Date().getFullYear();
+    const reviewCode = formatReviewCode(year, await tx.reviews.allocateReviewCodeSeq(year));
     await tx.reviews.createReview({
       id: reviewId,
       reviewCode,
@@ -273,13 +296,13 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
       kindCode: kind.kindCode,
       stageCode: stage.stageCode,
       rubricId,
-      retryPolicy,
+      derivedFromReviewId,
       materials,
       createdBy: actor.id,
     });
     const review = (await tx.reviews.findReviewById(reviewId))!;
     for (const projectId of projectIds) {
-      await createReviewItem(tx, { review, stage, projectId, actorId: actor.id });
+      await createReviewItem(tx, { review, rubric, stage, projectId, actorId: actor.id });
     }
     await tx.audit.recordAuditLog({
       traceId,
@@ -288,7 +311,14 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
       action: 'REVIEW_CREATED',
       targetType: 'REVIEW',
       targetId: reviewId,
-      diffSnapshot: { reviewCode, title, kindCode: kind.kindCode, rubricId, projectIds },
+      diffSnapshot: {
+        reviewCode,
+        title,
+        kindCode: kind.kindCode,
+        rubricId,
+        derivedFromReviewId,
+        projectIds,
+      },
       clientIp,
     });
   });
@@ -309,33 +339,38 @@ export async function updateReview(
   const title = body.title !== undefined ? normalizeReviewTitle(body.title) : undefined;
   const materials: MaterialRef[] | undefined =
     body.materials !== undefined ? validateMaterialRefs(body.materials) : undefined;
-  const changesRubric = body.rubricId !== undefined;
-  const changesRules = changesRubric || body.retryPolicy !== undefined;
-  const nextRubric =
-    changesRubric && body.rubricId?.trim()
-      ? await loadSelectableRubric(repos, body.rubricId.trim())
-      : undefined;
-  const nextRubricId = changesRubric ? (nextRubric?.id ?? null) : existing.rubricId;
-  const nextRetryPolicy =
-    body.retryPolicy !== undefined ? parseRetryPolicy(body.retryPolicy) : existing.retryPolicy;
+  const requestedRubricId = body.rubricId !== undefined ? body.rubricId?.trim() || null : undefined;
+  const now = new Date();
 
   let clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
   let discardedRubricId: string | null = null;
   await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
-    if (changesRubric) assertReviewRubricEditable(review);
-    if (changesRules) assertCanChangeReviewRules(review);
-    // v7.3：改选成另一个版本时清除确认；自有的编辑中版本被换掉后若无引用则删除。
-    const reselect = changesRubric && nextRubricId !== review.rubricId;
+    // v7.4：只有真的换了版本才算改选（再次提交当前版本什么也不做，也不检查是否完成），
+    // 改选须筹备中且持锁；换掉后清除确认，自有的编辑中版本若无引用则删除。
+    const reselect = requestedRubricId !== undefined && requestedRubricId !== review.rubricId;
+    let nextRubric: RubricRecord | undefined;
+    if (reselect) {
+      assertReviewRubricEditable(review);
+      assertRubricEditLockHeld(review, actor.id, now);
+      nextRubric = requestedRubricId
+        ? await loadSelectableRubric(tx, requestedRubricId)
+        : undefined;
+    }
     const previousOwnedId = reselect && review.rubricOwned ? review.rubricId : null;
 
     await tx.reviews.updateReview(reviewId, {
       title,
       materials,
-      rubricId: changesRules ? nextRubricId : undefined,
-      retryPolicy: changesRules ? nextRetryPolicy : undefined,
-      ...(reselect ? { rubricOwned: false, rubricConfirmation: null } : {}),
+      ...(reselect
+        ? {
+            rubricId: nextRubric?.id ?? null,
+            rubricOwned: false,
+            rubricConfirmation: null,
+            rubricLock: renewedRubricLock(actor.id, now),
+          }
+        : {}),
     });
 
     const items = await tx.activities.listActivitiesByReview(reviewId);
@@ -345,15 +380,10 @@ export async function updateReview(
         await tx.activities.updateActivity(item.id, { title });
       }
     }
-    if (changesRules) {
-      // 评审项规则与筹备中的执行同步到当前评分模型与再评约定。
+    if (reselect) {
+      // 评审项的评分模型与再评规则、筹备中的执行同步到新版本。
       const updated = (await tx.reviews.findReviewById(reviewId))!;
-      const rubric = reselect
-        ? nextRubric
-        : updated.rubricId
-          ? await tx.rubrics.findRubricById(updated.rubricId)
-          : undefined;
-      clearedObjectiveItemIds = (await syncReviewRubricToItems(tx, updated, rubric))
+      clearedObjectiveItemIds = (await syncReviewRubricToItems(tx, updated, nextRubric))
         .clearedObjectiveItemIds;
       if (previousOwnedId && (await discardOwnedDraft(tx, previousOwnedId))) {
         discardedRubricId = previousOwnedId;
@@ -369,8 +399,8 @@ export async function updateReview(
       targetId: reviewId,
       diffSnapshot: {
         title: title ?? review.title,
-        rubricId: nextRubricId,
-        rulesChanged: changesRules,
+        rubricId: reselect ? (nextRubric?.id ?? null) : review.rubricId,
+        rubricChanged: reselect,
         ...(discardedRubricId ? { discardedRubricId } : {}),
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
@@ -414,8 +444,9 @@ export async function setReviewProjects(
       plan.removeItems.map((i) => i.projectId),
     );
     const stage = await findReviewStage(tx, review.stageCode);
+    const rubric = review.rubricId ? await tx.rubrics.findRubricById(review.rubricId) : undefined;
     for (const projectId of plan.addProjectIds) {
-      await createReviewItem(tx, { review, stage, projectId, actorId: actor.id });
+      await createReviewItem(tx, { review, rubric, stage, projectId, actorId: actor.id });
     }
 
     await tx.audit.recordAuditLog({
@@ -437,15 +468,68 @@ export async function setReviewProjects(
   return { ...result, ...(await getReview(ctx, { reviewId })) };
 }
 
-async function assertNoDependents(tx: RepositoryBundle, item: Activity): Promise<void> {
+async function assertNoDependents(
+  tx: RepositoryBundle,
+  item: Activity,
+  action = '移出项目',
+): Promise<void> {
   const siblings = await tx.activities.listActivitiesByProject(item.projectId);
   const dependent = siblings.find((a) => a.dependsOnActivityId === item.id);
   if (dependent) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      `活动「${dependent.title}」依赖评审项「${item.title}」，请先解除依赖再移出项目`,
+      `活动「${dependent.title}」依赖评审项「${item.title}」，请先解除依赖再${action}`,
     );
   }
+}
+
+/**
+ * v7.4：废弃筹备中的评审（物理删除，用于建错或不再需要的评审；已开评的用撤回）。
+ * 删除评审的任务与分派、各评审项及其执行节点与客观数据、评审本身，
+ * 以及评审自己的未完成版本；审计保留，评审编号不复用。
+ */
+export async function discardReview(
+  ctx: UseCaseContext,
+  input: { reviewId: string; body: ReqBody<'discardReview'> },
+): Promise<void> {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const reviewId = String(input.reviewId);
+  const reason = input.body.reason.trim();
+  await repos.runInTx(async (tx) => {
+    const review = await tx.reviews.findReviewByIdForUpdate(reviewId);
+    if (!review) throw new DomainError('NOT_FOUND', '评审不存在');
+    if (review.status !== 'PLANNING') {
+      throw new DomainError(
+        'INVALID_STATE_TRANSITION',
+        '只有筹备中的评审可以废弃；已开评的评审项请用撤回',
+      );
+    }
+    const items = await tx.activities.listActivitiesByReview(reviewId);
+    for (const item of items) await assertNoDependents(tx, item, '废弃评审');
+    const taskCount = await tx.tasks.deleteTasksBySource('REVIEW', reviewId);
+    for (const item of items) await tx.activities.deleteUnstartedActivity(item.id);
+    await tx.reviews.deleteReview(reviewId);
+    const discardedRubricId =
+      review.rubricOwned && (await discardOwnedDraft(tx, review.rubricId)) ? review.rubricId : null;
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actor.platformRole,
+      action: 'REVIEW_DISCARDED',
+      targetType: 'REVIEW',
+      targetId: reviewId,
+      reason,
+      diffSnapshot: {
+        code: review.reviewCode,
+        title: review.title,
+        itemCount: items.length,
+        taskCount,
+        reason,
+        ...(discardedRubricId ? { discardedRubricId } : {}),
+      },
+      clientIp,
+    });
+  });
 }
 
 /** 全部评审项进入终态（通过或未通过不可再评）后关闭评审。 */
@@ -475,7 +559,8 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
 }
 
 /**
- * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成（v7.3）。
+ * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成（v7.3），
+ * 并清除评分模型修改锁（v7.4：开评后不能再改，锁已无意义）。
  */
 export async function markReviewStarted(
   tx: RepositoryBundle,
@@ -486,7 +571,7 @@ export async function markReviewStarted(
   const review = await tx.reviews.findReviewByIdForUpdate(activity.reviewId);
   if (!review) return;
   if (review.status === 'PLANNING') {
-    await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS' });
+    await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS', rubricLock: null });
   }
   await completeReviewRubric(tx, review, ctx);
 }
@@ -505,7 +590,39 @@ export async function resumeReviewAfterRevoke(
   return true;
 }
 
-/** 评审项所属的评审（执行相关用例用来检查评审是否已关闭、评分体系是否被改动）。 */
+/**
+ * 审查第 1 项：加锁顺序统一为 评审 → 评审项 → 执行节点。评分模型的修改、改选、废弃与关闭评审
+ * 都先锁评审再动评审项与执行节点；开评、出分、撤回等执行用例若先锁执行节点再锁评审，
+ * 在 PostgreSQL 上会与它们互相等待。这里先不加锁读出归属，再按顺序加锁。
+ */
+export async function lockActivityChain(
+  tx: RepositoryBundle,
+  activityId: string,
+): Promise<{ activity: Activity; review: Review | undefined }> {
+  const peek = await tx.activities.findActivityById(activityId);
+  if (!peek) throw new DomainError('NOT_FOUND', '活动不存在');
+  const review = peek.reviewId
+    ? await tx.reviews.findReviewByIdForUpdate(peek.reviewId)
+    : undefined;
+  const activity = await tx.activities.findActivityByIdForUpdate(activityId);
+  if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
+  return { activity, review };
+}
+
+/** 同上，从执行节点出发：评审 → 评审项 → 执行节点。 */
+export async function lockExecutionChain(
+  tx: RepositoryBundle,
+  execId: string,
+): Promise<{ exec: ReviewExecution; activity: Activity; review: Review | undefined }> {
+  const peek = await tx.executions.findExecutionById(execId);
+  if (!peek) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+  const { activity, review } = await lockActivityChain(tx, peek.activityId);
+  const exec = await tx.executions.findExecutionByIdForUpdate(execId);
+  if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
+  return { exec, activity, review };
+}
+
+/** 评审项所属的评审（执行相关用例用来检查评审是否已关闭、评分模型是否被改动）。 */
 export async function findItemReview(
   repos: RepositoryBundle,
   activity: Activity,

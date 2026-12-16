@@ -52,6 +52,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     credentials: 'include',
   });
 
+  // 204 无内容（如释放修改锁、废弃评审）
+  if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!res.ok || !json) {
     throw new ApiError(

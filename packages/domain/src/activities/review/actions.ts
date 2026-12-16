@@ -166,7 +166,7 @@ export function prepareNewExecution(params: {
   if (startImmediately && (!schemaCheck.valid || !schemaCheck.data)) {
     throw new DomainError(
       'EXECUTION_NOT_READY',
-      `发起评审失败，评分体系未就绪：${schemaCheck.errors.join('；')}`,
+      `发起评审失败，评分模型未就绪：${schemaCheck.errors.join('；')}`,
       409,
       schemaCheck.errors,
     );
@@ -219,7 +219,7 @@ export function assertCanStartExecution(params: {
   if (!schemaCheck.valid || !schemaCheck.data) {
     throw new DomainError(
       'EXECUTION_NOT_READY',
-      `评分体系未就绪或校验未通过：${schemaCheck.errors.join('；')}`,
+      `评分模型未就绪或校验未通过：${schemaCheck.errors.join('；')}`,
       409,
       schemaCheck.errors,
     );
@@ -240,7 +240,7 @@ export function assertCanStartExecution(params: {
 /**
  * v7：校验专家提交（或出分前重新提交）的评分。
  * 不设草稿：只有完整、合规的评分才能写入；出分或撤回后不能再改。
- * 返回只含主观项、按评分体系顺序整理过的评分。
+ * 返回只含主观项、按评分模型顺序整理过的评分。
  */
 export function validateExpertScoreSubmission(params: {
   execution: ReviewExecution;

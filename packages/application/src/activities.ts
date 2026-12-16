@@ -19,7 +19,7 @@ import {
   sanitizeExecutionForRole,
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
-import { findItemReview, markReviewStarted } from './reviews.ts';
+import { findItemReview, lockActivityChain, markReviewStarted } from './reviews.ts';
 import { carryForwardObjective } from './objective.ts';
 import {
   assertReviewRubricReady,
@@ -215,7 +215,7 @@ export async function updateActivity(
     if (body.rubricId !== undefined || body.retryPolicy !== undefined) {
       throw new DomainError(
         'INVALID_STATE_TRANSITION',
-        '评审项的评分体系与再评约定在评审中统一设置',
+        '评审项的评分模型与再评约定在评审中统一设置',
       );
     }
     if (body.stageCode && body.stageCode.trim().toUpperCase() !== existing.stageCode) {
@@ -341,8 +341,8 @@ export async function createExecution(
   assertNoManualExperts(body.expertUserIds);
 
   const createdResult = await repos.runInTx(async (tx) => {
-    const activity = await tx.activities.findActivityByIdForUpdate(activityId);
-    if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
+    // 先锁评审再锁评审项（与评分模型修改、废弃评审的加锁顺序一致）。
+    const { activity } = await lockActivityChain(tx, activityId);
 
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '项目不存在');

@@ -35,7 +35,9 @@ import {
   getReviewRubric,
   importReviewRubric,
   loadWritableReviewRubric,
+  releaseRubricEditLock,
   reviewRubricFormulaErrors,
+  takeRubricEditLock,
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';
 import { listStages, replaceStages } from '../../../packages/application/src/stages.ts';
@@ -148,14 +150,44 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     requirePlatformRole('BIZ_ADMIN'),
     async (c) => {
       try {
-        const body = await parseJsonBody(c, Req.confirmReviewRubric);
         return sendOk(
           c,
           await confirmReviewRubric(useCaseContext(c, repos), {
             reviewId: pathId(c, 'reviewId'),
-            body,
           }),
         );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** v7.4：打开评分模型时取锁或续期；他人持锁时返回只读视图与持有人。 */
+  app.post(
+    '/reviews/:reviewId/rubric/lock',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        return sendOk(
+          c,
+          await takeRubricEditLock(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** v7.4：离开页面时释放本人持有的锁；不持有时直接成功（204）。 */
+  app.delete(
+    '/reviews/:reviewId/rubric/lock',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        await releaseRubricEditLock(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') });
+        return c.body(null, 204);
       } catch (err) {
         return sendError(c, err);
       }

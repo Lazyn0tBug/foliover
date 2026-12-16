@@ -14,10 +14,10 @@ const SEED_REVIEW_INIT_ID = '77777777-7777-4777-8777-777777777701';
 const CHEN_ID = '11111111-1111-4111-8111-111111111107';
 
 /**
- * v7.3：评分模型只有内容与版本号；修改、确认与锁定都在评审上。
- * 覆盖：第一次修改复制为同一模型的新版本、之后原地修改、内容版本号冲突、
+ * v7.3/v7.4：评分模型只有内容与版本号；修改、确认与锁定都在评审上，修改须先取得修改锁。
+ * 覆盖：第一次修改复制为同一模型的新版本、之后原地修改、没取锁不能改、
  * 有错的公式可以保存但不能确认、确认在修改后失效、开评须确认、开评即完成并锁定、
- * 完成的版本可被其他评审选用、评审类型默认取最新完成版本、改选时删除没用过的修改版本、
+ * 完成的版本可被其他评审选用或派生、改选时删除没用过的修改版本、
  * 并发修改时版本号不重复、删除接口与权限。
  */
 describe('v7.3 review rubric', () => {
@@ -72,11 +72,18 @@ describe('v7.3 review rubric', () => {
     return next;
   };
 
-  const save = (reviewId: string, revision: number, schemaJson: unknown) =>
-    call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, { revision, schemaJson });
+  const save = (reviewId: string, schemaJson: unknown) =>
+    call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, { schemaJson });
 
-  const confirm = (reviewId: string, revision: number) =>
-    call(pmo, 'POST', `/reviews/${reviewId}/rubric/confirm`, { revision });
+  const confirm = (reviewId: string) => call(pmo, 'POST', `/reviews/${reviewId}/rubric/confirm`);
+
+  /** v7.4：业务管理员打开评审的评分模型即取得修改锁 */
+  const openRubric = async (reviewId: string) => {
+    const res = await call(pmo, 'POST', `/reviews/${reviewId}/rubric/lock`);
+    expect(res.status).toBe(200);
+    expect(res.json.data.editLock.heldByMe).toBe(true);
+    return res.json.data;
+  };
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v73-rubric-'));
@@ -101,28 +108,40 @@ describe('v7.3 review rubric', () => {
     expect(init.versions).toHaveLength(1);
     expect(init.versions[0]).toMatchObject({ id: RUBRIC_INIT_ID, version: 1, completed: true });
 
-    const reviewId = await createReview({ title: '权限测试评审', kindCode: 'INIT_REVIEW' });
+    const reviewId = await createReview({
+      title: '权限测试评审',
+      kindCode: 'INIT_REVIEW',
+      rubricId: RUBRIC_INIT_ID,
+    });
     expect((await call(expert, 'GET', `/reviews/${reviewId}/rubric`)).status).toBe(403);
+    expect((await call(expert, 'POST', `/reviews/${reviewId}/rubric/lock`)).status).toBe(403);
     expect(
-      (await call(expert, 'PUT', `/reviews/${reviewId}/rubric`, { revision: 1, schemaJson: {} }))
-        .status,
+      (await call(expert, 'PUT', `/reviews/${reviewId}/rubric`, { schemaJson: {} })).status,
     ).toBe(403);
     expect((await call(expert, 'DELETE', `/rubrics/${RUBRIC_INIT_ID}`)).status).toBe(403);
-    // 旧的评分体系增改接口已经取消
+    // 旧的评分模型增改接口已经取消
     expect((await call(pmo, 'POST', `/rubrics/${RUBRIC_INIT_ID}/publish`, {})).status).toBe(404);
   });
 
   test('first edit copies to the next version of the same model; later edits are in place', async () => {
-    const reviewId = await createReview({ title: '修改测试评审', kindCode: 'INIT_REVIEW' });
+    const reviewId = await createReview({
+      title: '修改测试评审',
+      kindCode: 'INIT_REVIEW',
+      rubricId: RUBRIC_INIT_ID,
+    });
     const before = await rubricOf(reviewId);
-    // 评审类型默认评分模型的最新完成版本
     expect(before.rubric.id).toBe(RUBRIC_INIT_ID);
     expect(before.owned).toBe(false);
     expect(before.locked).toBe(false);
+    // 只读取（GET）不持有锁；没取锁不能改
+    expect(before.editLock.heldByMe).toBe(false);
+    const noLock = await save(reviewId, renameFirstItem(before.rubric.schemaJson, 'x'));
+    expect(noLock.status).toBe(409);
+    expect(noLock.json.code).toBe('RUBRIC_EDIT_LOCK_REQUIRED');
+    await openRubric(reviewId);
 
     const first = await save(
       reviewId,
-      before.rubric.revision,
       renameFirstItem(before.rubric.schemaJson, '市场价值（修改一）'),
     );
     expect(first.status).toBe(200);
@@ -136,20 +155,11 @@ describe('v7.3 review rubric', () => {
     const original = (await call(pmo, 'GET', `/rubrics/${RUBRIC_INIT_ID}`)).json.data;
     expect(original.schemaJson.dimensions[0].items[0].title).not.toBe('市场价值（修改一）');
 
-    const second = await save(
-      reviewId,
-      first.json.data.revision,
-      renameFirstItem(copy.schemaJson, '市场价值（修改二）'),
-    );
+    const second = await save(reviewId, renameFirstItem(copy.schemaJson, '市场价值（修改二）'));
     expect(second.status).toBe(200);
     expect(second.json.data.rubricId).toBe(first.json.data.rubricId);
     expect(second.json.data.version).toBe(first.json.data.version);
-    expect(second.json.data.revision).toBe(first.json.data.revision + 1);
-
-    // 用旧的内容版本号保存会冲突
-    const stale = await save(reviewId, first.json.data.revision, copy.schemaJson);
-    expect(stale.status).toBe(409);
-    expect(stale.json.code).toBe('VERSION_CONFLICT');
+    expect(second.json.data.revision).toBeUndefined();
 
     const after = await rubricOf(reviewId);
     expect(after.owned).toBe(true);
@@ -162,13 +172,13 @@ describe('v7.3 review rubric', () => {
       kindCode: 'PRE_ACCEPT_REVIEW',
       rubricId: RUBRIC_GATE_ID,
     });
-    const before = await rubricOf(reviewId);
+    const before = await openRubric(reviewId);
     const broken = structuredClone(before.rubric.schemaJson);
     const items = broken.dimensions.flatMap((d: any) => d.items);
     const objective = items.find((i: any) => i.itemId === 'rel_cov_threshold');
     objective.scoring.formula = '完成率 >=';
 
-    const saved = await save(reviewId, before.rubric.revision, broken);
+    const saved = await save(reviewId, broken);
     expect(saved.status).toBe(200);
     expect(saved.json.data.formulaErrors).toHaveLength(1);
     expect(saved.json.data.formulaErrors[0].itemId).toBe('rel_cov_threshold');
@@ -179,24 +189,24 @@ describe('v7.3 review rubric', () => {
     expect(sim.json.data.formulaErrors).toHaveLength(1);
     expect(sim.json.data.results).toEqual([]);
 
-    const refused = await confirm(reviewId, saved.json.data.revision);
+    const refused = await confirm(reviewId);
     expect(refused.status).toBe(422);
     expect(refused.json.code).toBe('RUBRIC_FORMULA_INVALID');
 
     objective.scoring.formula = '=完成率 >= 90';
-    const fixed = await save(reviewId, saved.json.data.revision, broken);
+    const fixed = await save(reviewId, broken);
     expect(fixed.status).toBe(200);
     expect(fixed.json.data.formulaErrors).toEqual([]);
     expect(fixed.json.data.rubricId).toBe(saved.json.data.rubricId);
 
-    const ok = await confirm(reviewId, fixed.json.data.revision);
+    const ok = await confirm(reviewId);
     expect(ok.status).toBe(200);
     expect(ok.json.data.confirmation.current).toBe(true);
-    expect(ok.json.data.confirmation.confirmedRevision).toBe(fixed.json.data.revision);
+    expect(ok.json.data.confirmation.confirmedRevision).toBeUndefined();
 
     // 确认后再修改，须重新确认
     objective.scoring.formula = '完成率 >= 95';
-    const edited = await save(reviewId, fixed.json.data.revision, broken);
+    const edited = await save(reviewId, broken);
     expect(edited.status).toBe(200);
     expect((await rubricOf(reviewId)).confirmation.current).toBe(false);
   });
@@ -216,6 +226,7 @@ describe('v7.3 review rubric', () => {
     const created = await call(pmo, 'POST', '/reviews', {
       title: '开评锁定测试评审',
       kindCode: 'INIT_REVIEW',
+      rubricId: RUBRIC_INIT_ID,
       projectIds: [project.json.data.id],
     });
     expect(created.status).toBe(200);
@@ -240,10 +251,9 @@ describe('v7.3 review rubric', () => {
     expect(dispatched.status).toBe(200);
 
     // 修改出本评审的版本（编辑中），其他评审不能选用
-    const before = await rubricOf(reviewId);
+    const before = await openRubric(reviewId);
     const saved = await save(
       reviewId,
-      before.rubric.revision,
       renameFirstItem(before.rubric.schemaJson, '市场价值（开评版）'),
     );
     expect(saved.status).toBe(200);
@@ -266,7 +276,7 @@ describe('v7.3 review rubric', () => {
       0,
     );
 
-    expect((await confirm(reviewId, saved.json.data.revision)).status).toBe(200);
+    expect((await confirm(reviewId)).status).toBe(200);
     const started = await call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });
@@ -277,7 +287,10 @@ describe('v7.3 review rubric', () => {
     expect(completed.completedAt).toBeTruthy();
     const locked = await rubricOf(reviewId);
     expect(locked.locked).toBe(true);
-    const lockedSave = await save(reviewId, completed.revision, completed.schemaJson);
+    // 开评即释放修改锁，也不能再取
+    expect(locked.editLock.heldByMe).toBe(false);
+    expect((await call(pmo, 'POST', `/reviews/${reviewId}/rubric/lock`)).status).toBe(409);
+    const lockedSave = await save(reviewId, completed.schemaJson);
     expect(lockedSave.status).toBe(409);
     expect(lockedSave.json.code).toBe('REVIEW_RUBRIC_LOCKED');
     const lockedSwitch = await call(pmo, 'PATCH', `/reviews/${reviewId}`, {
@@ -294,15 +307,19 @@ describe('v7.3 review rubric', () => {
     expect(audit.status).toBe(200);
     expect(JSON.stringify(audit.json.data)).toContain('RUBRIC_COMPLETED');
 
-    // 完成的版本可被其他评审选用；评审类型默认取该模型最新的完成版本
+    // 完成的版本可被其他评审选用，也可以派生自这次评审
     const reuse = await createReview({
       title: '选用完成版本',
       kindCode: 'INIT_REVIEW',
       rubricId: ownedId,
     });
     expect((await rubricOf(reuse)).rubric.id).toBe(ownedId);
-    const byDefault = await createReview({ title: '默认版本', kindCode: 'INIT_REVIEW' });
-    expect((await rubricOf(byDefault)).rubric.id).toBe(ownedId);
+    const derived = await createReview({
+      title: '派生评审',
+      kindCode: 'INIT_REVIEW',
+      derivedFromReviewId: reviewId,
+    });
+    expect((await rubricOf(derived)).rubric.id).toBe(ownedId);
 
     // 删除接口：在用的版本不能删
     const inUse = await call(pmo, 'DELETE', `/rubrics/${ownedId}`);
@@ -316,15 +333,14 @@ describe('v7.3 review rubric', () => {
       kindCode: 'INIT_REVIEW',
       rubricId: RUBRIC_INIT_ID,
     });
-    const before = await rubricOf(reviewId);
+    const before = await openRubric(reviewId);
     const saved = await save(
       reviewId,
-      before.rubric.revision,
       renameFirstItem(before.rubric.schemaJson, '市场价值（将被丢弃）'),
     );
     expect(saved.status).toBe(200);
     const draftId = saved.json.data.rubricId as string;
-    expect((await confirm(reviewId, saved.json.data.revision)).status).toBe(200);
+    expect((await confirm(reviewId)).status).toBe(200);
 
     const switched = await call(pmo, 'PATCH', `/reviews/${reviewId}`, {
       rubricId: RUBRIC_INIT_ID,
@@ -337,13 +353,21 @@ describe('v7.3 review rubric', () => {
     expect((await call(pmo, 'GET', `/rubrics/${draftId}`)).status).toBe(404);
 
     // 两个评审同时从同一版本开始修改，各得一个不重复的新版本号
-    const a = await createReview({ title: '并发甲', kindCode: 'INIT_REVIEW' });
-    const b = await createReview({ title: '并发乙', kindCode: 'INIT_REVIEW' });
-    const ra = await rubricOf(a);
-    const rb = await rubricOf(b);
+    const a = await createReview({
+      title: '并发甲',
+      kindCode: 'INIT_REVIEW',
+      rubricId: RUBRIC_INIT_ID,
+    });
+    const b = await createReview({
+      title: '并发乙',
+      kindCode: 'INIT_REVIEW',
+      rubricId: RUBRIC_INIT_ID,
+    });
+    const ra = await openRubric(a);
+    const rb = await openRubric(b);
     const [sa, sb] = await Promise.all([
-      save(a, ra.rubric.revision, renameFirstItem(ra.rubric.schemaJson, '甲')),
-      save(b, rb.rubric.revision, renameFirstItem(rb.rubric.schemaJson, '乙')),
+      save(a, renameFirstItem(ra.rubric.schemaJson, '甲')),
+      save(b, renameFirstItem(rb.rubric.schemaJson, '乙')),
     ]);
     expect(sa.status).toBe(200);
     expect(sb.status).toBe(200);

@@ -573,7 +573,7 @@ export function compileExcelHeuristically(
   }));
 
   if (dimensions.length === 0) {
-    warnings.push('未能从表格正文提取有效评估行，已生成默认评分体系骨架供人工补充。');
+    warnings.push('未能从表格正文提取有效评估行，已生成默认评分模型骨架供人工补充。');
     dimensions = [
       {
         dimensionId: 'dim_default',
@@ -698,7 +698,7 @@ export function compileExcelHeuristically(
 export function createHybridRubricCopilotTools(): RegisteredTool[] {
   const compileHybridRubric: RegisteredTool = {
     name: 'compile_hybrid_rubric',
-    description: '冷启动生成或替换完整评分体系（3.0）、SOP 说明及 AI 推断注解',
+    description: '冷启动生成或替换完整评分模型（3.0）、SOP 说明及 AI 推断注解',
     permissionLevel: 'DRAFT_WRITE',
     parameters: z.object({
       schemaJson: z.record(z.string(), z.unknown()),
@@ -1386,7 +1386,7 @@ export async function compileExcelToRubric(params: {
       return {
         systemPrompt: [
           '你是 foliover 评分规则编译器（RUBRIC_COPILOT）。',
-          '请将上传的 Excel 评审表（含已展开合并单元格与批注上下文）编译为评分体系 3.0（schemaVersion="3.0"）。',
+          '请将上传的 Excel 评审表（含已展开合并单元格与批注上下文）编译为评分模型 3.0（schemaVersion="3.0"）。',
           '每个评估项用 scoring 对象表示计分方式：EXPERT_SCORE 主观计分（maxScore）、EXPERT_PASS 主观通过（voteRule 为 UNANIMOUS 全票或 MAJORITY 多数）、EXPERT_COMMENT 主观意见、OBJECTIVE 客观（kind 为 SCORE 或 PASS_FAIL；按「应完成 / 已完成」个数录入；可设 unit、allowNotApplicable 与 notApplicableScore）。',
           `客观项分两步：先从公式模型中选一个，再按表上的分档与数字写 formula（Excel 写法，分档用 IFS，只能引用应完成、已完成、完成率，计分项另可用满分）。公式模型：${FORMULA_MODEL_GUIDE}。`,
           '公式由业务管理员检查修正，你不必自检公式；在 aiInferences 的 inferredRule 里写明选用的公式模型。',
@@ -1501,7 +1501,7 @@ export async function runHybridRubricCopilot(params: {
       }));
       return {
         systemPrompt: [
-          '你是 foliover 评分体系工坊 AI 助手（RUBRIC_COPILOT），评分体系为 3.0。',
+          '你是 foliover 评分模型工坊 AI 助手（RUBRIC_COPILOT），评分模型为 3.0。',
           '请根据业务管理员的自然语言要求调用原子工具调整评估维度、评估项（主观计分/通过/意见；客观项先选公式模型 formulaModel 再写公式 formula）、加分项、及格线与再评策略。',
           `公式模型：${FORMULA_MODEL_GUIDE}。公式由业务管理员检查修正，你不必自检公式。`,
           '3.0 不设权重与归一化，没有门禁/否决标记：任一通过项不通过即本次评审不通过。',

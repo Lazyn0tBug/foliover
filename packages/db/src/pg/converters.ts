@@ -24,6 +24,8 @@ export const V5_TABLE_TOPOLOGY = [
   'rubric',
   'review_kind',
   'review',
+  // v7.4：评审编号计数
+  'review_code_seq',
   'review_activity_spec',
   'review_execution',
   'review_execution_expert',

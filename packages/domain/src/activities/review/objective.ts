@@ -4,7 +4,7 @@
  * - 只由业务管理员在筹备期（PREPARING 且未撤回）录入，逐行自动保存，半填的行也存；
  * - 已录完的行在保存时按当前快照的公式算出结果并存下，出分只抄录不重算；
  * - 开评前必须全部录完；开评后冻结，出分与撤回都不删除录入；
- * - 筹备期换评分体系、或新建执行节点带出上一节点的录入时，按新快照重算，不再适用的项清除。
+ * - 筹备期换评分模型、或新建执行节点带出上一节点的录入时，按新快照重算，不再适用的项清除。
  */
 import {
   ObjectiveValueError,
@@ -85,7 +85,7 @@ function toRow(
   return row;
 }
 
-/** 当前快照里还没录完的客观项（按评分体系顺序） */
+/** 当前快照里还没录完的客观项（按评分模型顺序） */
 export function findIncompleteObjectiveItemIds(
   schema: HybridRubricSchemaDTO,
   values: ExecutionObjectiveValue[],
@@ -154,7 +154,7 @@ export function planObjectiveSave(params: {
     const itemId = typeof v.itemId === 'string' ? v.itemId : '';
     const item = items.get(itemId);
     if (!item) {
-      details.push({ itemId, message: `「${itemId}」不是本次评分体系里的客观项` });
+      details.push({ itemId, message: `「${itemId}」不是本次评分模型里的客观项` });
       continue;
     }
     if (seen.has(itemId)) {
@@ -190,7 +190,7 @@ export function planObjectiveSave(params: {
 }
 
 /**
- * 按新快照重算已有录入（换评分体系、带出上一节点的录入时用）：
+ * 按新快照重算已有录入（换评分模型、带出上一节点的录入时用）：
  * 新快照里不存在、不再是客观项、不再允许「/」却填了「/」或按新公式算不出的项清除；
  * 保留的项沿用原录入人与录入时间。
  */
@@ -237,7 +237,7 @@ export function objectiveProgress(
   return { total, entered: total - findIncompleteObjectiveItemIds(schema, values).length };
 }
 
-/** 录入页（及专家只读）视图：按评分体系顺序列出全部客观项与当前录入 */
+/** 录入页（及专家只读）视图：按评分模型顺序列出全部客观项与当前录入 */
 export function buildObjectiveEntryView(params: {
   execution: ReviewExecution;
   values: ExecutionObjectiveValue[];

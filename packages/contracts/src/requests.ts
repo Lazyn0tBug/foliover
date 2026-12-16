@@ -214,7 +214,7 @@ export const Req = {
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
     sortOrder: z.number().int().optional(),
-    rubricId: optionalId('评分体系'),
+    rubricId: optionalId('评分模型'),
     retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
@@ -224,8 +224,8 @@ export const Req = {
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
       .optional(),
-    rubricId: optionalId('评分体系'),
-    rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
+    rubricId: optionalId('评分模型'),
+    rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分模型快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
     startImmediately: z.boolean().optional(),
@@ -235,12 +235,12 @@ export const Req = {
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
       .optional(),
-    rubricId: optionalId('评分体系'),
-    rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分体系快照').optional(),
+    rubricId: optionalId('评分模型'),
+    rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分模型快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
   }),
-  /** v7：专家评分 ExpertScoreDTO，只含主观项；值域、必填等按评分体系由 rubric-core 校验 */
+  /** v7：专家评分 ExpertScoreDTO，只含主观项；值域、必填等按评分模型由 rubric-core 校验 */
   submission: z.object({
     items: z.array(ItemScoreSchema, { error: 'items 必须为数组' }),
     overallComment: optionalText('总体评语'),
@@ -297,22 +297,24 @@ export const Req = {
     }),
   }),
   // ---- v6：跨項目評審 ----
-  /** 新建评审：阶段取自种类，未传的评分体系与再评约定取种类默认值；每个项目生成一个评审项。 */
+  /**
+   * 新建评审：阶段取自种类；每个项目生成一个评审项。v7.4：派生自往次评审（带出其已完成的版本）
+   * 与选用一个完成版本二选一，都不传即不带评分模型（稍后导入）；评审种类不再带默认值。
+   */
   createReview: z.object({
     title: required('评审标题'),
     kindCode: required('评审种类'),
-    rubricId: optionalId('评分体系'),
-    retryPolicy: RetryPolicyInputSchema.optional(),
+    derivedFromReviewId: optionalId('派生来源评审'),
+    rubricId: optionalId('评分模型'),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
     projectIds: idList('项目').optional(),
   }),
-  /** 修改评审：评分体系与再评约定仅在评审尚未开评时可改。 */
+  /** 修改评审：改选评分模型仅在评审尚未开评且持修改锁时可做（再评规则在评分模型里改）。 */
   updateReview: z.object({
     title: optionalText('评审标题'),
-    rubricId: optionalId('评分体系'),
-    retryPolicy: RetryPolicyInputSchema.optional(),
+    rubricId: optionalId('评分模型'),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
@@ -320,6 +322,10 @@ export const Req = {
   /** 设置评审包含的项目（整表）：新增的项目生成评审项，移出的项目删除尚未开评的评审项。 */
   setReviewProjects: z.object({
     projectIds: idList('项目'),
+  }),
+  /** v7.4：废弃筹备中的评审（删除），须填原因。 */
+  discardReview: z.object({
+    reason: required('废弃原因'),
   }),
   // ---- v6：任務與分派 ----
   /** 分派预案：只计算不写库。未传项目时为评审内全部未开评项目，未传候选人时为全部在职专家。 */
@@ -363,17 +369,12 @@ export const Req = {
   }),
   /**
    * v7.3：修改评审的评分模型。首次修改复制所选的完成版本为下一个版本号（编辑中），
-   * 之后原地修改；revision 为当前修订号（乐观锁）。公式允许有错误，错误随响应返回。
+   * 之后原地修改；公式允许有错误，错误随响应返回。v7.4：须持修改锁，不再带修订号。
    */
   updateReviewRubric: z.object({
-    revision: z.number({ error: 'revision 必须为整数' }).int({ error: 'revision 必须为整数' }),
     name: optionalText('评分模型名称'),
     schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson'),
     sopMarkdown: optionalText('SOP'),
-  }),
-  /** v7.3：确认评审的评分模型（revision 须等于当前修订号）。 */
-  confirmReviewRubric: z.object({
-    revision: z.number({ error: 'revision 必须为整数' }).int({ error: 'revision 必须为整数' }),
   }),
   simulateRubric: z.object({
     schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),

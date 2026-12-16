@@ -30,6 +30,7 @@ import { RubricsView } from './features/rubrics/RubricsView.tsx';
 import { ReviewDetailView, ReviewsView } from './features/reviews/ReviewsView.tsx';
 import { apiFetch, setMemorySessionToken } from './lib/api.ts';
 import { PLATFORM_ROLE_LABELS } from './lib/labels.ts';
+import { confirmNavigation } from './lib/unsaved.ts';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -40,6 +41,7 @@ export default function App() {
 
   const navigate = (nextRoute: string) => {
     const normalized = nextRoute.startsWith('/') ? nextRoute : `/${nextRoute}`;
+    if (normalized !== route && !confirmNavigation()) return;
     if (window.location.pathname !== normalized) {
       window.history.pushState({}, '', normalized);
     }

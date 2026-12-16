@@ -1,18 +1,10 @@
-import { type RetryPolicyDTO, validateRetryPolicy } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { ReviewKind } from './types.ts';
-
-/** 评审种类的默认再评约定：允许再评，最多 3 次有效评审。 */
-export function defaultReviewKindRetryPolicy(): RetryPolicyDTO {
-  return { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] };
-}
 
 export interface ReviewKindInput {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricCode?: string | null;
-  defaultRetryPolicy?: unknown;
   allowLateJoin?: boolean;
   sortOrder?: number;
   isActive?: boolean;
@@ -22,15 +14,13 @@ export interface ReviewKindInput {
  * 校验评审种类词表（整表提交）。种类只停用不删除：提交中缺少的已有种类由调用方置为停用。
  * - 编码 2~32 位大写字母、数字或下划线，且不重复；
  * - 启用的种类必须绑定启用中的阶段；
- * - 默认评分模型若填写，必须是至少有一个完成版本的评分模型编码（v7.3，新建评审时取最新完成版本）；
- * - 默认再评约定沿用 rubric-core 的校验，未填时为“最多 3 次”。
+ * - v7.4：种类只用于分类，不再带默认评分模型与再评规则。
  */
 export function validateReviewKinds(
   kinds: ReviewKindInput[],
   ctx: {
     stageCodes: ReadonlySet<string>;
     activeStageCodes: ReadonlySet<string>;
-    completedRubricCodes: ReadonlySet<string>;
   },
 ): Array<Omit<ReviewKind, 'revision'>> {
   if (!Array.isArray(kinds)) {
@@ -78,28 +68,6 @@ export function validateReviewKinds(
         );
       }
 
-      const defaultRubricCode = k.defaultRubricCode
-        ? String(k.defaultRubricCode).trim().toUpperCase()
-        : null;
-      if (defaultRubricCode && !ctx.completedRubricCodes.has(defaultRubricCode)) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          `评审种类「${name}」的默认评分模型不存在或还没有完成的版本`,
-        );
-      }
-
-      let defaultRetryPolicy = defaultReviewKindRetryPolicy();
-      if (k.defaultRetryPolicy !== undefined && k.defaultRetryPolicy !== null) {
-        const rp = validateRetryPolicy(k.defaultRetryPolicy);
-        if (!rp.valid || !rp.data) {
-          throw new DomainError(
-            'VALIDATION_ERROR',
-            `评审种类「${name}」的再评约定无效：${rp.errors.join('；')}`,
-          );
-        }
-        defaultRetryPolicy = rp.data;
-      }
-
       const sortOrder =
         Number.isInteger(k.sortOrder) && (k.sortOrder as number) >= 1
           ? (k.sortOrder as number)
@@ -109,8 +77,6 @@ export function validateReviewKinds(
         kindCode,
         name,
         stageCode,
-        defaultRubricCode,
-        defaultRetryPolicy,
         allowLateJoin: k.allowLateJoin === true,
         sortOrder,
         isActive,

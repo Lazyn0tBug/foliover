@@ -32,7 +32,7 @@ export async function listRoles(ctx: UseCaseContext) {
       role: 'BIZ_ADMIN',
       label: '业务管理员（PMO）',
       description:
-        '负责有序阶段维护、评分体系工坊与 Excel AI 编译、项目立项、专家库维护及分支链表评审统筹。',
+        '负责有序阶段维护、评分模型工坊与 Excel AI 编译、项目立项、专家库维护及分支链表评审统筹。',
       scoreBlind: false,
       userCount: counts.BIZ_ADMIN,
       capabilities: [

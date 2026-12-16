@@ -11,6 +11,7 @@ import {
 import type {
   ExecutionOutcome,
   ExpertScoreDTO,
+  FormulaIssueDTO,
   HybridRubricItemDTO,
   HybridRubricSchemaDTO,
   HybridSimulationCaseInput,
@@ -455,7 +456,44 @@ function storeAll(
   });
 }
 
-/** 评分体系工坊试算：未给样例时自动构造典型样例 */
+/**
+ * v7.4：确认评分模型时用自动样例逐项求值。每个客观项用试算样例同一组应完成、已完成个数
+ * （应完成 1~100，完成率 0%~200%）代入公式，出现除以零、结果类型不对或计分结果超出 0~满分即报错，
+ * 每项只报第一组出错的样例。公式本身的语法错误由 listFormulaErrors 报，这里跳过这类项。
+ */
+export function checkObjectiveSamples(
+  schema: HybridRubricSchemaDTO,
+  skipItemIds: ReadonlySet<string> = new Set(),
+): FormulaIssueDTO[] {
+  const issues: FormulaIssueDTO[] = [];
+  for (const dim of schema.dimensions) {
+    for (const item of dim.items) {
+      if (item.scoring.method !== 'OBJECTIVE' || skipItemIds.has(item.itemId)) continue;
+      let issue: FormulaIssueDTO | null = null;
+      for (const target of TARGET_CANDIDATES) {
+        for (const ratio of RATIO_CANDIDATES) {
+          const actual = Math.round(target * ratio);
+          try {
+            evaluateObjectiveItem(item, { target, actual });
+          } catch (e) {
+            const why = e instanceof Error ? e.message : String(e);
+            issue = {
+              itemId: item.itemId,
+              title: item.title,
+              message: `样例“应完成 ${target}、已完成 ${actual}”求值出错：${why}`,
+            };
+            break;
+          }
+        }
+        if (issue) break;
+      }
+      if (issue) issues.push(issue);
+    }
+  }
+  return issues;
+}
+
+/** 评分模型工坊试算：未给样例时自动构造典型样例 */
 export function simulateRubricVerdict(
   schema: HybridRubricSchemaDTO,
   sampleCases?: HybridSimulationCaseInput[],

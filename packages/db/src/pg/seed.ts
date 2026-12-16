@@ -99,22 +99,22 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     for (const r of SEED_RUBRICS) {
       await tx`
         INSERT INTO rubric
-          (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
-        VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, NOW(), ${r.sourceType}, ${tx.json(r.sourceMetaJson as any)}, 1, ${tx.json(r.schemaJson as any)}, ${r.sopMarkdown}, ${pmoId})
+          (id, code, name, version, completed_at, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+        VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, NOW(), ${r.sourceType}, ${tx.json(r.sourceMetaJson as any)}, ${tx.json(r.schemaJson as any)}, ${r.sopMarkdown}, ${pmoId})
       `;
     }
 
     for (const k of SEED_REVIEW_KINDS) {
       await tx`
-        INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
-        VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricCode}, ${tx.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
+        INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by)
+        VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
       `;
     }
 
     for (const r of SEED_REVIEWS) {
       await tx`
-        INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
-        VALUES (${r.id}, ${r.reviewCode}, ${r.title}, ${r.kindCode}, ${r.stageCode}, ${r.rubricId}, ${tx.json(r.retryPolicy as any)}, ${tx.json([] as any)}, ${r.status}, ${pmoId})
+        INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, materials_json, status, created_by)
+        VALUES (${r.id}, ${r.reviewCode}, ${r.title}, ${r.kindCode}, ${r.stageCode}, ${r.rubricId}, ${tx.json([] as any)}, ${r.status}, ${pmoId})
       `;
     }
 

@@ -41,9 +41,10 @@ describe('v7.2 objective data entry', () => {
   const confirmReviewRubric = async (token: string, reviewId: string) => {
     const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
     expect(current.status).toBe(200);
-    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
-      revision: current.json.data.rubric.revision,
-    });
+    // v7.4：先取得修改锁，再确认（不带请求体）
+    const lock = await call(token, 'POST', `/reviews/${reviewId}/rubric/lock`);
+    expect(lock.status).toBe(200);
+    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`);
     expect(res.status).toBe(200);
   };
 
@@ -336,10 +337,7 @@ describe('v7.2 objective data entry', () => {
       for (const i of dim.items)
         if (i.itemId === 'rel_cov_threshold') i.scoring.formula = '=完成率 >= 95';
     }
-    const saved = await call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, {
-      revision: current.rubric.revision,
-      schemaJson: schema,
-    });
+    const saved = await call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, { schemaJson: schema });
     expect(saved.status).toBe(200);
     expect(saved.json.data.syncedExecutionCount).toBe(1);
     expect(saved.json.data.clearedObjectiveItemIds).toEqual([

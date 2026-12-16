@@ -1,6 +1,6 @@
 import { type HybridRubricSchemaDTO, upsertSopAnchor } from '../../rubric-core/src/index.ts';
 
-/** 新建评分体系的默认草稿（3.0）：两个主观计分项 + 一个主观通过项，总满分 100、及格线 80 */
+/** 新建评分模型的默认草稿（3.0）：两个主观计分项 + 一个主观通过项，总满分 100、及格线 80 */
 export function defaultHybridDraftSchema(): HybridRubricSchemaDTO {
   return {
     schemaVersion: '3.0',

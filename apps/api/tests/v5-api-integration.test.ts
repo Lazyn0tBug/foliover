@@ -59,13 +59,21 @@ async function confirmReviewRubric(
   token: string,
   reviewId: string,
 ) {
-  const current = await reqJson<any>(app, token, 'GET', `/reviews/${reviewId}/rubric`);
-  expect(current.status).toBe(200);
-  const res = await reqJson<any>(app, token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
-    revision: current.json.data.rubric.revision,
-  });
+  await takeRubricLock(app, token, reviewId);
+  const res = await reqJson<any>(app, token, 'POST', `/reviews/${reviewId}/rubric/confirm`);
   expect(res.status).toBe(200);
   expect(res.json.data.confirmation.current).toBe(true);
+  return res.json.data;
+}
+
+/** v7.4：业务管理员打开评审的评分模型即取得修改锁；修改、导入、确认都要先持有 */
+async function takeRubricLock(
+  app: ReturnType<typeof createApiApp>,
+  token: string,
+  reviewId: string,
+) {
+  const res = await reqJson<any>(app, token, 'POST', `/reviews/${reviewId}/rubric/lock`);
+  expect(res.status).toBe(200);
   return res.json.data;
 }
 
@@ -78,6 +86,7 @@ async function importReviewExcel(
   file: Buffer,
   fileName: string,
 ) {
+  await takeRubricLock(app, token, reviewId);
   const form = new FormData();
   form.set('name', name);
   form.set('file', new File([file], fileName));
@@ -553,13 +562,12 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     );
     expect(oldEntry.status).toBe(400);
 
-    const hybridRetry = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 85] };
+    // v7.4：再评规则来自所选评分模型版本（种子混合模型：最多 3 次，封顶 100/90/85）
     // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
     const reviewARes = await reqJson<any>(app, pmoToken, 'POST', '/reviews', {
       title: 'A 阶段架构设计评审',
       kindCode: 'INIT_REVIEW',
       rubricId: hybridRubric.id,
-      retryPolicy: hybridRetry,
       projectIds: [projectId],
     });
     expect(reviewARes.status).toBe(200);
@@ -582,7 +590,6 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       title: 'B 阶段研发准出评审',
       kindCode: 'DESIGN_REVIEW',
       rubricId: hybridRubric.id,
-      retryPolicy: hybridRetry,
       projectIds: [projectId],
     });
     expect(reviewBRes.status).toBe(200);
@@ -1097,7 +1104,8 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     // Helper for Copilot SSE chat + persist：助手只给方案，页面经 PUT 保存到评审
     let currentSchema = rubric.schemaJson;
     let currentSop = rubric.sopMarkdown;
-    let currentRevision = rubric.revision as number;
+    let lastSaved = rubric.schemaJson;
+    await takeRubricLock(app, pmoToken, reviewId);
     const runCopilot = async (message: string) => {
       const sseRes = await app.request(
         `http://localhost:3000/api/v1/reviews/${reviewId}/rubric/copilot/chat`,
@@ -1125,9 +1133,8 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       currentSop = done.sopMarkdown;
       // 助手没有写入
       const untouched = await reqJson<any>(app, pmoToken, 'GET', `/rubrics/${rubric.id}`);
-      expect(untouched.json.data.revision).toBe(currentRevision);
+      expect(untouched.json.data.schemaJson).toEqual(lastSaved);
       const saveRes = await reqJson<any>(app, pmoToken, 'PUT', `/reviews/${reviewId}/rubric`, {
-        revision: currentRevision,
         schemaJson: currentSchema,
         sopMarkdown: currentSop,
       });
@@ -1135,8 +1142,8 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       // 导入的版本归本评审修改，原地保存，不再生成新版本
       expect(saveRes.json.data.rubricId).toBe(rubric.id);
       expect(saveRes.json.data.version).toBe(1);
-      currentRevision = saveRes.json.data.revision;
       const saved = await reqJson<any>(app, pmoToken, 'GET', `/rubrics/${rubric.id}`);
+      lastSaved = saved.json.data.schemaJson;
       return saved.json.data;
     };
 
@@ -1167,12 +1174,8 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(updated.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
     expect(updated.schemaJson.defaultRetryPolicy.attemptScoreCaps).toEqual([100, 90, 85]);
 
-    // 用旧的内容版本号确认会冲突；用当前的确认成功
-    const stale = await reqJson<any>(app, pmoToken, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
-      revision: rubric.revision,
-    });
-    expect(stale.status).toBe(409);
+    // 持有修改锁的业务管理员确认当前内容
     const confirmed = await confirmReviewRubric(app, pmoToken, reviewId);
-    expect(confirmed.confirmation.confirmedRevision).toBe(currentRevision);
+    expect(confirmed.rubric.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
   });
 });

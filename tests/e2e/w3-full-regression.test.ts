@@ -126,7 +126,7 @@ class CookieHttpClient {
  * - TEXT items fill non-empty qualitative opinions
  */
 /**
- * 按 3.0 评分体系为一位专家生成打分：非加分的计分项凑出 targetTotal（默认满分的 90%），
+ * 按 3.0 评分模型为一位专家生成打分：非加分的计分项凑出 targetTotal（默认满分的 90%），
  * 加分项给 0，通过项默认通过，意见项填写意见；客观项不由专家填写，跳过。
  */
 function buildExpertScoreForRubric(
@@ -267,14 +267,40 @@ async function dispatchReviewTasks(
   expect(confirm.status).toBe(200);
 }
 
-/** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+/** v7.4：业务管理员打开评审的评分模型即取得修改锁；修改、导入、对话与确认都要先持有 */
+async function openReviewRubric(client: CookieHttpClient, reviewId: string): Promise<any> {
+  const opened = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/lock`, {
+    method: 'POST',
+  });
+  expect(opened.status).toBe(200);
+  expect(opened.body.data.editLock.heldByMe).toBe(true);
+  return opened.body.data;
+}
+
+/** v7.3：开评前须由业务管理员确认评审当前的评分模型（v7.4：持锁确认，不带请求体） */
 async function confirmReviewRubric(client: CookieHttpClient, reviewId: string): Promise<void> {
-  const current = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric`);
-  expect(current.status).toBe(200);
+  await openReviewRubric(client, reviewId);
   const confirmed = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/confirm`, {
-    jsonBody: { revision: current.body.data.rubric.revision },
+    method: 'POST',
   });
   expect(confirmed.status).toBe(200);
+}
+
+/** v7.4：再评规则在评分模型里；评审要不同的规则时，在评审里改评分模型的再评规则 */
+async function setReviewRetryPolicy(
+  client: CookieHttpClient,
+  reviewId: string,
+  retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] },
+): Promise<void> {
+  const view = await openReviewRubric(client, reviewId);
+  if (JSON.stringify(view.rubric.schemaJson.defaultRetryPolicy) === JSON.stringify(retryPolicy)) {
+    return;
+  }
+  const saved = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric`, {
+    method: 'PUT',
+    jsonBody: { schemaJson: { ...view.rubric.schemaJson, defaultRetryPolicy: retryPolicy } },
+  });
+  expect(saved.status).toBe(200);
 }
 
 async function createReviewItem(
@@ -298,7 +324,6 @@ async function createReviewItem(
         title: input.title,
         kindCode: input.kindCode,
         rubricId: input.rubricId,
-        retryPolicy: input.retryPolicy,
         projectIds: [input.projectId],
       },
     },
@@ -306,6 +331,7 @@ async function createReviewItem(
   expect(created.status).toBe(200);
   const activityId = created.body.data.items[0]!.activity.id;
   const reviewId = (created.body.data as any).review.id as string;
+  await setReviewRetryPolicy(client, reviewId, input.retryPolicy);
   await confirmReviewRubric(client, reviewId);
   if (input.experts) {
     await dispatchReviewTasks(client, reviewId, input.experts);
@@ -658,6 +684,9 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     const calActivityId = calReview.body.data.items[0].activity.id as string;
     await dispatchReviewTasks(pmoClient, calReviewId, [USER_IDS.wang_qa]);
 
+    // v7.4：建评审时选了“稍后导入”；导入前先打开评分模型取得修改锁
+    expect(calReview.body.data.review.rubricId).toBeNull();
+    await openReviewRubric(pmoClient, calReviewId);
     const xlBuffer = await buildSampleHybridExcelBuffer();
     const form = new FormData();
     form.set('name', 'E2E Excel 编译混合评分模型');
@@ -678,7 +707,6 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
         id: string;
         version: number;
         completedAt: string | null;
-        revision: number;
         schemaJson: HybridRubricSchemaDTO;
         sopMarkdown: string;
       };
@@ -721,7 +749,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
 
     // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item,
     //    then confirm and start the review: the first start completes the version.
-    //    客观项在 P5.2 提供录入前无法出分，因此端到端流程使用纯主观评分体系。
+    //    客观项在 P5.2 提供录入前无法出分，因此端到端流程使用纯主观评分模型。
     const calibratedSchema: HybridRubricSchemaDTO = {
       schemaVersion: '3.0',
       scoreStep: 0.5,
@@ -783,12 +811,11 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       ],
     };
 
-    const putRubric = await pmoClient.json<{ rubricId: string; revision: number }>(
+    const putRubric = await pmoClient.json<{ rubricId: string }>(
       `/api/v1/reviews/${calReviewId}/rubric`,
       {
         method: 'PUT',
         jsonBody: {
-          revision: compiledEnv.data.rubric.revision,
           name: 'E2E 校准混合评分模型',
           schemaJson: calibratedSchema,
           sopMarkdown: '<!-- item:e2e_score_arch -->\n### 架构口径\n- 清晰完整。\n',
@@ -815,6 +842,55 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     );
     expect(completed.body.data.completedAt).toBeTruthy();
     compiledAndPublishedRubricId = compiledId;
+
+    // v7.4：下一次评审派生自这次评审 → 改再评规则 → 确认 → 开评
+    const nextProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
+      jsonBody: {
+        projectCode: 'PRJ-V74-DERIVE',
+        name: 'E2E 派生评审项目',
+        deptCode: 'DEPT_RD',
+        industryCode: 'IND_HEALTH',
+        ownerId: USER_IDS.chen_dev,
+        currentStageCode: 'INITIATION',
+        visibilityScope: 'RESTRICTED',
+        memberIds: [],
+      },
+    });
+    expect(nextProject.status).toBe(200);
+    const derived = await pmoClient.json<any>('/api/v1/reviews', {
+      jsonBody: {
+        title: 'E2E 派生的下一次评审',
+        kindCode: 'INIT_REVIEW',
+        derivedFromReviewId: calReviewId,
+        projectIds: [nextProject.body.data.id],
+      },
+    });
+    expect(derived.status).toBe(200);
+    const derivedId = derived.body.data.review.id as string;
+    const derivedActivityId = derived.body.data.items[0].activity.id as string;
+    expect(derived.body.data.review.rubricId).toBe(compiledId);
+    expect(derived.body.data.review.derivedFromReviewId).toBe(calReviewId);
+    await dispatchReviewTasks(pmoClient, derivedId, [USER_IDS.wang_qa]);
+    const newRetry = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 80] };
+    await setReviewRetryPolicy(pmoClient, derivedId, newRetry);
+    const derivedRubric = await pmoClient.json<any>(`/api/v1/reviews/${derivedId}/rubric`);
+    // 第一次修改复制为同一模型的新版本，原完成版本不变
+    expect(derivedRubric.body.data.rubric.id).not.toBe(compiledId);
+    expect(derivedRubric.body.data.rubric.schemaJson.defaultRetryPolicy).toEqual(newRetry);
+    const derivedItem = await pmoClient.json<any>(`/api/v1/activities/${derivedActivityId}`);
+    expect(derivedItem.body.data.reviewSpec.retryPolicy).toEqual(newRetry);
+    await confirmReviewRubric(pmoClient, derivedId);
+    const derivedStart = await pmoClient.json(
+      `/api/v1/activities/${derivedActivityId}/executions`,
+      { jsonBody: { startImmediately: true } },
+    );
+    expect(derivedStart.status).toBe(200);
+    // 开评后不能再取修改锁
+    const relock = await pmoClient.json<any>(`/api/v1/reviews/${derivedId}/rubric/lock`, {
+      method: 'POST',
+    });
+    expect(relock.status).toBe(409);
+    expect(relock.body.code).toBe('REVIEW_RUBRIC_LOCKED');
   });
 
   test('Scenario 3: Skeleton project visibility, SYS_ADMIN isolation, parallel PREPARING & soft dependency blocking', async () => {

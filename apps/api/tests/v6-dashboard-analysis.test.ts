@@ -76,9 +76,10 @@ describe('v6 step 6: dashboard AI analysis', () => {
   const confirmReviewRubric = async (token: string, reviewId: string) => {
     const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
     expect(current.status).toBe(200);
-    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
-      revision: current.json.data.rubric.revision,
-    });
+    // v7.4：先取得修改锁，再确认（不带请求体）
+    const lock = await call(token, 'POST', `/reviews/${reviewId}/rubric/lock`);
+    expect(lock.status).toBe(200);
+    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`);
     expect(res.status).toBe(200);
   };
   const generate = async (token: string, scope: unknown) => {

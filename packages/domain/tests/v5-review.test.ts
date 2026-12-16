@@ -55,7 +55,7 @@ const baseRubric: HybridRubricSchemaDTO = {
   ],
 };
 
-/** 含客观项的评分体系：客观数据未录完时出分给出 422（开评前已校验，出分为兜底） */
+/** 含客观项的评分模型：客观数据未录完时出分给出 422（开评前已校验，出分为兜底） */
 const objectiveRubric: HybridRubricSchemaDTO = {
   ...baseRubric,
   dimensions: [

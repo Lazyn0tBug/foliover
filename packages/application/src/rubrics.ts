@@ -25,7 +25,6 @@ export interface RubricModelView {
     completed: boolean;
     completedAt: string | null;
     ownerReviewId: string | null;
-    revision: number;
     sourceType: string;
     updatedAt: string;
     usedByReviewCount: number;
@@ -57,7 +56,6 @@ export async function listRubrics(
         completed: v.completed,
         completedAt: v.completedAt,
         ownerReviewId: v.ownerReviewId,
-        revision: v.revision,
         sourceType: v.sourceType,
         updatedAt: v.updatedAt,
         usedByReviewCount: v.usedByReviewCount,
