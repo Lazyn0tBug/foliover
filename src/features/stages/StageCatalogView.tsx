@@ -127,7 +127,7 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
         <div>
           阶段目录仅作为<strong className="font-semibold">项目活动的有序分组容器</strong>
-          ，不构成硬性跨阶段锁死；评审活动具体采用哪套评分体系及是否设置前置依赖活动（
+          ，不构成硬性跨阶段锁死；评审活动具体采用哪套评分模型及是否设置前置依赖活动（
           <code className="font-mono">dependsOnActivityId</code>），均在各项目活动卡片中按需编排。
         </div>
       </div>

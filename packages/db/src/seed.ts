@@ -105,8 +105,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     const insRubric = db.prepare(
       `INSERT INTO rubric
-        (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by, published_by, published_at)
-       VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?, 1, ?, ?, ?, ?, datetime('now'))`,
+        (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
+       VALUES (?, ?, ?, ?, datetime('now'), ?, ?, 1, ?, ?, ?)`,
     );
     for (const r of SEED_RUBRICS) {
       insRubric.run(
@@ -119,12 +119,11 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         JSON.stringify(r.schemaJson),
         r.sopMarkdown,
         pmoId,
-        pmoId,
       );
     }
 
     const insKind = db.prepare(
-      `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
+      `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
     );
     for (const k of SEED_REVIEW_KINDS) {
@@ -132,7 +131,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         k.kindCode,
         k.name,
         k.stageCode,
-        k.defaultRubricId,
+        k.defaultRubricCode,
         JSON.stringify(k.defaultRetryPolicy),
         k.allowLateJoin ? 1 : 0,
         k.sortOrder,

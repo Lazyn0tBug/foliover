@@ -41,6 +41,10 @@ import {
 } from './review-tasks.ts';
 import { findItemReview, markReviewStarted, resumeReviewAfterRevoke } from './reviews.ts';
 import { recomputeExecutionObjective } from './objective.ts';
+import {
+  assertReviewRubricReady,
+  assertRubricSelectable,
+} from '../../domain/src/activities/review/rubric-model.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,
@@ -84,13 +88,8 @@ export async function updateExecution(
         nextRubricId = null;
       } else {
         const rubric = await tx.rubrics.findRubricById(String(body.rubricId).trim());
-        if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
-        if (rubric.status !== 'PUBLISHED') {
-          throw new DomainError(
-            'INVALID_STATE_TRANSITION',
-            '只能选用已发布 (PUBLISHED) 状态的评分体系',
-          );
-        }
+        if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
+        assertRubricSelectable(rubric);
         nextRubricId = rubric.id;
         nextRubricSnapshot = rubric.schemaJson;
         if (nextSopSnapshot === undefined) nextSopSnapshot = rubric.sopMarkdown;
@@ -186,6 +185,13 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
         409,
       );
     }
+    // v7.3：评审的评分模型须已确认当前内容，且公式没有错误。
+    if (review) {
+      assertReviewRubricReady(
+        review,
+        review.rubricId ? await tx.rubrics.findRubricById(review.rubricId) : undefined,
+      );
+    }
 
     const validSchema = assertCanStartExecution({
       project,
@@ -206,7 +212,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       sopSnapshot: exec.sopSnapshot,
       materialsSnapshot: exec.materialsSnapshot,
     });
-    await markReviewStarted(tx, activity);
+    await markReviewStarted(tx, activity, ctx);
 
     for (const exp of experts) {
       await tx.notifications.insertNotification({

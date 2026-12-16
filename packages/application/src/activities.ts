@@ -21,6 +21,10 @@ import {
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { findItemReview, markReviewStarted } from './reviews.ts';
 import { carryForwardObjective } from './objective.ts';
+import {
+  assertReviewRubricReady,
+  assertRubricSelectable,
+} from '../../domain/src/activities/review/rubric-model.ts';
 import { resolveItemExpertIds } from './review-tasks.ts';
 
 export async function createActivity(
@@ -165,7 +169,7 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
           code: rubric.code,
           name: rubric.name,
           version: rubric.version,
-          status: rubric.status,
+          completed: !!rubric.completedAt,
         }
       : null,
     executions: sanitizedExecutions,
@@ -259,13 +263,8 @@ export async function updateActivity(
       nextRubricId = null;
     } else {
       const r = await repos.rubrics.findRubricById(String(body.rubricId).trim());
-      if (!r) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
-      if (r.status !== 'PUBLISHED') {
-        throw new DomainError(
-          'INVALID_STATE_TRANSITION',
-          '只能关联已发布 (PUBLISHED) 状态的评分体系',
-        );
-      }
+      if (!r) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
+      assertRubricSelectable(r);
       nextRubricId = r.id;
     }
   }
@@ -377,13 +376,10 @@ export async function createExecution(
     let sopSnapshot: string = typeof body.sopSnapshot === 'string' ? body.sopSnapshot : '';
     if (!rubricSnapshot && effectiveRubricId) {
       const rubric = await tx.rubrics.findRubricById(effectiveRubricId);
-      if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
-      if (rubric.status !== 'PUBLISHED') {
-        throw new DomainError(
-          'INVALID_STATE_TRANSITION',
-          '只能选用已发布 (PUBLISHED) 状态的评分体系',
-        );
-      }
+      if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
+      // v7.3：评审项用评审自己的版本（可能还在编辑中）；其他情况只能选完成的版本。
+      if (rubric.id !== review?.rubricId) assertRubricSelectable(rubric);
+      if (startImmediately) assertReviewRubricReady(review, rubric);
       rubricSnapshot = rubric.schemaJson;
       if (!body.sopSnapshot) sopSnapshot = rubric.sopMarkdown;
     }
@@ -401,6 +397,9 @@ export async function createExecution(
         '该项目尚未分派专家，请先在评审中分派任务后再开评',
         409,
       );
+    }
+    if (startImmediately && review && !effectiveRubricId) {
+      assertReviewRubricReady(review, undefined);
     }
 
     const plan = prepareNewExecution({
@@ -461,7 +460,7 @@ export async function createExecution(
     }
 
     await tx.activities.updateActivityProjection(activityId, 'IN_PROGRESS', executionId);
-    if (startImmediately) await markReviewStarted(tx, activity);
+    if (startImmediately) await markReviewStarted(tx, activity, ctx);
 
     if (startImmediately) {
       for (const exp of experts) {

@@ -17,6 +17,7 @@ import {
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import type { RetryPolicyDTO } from '../../../packages/rubric-core/src/index.ts';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { loadRubricVersions, rubricVersionLabel } from '../../lib/rubric-options.ts';
 import { ObjectiveEntryPanel } from './ObjectiveEntryPanel.tsx';
 import {
   ACTIVITY_STATUS_META,
@@ -55,8 +56,8 @@ export function ActivityBranchView({
       const detail = await apiFetch<any>(`/activities/${activityId}`);
       setData(detail);
       if (isBizAdmin) {
-        const rubData = await apiFetch<{ items: any[] }>('/rubrics?status=PUBLISHED&pageSize=100');
-        setRubrics(rubData.items ?? []);
+        // v7.3：只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
+        setRubrics(await loadRubricVersions());
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载活动详情失败');
@@ -181,7 +182,7 @@ export function ActivityBranchView({
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  默认评分体系：{rubricMeta.name} ({rubricMeta.version})
+                  默认评分模型：{rubricMeta.name} v{rubricMeta.version}
                 </span>
               </>
             )}
@@ -588,7 +589,7 @@ function PreparingExecutionEditor({
   onError,
 }: {
   execution: any;
-  /** v6：评审项的评分体系在评审中统一设置，执行层只读。 */
+  /** v6：评审项的评分模型在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
   dependencyPassed: boolean;
   rubrics: any[];
@@ -625,7 +626,7 @@ function PreparingExecutionEditor({
         }),
       },
     );
-    // v7.2：换评分体系时后端按新快照重算客观数据，不再适用的项会被清除
+    // v7.2：换评分模型时后端按新快照重算客观数据，不再适用的项会被清除
     setObjectiveReloadKey((k) => k + 1);
     return res.clearedObjectiveItemIds ?? [];
   };
@@ -637,7 +638,7 @@ function PreparingExecutionEditor({
       const cleared = await savePrep();
       onUpdated(
         cleared.length > 0
-          ? `筹备节点配置已保存；新评分体系不再适用的 ${cleared.length} 项客观数据已清除，请核对。`
+          ? `筹备节点配置已保存；新评分模型不再适用的 ${cleared.length} 项客观数据已清除，请核对。`
           : '筹备节点配置已保存（尚未向专家派发待办）。',
       );
     } catch (err) {
@@ -712,7 +713,9 @@ function PreparingExecutionEditor({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="md:col-span-2">
           <label className="block font-medium text-slate-700 mb-1">
-            {rubricLocked ? '评分体系（在评审中统一设置）' : '选用已发布评分体系（启动后快照固化）'}
+            {rubricLocked
+              ? '评分模型（在评审中统一设置）'
+              : '选用完成的评分模型版本（启动后快照固化）'}
           </label>
           <select
             disabled={rubricLocked}
@@ -720,12 +723,14 @@ function PreparingExecutionEditor({
             onChange={(e) => setRubricId(e.target.value)}
             className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
           >
-            <option value="">-- 请选择已发布评分体系 --</option>
-            {rubrics.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} ({r.version})
-              </option>
-            ))}
+            <option value="">-- 请选择完成的评分模型版本 --</option>
+            {rubrics
+              .filter((r) => r.completed || r.id === rubricId)
+              .map((r) => (
+                <option key={r.id} value={r.id}>
+                  {rubricVersionLabel(r)}
+                </option>
+              ))}
           </select>
         </div>
         <div>
@@ -889,7 +894,7 @@ function EditActivityModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-medium text-slate-700 mb-1">
-                {activity.reviewId ? '评分体系（在评审中统一设置）' : '关联评分体系'}
+                {activity.reviewId ? '评分模型（在评审中统一设置）' : '关联评分模型'}
               </label>
               <select
                 disabled={Boolean(activity.reviewId)}
@@ -898,11 +903,13 @@ function EditActivityModal({
                 className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
               >
                 <option value="">暂不指定</option>
-                {rubrics.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} ({r.version})
-                  </option>
-                ))}
+                {rubrics
+                  .filter((r) => r.completed || r.id === rubricId)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {rubricVersionLabel(r)}
+                    </option>
+                  ))}
               </select>
             </div>
             <div>

@@ -267,6 +267,16 @@ async function dispatchReviewTasks(
   expect(confirm.status).toBe(200);
 }
 
+/** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+async function confirmReviewRubric(client: CookieHttpClient, reviewId: string): Promise<void> {
+  const current = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric`);
+  expect(current.status).toBe(200);
+  const confirmed = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/confirm`, {
+    jsonBody: { revision: current.body.data.rubric.revision },
+  });
+  expect(confirmed.status).toBe(200);
+}
+
 async function createReviewItem(
   client: CookieHttpClient,
   input: {
@@ -295,8 +305,9 @@ async function createReviewItem(
   );
   expect(created.status).toBe(200);
   const activityId = created.body.data.items[0]!.activity.id;
+  const reviewId = (created.body.data as any).review.id as string;
+  await confirmReviewRubric(client, reviewId);
   if (input.experts) {
-    const reviewId = (created.body.data as any).review.id as string;
     await dispatchReviewTasks(client, reviewId, input.experts);
   }
   if (input.materials !== undefined || input.dependsOnActivityId !== undefined) {
@@ -592,7 +603,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect((await lockClient.login('e2e_v5_lock', 'ValidPass@2026')).status).toBe(423);
   });
 
-  test('Scenario 2: Ordered stages, Excel AI compile -> Copilot SSE -> Hybrid calibration & Publish', async () => {
+  test('Scenario 2: Ordered stages, Excel import into a review -> Copilot SSE -> calibration, confirm & start completes the version', async () => {
     // Stage catalog read & reorder/save
     const stageGet = await pmoClient.json<{
       revision: number;
@@ -621,12 +632,35 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(stagePut.status).toBe(200);
     expect(stagePut.body.data.stages.some((s) => s.stageCode === 'RELEASE_GATE')).toBe(true);
 
-    // 1. Excel AI Compile
+    // 1. v7.3：Excel 导入到一个评审里（评分模型的修改都在评审中进行）
+    const calProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
+      jsonBody: {
+        projectCode: 'PRJ-V73-CAL',
+        name: 'E2E 评分模型校准项目',
+        deptCode: 'DEPT_RD',
+        industryCode: 'IND_HEALTH',
+        ownerId: USER_IDS.chen_dev,
+        currentStageCode: 'INITIATION',
+        visibilityScope: 'RESTRICTED',
+        memberIds: [],
+      },
+    });
+    expect(calProject.status).toBe(200);
+    const calReview = await pmoClient.json<any>('/api/v1/reviews', {
+      jsonBody: {
+        title: 'E2E 评分模型校准评审',
+        kindCode: 'INIT_REVIEW',
+        projectIds: [calProject.body.data.id],
+      },
+    });
+    expect(calReview.status).toBe(200);
+    const calReviewId = calReview.body.data.review.id as string;
+    const calActivityId = calReview.body.data.items[0].activity.id as string;
+    await dispatchReviewTasks(pmoClient, calReviewId, [USER_IDS.wang_qa]);
+
     const xlBuffer = await buildSampleHybridExcelBuffer();
     const form = new FormData();
-    form.set('name', 'E2E Excel 编译混合评审体系');
-    form.set('code', 'RUBRIC_E2E_EXCEL');
-    form.set('version', '1.0');
+    form.set('name', 'E2E Excel 编译混合评分模型');
     form.set(
       'file',
       new File([new Uint8Array(xlBuffer)], 'e2e_hybrid.xlsx', {
@@ -634,15 +668,16 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       }),
     );
 
-    const compileRes = await pmoClient.requestRaw('/api/v1/rubrics/compile-excel', {
-      method: 'POST',
-      body: form,
-    });
+    const compileRes = await pmoClient.requestRaw(
+      `/api/v1/reviews/${calReviewId}/rubric/import-excel`,
+      { method: 'POST', body: form },
+    );
     expect(compileRes.status).toBe(200);
     const compiledEnv = (await compileRes.json()) as ApiEnvelope<{
       rubric: {
         id: string;
-        status: string;
+        version: number;
+        completedAt: string | null;
         revision: number;
         schemaJson: HybridRubricSchemaDTO;
         sopMarkdown: string;
@@ -651,7 +686,8 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       warnings: string[];
       degraded: boolean;
     }>;
-    expect(compiledEnv.data.rubric.status).toBe('DRAFT');
+    expect(compiledEnv.data.rubric.version).toBe(1);
+    expect(compiledEnv.data.rubric.completedAt).toBeNull();
     expect(compiledEnv.data.rubric.schemaJson.schemaVersion).toBe('3.0');
     expect(compiledEnv.data.aiInferences.length).toBeGreaterThanOrEqual(1);
     const compiledId = compiledEnv.data.rubric.id;
@@ -665,22 +701,26 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     expect(simRes.body.data.results.length).toBeGreaterThanOrEqual(2);
 
     // 3. Copilot SSE stream test
-    const sseRes = await pmoClient.requestRaw(`/api/v1/rubrics/${compiledId}/copilot/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message: '把合格线设为 85 分，第2次再评封顶 85 分',
-        currentSchemaJson: compiledEnv.data.rubric.schemaJson,
-        currentSopMarkdown: compiledEnv.data.rubric.sopMarkdown,
-      }),
-    });
+    const sseRes = await pmoClient.requestRaw(
+      `/api/v1/reviews/${calReviewId}/rubric/copilot/chat`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: '把合格线设为 85 分，第2次再评封顶 85 分',
+          currentSchemaJson: compiledEnv.data.rubric.schemaJson,
+          currentSopMarkdown: compiledEnv.data.rubric.sopMarkdown,
+        }),
+      },
+    );
     expect(sseRes.status).toBe(200);
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     const sseText = await sseRes.text();
     expect(sseText).toContain('event: progress');
     expect(sseText).toContain('event: done');
 
-    // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item, then publish.
+    // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item,
+    //    then confirm and start the review: the first start completes the version.
     //    客观项在 P5.2 提供录入前无法出分，因此端到端流程使用纯主观评分体系。
     const calibratedSchema: HybridRubricSchemaDTO = {
       schemaVersion: '3.0',
@@ -743,25 +783,37 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
       ],
     };
 
-    const putRubric = await pmoClient.json(`/api/v1/rubrics/${compiledId}`, {
-      method: 'PUT',
-      jsonBody: {
-        revision: compiledEnv.data.rubric.revision,
-        name: 'E2E 校准混合评审体系',
-        schemaJson: calibratedSchema,
-        sopMarkdown: '<!-- item:e2e_score_arch -->\n### 架构口径\n- 清晰完整。\n',
-      },
-    });
-    expect(putRubric.status).toBe(200);
-
-    const pubRes = await pmoClient.json<{ status: string }>(
-      `/api/v1/rubrics/${compiledId}/publish`,
+    const putRubric = await pmoClient.json<{ rubricId: string; revision: number }>(
+      `/api/v1/reviews/${calReviewId}/rubric`,
       {
-        jsonBody: {},
+        method: 'PUT',
+        jsonBody: {
+          revision: compiledEnv.data.rubric.revision,
+          name: 'E2E 校准混合评分模型',
+          schemaJson: calibratedSchema,
+          sopMarkdown: '<!-- item:e2e_score_arch -->\n### 架构口径\n- 清晰完整。\n',
+        },
       },
     );
-    expect(pubRes.status).toBe(200);
-    expect(pubRes.body.data.status).toBe('PUBLISHED');
+    expect(putRubric.status).toBe(200);
+    // 导入的版本归本评审修改：原地保存
+    expect(putRubric.body.data.rubricId).toBe(compiledId);
+
+    // 没确认不能开评；确认后开评，版本完成，其他评审才能选用
+    const unconfirmed = await pmoClient.json(`/api/v1/activities/${calActivityId}/executions`, {
+      jsonBody: { startImmediately: true },
+    });
+    expect(unconfirmed.status).toBe(422);
+    expect(unconfirmed.body.code).toBe('RUBRIC_NOT_CONFIRMED');
+    await confirmReviewRubric(pmoClient, calReviewId);
+    const calStart = await pmoClient.json(`/api/v1/activities/${calActivityId}/executions`, {
+      jsonBody: { startImmediately: true },
+    });
+    expect(calStart.status).toBe(200);
+    const completed = await pmoClient.json<{ completedAt: string | null }>(
+      `/api/v1/rubrics/${compiledId}`,
+    );
+    expect(completed.body.data.completedAt).toBeTruthy();
     compiledAndPublishedRubricId = compiledId;
   });
 

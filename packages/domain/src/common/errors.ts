@@ -18,6 +18,11 @@ export type ErrorCode =
   | 'EXPERT_AVOIDANCE_CONFLICT'
   | 'AVOIDANCE_CONFLICT'
   | 'TASK_LOCKED'
+  | 'REVIEW_RUBRIC_LOCKED'
+  | 'RUBRIC_IN_USE'
+  | 'RUBRIC_NOT_COMPLETED'
+  | 'RUBRIC_FORMULA_INVALID'
+  | 'RUBRIC_NOT_CONFIRMED'
   | 'ACCOUNT_LOCKED'
   | 'MODEL_GATEWAY_ERROR';
 
@@ -58,9 +63,14 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'VERSION_CONFLICT':
     case 'AVOIDANCE_CONFLICT':
     case 'TASK_LOCKED':
+    case 'REVIEW_RUBRIC_LOCKED':
+    case 'RUBRIC_IN_USE':
       return 409;
     case 'EXPERT_AVOIDANCE_CONFLICT':
     case 'OBJECTIVE_DATA_INCOMPLETE':
+    case 'RUBRIC_NOT_COMPLETED':
+    case 'RUBRIC_FORMULA_INVALID':
+    case 'RUBRIC_NOT_CONFIRMED':
       return 422;
     case 'ACCOUNT_LOCKED':
       return 423;

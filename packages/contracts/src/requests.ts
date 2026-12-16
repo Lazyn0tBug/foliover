@@ -361,21 +361,19 @@ export const Req = {
   replaceReviewKinds: z.object({
     kinds: z.array(domainChecked<ReviewKindInput>('评审种类'), { error: 'kinds 必须为数组' }),
   }),
-  createRubric: z.object({
-    name: required('评分体系名称'),
-    code: optionalText('评分体系编码'),
-    version: optionalText('版本'),
-    cloneFromId: optionalId('复制来源'),
-    schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
+  /**
+   * v7.3：修改评审的评分模型。首次修改复制所选的完成版本为下一个版本号（编辑中），
+   * 之后原地修改；revision 为当前修订号（乐观锁）。公式允许有错误，错误随响应返回。
+   */
+  updateReviewRubric: z.object({
+    revision: z.number({ error: 'revision 必须为整数' }).int({ error: 'revision 必须为整数' }),
+    name: optionalText('评分模型名称'),
+    schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson'),
     sopMarkdown: optionalText('SOP'),
   }),
-  updateRubric: z.object({
-    revision: z.number().int().optional(),
-    expectedRevision: z.number().int().optional(),
-    name: optionalText('评分体系名称'),
-    schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
-    sopMarkdown: optionalText('SOP'),
-    sourceMetaJson: nullToUndefined(z.record(z.string(), z.unknown())),
+  /** v7.3：确认评审的评分模型（revision 须等于当前修订号）。 */
+  confirmReviewRubric: z.object({
+    revision: z.number({ error: 'revision 必须为整数' }).int({ error: 'revision 必须为整数' }),
   }),
   simulateRubric: z.object({
     schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
@@ -502,7 +500,6 @@ export const Query = {
   }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({
-    status: queryText,
     keyword: queryText,
     page: queryPage,
     pageSize: queryPageSize(50),
@@ -520,7 +517,7 @@ export const PathId = {
   subId: { label: '提交记录', schema: uuidId('提交记录') },
   id: { label: '通知', schema: uuidId('通知') },
   reviewId: { label: '评审', schema: uuidId('评审') },
-  rubricId: { label: '评分体系', schema: uuidId('评分体系') },
+  rubricId: { label: '评分模型', schema: uuidId('评分模型') },
   batchId: { label: '项目批次', schema: uuidId('项目批次') },
   taskId: { label: '任务', schema: uuidId('任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
@@ -534,10 +531,9 @@ export const PathText = {
 
 // ---- 上傳表單欄位 ----
 export const UploadFields = {
-  compileRubricExcel: z.object({
+  /** v7.3：评审内导入 Excel 评分表，新建评分模型 v1 并由该评审选用 */
+  importReviewRubricExcel: z.object({
     name: z.string().optional(),
-    code: z.string().optional(),
-    version: z.string().optional(),
   }),
 } as const;
 

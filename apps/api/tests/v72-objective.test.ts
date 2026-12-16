@@ -37,6 +37,16 @@ describe('v7.2 objective data entry', () => {
     return { status: res.status, json: (await res.json()) as { code: string; data: any } };
   };
 
+  /** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+  const confirmReviewRubric = async (token: string, reviewId: string) => {
+    const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
+    expect(current.status).toBe(200);
+    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+      revision: current.json.data.rubric.revision,
+    });
+    expect(res.status).toBe(200);
+  };
+
   const login = async (username: string) => {
     const res = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
@@ -74,6 +84,7 @@ describe('v7.2 objective data entry', () => {
     });
     expect(created.status).toBe(200);
     const reviewId = created.json.data.review.id as string;
+    await confirmReviewRubric(pmo, reviewId);
     const preview = await call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },
       params: { expertsPerProject: 2, maxProjectsPerExpert: 10 },
@@ -305,6 +316,47 @@ describe('v7.2 objective data entry', () => {
     await prepare(activityIds[0]!);
   });
 
+  test('editing the review rubric syncs PREPARING nodes and clears entries that no longer fit', async () => {
+    const { reviewId, activityIds } = await setupReview('PRJ-OBJ-D', 1);
+    const { execId } = await prepare(activityIds[0]!);
+    expect(
+      (
+        await put(execId, [
+          { itemId: 'rel_cov_threshold', target: 10, actual: 9 },
+          { itemId: 'rel_open_bugs', notApplicable: true },
+        ])
+      ).status,
+    ).toBe(200);
+
+    // v7.3：评审里修改评分模型（删掉一个客观项、改另一个的公式）
+    const current = (await call(pmo, 'GET', `/reviews/${reviewId}/rubric`)).json.data;
+    const schema = structuredClone(current.rubric.schemaJson);
+    for (const dim of schema.dimensions) {
+      dim.items = dim.items.filter((i: any) => i.itemId !== 'rel_open_bugs');
+      for (const i of dim.items)
+        if (i.itemId === 'rel_cov_threshold') i.scoring.formula = '=完成率 >= 95';
+    }
+    const saved = await call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, {
+      revision: current.rubric.revision,
+      schemaJson: schema,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.json.data.syncedExecutionCount).toBe(1);
+    expect(saved.json.data.clearedObjectiveItemIds).toEqual([
+      { executionId: execId, itemIds: ['rel_open_bugs'] },
+    ]);
+    // 节点快照跟着评审的新版本；保留的录入按新公式重算（90% < 95%，不达标）
+    const exec = await call(pmo, 'GET', `/executions/${execId}`);
+    expect(exec.json.data.execution.rubricId).toBe(saved.json.data.rubricId);
+    const view = (await call(pmo, 'GET', `/executions/${execId}/objective`)).json.data;
+    expect(view.items).toHaveLength(1);
+    expect(itemOf(view, 'rel_cov_threshold').value.result.passed).toBe(false);
+    // 修改后须重新确认才能开评
+    expect((await call(pmo, 'POST', `/executions/${execId}/start`)).json.code).toBe(
+      'RUBRIC_NOT_CONFIRMED',
+    );
+  });
+
   test('switching the review rubric in PREPARING clears entries that no longer fit', async () => {
     const { reviewId, activityIds } = await setupReview('PRJ-OBJ-C', 1);
     const { execId } = await prepare(activityIds[0]!);
@@ -317,14 +369,14 @@ describe('v7.2 objective data entry', () => {
       ).status,
     ).toBe(200);
 
-    // 评审项的执行节点不能单独换评分体系
+    // 评审项的执行节点不能单独换评分模型
     const exec = await call(pmo, 'GET', `/executions/${execId}`);
     const own = await call(pmo, 'PATCH', `/executions/${execId}`, {
       rubricSnapshot: exec.json.data.execution.rubricSnapshot,
     });
     expect(own.status).toBe(409);
 
-    // 评审整体换成没有客观项的评分体系 → 全部清掉
+    // 评审整体换成没有客观项的评分模型 → 全部清掉
     const switched = await call(pmo, 'PATCH', `/reviews/${reviewId}`, { rubricId: RUBRIC_INIT_ID });
     expect(switched.status).toBe(200);
     expect(switched.json.data.clearedObjectiveItemIds).toEqual([
@@ -332,6 +384,11 @@ describe('v7.2 objective data entry', () => {
     ]);
     const none = await call(pmo, 'GET', `/executions/${execId}/objective`);
     expect(none.json.data.items).toHaveLength(0);
+    // v7.3：换了评分模型须重新确认
+    expect((await call(pmo, 'POST', `/executions/${execId}/start`)).json.code).toBe(
+      'RUBRIC_NOT_CONFIRMED',
+    );
+    await confirmReviewRubric(pmo, reviewId);
     // 没有客观项时可直接开评
     expect((await call(pmo, 'POST', `/executions/${execId}/start`)).status).toBe(200);
   });

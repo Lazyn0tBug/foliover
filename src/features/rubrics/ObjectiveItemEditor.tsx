@@ -1,46 +1,28 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  DEFAULT_PASS_FORMULA_MODEL,
+  checkFormula,
+  evaluateObjectiveItem,
+  formulaModel,
+  formulaModelsFor,
   objectiveNotApplicableScore,
-  templateToFormula,
-  type FormulaTemplateKind,
   type ObjectiveMethodDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 
 /**
- * v7.2 客观项编辑（P5.2 精简版）：客观数据按「应完成 / 已完成」个数录入。
- * 这里只提供三个常用范本：完成率计分、完成率达标、个数达标；
- * 阶梯计分、按差额扣分与自定义公式由 Excel 导入或 AI 助手生成，公式编辑台在 P5.3 提供。
+ * v7.3 客观项编辑：选一个公式模型得到起始公式，再按评分表改成实际的数字。
+ * 公式用 Excel 语法（开头可带 =，分档用 IFS 或嵌套 IF），可引用 应完成、已完成、完成率、满分。
+ * 输入时即时检查并标出出错位置；保存允许有错，评审确认与开评时必须没有错误。
+ * 评分模型里只存公式，不记录用的是哪个公式模型。
  */
-
-type EditableTemplate = Extract<FormulaTemplateKind, 'RATE_SCORE' | 'RATE_PASS' | 'COUNT_PASS'>;
-
-const EDITABLE_TEMPLATES: Record<'SCORE' | 'PASS_FAIL', EditableTemplate[]> = {
-  SCORE: ['RATE_SCORE'],
-  PASS_FAIL: ['RATE_PASS', 'COUNT_PASS'],
-};
-
-const TEMPLATE_LABELS: Record<EditableTemplate, string> = {
-  RATE_SCORE: '按完成率给分（完成率 × 满分，最多满分）',
-  RATE_PASS: '完成率达到某个百分比即通过',
-  COUNT_PASS: '已完成个数达到要求即通过',
-};
-
-function isEditableTemplate(kind: unknown): kind is EditableTemplate {
-  return kind === 'RATE_SCORE' || kind === 'RATE_PASS' || kind === 'COUNT_PASS';
-}
 
 /** 新增客观项时的默认设置：个数达标（已完成 >= 应完成） */
 export function defaultObjectiveScoring(): ObjectiveMethodDTO {
   return {
     method: 'OBJECTIVE',
     kind: 'PASS_FAIL',
-    formula: templateToFormula('COUNT_PASS', {}).formula,
-    template: { kind: 'COUNT_PASS', params: {} },
+    formula: formulaModel(DEFAULT_PASS_FORMULA_MODEL)?.starterFormula ?? '已完成 >= 应完成',
   };
-}
-
-function defaultParams(kind: EditableTemplate): Record<string, unknown> {
-  return kind === 'RATE_PASS' ? { minRate: 80 } : {};
 }
 
 interface Props {
@@ -50,45 +32,23 @@ interface Props {
   onChange: (next: ObjectiveMethodDTO) => void;
 }
 
+const VARIABLE_HINT = '可用：应完成、已完成、完成率（百分数）、满分（计分项）';
+
 export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Props) {
-  const [error, setError] = useState<string | null>(null);
-  const tpl = scoring.template;
-  const editable = isEditableTemplate(tpl?.kind);
+  const [testTarget, setTestTarget] = useState('');
+  const [testActual, setTestActual] = useState('');
+  const check = useMemo(
+    () => checkFormula(scoring.formula, scoring.kind),
+    [scoring.formula, scoring.kind],
+  );
 
-  /** 换范本或参数：重新生成公式；参数不合法时不改动，只提示 */
-  const rebuild = (
-    kind: 'SCORE' | 'PASS_FAIL',
-    tplKind: EditableTemplate,
-    params: Record<string, unknown>,
-    maxScore?: number,
-  ) => {
-    try {
-      const { formula } = templateToFormula(tplKind, params, maxScore);
-      setError(null);
-      const next: ObjectiveMethodDTO = {
-        method: 'OBJECTIVE',
-        kind,
-        ...(kind === 'SCORE' ? { maxScore: maxScore ?? 10 } : {}),
-        ...(scoring.unit ? { unit: scoring.unit } : {}),
-        ...(scoring.allowNotApplicable ? { allowNotApplicable: true } : {}),
-        ...(kind === 'SCORE' &&
-        scoring.allowNotApplicable &&
-        scoring.notApplicableScore !== undefined
-          ? { notApplicableScore: Math.min(scoring.notApplicableScore, maxScore ?? 10) }
-          : {}),
-        formula,
-        template: { kind: tplKind, params },
-      };
-      onChange(next);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  /** 只改单位、「/」设置等不影响公式的字段 */
   const patch = (fields: Partial<ObjectiveMethodDTO>) => {
     const next: ObjectiveMethodDTO = { ...scoring, ...fields };
     if (!next.unit) delete next.unit;
+    if (next.kind !== 'SCORE') {
+      delete next.maxScore;
+      delete next.notApplicableScore;
+    }
     if (!next.allowNotApplicable) {
       delete next.allowNotApplicable;
       delete next.notApplicableScore;
@@ -97,11 +57,31 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
     onChange(next);
   };
 
-  const params = (tpl?.params ?? {}) as { minRate?: number; minCount?: number };
+  const quickTest = useMemo(() => {
+    if (testTarget === '' || testActual === '') return null;
+    try {
+      const r = evaluateObjectiveItem(
+        {
+          itemId: 'quick_test',
+          title: '本项',
+          categoryTag: 'GENERAL',
+          sopAnchor: 'quick_test',
+          scoring,
+        },
+        { notApplicable: false, target: Number(testTarget), actual: Number(testActual) },
+      );
+      if (r.score !== undefined) return { ok: true, text: `得 ${r.score} 分` };
+      return { ok: true, text: r.passed ? '通过' : '不通过' };
+    } catch (e) {
+      return { ok: false, text: e instanceof Error ? e.message : String(e) };
+    }
+  }, [scoring, testTarget, testActual]);
+
   const naDefault = objectiveNotApplicableScore({
     bonus,
     scoring: { ...scoring, allowNotApplicable: true, notApplicableScore: undefined },
   });
+  const models = formulaModelsFor(scoring.kind);
 
   return (
     <div className="md:col-span-12 space-y-2">
@@ -109,116 +89,130 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
         客观项：业务管理员在开评前录入「应完成」「已完成」两个个数，系统算出完成率并按公式给出结果。
       </div>
 
-      {editable ? (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+        <div className="md:col-span-2">
+          <label className="block text-[11px] text-slate-500 mb-1">结果</label>
+          <select
+            disabled={disabled}
+            value={scoring.kind}
+            onChange={(e) => {
+              const kind = e.target.value as 'SCORE' | 'PASS_FAIL';
+              const starter = formulaModelsFor(kind)[0]!.starterFormula;
+              patch({
+                kind,
+                formula: starter,
+                ...(kind === 'SCORE' ? { maxScore: scoring.maxScore ?? 10 } : {}),
+              });
+            }}
+            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+          >
+            <option value="PASS_FAIL">通过 / 不通过</option>
+            <option value="SCORE">计分</option>
+          </select>
+        </div>
+        {scoring.kind === 'SCORE' && (
           <div className="md:col-span-2">
-            <label className="block text-[11px] text-slate-500 mb-1">结果</label>
-            <select
+            <label className="block text-[11px] text-slate-500 mb-1">满分</label>
+            <input
+              type="number"
+              min={0.5}
+              step={0.5}
               disabled={disabled}
-              value={scoring.kind}
+              value={scoring.maxScore ?? ''}
               onChange={(e) => {
-                const kind = e.target.value as 'SCORE' | 'PASS_FAIL';
-                const tplKind = EDITABLE_TEMPLATES[kind][0];
-                rebuild(kind, tplKind, defaultParams(tplKind), scoring.maxScore ?? 10);
+                if (e.target.value === '') return;
+                patch({ maxScore: Number(e.target.value) });
               }}
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-            >
-              <option value="PASS_FAIL">通过 / 不通过</option>
-              <option value="SCORE">计分</option>
-            </select>
+              className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
+            />
           </div>
-          <div className="md:col-span-5">
-            <label className="block text-[11px] text-slate-500 mb-1">规则</label>
-            <select
-              disabled={disabled}
-              value={tpl!.kind}
-              onChange={(e) => {
-                const tplKind = e.target.value as EditableTemplate;
-                rebuild(scoring.kind, tplKind, defaultParams(tplKind), scoring.maxScore);
-              }}
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-            >
-              {EDITABLE_TEMPLATES[scoring.kind].map((k) => (
-                <option key={k} value={k}>
-                  {TEMPLATE_LABELS[k]}
-                </option>
-              ))}
-            </select>
-          </div>
-          {scoring.kind === 'SCORE' && (
-            <div className="md:col-span-2">
-              <label className="block text-[11px] text-slate-500 mb-1">满分</label>
-              <input
-                type="number"
-                min={0.5}
-                step={0.5}
-                disabled={disabled}
-                value={scoring.maxScore ?? ''}
-                onChange={(e) => {
-                  if (e.target.value === '') return;
-                  rebuild(
-                    'SCORE',
-                    tpl!.kind as EditableTemplate,
-                    tpl!.params,
-                    Number(e.target.value),
-                  );
-                }}
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
-              />
-            </div>
-          )}
-          {tpl!.kind === 'RATE_PASS' && (
-            <div className="md:col-span-2">
-              <label className="block text-[11px] text-slate-500 mb-1">完成率至少（%）</label>
-              <input
-                type="number"
-                min={0}
-                step="any"
-                disabled={disabled}
-                value={params.minRate ?? ''}
-                onChange={(e) => {
-                  if (e.target.value === '') return;
-                  rebuild('PASS_FAIL', 'RATE_PASS', { minRate: Number(e.target.value) });
-                }}
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
-              />
-            </div>
-          )}
-          {tpl!.kind === 'COUNT_PASS' && (
-            <div className="md:col-span-3">
-              <label className="block text-[11px] text-slate-500 mb-1">
-                已完成至少（留空为达到应完成）
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1}
-                disabled={disabled}
-                value={params.minCount ?? ''}
-                onChange={(e) =>
-                  rebuild(
-                    'PASS_FAIL',
-                    'COUNT_PASS',
-                    e.target.value === '' ? {} : { minCount: Number(e.target.value) },
-                  )
-                }
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
-              />
-            </div>
-          )}
+        )}
+        <div className={scoring.kind === 'SCORE' ? 'md:col-span-8' : 'md:col-span-10'}>
+          <label className="block text-[11px] text-slate-500 mb-1">
+            从公式模型开始（会替换下面的公式）
+          </label>
+          <select
+            disabled={disabled}
+            value=""
+            onChange={(e) => {
+              if (!e.target.value) return;
+              const m = models.find((x) => x.id === e.target.value);
+              if (m) patch({ formula: m.starterFormula });
+            }}
+            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+          >
+            <option value="">选择公式模型…</option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}：{m.starterFormula}
+              </option>
+            ))}
+          </select>
         </div>
-      ) : (
-        <div className="text-slate-600 space-y-1">
-          <div>
-            客观{scoring.kind === 'SCORE' ? `计分项（满分 ${scoring.maxScore ?? '-'}）` : '通过项'}
-            ，公式：<span className="font-mono ml-1">{scoring.formula}</span>
+      </div>
+
+      <div>
+        <label className="block text-[11px] text-slate-500 mb-1">公式（{VARIABLE_HINT}）</label>
+        <textarea
+          rows={2}
+          disabled={disabled}
+          value={scoring.formula}
+          onChange={(e) => patch({ formula: e.target.value })}
+          spellCheck={false}
+          className={`w-full rounded border px-2.5 py-1.5 font-mono text-xs bg-white ${
+            check.ok ? 'border-slate-300' : 'border-red-400'
+          }`}
+        />
+        {check.ok ? (
+          <div className="text-[11px] text-emerald-700">
+            公式检查通过{check.usesCounts === false ? '（注意：公式没有用到任何个数）' : ''}
           </div>
-          <div className="text-[11px] text-slate-500">
-            阶梯计分、按差额扣分与自定义公式目前只能通过 Excel 导入或 AI
-            助手调整，公式编辑稍后提供；单位与「/」设置可在下面修改。
+        ) : (
+          <div className="text-[11px] text-red-600 space-y-0.5">
+            <div>公式有错误：{check.message}</div>
+            {check.position !== undefined && (
+              <div className="font-mono whitespace-pre">
+                {scoring.formula}
+                {'\n'}
+                {' '.repeat(check.position)}^ 第 {check.position + 1} 个字符
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2 text-[11px]">
+        <span className="text-slate-500 pb-1">试一下：</span>
+        <label className="text-slate-500">
+          应完成
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={testTarget}
+            onChange={(e) => setTestTarget(e.target.value)}
+            className="ml-1 w-20 rounded border border-slate-300 bg-white px-2 py-0.5 font-mono"
+          />
+        </label>
+        <label className="text-slate-500">
+          已完成
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={testActual}
+            onChange={(e) => setTestActual(e.target.value)}
+            className="ml-1 w-20 rounded border border-slate-300 bg-white px-2 py-0.5 font-mono"
+          />
+        </label>
+        {quickTest && (
+          <span
+            className={`pb-0.5 ${quickTest.ok ? 'text-slate-800 font-medium' : 'text-red-600'}`}
+          >
+            {quickTest.text}
+          </span>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
         <div className="md:col-span-2">
@@ -271,13 +265,6 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
           </div>
         )}
       </div>
-
-      {editable && (
-        <div className="text-[11px] text-slate-500">
-          公式：<span className="font-mono">{scoring.formula}</span>
-        </div>
-      )}
-      {error && <div className="text-[11px] text-red-600">{error}</div>}
     </div>
   );
 }

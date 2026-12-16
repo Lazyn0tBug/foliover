@@ -103,7 +103,7 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
     expect(afterLogout.status).toBe(401);
   });
 
-  test('Hono hybrid rubric draft creation and copilot SSE chat stream properly', async () => {
+  test('Hono review rubric copilot SSE streams a proposal without writing', async () => {
     const loginRes = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -113,32 +113,38 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
     const { data: authData } = (await loginRes.json()) as { data: { sessionToken: string } };
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
-    // Create a draft hybrid rubric and verify SSE copilot stream
-    const createRubricRes = await app.request('http://localhost:3000/api/v1/rubrics', {
+    // v7.3：评分模型只在评审里修改；新评审带上评审类型默认评分模型的最新完成版本
+    const createReviewRes = await app.request('http://localhost:3000/api/v1/reviews', {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code: 'HONO_SSE_RUBRIC',
-        name: 'SSE 混合评分体系测试',
-        version: '1.0',
-      }),
+      body: JSON.stringify({ title: 'SSE 评分模型助手测试', kindCode: 'INIT_REVIEW' }),
     });
-    expect(createRubricRes.status).toBe(200);
-    const rubricJson = (await createRubricRes.json()) as { data: { id: string } };
+    expect(createReviewRes.status).toBe(200);
+    const reviewJson = (await createReviewRes.json()) as { data: { review: { id: string } } };
+    const reviewId = reviewJson.data.review.id;
+    const rubricUrl = `http://localhost:3000/api/v1/reviews/${reviewId}/rubric`;
+    const before = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
+      data: { rubric: { id: string; revision: number } };
+    };
 
-    const sseRes = await app.request(
-      `http://localhost:3000/api/v1/rubrics/${rubricJson.data.id}/copilot/chat`,
-      {
-        method: 'POST',
-        headers: { ...authHeader, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: '把合格线调整为 85 分，最多允许 3 次评审' }),
-      },
-    );
+    const sseRes = await app.request(`${rubricUrl}/copilot/chat`, {
+      method: 'POST',
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '把合格线调整为 85 分，最多允许 3 次评审' }),
+    });
     expect(sseRes.status).toBe(200);
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     const sseText = await sseRes.text();
     expect(sseText).toContain('event: progress');
     expect(sseText).toContain('event: done');
+
+    // 助手只给方案，不写入：评审仍指向原版本，内容版本号不变
+    const after = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
+      data: { rubric: { id: string; revision: number }; owned: boolean };
+    };
+    expect(after.data.rubric.id).toBe(before.data.rubric.id);
+    expect(after.data.rubric.revision).toBe(before.data.rubric.revision);
+    expect(after.data.owned).toBe(false);
   });
 
   test('worker daily maintenance cron executes backup snapshot idempotently per day', async () => {

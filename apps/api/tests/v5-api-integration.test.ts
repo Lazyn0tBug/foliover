@@ -53,6 +53,41 @@ async function reqJson<T = any>(
   return { status: res.status, json };
 }
 
+/** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+async function confirmReviewRubric(
+  app: ReturnType<typeof createApiApp>,
+  token: string,
+  reviewId: string,
+) {
+  const current = await reqJson<any>(app, token, 'GET', `/reviews/${reviewId}/rubric`);
+  expect(current.status).toBe(200);
+  const res = await reqJson<any>(app, token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+    revision: current.json.data.rubric.revision,
+  });
+  expect(res.status).toBe(200);
+  expect(res.json.data.confirmation.current).toBe(true);
+  return res.json.data;
+}
+
+/** v7.3：Excel 只能导入到评审里，生成新的评分模型（版本 1，归该评审修改） */
+async function importReviewExcel(
+  app: ReturnType<typeof createApiApp>,
+  token: string,
+  reviewId: string,
+  name: string,
+  file: Buffer,
+  fileName: string,
+) {
+  const form = new FormData();
+  form.set('name', name);
+  form.set('file', new File([file], fileName));
+  return app.request(`http://localhost:3000/api/v1/reviews/${reviewId}/rubric/import-excel`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+}
+
 /** v6 P4.4：评审项的专家来自任务。按给定专家生成预案并原样确认。 */
 async function dispatchReview(
   app: ReturnType<typeof createApiApp>,
@@ -261,22 +296,27 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(disabledCheck.status).toBe(401);
   });
 
-  test('2. AI Model Config, Route Hot-Switch, Excel Compile (AI + Degraded Fallback), Simulation & Publish', async () => {
+  test('2. AI Model Config, Route Hot-Switch, Excel Import into a Review (AI + Degraded Fallback), Simulation & Confirm', async () => {
     const { token: adminToken } = await loginAs(app, 'admin', 'Foliover@2026');
     const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
 
     // Upload real Excel workbook with merged cells, cell note (veto), threshold %, weight & text item
     const excelBuffer = await buildHybridRubricWorkbook();
-    const form = new FormData();
-    form.set('name', '架构混合评审 Excel 编译测试');
-    form.set('code', 'RUBRIC_XL_INT_TEST');
-    form.set('file', new File([excelBuffer], 'architecture_hybrid.xlsx'));
-
-    const compileRes1 = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pmoToken}` },
-      body: form,
+    const xlReview = await reqJson<any>(app, pmoToken, 'POST', '/reviews', {
+      title: 'Excel 导入评分模型测试',
+      kindCode: 'INIT_REVIEW',
     });
+    expect(xlReview.status).toBe(200);
+    const xlReviewId = xlReview.json.data.review.id as string;
+
+    const compileRes1 = await importReviewExcel(
+      app,
+      pmoToken,
+      xlReviewId,
+      '架构混合评审 Excel 编译测试',
+      excelBuffer,
+      'architecture_hybrid.xlsx',
+    );
     expect(compileRes1.status).toBe(200);
     const c1Json = (await compileRes1.json()) as ApiEnvelope<{
       rubric: any;
@@ -289,6 +329,14 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     const compiledRubric = c1Json.data.rubric;
     expect(compiledRubric.schemaJson.schemaVersion).toBe('3.0');
     expect(compiledRubric.schemaJson.verdictRule).not.toHaveProperty('evaluationMode');
+    // 导入生成新模型的版本 1，编辑中，评审选用并归评审修改，尚未确认
+    expect(compiledRubric.version).toBe(1);
+    expect(compiledRubric.completedAt).toBeNull();
+    expect(compiledRubric.sourceType).toBe('EXCEL_AI_COMPILED');
+    const xlState = await reqJson<any>(app, pmoToken, 'GET', `/reviews/${xlReviewId}/rubric`);
+    expect(xlState.json.data.rubric.id).toBe(compiledRubric.id);
+    expect(xlState.json.data.owned).toBe(true);
+    expect(xlState.json.data.confirmation.current).toBe(false);
 
     const flatItems = compiledRubric.schemaJson.dimensions.flatMap((d: any) => d.items);
     // 原「否决」伴随项 → 主观通过项
@@ -299,8 +347,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
         (it: any) =>
           it.scoring.method === 'OBJECTIVE' &&
           it.scoring.kind === 'PASS_FAIL' &&
-          it.scoring.template?.kind === 'RATE_PASS' &&
-          it.scoring.template?.params?.minRate === 85 &&
+          !('template' in it.scoring) &&
           it.scoring.formula === '完成率 >= 85',
       ),
     ).toBe(true);
@@ -318,16 +365,16 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(simRes.status).toBe(200);
     expect(simRes.json.data.results.length).toBeGreaterThanOrEqual(3);
 
-    // Publish compiled rubric
-    const pubRes = await reqJson<any>(
-      app,
-      pmoToken,
-      'POST',
-      `/rubrics/${compiledRubric.id}/publish`,
-      {},
-    );
-    expect(pubRes.status).toBe(200);
-    expect(pubRes.json.data.status).toBe('PUBLISHED');
+    // v7.3：没有发布；业务管理员在评审里确认。确认后版本仍是编辑中，开评时才完成，
+    // 所以其他评审还不能选用
+    await confirmReviewRubric(app, pmoToken, xlReviewId);
+    const notYet = await reqJson<any>(app, pmoToken, 'POST', '/reviews', {
+      title: '选用编辑中的版本',
+      kindCode: 'INIT_REVIEW',
+      rubricId: compiledRubric.id,
+    });
+    expect(notYet.status).toBe(422);
+    expect(notYet.json.code).toBe('RUBRIC_NOT_COMPLETED');
 
     // SYS_ADMIN disables the only model -> Excel compile gracefully degrades (degraded: true)
     const modelsRes = await reqJson<any[]>(app, adminToken, 'GET', '/admin/models');
@@ -340,19 +387,23 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     });
     expect(disableRes.status).toBe(200);
 
-    const form2 = new FormData();
-    form2.set('name', '降级兜底编译测试');
-    form2.set('code', 'RUBRIC_XL_DEGRADED');
-    form2.set('file', new File([excelBuffer], 'degraded_test.xlsx'));
-    const compileRes2 = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pmoToken}` },
-      body: form2,
-    });
+    const compileRes2 = await importReviewExcel(
+      app,
+      pmoToken,
+      xlReviewId,
+      '降级兜底编译测试',
+      excelBuffer,
+      'degraded_test.xlsx',
+    );
     expect(compileRes2.status).toBe(200);
     const c2Json = (await compileRes2.json()) as ApiEnvelope<{ degraded: boolean; rubric: any }>;
     expect(c2Json.data.degraded).toBe(true);
     expect(c2Json.data.rubric.schemaJson.schemaVersion).toBe('3.0');
+    // 再次导入：评审改指新模型，须重新确认；之前导入、别处没用过的版本被删除
+    const reImported = await reqJson<any>(app, pmoToken, 'GET', `/reviews/${xlReviewId}/rubric`);
+    expect(reImported.json.data.rubric.id).toBe(c2Json.data.rubric.id);
+    expect(reImported.json.data.confirmation.current).toBe(false);
+    expect((await reqJson(app, pmoToken, 'GET', `/rubrics/${compiledRubric.id}`)).status).toBe(404);
 
     // Re-enable the seed model, then add models: new ones go to the end of the priority list
     await reqJson(app, adminToken, 'PATCH', `/admin/models/${seedModelId}`, { isActive: true });
@@ -403,15 +454,14 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     });
     expect(badOrder.status).toBe(400);
 
-    const form3 = new FormData();
-    form3.set('name', '主模型失效切换备用');
-    form3.set('code', 'RUBRIC_XL_FALLBACK');
-    form3.set('file', new File([excelBuffer], 'fallback_test.xlsx'));
-    const compileRes3 = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pmoToken}` },
-      body: form3,
-    });
+    const compileRes3 = await importReviewExcel(
+      app,
+      pmoToken,
+      xlReviewId,
+      '主模型失效切换备用',
+      excelBuffer,
+      'fallback_test.xlsx',
+    );
     expect(compileRes3.status).toBe(200);
     const c3Json = (await compileRes3.json()) as ApiEnvelope<{ degraded: boolean }>;
     expect(c3Json.data.degraded).toBe(false);
@@ -478,14 +528,15 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(projRes.status).toBe(200);
     const projectId = projRes.json.data.id;
 
-    // Published hybrid rubric ID from seed
+    // v7.3：种子里混合评分模型的完成版本（目录按模型分组，每个模型列出各版本）
     const rubricsRes = await reqJson<{ items: any[] }>(
       app,
       pmoToken,
       'GET',
-      '/rubrics?status=PUBLISHED',
+      '/rubrics?keyword=RUBRIC_DESIGN_HYBRID',
     );
-    const hybridRubric = rubricsRes.json.data.items.find((r) => r.code === 'RUBRIC_DESIGN_HYBRID');
+    const hybridModel = rubricsRes.json.data.items.find((m) => m.code === 'RUBRIC_DESIGN_HYBRID');
+    const hybridRubric = hybridModel?.versions.find((v: any) => v.completed);
     expect(hybridRubric).toBeTruthy();
 
     // v6：评审项只能经评审创建，项目下单独新建评审活动被拒绝
@@ -512,6 +563,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       projectIds: [projectId],
     });
     expect(reviewARes.status).toBe(200);
+    await confirmReviewRubric(app, pmoToken, reviewARes.json.data.review.id);
     const actAId = reviewARes.json.data.items[0].activity.id;
     const matsA = await reqJson<any>(app, pmoToken, 'PATCH', `/activities/${actAId}`, {
       materials: [
@@ -534,6 +586,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       projectIds: [projectId],
     });
     expect(reviewBRes.status).toBe(200);
+    await confirmReviewRubric(app, pmoToken, reviewBRes.json.data.review.id);
     const actBId = reviewBRes.json.data.items[0].activity.id;
     await dispatchReview(app, pmoToken, reviewBRes.json.data.review.id, [expFin.id], 1);
     const depB = await reqJson<any>(app, pmoToken, 'PATCH', `/activities/${actBId}`, {
@@ -990,31 +1043,35 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     wsInst.mergeCells('A4:I4');
 
     const wbBuf = Buffer.from(await wb.xlsx.writeBuffer());
-    const form = new FormData();
-    form.set('name', '企业多表终验评分体系');
-    form.set('code', 'RUBRIC_MULTI_SHEET_ENT');
-    form.set('file', new File([wbBuf], 'enterprise_final_review.xlsx'));
-
-    const compileRes = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pmoToken}` },
-      body: form,
+    const entReview = await reqJson<any>(app, pmoToken, 'POST', '/reviews', {
+      title: '企业多表终验评审',
+      kindCode: 'INIT_REVIEW',
     });
+    expect(entReview.status).toBe(200);
+    const reviewId = entReview.json.data.review.id as string;
+
+    const compileRes = await importReviewExcel(
+      app,
+      pmoToken,
+      reviewId,
+      '企业多表终验评分模型',
+      wbBuf,
+      'enterprise_final_review.xlsx',
+    );
     expect(compileRes.status).toBe(200);
     const compJson = (await compileRes.json()) as ApiEnvelope<{ rubric: any; warnings: string[] }>;
     const rubric = compJson.data.rubric;
 
-    // Duplicate code returns 400 VALIDATION_ERROR cleanly instead of 500
-    const dupForm = new FormData();
-    dupForm.set('name', '重复编码测试');
-    dupForm.set('code', 'RUBRIC_MULTI_SHEET_ENT');
-    dupForm.set('file', new File([wbBuf], 'enterprise_final_review.xlsx'));
-    const dupRes = await app.request('http://localhost:3000/api/v1/rubrics/compile-excel', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pmoToken}` },
-      body: dupForm,
-    });
-    expect(dupRes.status).toBe(400);
+    // Non-xlsx upload returns 400 VALIDATION_ERROR cleanly instead of 500
+    const badRes = await importReviewExcel(
+      app,
+      pmoToken,
+      reviewId,
+      '不是 Excel',
+      Buffer.from('not a workbook'),
+      'notes.txt',
+    );
+    expect(badRes.status).toBe(400);
 
     // Exactly 2 dimensions, 0 roster items, 0 duplicated sheets, score sum = 100, companion veto item created
     expect(rubric.schemaJson.dimensions.length).toBe(2);
@@ -1022,8 +1079,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(rubric.schemaJson.dimensions[0].items.length).toBe(3);
     expect(
       rubric.schemaJson.dimensions[0].items.every(
-        (it: any) =>
-          it.scoring.method === 'OBJECTIVE' && it.scoring.template?.params?.minRate === 85,
+        (it: any) => it.scoring.method === 'OBJECTIVE' && it.scoring.formula === '完成率 >= 85',
       ),
     ).toBe(true);
 
@@ -1038,12 +1094,13 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     ).toBe(true);
     expect(rubric.schemaJson.schemaVersion).toBe('3.0');
 
-    // Helper for Copilot SSE chat + persist
+    // Helper for Copilot SSE chat + persist：助手只给方案，页面经 PUT 保存到评审
     let currentSchema = rubric.schemaJson;
     let currentSop = rubric.sopMarkdown;
+    let currentRevision = rubric.revision as number;
     const runCopilot = async (message: string) => {
       const sseRes = await app.request(
-        `http://localhost:3000/api/v1/rubrics/${rubric.id}/copilot/chat`,
+        `http://localhost:3000/api/v1/reviews/${reviewId}/rubric/copilot/chat`,
         {
           method: 'POST',
           headers: {
@@ -1066,12 +1123,21 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
       expect(done.status).toBe('SUCCEEDED');
       currentSchema = done.schemaJson;
       currentSop = done.sopMarkdown;
-      const saveRes = await reqJson<any>(app, pmoToken, 'PUT', `/rubrics/${rubric.id}`, {
+      // 助手没有写入
+      const untouched = await reqJson<any>(app, pmoToken, 'GET', `/rubrics/${rubric.id}`);
+      expect(untouched.json.data.revision).toBe(currentRevision);
+      const saveRes = await reqJson<any>(app, pmoToken, 'PUT', `/reviews/${reviewId}/rubric`, {
+        revision: currentRevision,
         schemaJson: currentSchema,
         sopMarkdown: currentSop,
       });
       expect(saveRes.status).toBe(200);
-      return saveRes.json.data;
+      // 导入的版本归本评审修改，原地保存，不再生成新版本
+      expect(saveRes.json.data.rubricId).toBe(rubric.id);
+      expect(saveRes.json.data.version).toBe(1);
+      currentRevision = saveRes.json.data.revision;
+      const saved = await reqJson<any>(app, pmoToken, 'GET', `/rubrics/${rubric.id}`);
+      return saved.json.data;
     };
 
     // Modify item scores, compare-item target, delete item, verdict/retry policy
@@ -1089,8 +1155,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     updated = await runCopilot('把成果输出的完成率阈值改为90%');
     expect(
       updated.schemaJson.dimensions[0].items.every(
-        (i: any) =>
-          i.scoring.template?.params?.minRate === 90 && i.scoring.formula === '完成率 >= 90',
+        (i: any) => i.scoring.formula === '完成率 >= 90',
       ),
     ).toBe(true);
 
@@ -1102,8 +1167,12 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(updated.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
     expect(updated.schemaJson.defaultRetryPolicy.attemptScoreCaps).toEqual([100, 90, 85]);
 
-    const pubRes = await reqJson<any>(app, pmoToken, 'POST', `/rubrics/${rubric.id}/publish`, {});
-    expect(pubRes.status).toBe(200);
-    expect(pubRes.json.data.status).toBe('PUBLISHED');
+    // 用旧的内容版本号确认会冲突；用当前的确认成功
+    const stale = await reqJson<any>(app, pmoToken, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+      revision: rubric.revision,
+    });
+    expect(stale.status).toBe(409);
+    const confirmed = await confirmReviewRubric(app, pmoToken, reviewId);
+    expect(confirmed.confirmation.confirmedRevision).toBe(currentRevision);
   });
 });

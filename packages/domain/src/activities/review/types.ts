@@ -12,26 +12,44 @@ export type ExecutionLifecycleStatus = 'PREPARING' | 'SCORING' | 'COMPLETED';
 
 export type ExecutionAssignMode = 'MANUAL' | 'SUGGESTED' | 'CARRY_OVER' | 'REPLACEMENT' | 'TASK';
 
-export type RubricStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
-
 export type RubricSourceType = 'MANUAL' | 'EXCEL_AI_COMPILED' | 'CLONE';
 
+/**
+ * v7.3：评分模型的一个版本。只有内容、版本号（同一编码下递增的整数）与是否完成：
+ * completedAt 为空即「编辑中」（某个评审正在修改，只有它能用），所属评审首次开评时写入。
+ * 修改、锁定与确认都在评审上（Review.rubricOwned / rubricConfirmed*）。
+ */
 export interface RubricRecord {
   id: string;
   code: string;
   name: string;
-  version: string;
-  status: RubricStatus;
+  version: number;
+  completedAt: string | null;
   sourceType: RubricSourceType;
   sourceMetaJson: Record<string, unknown>;
   revision: number;
   schemaJson: HybridRubricSchemaDTO;
   sopMarkdown: string;
   createdBy: string;
-  publishedBy?: string | null;
-  publishedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** v7.3：评分模型目录里的一个版本（不含内容），附正在编辑它的评审与使用次数。 */
+export interface RubricVersionSummary {
+  id: string;
+  code: string;
+  name: string;
+  version: number;
+  completed: boolean;
+  completedAt: string | null;
+  /** 未完成时为产生它、正在编辑它的评审 */
+  ownerReviewId: string | null;
+  revision: number;
+  sourceType: RubricSourceType;
+  updatedAt: string;
+  /** 选用此版本的评审数 */
+  usedByReviewCount: number;
 }
 
 export interface ReviewActivitySpec {
@@ -145,7 +163,8 @@ export interface ReviewKind {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricId?: string | null;
+  /** v7.3：默认评分模型的编码；新建评审时取它最新的完成版本 */
+  defaultRubricCode?: string | null;
   defaultRetryPolicy: RetryPolicyDTO;
   /** 评审进行中可否加入新项目；默认仅立项评审为是。 */
   allowLateJoin: boolean;
@@ -168,6 +187,12 @@ export interface Review {
   kindCode: string;
   stageCode: string;
   rubricId: string | null;
+  /** v7.3：所选版本由本评审导入或修改产生（未完成时可原地修改） */
+  rubricOwned: boolean;
+  /** v7.3：确认人、时间与确认时的内容修订号；修订号与所选版本当前 revision 一致才有效 */
+  rubricConfirmedBy: string | null;
+  rubricConfirmedAt: string | null;
+  rubricConfirmedRevision: number | null;
   retryPolicy: RetryPolicyDTO;
   /** 各项目通用的材料说明；项目自己的材料仍记在评审项上。 */
   materials: MaterialRef[];

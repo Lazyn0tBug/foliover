@@ -107,7 +107,7 @@ export function evaluateObjectiveItem(
     const why = e instanceof FormulaError ? e.message : String(e);
     throw new ObjectiveValueError(
       item.itemId,
-      `「${item.title}」按公式无法计算（${why}），请联系评分体系维护人修正公式`,
+      `「${item.title}」按公式无法计算（${why}），请业务管理员在评审里修正评分模型的公式`,
     );
   }
   if (s.kind === 'SCORE') {
@@ -118,7 +118,7 @@ export function evaluateObjectiveItem(
     if (result < -EPSILON || result > max + EPSILON) {
       throw new ObjectiveValueError(
         item.itemId,
-        `「${item.title}」算出 ${roundHalfUp2(result)} 分，超出 0 ~ ${max}，请联系评分体系维护人修正公式`,
+        `「${item.title}」算出 ${roundHalfUp2(result)} 分，超出 0 ~ ${max}，请业务管理员在评审里修正评分模型的公式`,
       );
     }
     return { score: roundHalfUp2(Math.min(Math.max(result, 0), max)) };

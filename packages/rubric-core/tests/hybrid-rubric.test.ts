@@ -10,19 +10,12 @@ import {
   normalizeExpertScore,
   simulateRubricVerdict,
   sumExpertScore,
-  templateToFormula,
   type ExpertScoreDTO,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
 } from '../src/index.ts';
 
-const coverageTiers = {
-  tiers: [
-    { minRate: 90, score: 10 },
-    { minRate: 80, score: 6 },
-  ],
-};
-const coverage = templateToFormula('RATE_TIERS', coverageTiers, 10);
+const coverage = { formula: 'IFS(完成率 >= 90, 10, 完成率 >= 80, 6, TRUE, 0)' };
 
 /** 主观计分 70 + 客观计分 10 + 主观加分 5 + 客观加分 5；主观通过、客观通过、意见各一 */
 const schema: HybridRubricSchemaDTO = {
@@ -71,7 +64,6 @@ const schema: HybridRubricSchemaDTO = {
             maxScore: 10,
             unit: '个',
             formula: coverage.formula,
-            template: { kind: 'RATE_TIERS', params: coverageTiers },
           },
         },
         {
@@ -144,14 +136,13 @@ function objective(cov: number, patents: number, delivered: boolean) {
 }
 
 describe('评分体系 3.0 结构校验', () => {
-  test('合法体系通过，维度满分不含加分项，保留范本', () => {
+  test('合法体系通过，维度满分不含加分项', () => {
     const res = HybridRubricSchema.safeParse(schema);
     expect(res.errors).toEqual([]);
+    expect(res.formulaErrors).toEqual([]);
     expect(res.valid).toBe(true);
     expect(res.data?.dimensions[0].maxScore).toBe(70);
     expect(res.data?.dimensions[1].maxScore).toBe(10);
-    const cov = res.data?.dimensions[1].items[0].scoring;
-    expect(cov?.method === 'OBJECTIVE' && cov.template?.kind).toBe('RATE_TIERS');
   });
 
   test('拒绝旧版本、及格线超过总满分、非计分项设加分、公式错误', () => {
@@ -195,15 +186,19 @@ describe('评分体系 3.0 结构校验', () => {
     ).toContain('没有计分项');
   });
 
-  test('手工改过的公式清除范本并给出提示', () => {
-    const edited = structuredClone(schema);
-    (edited.dimensions[1].items[0].scoring as { formula: string }).formula =
-      'IF(完成率 >= 85, 10, 0)';
-    const res = HybridRubricSchema.safeParse(edited);
-    expect(res.valid).toBe(true);
-    const s = res.data?.dimensions[1].items[0].scoring;
-    expect(s?.method === 'OBJECTIVE' && s.template).toBeUndefined();
-    expect(res.warnings.join()).toContain('已手工修改');
+  test('v7.3：保存时允许有错误的公式，错误带评估项与位置；缺省仍校验失败', () => {
+    const bad = structuredClone(schema);
+    (bad.dimensions[1].items[3].scoring as { formula: string }).formula = '=已完成 >= 论文数';
+    const strict = HybridRubricSchema.safeParse(bad);
+    expect(strict.valid).toBe(false);
+    expect(strict.formulaErrors).toHaveLength(1);
+    const loose = HybridRubricSchema.safeParse(bad, { allowFormulaErrors: true });
+    expect(loose.valid).toBe(true);
+    expect(loose.errors).toEqual([]);
+    expect(loose.formulaErrors[0]).toMatchObject({ itemId: bad.dimensions[1].items[3].itemId });
+    expect(loose.formulaErrors[0].position).toBe(8);
+    const kept = loose.data?.dimensions[1].items[3].scoring;
+    expect(kept?.method === 'OBJECTIVE' && kept.formula).toBe('=已完成 >= 论文数');
   });
 
   test('客观项只能引用个数变量；通过项不能用满分', () => {

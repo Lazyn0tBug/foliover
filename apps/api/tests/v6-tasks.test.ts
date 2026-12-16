@@ -38,6 +38,16 @@ describe('v6 step 4: tasks and dispatch', () => {
     return { status: res.status, json: (await res.json()) as { code: string; data: any } };
   };
 
+  /** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+  const confirmReviewRubric = async (token: string, reviewId: string) => {
+    const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
+    expect(current.status).toBe(200);
+    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+      revision: current.json.data.rubric.revision,
+    });
+    expect(res.status).toBe(200);
+  };
+
   const login = async (username: string) => {
     const res = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
@@ -144,6 +154,7 @@ describe('v6 step 4: tasks and dispatch', () => {
     });
     expect(created.status).toBe(200);
     const reviewId = created.json.data.review.id as string;
+    await confirmReviewRubric(pmo, reviewId);
     expect(created.json.data.dispatch.needsDispatchCount).toBe(3);
 
     // 没有任务时不能开评
@@ -354,6 +365,7 @@ describe('v6 step 4: tasks and dispatch', () => {
       projectIds: ids.slice(0, 3),
     });
     const reviewId = created.json.data.review.id as string;
+    await confirmReviewRubric(pmo, reviewId);
     const params = { expertsPerProject: 3, maxProjectsPerExpert: 3 };
     const first = await call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },

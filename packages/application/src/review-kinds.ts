@@ -26,15 +26,15 @@ export async function replaceReviewKinds(
   const { repos, actor, traceId, clientIp } = ctx;
   const rawKinds = Array.isArray(input.body.kinds) ? input.body.kinds : [];
 
-  const [stages, published, existing] = await Promise.all([
+  const [stages, rubricVersions, existing] = await Promise.all([
     repos.stages.listStageDefinitions(true),
-    repos.rubrics.listRubrics({ status: 'PUBLISHED', page: 1, pageSize: 1000 }),
+    repos.rubrics.listRubricVersions({}),
     repos.reviewKinds.listReviewKinds(true),
   ]);
   const validated = validateReviewKinds(rawKinds, {
     stageCodes: new Set(stages.map((s) => s.stageCode)),
     activeStageCodes: new Set(stages.filter((s) => s.isActive).map((s) => s.stageCode)),
-    publishedRubricIds: new Set(published.items.map((r) => r.id)),
+    completedRubricCodes: new Set(rubricVersions.filter((r) => r.completed).map((r) => r.code)),
   });
   const nextRevision = existing.reduce((acc, k) => Math.max(acc, k.revision ?? 1), 0) + 1;
 

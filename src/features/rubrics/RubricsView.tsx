@@ -5,12 +5,8 @@ import {
   ArrowLeft,
   ArrowUp,
   Bot,
-  CheckCircle2,
-  Copy,
-  FileSpreadsheet,
   GitCompare,
   Play,
-  Plus,
   RotateCcw,
   Save,
   Send,
@@ -26,6 +22,7 @@ import {
   parseSopAnchors,
   removeSopAnchor,
   upsertSopAnchor,
+  type FormulaIssueDTO,
   type HybridRubricDimensionDTO,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
@@ -41,7 +38,6 @@ import {
   EXECUTION_OUTCOME_META,
   PASS_VOTE_RULE_LABELS,
   RUBRIC_SOURCE_LABELS,
-  RUBRIC_STATUS_META,
   SCORING_METHOD_LABELS,
 } from '../../lib/labels.ts';
 
@@ -102,33 +98,33 @@ function summarizeVerdictRule(schema?: HybridRubricSchemaDTO): string {
   return `${passPart}${capPart}`;
 }
 
-export function RubricsView({ currentUser }: { currentUser: any }) {
-  const [rubrics, setRubrics] = useState<any[]>([]);
+/** 版本状态：完成的可被任何评审选用；编辑中的只属于产生它的评审 */
+function versionStatus(v: { completed: boolean }) {
+  return v.completed
+    ? { label: '完成', tone: 'text-emerald-700' }
+    : { label: '编辑中', tone: 'text-amber-700' };
+}
+
+/**
+ * v7.3：评分模型目录（只看）。每个评分模型列出全部版本；修改、导入与确认都在评审页里进行。
+ */
+export function RubricsView({ currentUser: _currentUser }: { currentUser: any }) {
+  const [models, setModels] = useState<RubricModelRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterKeyword, setFilterKeyword] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
-  const [editingRubric, setEditingRubric] = useState<any | null>(null);
-  const [showCreateModal, setShowCreateModal] = useState<{ open: boolean; cloneFrom?: any }>({
-    open: false,
-  });
-  const [showExcelModal, setShowExcelModal] = useState(false);
-  const [diffModal, setDiffModal] = useState<{ open: boolean; left?: any; right?: any }>({
-    open: false,
-  });
+  const [viewing, setViewing] = useState<any | null>(null);
+  const [diffOpen, setDiffOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
 
   const loadRubrics = async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ pageSize: '100' });
+      const qs = new URLSearchParams({ pageSize: '50' });
       if (filterKeyword.trim()) qs.set('keyword', filterKeyword.trim());
-      if (filterStatus) qs.set('status', filterStatus);
-      const data = await apiFetch<{ items: any[] }>(`/rubrics?${qs.toString()}`);
-      setRubrics(data.items);
+      const data = await apiFetch<{ items: RubricModelRow[] }>(`/rubrics?${qs.toString()}`);
+      setModels(data.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载评分体系目录失败');
+      setError(err instanceof Error ? err.message : '加载评分模型目录失败');
     } finally {
       setLoading(false);
     }
@@ -136,33 +132,31 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
 
   useEffect(() => {
     void loadRubrics();
-  }, [filterStatus]);
+  }, []);
 
-  const openEditor = async (rubricId: string) => {
+  const openViewer = async (rubricId: string) => {
     try {
-      const detail = await apiFetch<any>(`/rubrics/${rubricId}`);
-      setEditingRubric(detail);
+      setViewing(await apiFetch<any>(`/rubrics/${rubricId}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : '读取评分体系详情失败');
+      setError(err instanceof Error ? err.message : '读取评分模型失败');
     }
   };
 
-  const handleArchive = async (rubricId: string) => {
-    try {
-      await apiFetch(`/rubrics/${rubricId}/archive`, { method: 'POST', body: JSON.stringify({}) });
-      await loadRubrics();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '归档失败');
-    }
-  };
+  const versionOptions = models.flatMap((m) =>
+    m.versions.map((v) => ({
+      id: v.id,
+      label: `${m.name}（${m.code}）v${v.version} · ${versionStatus(v).label}`,
+    })),
+  );
 
-  if (editingRubric) {
+  if (viewing) {
     return (
-      <RubricWorkshopEditor
-        initialRubric={editingRubric}
-        isBizAdmin={isBizAdmin}
+      <RubricWorkshop
+        initialRubric={viewing}
+        editable={false}
+        closeLabel="返回目录"
         onClose={() => {
-          setEditingRubric(null);
+          setViewing(null);
           void loadRubrics();
         }}
       />
@@ -171,35 +165,12 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">异构评分体系工坊</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            支持上传旧版 Excel 评审表由 AI 自动识别 SCORE / PASS_FAIL（一票否决）/ THRESHOLD /
-            TEXT，人工校准后一键生成动态评分表与确定性汇总规则。
-          </p>
-        </div>
-
-        {isBizAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowExcelModal(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              上传 Excel AI 编译生成
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal({ open: true })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              新建手工体系草稿
-            </button>
-          </div>
-        )}
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900">评分模型</h1>
+        <p className="text-xs text-slate-500 mt-1">
+          评分模型只有内容和版本号。评审开评后它用的版本即为「完成」，之后可被其他评审选用；
+          修改、从 Excel 导入与确认都在评审页里进行，修改时会生成同一模型的新版本。
+        </p>
       </div>
 
       {error && (
@@ -215,26 +186,15 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
         </div>
       )}
 
-      {/* Filter Bar */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
         <input
           type="text"
           value={filterKeyword}
           onChange={(e) => setFilterKeyword(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && void loadRubrics()}
-          placeholder="搜索体系名称或编码..."
+          placeholder="搜索模型名称或编码..."
           className="rounded-md border border-slate-300 px-3 py-1.5 text-xs w-64"
         />
-        <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs bg-white"
-        >
-          <option value="">全部状态</option>
-          <option value="DRAFT">草稿</option>
-          <option value="PUBLISHED">已发布</option>
-          <option value="ARCHIVED">已归档</option>
-        </select>
         <button
           type="button"
           onClick={() => void loadRubrics()}
@@ -242,13 +202,10 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
         >
           查询
         </button>
-
         <button
           type="button"
-          onClick={() =>
-            setDiffModal({ open: true, left: rubrics[0], right: rubrics[1] ?? rubrics[0] })
-          }
-          disabled={rubrics.length < 2}
+          onClick={() => setDiffOpen(true)}
+          disabled={versionOptions.length < 2}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap ml-auto"
         >
           <GitCompare className="w-3.5 h-3.5" />
@@ -256,139 +213,107 @@ export function RubricsView({ currentUser }: { currentUser: any }) {
         </button>
       </div>
 
-      {/* Directory Table */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载评分体系目录...</div>
-        ) : rubrics.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">暂无符合条件的评分体系。</div>
+          <div className="p-8 text-center text-xs text-slate-400">正在加载评分模型目录...</div>
+        ) : models.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-500">暂无符合条件的评分模型。</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-3">体系名称 / 编码</th>
-                  <th className="px-4 py-3">版本 · 来源</th>
-                  <th className="px-4 py-3">状态</th>
-                  <th className="px-4 py-3">异构条目组成</th>
-                  <th className="px-4 py-3">裁决与再评规则</th>
-                  <th className="px-4 py-3">更新 / 发布时间</th>
+                  <th className="px-5 py-3">模型名称 / 编码</th>
+                  <th className="px-4 py-3">版本</th>
+                  <th className="px-4 py-3">状态 · 来源</th>
+                  <th className="px-4 py-3">在用评审</th>
+                  <th className="px-4 py-3">完成 / 更新时间</th>
                   <th className="px-5 py-3 text-right">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {rubrics.map((r) => {
-                  const st = RUBRIC_STATUS_META[r.status] ?? {
-                    label: r.status,
-                    tone: 'text-slate-600',
-                  };
-                  return (
-                    <tr key={r.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-3.5">
-                        <div className="font-medium text-slate-900">{r.name}</div>
-                        <div className="font-mono text-[11px] text-slate-500 mt-0.5">{r.code}</div>
-                      </td>
-                      <td className="px-4 py-3.5 text-slate-700">
-                        <span className="font-mono tabular-nums font-medium">v{r.version}</span>
-                        <span className="mx-1.5 text-slate-300">·</span>
-                        <span className="text-slate-500">
-                          {RUBRIC_SOURCE_LABELS[r.sourceType] ?? r.sourceType}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span className={`font-medium ${st.tone}`}>{st.label}</span>
-                      </td>
-                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">
-                        {summarizeRubricItems(r.schemaJson)}
-                      </td>
-                      <td className="px-4 py-3.5 text-slate-600 tabular-nums">
-                        {summarizeVerdictRule(r.schemaJson)}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono tabular-nums text-slate-500">
-                        {formatDateTime(r.publishedAt || r.updatedAt)}
-                      </td>
-                      <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openEditor(r.id)}
-                          className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                        >
-                          {r.status === 'DRAFT' && isBizAdmin ? '校准与发布' : '预览与试算'}
-                        </button>
-                        {isBizAdmin && (
+                {models.flatMap((m) =>
+                  m.versions.map((v, idx) => {
+                    const st = versionStatus(v);
+                    return (
+                      <tr key={v.id} className="hover:bg-slate-50/70">
+                        <td className="px-5 py-3">
+                          {idx === 0 ? (
+                            <>
+                              <div className="font-medium text-slate-900">{m.name}</div>
+                              <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                                {m.code}
+                              </div>
+                            </>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3 font-mono tabular-nums font-medium text-slate-700">
+                          v{v.version}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`font-medium ${st.tone}`}>{st.label}</span>
+                          <span className="mx-1.5 text-slate-300">·</span>
+                          <span className="text-slate-500">
+                            {RUBRIC_SOURCE_LABELS[v.sourceType] ?? v.sourceType}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 tabular-nums text-slate-600">
+                          {v.usedByReviewCount}
+                        </td>
+                        <td className="px-4 py-3 font-mono tabular-nums text-slate-500">
+                          {formatDateTime(v.completedAt || v.updatedAt)}
+                        </td>
+                        <td className="px-5 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => setShowCreateModal({ open: true, cloneFrom: r })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-blue-700 hover:bg-blue-50 whitespace-nowrap"
+                            onClick={() => void openViewer(v.id)}
+                            className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                           >
-                            <Copy className="w-3 h-3" />
-                            克隆新草稿
+                            查看与试算
                           </button>
-                        )}
-                        {isBizAdmin && r.status === 'PUBLISHED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleArchive(r.id)}
-                            className="px-2.5 py-1 rounded border border-slate-200 text-slate-500 hover:text-red-700 hover:border-red-200 whitespace-nowrap"
-                          >
-                            归档
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                      </tr>
+                    );
+                  }),
+                )}
               </tbody>
             </table>
           </div>
         )}
       </section>
 
-      {showExcelModal && (
-        <CompileExcelModal
-          onClose={() => setShowExcelModal(false)}
-          onCompiled={async (compiledRubric) => {
-            setShowExcelModal(false);
-            await loadRubrics();
-            setEditingRubric(compiledRubric);
-          }}
-        />
-      )}
-
-      {showCreateModal.open && (
-        <CreateRubricDraftModal
-          cloneFrom={showCreateModal.cloneFrom}
-          onClose={() => setShowCreateModal({ open: false })}
-          onCreated={async (created) => {
-            setShowCreateModal({ open: false });
-            await loadRubrics();
-            setEditingRubric(created);
-          }}
-        />
-      )}
-
-      {diffModal.open && (
-        <VersionDiffModal
-          rubrics={rubrics}
-          initialLeft={diffModal.left}
-          initialRight={diffModal.right}
-          onClose={() => setDiffModal({ open: false })}
-        />
-      )}
+      {diffOpen && <VersionDiffModal options={versionOptions} onClose={() => setDiffOpen(false)} />}
     </div>
   );
 }
 
-function CompileExcelModal({
+export interface RubricModelRow {
+  code: string;
+  name: string;
+  versions: Array<{
+    id: string;
+    version: number;
+    completed: boolean;
+    completedAt: string | null;
+    ownerReviewId: string | null;
+    revision: number;
+    sourceType: string;
+    updatedAt: string;
+    usedByReviewCount: number;
+  }>;
+}
+
+export function CompileExcelModal({
+  uploadUrl,
   onClose,
   onCompiled,
 }: {
+  uploadUrl: string;
   onClose: () => void;
-  onCompiled: (rubric: any) => void;
+  onCompiled: (result: { rubric: any; formulaErrors?: unknown[] }) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
-  const [code, setCode] = useState('');
   const [compiling, setCompiling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -404,14 +329,14 @@ function CompileExcelModal({
       const fd = new FormData();
       fd.append('file', file);
       if (name.trim()) fd.append('name', name.trim());
-      if (code.trim()) fd.append('code', code.trim());
       const res = await apiUpload<{
         rubric: any;
         aiInferences: string[];
         warnings: string[];
         degraded: boolean;
-      }>('/rubrics/compile-excel', fd);
-      onCompiled(res.rubric);
+        formulaErrors?: unknown[];
+      }>(uploadUrl, fd);
+      onCompiled(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Excel AI 编译失败');
     } finally {
@@ -425,7 +350,7 @@ function CompileExcelModal({
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-blue-600" />
-            <h3 className="text-sm font-semibold text-slate-900">上传 Excel 评审表 AI 编译生成</h3>
+            <h3 className="text-sm font-semibold text-slate-900">从 Excel 评分表导入评分模型</h3>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
@@ -438,7 +363,9 @@ function CompileExcelModal({
           )}
 
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 leading-relaxed">
-            系统将读取工作表、合并单元格与批注，自动识别数值打分、通过/一票否决、阈值比较及定性意见条目并生成初版草稿（未配置外部大模型时自动切换至确定性启发式降级编译器）。
+            系统读取工作表、合并单元格与批注，识别打分、通过、客观项与意见项，生成一个新的评分模型（第
+            1 版，编辑中，归本评审）。客观项由 AI
+            选公式模型并写出公式，请逐项检查后确认。未配置大模型时使用本地规则解析。
           </div>
 
           <div>
@@ -467,27 +394,15 @@ function CompileExcelModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">评分体系名称（选填）</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="默认取 Excel 文件名"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">体系编码（选填）</label>
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="留空自动生成编码"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono"
-              />
-            </div>
+          <div>
+            <label className="block font-medium text-slate-700 mb-1">评分模型名称（选填）</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="默认取 Excel 文件名"
+              className="w-full rounded-md border border-slate-300 px-3 py-1.5"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -503,7 +418,7 @@ function CompileExcelModal({
               disabled={compiling || !file}
               className="px-4 py-2 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
             >
-              {compiling ? '正在 AI 解析编译...' : '同步编译并进入工坊校准'}
+              {compiling ? '正在解析...' : '导入并替换评审的评分模型'}
             </button>
           </div>
         </form>
@@ -512,14 +427,35 @@ function CompileExcelModal({
   );
 }
 
-function RubricWorkshopEditor({
+export interface RubricSavePayload {
+  revision: number;
+  name: string;
+  schemaJson: HybridRubricSchemaDTO;
+  sopMarkdown: string;
+}
+
+/**
+ * 评分模型工作台：查看、试算；editable 时可修改（由所在评审保存）与使用 AI 调整。
+ * AI 只给出建议并应用到页面上，保存才写入。
+ */
+export function RubricWorkshop({
   initialRubric,
-  isBizAdmin,
+  editable,
   onClose,
+  closeLabel = '返回',
+  onSave,
+  copilotUrl,
+  headerSlot,
 }: {
   initialRubric: any;
-  isBizAdmin: boolean;
+  editable: boolean;
   onClose: () => void;
+  closeLabel?: string;
+  /** 保存：返回保存后的评分模型（新的修订号，第一次修改时是新版本） */
+  onSave?: (payload: RubricSavePayload) => Promise<any>;
+  copilotUrl?: string;
+  /** 头部右侧附加内容（如评审的确认按钮） */
+  headerSlot?: React.ReactNode;
 }) {
   const [rubric, setRubric] = useState<any>(initialRubric);
   const [name, setName] = useState<string>(initialRubric.name);
@@ -528,7 +464,6 @@ function RubricWorkshopEditor({
   const [rightTab, setRightTab] = useState<'editor' | 'preview' | 'verdict'>('editor');
 
   const [saving, setSaving] = useState(false);
-  const [publishing, setPublishing] = useState(false);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Live Preview state
@@ -546,7 +481,7 @@ function RubricWorkshopEditor({
     {
       role: 'assistant',
       content:
-        '我是异构评分体系规则助手（RUBRIC_COPILOT）。您可以用自然语言直接调整合格线、一票否决门禁、阈值比较条款或增删评分条目，我会输出合法的确定性 Schema 与 SOP。',
+        '我是评分模型助手。可以用一句话调整及格线、通过项、客观项公式或增删评估项。客观项我会先选公式模型再写公式，公式不做自检，请在页面上逐项检查；我的修改只应用到页面，保存才写入。',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -554,9 +489,13 @@ function RubricWorkshopEditor({
   const [aiStageText, setAiStageText] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const isDraft = rubric.status === 'DRAFT' && isBizAdmin;
+  const isDraft = editable && !!onSave;
   const sopMap = useMemo(() => parseSopAnchors(sopMarkdown), [sopMarkdown]);
-  const schemaCheck = useMemo(() => HybridRubricSchema.safeParse(schemaJson), [schemaJson]);
+  // 保存允许公式有错误：结构错误挡保存，公式错误在确认时挡。
+  const schemaCheck = useMemo(
+    () => HybridRubricSchema.safeParse(schemaJson, { allowFormulaErrors: true }),
+    [schemaJson],
+  );
 
   // 总满分 = 非加分计分项满分之和（加分项的满分不计入）
   const rawMaxScoreSum = useMemo(
@@ -583,62 +522,31 @@ function RubricWorkshopEditor({
   const compileDegraded = Boolean(rubric.sourceMetaJson?.degraded);
 
   const saveDraft = async (): Promise<any | null> => {
+    if (!onSave) return null;
     setSaving(true);
     setBanner(null);
     try {
-      const updated = await apiFetch<any>(`/rubrics/${rubric.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          revision: rubric.revision,
-          name,
-          schemaJson,
-          sopMarkdown,
-        }),
+      const updated = await onSave({
+        revision: rubric.revision,
+        name,
+        schemaJson,
+        sopMarkdown,
       });
       setRubric(updated);
-      setBanner({ type: 'ok', text: `草稿已保存（修订号 r${updated.revision}）` });
+      setBanner({
+        type: 'ok',
+        text: `已保存为 v${updated.version}（修订号 r${updated.revision}）${
+          schemaCheck.formulaErrors.length > 0
+            ? `，还有 ${schemaCheck.formulaErrors.length} 个公式有错误，确认前须改正`
+            : ''
+        }`,
+      });
       return updated;
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存草稿失败' });
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存失败' });
       return null;
     } finally {
       setSaving(false);
-    }
-  };
-
-  const publishRubric = async () => {
-    if (!schemaCheck.valid) {
-      setBanner({
-        type: 'err',
-        text: `发布前请修复结构校验错误：${schemaCheck.errors.join('；')}`,
-      });
-      return;
-    }
-    setPublishing(true);
-    setBanner(null);
-    try {
-      const saved = await apiFetch<any>(`/rubrics/${rubric.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          revision: rubric.revision,
-          name,
-          schemaJson,
-          sopMarkdown,
-        }),
-      });
-      const published = await apiFetch<any>(`/rubrics/${saved.id}/publish`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
-      setRubric(published);
-      setBanner({
-        type: 'ok',
-        text: `评分体系 v${published.version} 已正式发布，可在评审活动中选用！`,
-      });
-    } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '发布失败' });
-    } finally {
-      setPublishing(false);
     }
   };
 
@@ -646,15 +554,19 @@ function RubricWorkshopEditor({
     setSimLoading(true);
     setBanner(null);
     try {
-      const res = await apiFetch<{ warnings: string[]; results: HybridSimulationCaseResult[] }>(
-        `/rubrics/${rubric.id}/simulate`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ schemaJson }),
-        },
-      );
+      const res = await apiFetch<{
+        warnings: string[];
+        formulaErrors: FormulaIssueDTO[];
+        results: HybridSimulationCaseResult[];
+      }>(`/rubrics/${rubric.id}/simulate`, {
+        method: 'POST',
+        body: JSON.stringify({ schemaJson }),
+      });
       setSimResults(res.results);
-      setSimWarnings(res.warnings ?? []);
+      setSimWarnings([
+        ...(res.warnings ?? []),
+        ...(res.formulaErrors ?? []).map((f) => `「${f.title}」公式有错误：${f.message}`),
+      ]);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : '规则试算失败' });
     } finally {
@@ -665,7 +577,7 @@ function RubricWorkshopEditor({
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     const prompt = chatInput.trim();
-    if (!prompt || aiBusy) return;
+    if (!prompt || aiBusy || !copilotUrl) return;
     setChatInput('');
     setAiBusy(true);
     setAiStageText('正在调度规则校准助手...');
@@ -674,7 +586,7 @@ function RubricWorkshopEditor({
 
     try {
       await apiSsePost(
-        `/rubrics/${rubric.id}/copilot/chat`,
+        copilotUrl,
         {
           message: prompt,
           historyMessages: history,
@@ -697,7 +609,7 @@ function RubricWorkshopEditor({
               ...prev,
               {
                 role: 'assistant',
-                content: payload.assistantMessage || '已应用规则调整。',
+                content: `${payload.assistantMessage || '已按指令调整。'}（尚未保存，检查后点保存）`,
                 appliedTools: payload.appliedTools,
                 errors: payload.errors,
               },
@@ -866,10 +778,9 @@ function RubricWorkshopEditor({
     updateDimensions(schemaJson.dimensions.filter((_, i) => i !== dimIdx));
   };
 
-  const stMeta = RUBRIC_STATUS_META[rubric.status] ?? {
-    label: rubric.status,
-    tone: 'text-slate-600',
-  };
+  const stMeta = rubric.completedAt
+    ? { label: '完成', tone: 'text-emerald-700' }
+    : { label: '编辑中', tone: 'text-amber-700' };
 
   return (
     <div className="space-y-5">
@@ -882,7 +793,7 @@ function RubricWorkshopEditor({
             className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            返回目录
+            {closeLabel}
           </button>
           <span className="text-slate-300">|</span>
           <div className="min-w-0">
@@ -905,28 +816,20 @@ function RubricWorkshopEditor({
           </div>
         </div>
 
-        {isDraft && (
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {isDraft && (
             <button
               type="button"
               onClick={saveDraft}
-              disabled={saving}
+              disabled={saving || !schemaCheck.valid}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
-              {saving ? '保存中...' : '保存草稿'}
+              {saving ? '保存中...' : '保存'}
             </button>
-            <button
-              type="button"
-              onClick={publishRubric}
-              disabled={publishing || !schemaCheck.valid}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {publishing ? '发布中...' : '发布正式版'}
-            </button>
-          </div>
-        )}
+          )}
+          {headerSlot}
+        </div>
       </div>
 
       {/* AI Compilation Trace Banner (for Excel compiled rubrics) */}
@@ -971,7 +874,22 @@ function RubricWorkshopEditor({
 
       {!schemaCheck.valid && (
         <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900">
-          当前草稿尚未满足发布校验：{schemaCheck.errors.join('；')}
+          结构有错误，改正后才能保存：{schemaCheck.errors.join('；')}
+        </div>
+      )}
+      {schemaCheck.formulaErrors.length > 0 && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 space-y-1">
+          <div className="font-medium">
+            有 {schemaCheck.formulaErrors.length} 个公式有错误（可以先保存，确认前须改正）：
+          </div>
+          <ul className="list-disc pl-5">
+            {schemaCheck.formulaErrors.map((f) => (
+              <li key={f.itemId}>
+                「{f.title}」{f.message}
+                {f.position !== undefined ? `（第 ${f.position + 1} 个字符）` : ''}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -1034,13 +952,13 @@ function RubricWorkshopEditor({
             onSubmit={handleSendChat}
             className="p-3 border-t border-slate-200 bg-white space-y-2"
           >
-            {isDraft ? (
+            {isDraft && copilotUrl ? (
               <>
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     '将合格线设为 85 分且第 2 次封顶 85',
                     '新增安全合规一票否决项',
-                    '新增单测覆盖率 >= 85% 阈值项',
+                    '新增客观项：完成率 100% 得 8 分，60% 得 5 分',
                   ].map((preset) => (
                     <button
                       key={preset}
@@ -1073,7 +991,9 @@ function RubricWorkshopEditor({
               </>
             ) : (
               <div className="text-xs text-slate-500 text-center py-1">
-                当前为只读/已发布版本，请回到目录「克隆新草稿」后再通过助手编辑。
+                {editable
+                  ? '保存后可以继续用 AI 调整。'
+                  : '只读：修改请到评审页，在开评前修改评审的评分模型。'}
               </div>
             )}
           </form>
@@ -1641,7 +1561,9 @@ function RubricWorkshopEditor({
                   </span>
                   <button
                     type="button"
-                    disabled={simLoading || !schemaCheck.valid}
+                    disabled={
+                      simLoading || !schemaCheck.valid || schemaCheck.formulaErrors.length > 0
+                    }
                     onClick={runSimulation}
                     className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
                   >
@@ -1725,169 +1647,59 @@ function RubricWorkshopEditor({
   );
 }
 
-function CreateRubricDraftModal({
-  cloneFrom,
+function VersionDiffModal({
+  options,
   onClose,
-  onCreated,
 }: {
-  cloneFrom?: any;
+  options: Array<{ id: string; label: string }>;
   onClose: () => void;
-  onCreated: (created: any) => void;
 }) {
-  const [code, setCode] = useState(cloneFrom?.code ?? '');
-  const [name, setName] = useState(
-    cloneFrom ? `${cloneFrom.name}（新修订）` : '自定义混合评审体系',
-  );
-  const [version, setVersion] = useState(cloneFrom ? suggestNextVersion(cloneFrom.version) : '1.0');
-  const [loading, setLoading] = useState(false);
+  const [leftId, setLeftId] = useState(options[0]?.id ?? '');
+  const [rightId, setRightId] = useState(options[1]?.id ?? options[0]?.id ?? '');
+  const [details, setDetails] = useState<Record<string, any>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    try {
-      const created = await apiFetch<any>('/rubrics', {
-        method: 'POST',
-        body: JSON.stringify({
-          code: code.trim() ? code.trim().toUpperCase() : undefined,
-          name: name.trim(),
-          version: version.trim(),
-          cloneFromId: cloneFrom?.id,
-        }),
-      });
-      onCreated(created);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '创建草稿失败');
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    for (const id of [leftId, rightId]) {
+      if (!id || details[id]) continue;
+      apiFetch<any>(`/rubrics/${id}`)
+        .then((r) => setDetails((prev) => ({ ...prev, [id]: r })))
+        .catch((err) => setError(err instanceof Error ? err.message : '读取评分模型失败'));
     }
-  };
+  }, [leftId, rightId]);
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">
-            {cloneFrom
-              ? `基于 ${cloneFrom.code} v${cloneFrom.version} 克隆新草稿`
-              : '新建手工评分体系草稿'}
-          </h3>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {error && (
-            <div className="p-3 rounded border border-red-200 bg-red-50 text-red-700">{error}</div>
-          )}
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">体系名称 *</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-3 py-2"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">体系编码</label>
-              <input
-                type="text"
-                disabled={Boolean(cloneFrom)}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="留空自动生成"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono disabled:bg-slate-50"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">版本号 *</label>
-              <input
-                type="text"
-                required
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-md border border-slate-200 text-slate-600"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
-            >
-              {loading ? '创建中...' : '创建并进入工坊'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-function VersionDiffModal({
-  rubrics,
-  initialLeft,
-  initialRight,
-  onClose,
-}: {
-  rubrics: any[];
-  initialLeft?: any;
-  initialRight?: any;
-  onClose: () => void;
-}) {
-  const [leftId, setLeftId] = useState(initialLeft?.id ?? '');
-  const [rightId, setRightId] = useState(initialRight?.id ?? '');
-  const left = rubrics.find((s) => s.id === leftId);
-  const right = rubrics.find((s) => s.id === rightId);
+  const left = details[leftId];
+  const right = details[rightId];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">评分体系版本对比</h3>
+          <h3 className="text-sm font-semibold text-slate-900">评分模型版本对比</h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
+          {error && <div className="text-red-600">{error}</div>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <select
-              value={leftId}
-              onChange={(e) => setLeftId(e.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 bg-white"
-            >
-              {rubrics.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · v{s.version} ({RUBRIC_STATUS_META[s.status]?.label ?? s.status})
-                </option>
-              ))}
-            </select>
-            <select
-              value={rightId}
-              onChange={(e) => setRightId(e.target.value)}
-              className="rounded-md border border-slate-300 px-3 py-2 bg-white"
-            >
-              {rubrics.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · v{s.version} ({RUBRIC_STATUS_META[s.status]?.label ?? s.status})
-                </option>
-              ))}
-            </select>
+            {[[leftId, setLeftId] as const, [rightId, setRightId] as const].map(
+              ([value, setter], idx) => (
+                <select
+                  key={idx}
+                  value={value}
+                  onChange={(e) => setter(e.target.value)}
+                  className="rounded-md border border-slate-300 px-3 py-2 bg-white"
+                >
+                  {options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ),
+            )}
           </div>
 
           {left && right && (
@@ -1940,13 +1752,4 @@ function VersionDiffModal({
       </div>
     </div>
   );
-}
-
-function suggestNextVersion(v: string): string {
-  const parts = v.split('.').map((n) => Number(n));
-  if (parts.length >= 2 && parts.every((n) => !Number.isNaN(n))) {
-    parts[1] += 1;
-    return parts.join('.');
-  }
-  return `${v}-next`;
 }

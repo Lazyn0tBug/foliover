@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  FORMULA_MODELS,
   FormulaError,
+  checkFormula,
   evaluateFormula,
+  formulaModel,
   parseFormula,
-  templateToFormula,
   typeCheckFormula,
   type FormulaValue,
   type FormulaValueType,
@@ -63,98 +65,91 @@ describe('公式引擎：解析、类型检查与求值', () => {
   });
 });
 
-describe('公式范本（v7.2：个数）', () => {
-  /** 用应完成、已完成代入范本公式（完成率由此算出） */
-  const evalTpl = (
-    kind: Parameters<typeof templateToFormula>[0],
-    params: Record<string, unknown>,
-    max: number | undefined,
-    target: number,
-    actual: number,
-  ) => {
-    const { formula } = templateToFormula(kind, params, max);
-    return run(formula, {
+describe('v7.3：Excel 写法、IFS 与出错位置', () => {
+  test('开头可以带 =，前后空白不影响', () => {
+    expect(run('=1 + 2', {})).toBe(3);
+    expect(run('  = MIN(3, 4)', {})).toBe(3);
+    expect(() => parseFormula('=')).toThrow('不能为空');
+  });
+
+  test('IFS 按顺序取第一个满足的条件；都不满足时报错', () => {
+    const f = 'IFS(x >= 100, 8, x >= 60, 5, TRUE, 0)';
+    expect(run(f, { x: 120 })).toBe(8);
+    expect(run(f, { x: 60 })).toBe(5);
+    expect(run(f, { x: 10 })).toBe(0);
+    expect(() => run('IFS(x > 1, 2)', { x: 0 })).toThrow('没有满足的条件');
+    expect(typeOf('IFS(x > 1, TRUE, TRUE, FALSE)', { x: 'number' })).toBe('boolean');
+  });
+
+  test('IFS 参数必须成对，条件为是/否，各结果类型相同', () => {
+    expect(() => parseFormula('IFS(1 > 0)')).toThrow('成对');
+    expect(() => parseFormula('IFS(1 > 0, 1, 2)')).toThrow('成对');
+    expect(() => typeOf('IFS(x, 1, TRUE, 0)', { x: 'number' })).toThrow('第 1 个条件');
+    expect(() => typeOf('IFS(x > 1, 1, TRUE, FALSE)', { x: 'number' })).toThrow('类型必须相同');
+  });
+
+  test('错误带出错位置（从 0 起，按原公式计算，含开头的 =）', () => {
+    const at = (src: string, vars: Record<string, FormulaValueType> = {}) => {
+      try {
+        typeCheckFormula(parseFormula(src), new Map(Object.entries(vars)));
+      } catch (e) {
+        return (e as FormulaError).position;
+      }
+      return 'ok';
+    };
+    expect(at('1 + $')).toBe(4);
+    expect(at('=1 + $')).toBe(5);
+    expect(at('SUM(1)')).toBe(0);
+    expect(at('MIN(a, 论文数)', { a: 'number' })).toBe(7);
+    expect(at('1 + (2')).toBe(6);
+    expect(at('IF(a, 1, 2)', { a: 'number' })).toBe(3);
+  });
+});
+
+describe('checkFormula 与公式模型（v7.3）', () => {
+  test('检查结果类型并给出位置', () => {
+    expect(checkFormula('已完成 >= 应完成', 'PASS_FAIL')).toEqual({ ok: true, usesCounts: true });
+    expect(checkFormula('满分', 'SCORE')).toEqual({ ok: true, usesCounts: false });
+    const wrongType = checkFormula('已完成 + 1', 'PASS_FAIL');
+    expect(wrongType.ok).toBe(false);
+    const unknown = checkFormula('已完成 >= 论文数', 'PASS_FAIL');
+    expect(unknown).toMatchObject({ ok: false, position: 7 });
+    expect(checkFormula('已完成 >= 满分', 'PASS_FAIL')).toMatchObject({ ok: false });
+  });
+
+  /** 用应完成、已完成代入（完成率由此算出） */
+  const evalModel = (id: string, target: number, actual: number, max?: number) =>
+    run(formulaModel(id)!.starterFormula, {
       应完成: target,
       已完成: actual,
       完成率: (actual / target) * 100,
       ...(max !== undefined ? { 满分: max } : {}),
     });
-  };
 
-  test('按完成率分档：门槛自动从高到低，达到的最高档得分，都达不到得 0', () => {
-    const params = {
-      tiers: [
-        { minRate: 60, score: 5 },
-        { minRate: 100, score: 8 },
-      ],
-    };
-    expect(templateToFormula('RATE_TIERS', params, 8).formula).toBe(
-      'IF(完成率 >= 100, 8, IF(完成率 >= 60, 5, 0))',
-    );
-    expect(evalTpl('RATE_TIERS', params, 8, 6, 6)).toBe(8);
-    expect(evalTpl('RATE_TIERS', params, 8, 6, 4)).toBe(5);
-    expect(evalTpl('RATE_TIERS', params, 8, 6, 3)).toBe(0);
-    expect(() =>
-      templateToFormula('RATE_TIERS', { tiers: [{ minRate: 50, score: 20 }] }, 10),
-    ).toThrow(FormulaError);
-    expect(() =>
-      templateToFormula(
-        'RATE_TIERS',
-        {
-          tiers: [
-            { minRate: 50, score: 2 },
-            { minRate: 50, score: 3 },
-          ],
-        },
-        10,
-      ),
-    ).toThrow('不能重复');
+  test('六种公式模型的起始公式都能通过对应种类的检查', () => {
+    expect(FORMULA_MODELS.map((m) => m.id)).toEqual([
+      'RATE_TIERS',
+      'COUNT_TIERS',
+      'RATE_SCORE',
+      'SHORTFALL_DEDUCTION',
+      'RATE_PASS',
+      'COUNT_PASS',
+    ]);
+    for (const m of FORMULA_MODELS) {
+      expect(checkFormula(m.starterFormula, m.kind)).toEqual({ ok: true, usesCounts: true });
+    }
   });
 
-  test('按完成数分档：6 个完成 4 个得 5 分，完成 6 个得 8 分', () => {
-    const params = {
-      tiers: [
-        { minCount: 6, score: 8 },
-        { minCount: 4, score: 5 },
-      ],
-    };
-    expect(evalTpl('COUNT_TIERS', params, 8, 6, 6)).toBe(8);
-    expect(evalTpl('COUNT_TIERS', params, 8, 6, 4)).toBe(5);
-    expect(evalTpl('COUNT_TIERS', params, 8, 6, 3)).toBe(0);
-    expect(() =>
-      templateToFormula('COUNT_TIERS', { tiers: [{ minCount: 1.5, score: 1 }] }, 8),
-    ).toThrow('整数');
-  });
-
-  test('按完成率折算：超额完成封顶满分', () => {
-    expect(evalTpl('RATE_SCORE', {}, 20, 4, 2)).toBe(10);
-    expect(evalTpl('RATE_SCORE', {}, 20, 4, 8)).toBe(20);
-    expect(evalTpl('RATE_SCORE', {}, 20, 4, 0)).toBe(0);
-  });
-
-  test('按未完成数扣分：最低 0，超额完成不加分', () => {
-    expect(evalTpl('SHORTFALL_DEDUCTION', { perMissing: 2 }, 10, 5, 2)).toBe(4);
-    expect(evalTpl('SHORTFALL_DEDUCTION', { perMissing: 2 }, 10, 9, 0)).toBe(0);
-    expect(evalTpl('SHORTFALL_DEDUCTION', { perMissing: 2 }, 10, 5, 7)).toBe(10);
-    expect(() => templateToFormula('SHORTFALL_DEDUCTION', { perMissing: 0 }, 10)).toThrow(
-      FormulaError,
-    );
-  });
-
-  test('完成率达标与完成数达标', () => {
-    expect(templateToFormula('RATE_PASS', { minRate: 80 }).formula).toBe('完成率 >= 80');
-    expect(evalTpl('RATE_PASS', { minRate: 80 }, undefined, 5, 4)).toBe(true);
-    expect(evalTpl('RATE_PASS', { minRate: 80 }, undefined, 5, 3)).toBe(false);
-    expect(templateToFormula('COUNT_PASS', {}).formula).toBe('已完成 >= 应完成');
-    expect(evalTpl('COUNT_PASS', {}, undefined, 3, 3)).toBe(true);
-    expect(evalTpl('COUNT_PASS', {}, undefined, 3, 2)).toBe(false);
-    expect(evalTpl('COUNT_PASS', { minCount: 2 }, undefined, 3, 2)).toBe(true);
-  });
-
-  test('计分范本必须给满分，未知范本报错', () => {
-    expect(() => templateToFormula('RATE_SCORE', {})).toThrow(FormulaError);
-    expect(() =>
-      templateToFormula('COMPARE_PASS' as Parameters<typeof templateToFormula>[0], {}),
-    ).toThrow('未知的公式范本');
+  test('起始公式的计算结果', () => {
+    expect(evalModel('RATE_TIERS', 6, 6)).toBe(8);
+    expect(evalModel('RATE_TIERS', 6, 4)).toBe(5);
+    expect(evalModel('RATE_TIERS', 6, 3)).toBe(0);
+    expect(evalModel('COUNT_TIERS', 6, 4)).toBe(5);
+    expect(evalModel('RATE_SCORE', 4, 2, 20)).toBe(10);
+    expect(evalModel('RATE_SCORE', 4, 8, 20)).toBe(20);
+    expect(evalModel('SHORTFALL_DEDUCTION', 5, 2, 10)).toBe(4);
+    expect(evalModel('SHORTFALL_DEDUCTION', 9, 0, 10)).toBe(0);
+    expect(evalModel('RATE_PASS', 5, 4)).toBe(true);
+    expect(evalModel('COUNT_PASS', 3, 2)).toBe(false);
   });
 });

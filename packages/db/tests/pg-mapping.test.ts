@@ -46,7 +46,12 @@ describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & convert
     for (const tbl of V5_TABLE_TOPOLOGY) {
       expect(drizzleTableNames.has(tbl)).toBe(true);
       expect(pgSql).toContain(`CREATE TABLE IF NOT EXISTS ${tbl}`);
-      expect(sqliteSrc).toContain(`CREATE TABLE IF NOT EXISTS ${tbl}`);
+      // v7.3：rubric 的 SQLite DDL 由 rubricTableDdl() 生成（迁移时复用同一份定义）
+      const sqliteHasTable =
+        sqliteSrc.includes(`CREATE TABLE IF NOT EXISTS ${tbl}\n`) ||
+        sqliteSrc.includes(`CREATE TABLE IF NOT EXISTS ${tbl} (`) ||
+        sqliteSrc.includes(`\${rubricTableDdl('${tbl}')}`);
+      expect(sqliteHasTable).toBe(true);
     }
 
     // Partial unique indexes for branching linked list must exist in both engines

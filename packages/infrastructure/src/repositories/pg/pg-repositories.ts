@@ -23,7 +23,7 @@ import type {
   ReviewStatus,
   RubricRecord,
   RubricSourceType,
-  RubricStatus,
+  RubricVersionSummary,
 } from '../../../../domain/src/activities/review/types.ts';
 import type {
   DashboardAnalysisOutput,
@@ -187,7 +187,7 @@ function mapReviewKindRow(r: Record<string, any>): ReviewKind {
     kindCode: r.kind_code,
     name: r.name,
     stageCode: r.stage_code,
-    defaultRubricId: r.default_rubric_id ?? null,
+    defaultRubricCode: r.default_rubric_code ?? null,
     defaultRetryPolicy: parseJsonSafe<RetryPolicyDTO>(r.default_retry_policy_json, {
       allowRetry: true,
       maxAttempts: 3,
@@ -229,6 +229,13 @@ function mapReviewRow(r: Record<string, any>): Review {
     kindCode: r.kind_code,
     stageCode: r.stage_code,
     rubricId: r.rubric_id ?? null,
+    rubricOwned: Boolean(r.rubric_owned),
+    rubricConfirmedBy: r.rubric_confirmed_by ?? null,
+    rubricConfirmedAt: toIsoString(r.rubric_confirmed_at),
+    rubricConfirmedRevision:
+      r.rubric_confirmed_revision === null || r.rubric_confirmed_revision === undefined
+        ? null
+        : Number(r.rubric_confirmed_revision),
     retryPolicy: parseJsonSafe<RetryPolicyDTO>(r.retry_policy_json, {
       allowRetry: true,
       maxAttempts: 3,
@@ -264,18 +271,33 @@ function mapRubricRow(r: Record<string, any>): RubricRecord {
     id: r.id,
     code: r.code,
     name: r.name,
-    version: r.version,
-    status: r.status as RubricStatus,
+    version: Number(r.version),
+    completedAt: toIsoString(r.completed_at),
     sourceType: r.source_type as RubricSourceType,
     sourceMetaJson: parseJsonSafe<Record<string, unknown>>(r.source_meta_json, {}),
     revision: Number(r.revision ?? 1),
     schemaJson: parseJsonSafe<HybridRubricSchemaDTO>(r.schema_json, {} as HybridRubricSchemaDTO),
     sopMarkdown: r.sop_markdown ?? '',
     createdBy: r.created_by,
-    publishedBy: r.published_by ?? null,
-    publishedAt: toIsoString(r.published_at),
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
+  };
+}
+
+function mapRubricVersionRow(r: Record<string, any>): RubricVersionSummary {
+  const completedAt = toIsoString(r.completed_at);
+  return {
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    version: Number(r.version),
+    completed: !!completedAt,
+    completedAt,
+    ownerReviewId: completedAt ? null : (r.owner_review_id ?? null),
+    revision: Number(r.revision ?? 1),
+    sourceType: r.source_type as RubricSourceType,
+    updatedAt: toIsoStringRequired(r.updated_at),
+    usedByReviewCount: Number(r.used_by_review_count ?? 0),
   };
 }
 
@@ -924,12 +946,12 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         await q`UPDATE review_kind SET is_active = false`;
         for (const k of params.kinds) {
           await q`
-            INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
-            VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricId ?? null}, ${q.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, ${k.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
+            INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+            VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricCode ?? null}, ${q.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, ${k.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
             ON CONFLICT (kind_code) DO UPDATE SET
               name = EXCLUDED.name,
               stage_code = EXCLUDED.stage_code,
-              default_rubric_id = EXCLUDED.default_rubric_id,
+              default_rubric_code = EXCLUDED.default_rubric_code,
               default_retry_policy_json = EXCLUDED.default_retry_policy_json,
               allow_late_join = EXCLUDED.allow_late_join,
               sort_order = EXCLUDED.sort_order,
@@ -1214,6 +1236,23 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           args.push(patch.rubricId);
           sets.push(`rubric_id = $${args.length}`);
         }
+        if (patch.rubricOwned !== undefined) {
+          args.push(patch.rubricOwned);
+          sets.push(`rubric_owned = $${args.length}`);
+        }
+        if (patch.rubricConfirmation !== undefined) {
+          if (patch.rubricConfirmation) {
+            args.push(patch.rubricConfirmation.confirmedBy);
+            sets.push(`rubric_confirmed_by = $${args.length}`);
+            args.push(patch.rubricConfirmation.revision);
+            sets.push(`rubric_confirmed_revision = $${args.length}`);
+            sets.push('rubric_confirmed_at = NOW()');
+          } else {
+            sets.push(
+              'rubric_confirmed_by = NULL, rubric_confirmed_at = NULL, rubric_confirmed_revision = NULL',
+            );
+          }
+        }
         if (patch.retryPolicy !== undefined) {
           args.push(JSON.stringify(patch.retryPolicy));
           sets.push(`retry_policy_json = $${args.length}::jsonb`);
@@ -1431,29 +1470,27 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     };
 
     const rubrics: RubricRepository = {
-      async listRubrics(filter) {
+      async listRubricVersions(filter) {
         const conditions: string[] = ['1=1'];
         const args: any[] = [];
-        if (filter.status) {
-          args.push(filter.status);
-          conditions.push(`status = $${args.length}`);
+        if (filter.code) {
+          args.push(filter.code);
+          conditions.push(`r.code = $${args.length}`);
         }
         if (filter.keyword) {
           args.push(`%${filter.keyword}%`);
-          conditions.push(`(name ILIKE $${args.length} OR code ILIKE $${args.length})`);
+          conditions.push(`(r.name ILIKE $${args.length} OR r.code ILIKE $${args.length})`);
         }
-        const whereSql = conditions.join(' AND ');
-        const countRows = await q.unsafe<{ c: number }[]>(
-          `SELECT COUNT(*)::int AS c FROM rubric WHERE ${whereSql}`,
+        const rows = await q.unsafe<Record<string, any>[]>(
+          `SELECT r.id, r.code, r.name, r.version, r.completed_at, r.revision, r.source_type, r.updated_at,
+                  (SELECT v.id FROM review v WHERE v.rubric_id = r.id AND v.rubric_owned LIMIT 1) AS owner_review_id,
+                  (SELECT COUNT(*)::int FROM review v WHERE v.rubric_id = r.id) AS used_by_review_count
+             FROM rubric r
+            WHERE ${conditions.join(' AND ')}
+            ORDER BY r.code, r.version DESC`,
           args,
         );
-        const limitIdx = args.length + 1;
-        const offsetIdx = args.length + 2;
-        const rows = await q.unsafe<Record<string, any>[]>(
-          `SELECT * FROM rubric WHERE ${whereSql} ORDER BY updated_at DESC, created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-          [...args, filter.pageSize, (filter.page - 1) * filter.pageSize],
-        );
-        return { items: rows.map(mapRubricRow), total: Number(countRows[0]?.c ?? 0) };
+        return rows.map(mapRubricVersionRow);
       },
 
       async findRubricById(rubricId) {
@@ -1461,22 +1498,32 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0] ? mapRubricRow(rows[0]) : undefined;
       },
 
-      async findRubricByCodeAndVersion(code, version) {
-        const rows = await q<
-          Record<string, any>[]
-        >`SELECT * FROM rubric WHERE code = ${code} AND version = ${version}`;
+      async findLatestCompletedRubric(code) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM rubric WHERE code = ${code} AND completed_at IS NOT NULL
+          ORDER BY version DESC LIMIT 1
+        `;
         return rows[0] ? mapRubricRow(rows[0]) : undefined;
       },
 
-      async createRubricDraft(input) {
-        await q`
+      async createRubricVersion(input) {
+        // 同一编码的版本号串行分配：事务级咨询锁，避免并发时取到同一个 MAX + 1。
+        await q`SELECT pg_advisory_xact_lock(hashtext(${'rubric:' + input.code}))`;
+        const rows = await q<{ version: number }[]>`
           INSERT INTO rubric
-            (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
-          VALUES (${input.id}, ${input.code}, ${input.name}, ${input.version}, 'DRAFT', ${input.sourceType}, ${q.json((input.sourceMetaJson ?? {}) as any)}, 1, ${q.json(input.schemaJson as any)}, ${input.sopMarkdown ?? ''}, ${input.createdBy})
+            (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
+          VALUES (
+            ${input.id}, ${input.code}, ${input.name},
+            (SELECT COALESCE(MAX(version), 0) + 1 FROM rubric WHERE code = ${input.code}),
+            NULL, ${input.sourceType}, ${q.json((input.sourceMetaJson ?? {}) as any)}, 1,
+            ${q.json(input.schemaJson as any)}, ${input.sopMarkdown ?? ''}, ${input.createdBy}
+          )
+          RETURNING version
         `;
+        return Number(rows[0]!.version);
       },
 
-      async updateRubricDraft(rubricId, expectedRevision, patch) {
+      async updateRubricContent(rubricId, expectedRevision, patch) {
         const updated = patch.sourceMetaJson
           ? await q<{ id: string }[]>`
               UPDATE rubric
@@ -1486,7 +1533,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
                   source_meta_json = ${q.json(patch.sourceMetaJson as any)},
                   revision = revision + 1,
                   updated_at = NOW()
-              WHERE id = ${rubricId} AND status = 'DRAFT' AND revision = ${expectedRevision}
+              WHERE id = ${rubricId} AND completed_at IS NULL AND revision = ${expectedRevision}
               RETURNING id
             `
           : await q<{ id: string }[]>`
@@ -1496,28 +1543,38 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
                   sop_markdown = ${patch.sopMarkdown},
                   revision = revision + 1,
                   updated_at = NOW()
-              WHERE id = ${rubricId} AND status = 'DRAFT' AND revision = ${expectedRevision}
+              WHERE id = ${rubricId} AND completed_at IS NULL AND revision = ${expectedRevision}
               RETURNING id
             `;
         if (updated.length === 0) {
           throw new DomainError(
             'VERSION_CONFLICT',
-            '评分体系草稿已被其他操作更新或已发布，请刷新后重试',
+            '评分模型已被其他操作更新或已完成，请刷新后重试',
             409,
           );
         }
       },
 
-      async publishRubric(rubricId, actorId) {
-        await q`
-          UPDATE rubric
-          SET status = 'PUBLISHED', published_by = ${actorId}, published_at = NOW(), updated_at = NOW()
-          WHERE id = ${rubricId} AND status = 'DRAFT'
+      async markRubricCompleted(rubricId) {
+        const rows = await q<{ id: string }[]>`
+          UPDATE rubric SET completed_at = NOW(), updated_at = NOW()
+          WHERE id = ${rubricId} AND completed_at IS NULL
+          RETURNING id
         `;
+        return rows.length > 0;
       },
 
-      async archiveRubric(rubricId) {
-        await q`UPDATE rubric SET status = 'ARCHIVED', updated_at = NOW() WHERE id = ${rubricId}`;
+      async countRubricUsage(rubricId) {
+        const rows = await q<{ c: number }[]>`
+          SELECT (SELECT COUNT(*) FROM review WHERE rubric_id = ${rubricId})
+               + (SELECT COUNT(*) FROM review_activity_spec WHERE rubric_id = ${rubricId})
+               + (SELECT COUNT(*) FROM review_execution WHERE rubric_id = ${rubricId}) AS c
+        `;
+        return Number(rows[0]?.c ?? 0);
+      },
+
+      async deleteRubric(rubricId) {
+        await q`DELETE FROM rubric WHERE id = ${rubricId}`;
       },
     };
 

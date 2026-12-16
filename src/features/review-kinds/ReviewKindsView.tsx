@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Info, Plus, Save } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
+import { loadSelectableRubricVersions } from '../../lib/rubric-options.ts';
 
 interface RetryPolicy {
   allowRetry: boolean;
@@ -12,7 +13,7 @@ interface KindItem {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricId: string | null;
+  defaultRubricCode: string | null;
   defaultRetryPolicy: RetryPolicy;
   allowLateJoin: boolean;
   sortOrder: number;
@@ -27,9 +28,9 @@ interface StageOption {
 }
 
 interface RubricOption {
-  id: string;
+  code: string;
   name: string;
-  version: string;
+  latestVersion: number;
 }
 
 /** v6：评审种类词表维护页（业务管理员）。种类只停用不删除。 */
@@ -52,12 +53,20 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
       const [kindData, stageData, rubricData] = await Promise.all([
         apiFetch<{ revision: number; kinds: KindItem[] }>('/review-kinds?includeInactive=true'),
         apiFetch<{ stages: StageOption[] }>('/stages?includeInactive=true'),
-        apiFetch<{ items: RubricOption[] }>('/rubrics?status=PUBLISHED&pageSize=100'),
+        loadSelectableRubricVersions(),
       ]);
       setRevision(kindData.revision);
       setKinds(kindData.kinds);
       setStages(stageData.stages);
-      setRubrics(rubricData.items);
+      // 默认评分模型按模型（编码）选，新评审取它最新的完成版本。
+      const byCode = new Map<string, RubricOption>();
+      for (const v of rubricData) {
+        const prev = byCode.get(v.code);
+        if (!prev || v.version > prev.latestVersion) {
+          byCode.set(v.code, { code: v.code, name: v.name, latestVersion: v.version });
+        }
+      }
+      setRubrics([...byCode.values()]);
     } catch (err) {
       setBanner({ type: 'err', text: err instanceof Error ? err.message : '加载评审种类失败' });
     } finally {
@@ -88,7 +97,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
         kindCode: code,
         name,
         stageCode: firstStage,
-        defaultRubricId: null,
+        defaultRubricCode: null,
         defaultRetryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] },
         allowLateJoin: false,
         sortOrder: prev.length + 1,
@@ -109,7 +118,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
           kindCode: k.kindCode,
           name: k.name.trim(),
           stageCode: k.stageCode,
-          defaultRubricId: k.defaultRubricId || null,
+          defaultRubricCode: k.defaultRubricCode || null,
           defaultRetryPolicy: k.defaultRetryPolicy,
           allowLateJoin: k.allowLateJoin,
           sortOrder: idx + 1,
@@ -135,7 +144,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
         <div>
           <h1 className="text-xl font-semibold text-slate-900">评审种类</h1>
           <p className="text-xs text-slate-500 mt-1">
-            评审种类说明“评什么”：所属研发阶段、默认评分体系与再评约定，可随时新增或停用。
+            评审种类说明“评什么”：所属研发阶段、默认评分模型与再评约定，可随时新增或停用。
           </p>
         </div>
         {isBizAdmin && (
@@ -183,7 +192,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
                 <th className="text-left font-medium px-4 py-2">编码</th>
                 <th className="text-left font-medium px-3 py-2">名称</th>
                 <th className="text-left font-medium px-3 py-2">研发阶段</th>
-                <th className="text-left font-medium px-3 py-2">默认评分体系</th>
+                <th className="text-left font-medium px-3 py-2">默认评分模型</th>
                 <th className="text-left font-medium px-3 py-2">最多评审次数</th>
                 <th className="text-left font-medium px-3 py-2">允许后加入项目</th>
                 <th className="text-left font-medium px-3 py-2">启用</th>
@@ -220,14 +229,16 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
                   <td className="px-3 py-2">
                     <select
                       disabled={!isBizAdmin}
-                      value={k.defaultRubricId ?? ''}
-                      onChange={(e) => patchKind(idx, { defaultRubricId: e.target.value || null })}
+                      value={k.defaultRubricCode ?? ''}
+                      onChange={(e) =>
+                        patchKind(idx, { defaultRubricCode: e.target.value || null })
+                      }
                       className="rounded-md border border-slate-300 px-2 py-1 text-xs max-w-56"
                     >
                       <option value="">（不指定）</option>
                       {rubrics.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} v{r.version}
+                        <option key={r.code} value={r.code}>
+                          {r.name}（最新完成 v{r.latestVersion}）
                         </option>
                       ))}
                     </select>

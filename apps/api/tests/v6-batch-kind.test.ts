@@ -238,7 +238,7 @@ describe('v6 step 2: project batches and review kinds', () => {
           kindCode: 'X_REVIEW',
           name: 'x',
           stageCode: 'INITIATION',
-          defaultRubricId: '00000000-0000-4000-8000-000000000000',
+          defaultRubricCode: 'NO_SUCH_RUBRIC',
         },
       ],
     });

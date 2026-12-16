@@ -71,6 +71,16 @@ describe('v6 step 6: dashboard AI analysis', () => {
     const res = await request(token, method, apiPath, body);
     return { status: res.status, json: (await res.json()) as { code: string; data: any } };
   };
+
+  /** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+  const confirmReviewRubric = async (token: string, reviewId: string) => {
+    const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
+    expect(current.status).toBe(200);
+    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+      revision: current.json.data.rubric.revision,
+    });
+    expect(res.status).toBe(200);
+  };
   const generate = async (token: string, scope: unknown) => {
     const res = await request(token, 'POST', '/dashboard/analyses', { scope });
     if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
@@ -248,6 +258,7 @@ describe('v6 step 6: dashboard AI analysis', () => {
       projectIds: [projectId],
     });
     const reviewId = created.json.data.review.id as string;
+    await confirmReviewRubric(pmo, reviewId);
     const item = created.json.data.items[0];
     const preview = await call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },

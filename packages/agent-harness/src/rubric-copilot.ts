@@ -5,14 +5,14 @@ import type {
   ExcelExtractedRow,
 } from '../../infrastructure/src/doc-extract.ts';
 import {
-  FormulaError,
+  FORMULA_MODELS,
   HybridRubricSchema,
+  formulaModel,
   itemMaxScore,
   removeSopAnchor,
   simulateRubricVerdict,
-  templateToFormula,
   upsertSopAnchor,
-  type FormulaTemplateKind,
+  type FormulaModelId,
   type HybridRubricDimensionDTO,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
@@ -43,15 +43,13 @@ type ImportKind = 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
 /** v7.2：可作为客观项录入单位的计数单位（百分比、时长等不是个数单位） */
 const COUNT_UNITS = new Set(['个', '次', '项', '件', '篇', '台', '套']);
 
-/** v7.2 客观范本：upsert_item 工具可用的范本种类 */
-const OBJECTIVE_TEMPLATE_KINDS = [
-  'RATE_TIERS',
-  'COUNT_TIERS',
-  'RATE_SCORE',
-  'SHORTFALL_DEDUCTION',
-  'RATE_PASS',
-  'COUNT_PASS',
-] as const;
+/** v7.3 公式模型：upsert_item 先选模型（得到起始公式），再按表格写公式 */
+const FORMULA_MODEL_ENUM = FORMULA_MODELS.map((m) => m.id) as [FormulaModelId, ...FormulaModelId[]];
+
+/** 写给 AI 的公式模型清单 */
+const FORMULA_MODEL_GUIDE = FORMULA_MODELS.map(
+  (m) => `${m.id}（${m.name}，${m.kind === 'SCORE' ? '计分' : '通过'}）：${m.starterFormula}`,
+).join('；');
 
 function expertScoreMethod(maxScore: number, requireCommentBelowRatio = 0.8): ScoringMethodDTO {
   return { method: 'EXPERT_SCORE', maxScore, requireCommentBelowRatio };
@@ -68,37 +66,32 @@ function expertPassMethod(voteRule: PassVoteRule, majorityRatio?: number): Scori
 
 /**
  * v7.2：把表格里的阈值约束编译成客观通过项。客观数据按「应完成 / 已完成」个数录入：
- * 百分比下限用「完成率达标」范本，个数下限用「个数达标」范本；
- * 其余（上限、大于、等于、非整数个数）写成自定义公式，由业务管理员核对。
+ * 百分比下限选「完成率达标」模型，个数下限选「完成数达标」模型，再把表上的数写进公式；
+ * 其余（上限、大于、等于、非整数个数）直接写公式，由业务管理员检查。
  */
 function objectiveThresholdMethod(
   operator: CompareOperator,
   targetValue: number,
   unit?: string,
-): { scoring: ObjectiveMethodDTO; rule: string } {
+): { scoring: ObjectiveMethodDTO; rule: string; formulaModel?: FormulaModelId } {
   const countUnit = unit && COUNT_UNITS.has(unit) ? unit : undefined;
   const base = { method: 'OBJECTIVE' as const, kind: 'PASS_FAIL' as const };
   if (unit === '%' && operator === '>=') {
-    const params = { minRate: targetValue };
     return {
-      scoring: {
-        ...base,
-        formula: templateToFormula('RATE_PASS', params).formula,
-        template: { kind: 'RATE_PASS', params },
-      },
+      scoring: { ...base, formula: `完成率 >= ${targetValue}` },
       rule: `完成率 >= ${targetValue}%`,
+      formulaModel: 'RATE_PASS',
     };
   }
   if (unit !== '%' && operator === '>=' && Number.isInteger(targetValue) && targetValue >= 0) {
-    const params = { minCount: targetValue };
     return {
       scoring: {
         ...base,
         ...(countUnit ? { unit: countUnit } : {}),
-        formula: templateToFormula('COUNT_PASS', params).formula,
-        template: { kind: 'COUNT_PASS', params },
+        formula: `已完成 >= ${targetValue}`,
       },
       rule: `已完成 >= ${targetValue}${countUnit ?? ''}`,
+      formulaModel: 'COUNT_PASS',
     };
   }
   const variable = unit === '%' ? '完成率' : '已完成';
@@ -109,7 +102,7 @@ function objectiveThresholdMethod(
       ...(countUnit ? { unit: countUnit } : {}),
       formula: `${variable} ${op} ${targetValue}`,
     },
-    rule: `${variable} ${op} ${targetValue}${unit === '%' ? '%' : (countUnit ?? '')}（自定义公式，请核对）`,
+    rule: `${variable} ${op} ${targetValue}${unit === '%' ? '%' : (countUnit ?? '')}（公式请核对）`,
   };
 }
 
@@ -651,7 +644,7 @@ export function compileExcelHeuristically(
     sopMarkdown = upsertSopAnchor(
       '',
       'item_01',
-      '### 默认评分细则\n- 请核对各项分值与通过条件后保存发布。',
+      '### 默认评分细则\n- 请在评审里检查各项分值、通过条件与公式后确认。',
     );
   }
 
@@ -682,7 +675,8 @@ export function compileExcelHeuristically(
     dimensions,
   };
 
-  const validated = HybridRubricSchema.safeParse(candidate);
+  // v7.3：公式不在这里检查，错误由业务管理员在评审里检查修正。
+  const validated = HybridRubricSchema.safeParse(candidate, { allowFormulaErrors: true });
   if (validated.valid && validated.data) {
     return {
       schemaJson: validated.data,
@@ -764,7 +758,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
   const upsertItem: RegisteredTool = {
     name: 'upsert_item',
     description:
-      '新增或更新评估项（3.0）：method 取 EXPERT_SCORE 主观计分 / EXPERT_PASS 主观通过 / EXPERT_COMMENT 主观意见 / OBJECTIVE 客观；客观项按「应完成 / 已完成」个数录入，用公式范本 template 或自定义 formula（只能引用应完成、已完成、完成率，计分项另可用满分）',
+      '新增或更新评估项（3.0）：method 取 EXPERT_SCORE 主观计分 / EXPERT_PASS 主观通过 / EXPERT_COMMENT 主观意见 / OBJECTIVE 客观。客观项按「应完成 / 已完成」个数录入，分两步：先选公式模型 formulaModel，再按表格写 formula（Excel 写法，可用 IF、IFS、MIN、MAX 等，只能引用应完成、已完成、完成率，计分项另可用满分）；未写 formula 时用所选模型的起始公式。公式由人工检查，不必自检。',
     permissionLevel: 'DRAFT_WRITE',
     parameters: z.object({
       dimensionId: z.string().min(1),
@@ -778,12 +772,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
       voteRule: z.enum(['UNANIMOUS', 'MAJORITY']).optional(),
       majorityRatio: z.number().positive().max(1).optional(),
       objectiveKind: z.enum(['SCORE', 'PASS_FAIL']).optional(),
-      template: z
-        .object({
-          kind: z.enum(OBJECTIVE_TEMPLATE_KINDS),
-          params: z.record(z.string(), z.unknown()),
-        })
-        .optional(),
+      formulaModel: z.enum(FORMULA_MODEL_ENUM).optional(),
       formula: z.string().min(1).optional(),
       unit: z.string().max(10).optional(),
       allowNotApplicable: z.boolean().optional(),
@@ -809,46 +798,28 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
           scoring = { method: 'EXPERT_COMMENT' };
           break;
         default: {
-          if (!params.template && !params.formula) {
-            return { error: '客观项需要公式范本 template（kind 与 params）或自定义公式 formula' };
+          // v7.3：两步：先选公式模型，再写公式；公式不在这里检查，由人工检查修正。
+          const model = params.formulaModel ? formulaModel(params.formulaModel) : undefined;
+          if (!model && !params.formula) {
+            return { error: '客观项需要先选公式模型 formulaModel，再写公式 formula' };
           }
-          const kind = params.objectiveKind ?? 'PASS_FAIL';
+          const kind = params.objectiveKind ?? model?.kind ?? 'PASS_FAIL';
           if (kind === 'SCORE' && !params.maxScore) {
             return { error: '客观计分项需要 maxScore' };
           }
-          try {
-            const formula = params.template
-              ? templateToFormula(
-                  params.template.kind as FormulaTemplateKind,
-                  params.template.params,
-                  kind === 'SCORE' ? params.maxScore : undefined,
-                ).formula
-              : params.formula!;
-            scoring = {
-              method: 'OBJECTIVE',
-              kind,
-              ...(kind === 'SCORE' ? { maxScore: params.maxScore } : {}),
-              ...(params.unit ? { unit: params.unit } : {}),
-              ...(params.allowNotApplicable ? { allowNotApplicable: true } : {}),
-              ...(params.allowNotApplicable &&
-              kind === 'SCORE' &&
-              params.notApplicableScore !== undefined
-                ? { notApplicableScore: params.notApplicableScore }
-                : {}),
-              formula,
-              ...(params.template
-                ? {
-                    template: {
-                      kind: params.template.kind as FormulaTemplateKind,
-                      params: params.template.params,
-                    },
-                  }
-                : {}),
-            };
-          } catch (err) {
-            if (err instanceof FormulaError) return { error: err.message };
-            throw err;
-          }
+          scoring = {
+            method: 'OBJECTIVE',
+            kind,
+            ...(kind === 'SCORE' ? { maxScore: params.maxScore } : {}),
+            ...(params.unit ? { unit: params.unit } : {}),
+            ...(params.allowNotApplicable ? { allowNotApplicable: true } : {}),
+            ...(params.allowNotApplicable &&
+            kind === 'SCORE' &&
+            params.notApplicableScore !== undefined
+              ? { notApplicableScore: params.notApplicableScore }
+              : {}),
+            formula: params.formula ?? model!.starterFormula,
+          };
         }
       }
 
@@ -968,7 +939,7 @@ function createExcelCompileMockResponder(
     const alreadyCalledTools = messages.some((m) => m.role === 'tool');
     if (alreadyCalledTools) {
       return {
-        content: `已完成 Excel 评分表编译，共生成 ${preCompiled.schemaJson.dimensions.length} 个维度、${preCompiled.aiInferences.length} 条评估项推断（含计分方式与客观项公式），请核对草稿后发布。`,
+        content: `已完成 Excel 评分表编译，共生成 ${preCompiled.schemaJson.dimensions.length} 个维度、${preCompiled.aiInferences.length} 条评估项推断（含计分方式与客观项公式），请在评审里检查后确认。`,
         toolCalls: [],
       };
     }
@@ -1025,7 +996,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
 
   if (alreadyCalledTools && !lastUserMsg.includes('确定性校验未通过')) {
     return {
-      content: `已根据要求更新评分体系草稿并通过结构校验，可在右侧编辑器继续微调或试算后发布。`,
+      content: `已根据要求更新评分模型并通过结构校验，可继续微调、试算，检查公式后保存并确认。`,
       toolCalls: [],
     };
   }
@@ -1082,9 +1053,11 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
   }
 
   // Case 3: 修改客观达标项（完成率达标 / 个数达标）的阈值（点名的项、点名的维度，或全部）
+  const COMPARE_FORMULA_RE = /^\s*=?\s*(完成率|已完成)\s*>=\s*\d+(?:\.\d+)?\s*$/;
   const isCompareItem = (it: HybridRubricItemDTO) =>
     it.scoring.method === 'OBJECTIVE' &&
-    (it.scoring.template?.kind === 'RATE_PASS' || it.scoring.template?.kind === 'COUNT_PASS');
+    it.scoring.kind === 'PASS_FAIL' &&
+    COMPARE_FORMULA_RE.test(it.scoring.formula);
   const isUpdatingExistingThreshold =
     !/(新增|添加|增加|补充)/.test(lastUserMsg) &&
     /(阈值|完成率|达标率|覆盖率|不低于|不高于|>=|<=|%)/.test(lastUserMsg) &&
@@ -1120,7 +1093,7 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
           content: '',
           toolCalls: targetThresholds.map((hit, idx) => {
             const scoring = hit.item.scoring.method === 'OBJECTIVE' ? hit.item.scoring : undefined;
-            const isRate = scoring?.template?.kind === 'RATE_PASS';
+            const isRate = scoring?.formula.match(COMPARE_FORMULA_RE)?.[1] === '完成率';
             return {
               id: `call_thr_upd_${idx}`,
               name: 'upsert_item',
@@ -1133,9 +1106,8 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
                 categoryTag: hit.item.categoryTag,
                 ...(scoring?.unit ? { unit: scoring.unit } : {}),
                 ...(scoring?.allowNotApplicable ? { allowNotApplicable: true } : {}),
-                template: isRate
-                  ? { kind: 'RATE_PASS', params: { minRate: nextValue } }
-                  : { kind: 'COUNT_PASS', params: { minCount: Math.round(nextValue) } },
+                formulaModel: isRate ? 'RATE_PASS' : 'COUNT_PASS',
+                formula: isRate ? `完成率 >= ${nextValue}` : `已完成 >= ${Math.round(nextValue)}`,
               }),
             };
           }),
@@ -1269,9 +1241,8 @@ const copilotChatMockResponder: MockModelResponder = async (messages, _tools, ct
               objectiveKind: 'PASS_FAIL',
               categoryTag: 'QUALITY',
               ...(threshold.scoring.unit ? { unit: threshold.scoring.unit } : {}),
-              ...(threshold.scoring.template
-                ? { template: threshold.scoring.template }
-                : { formula: threshold.scoring.formula }),
+              ...(threshold.formulaModel ? { formulaModel: threshold.formulaModel } : {}),
+              formula: threshold.scoring.formula,
             }),
           },
         ],
@@ -1416,7 +1387,9 @@ export async function compileExcelToRubric(params: {
         systemPrompt: [
           '你是 foliover 评分规则编译器（RUBRIC_COPILOT）。',
           '请将上传的 Excel 评审表（含已展开合并单元格与批注上下文）编译为评分体系 3.0（schemaVersion="3.0"）。',
-          '每个评估项用 scoring 对象表示计分方式：EXPERT_SCORE 主观计分（maxScore）、EXPERT_PASS 主观通过（voteRule 为 UNANIMOUS 全票或 MAJORITY 多数）、EXPERT_COMMENT 主观意见、OBJECTIVE 客观（kind 为 SCORE 或 PASS_FAIL；按「应完成 / 已完成」个数录入，公式只能引用应完成、已完成、完成率，计分项另可用满分；可设 unit、allowNotApplicable 与 notApplicableScore）。',
+          '每个评估项用 scoring 对象表示计分方式：EXPERT_SCORE 主观计分（maxScore）、EXPERT_PASS 主观通过（voteRule 为 UNANIMOUS 全票或 MAJORITY 多数）、EXPERT_COMMENT 主观意见、OBJECTIVE 客观（kind 为 SCORE 或 PASS_FAIL；按「应完成 / 已完成」个数录入；可设 unit、allowNotApplicable 与 notApplicableScore）。',
+          `客观项分两步：先从公式模型中选一个，再按表上的分档与数字写 formula（Excel 写法，分档用 IFS，只能引用应完成、已完成、完成率，计分项另可用满分）。公式模型：${FORMULA_MODEL_GUIDE}。`,
+          '公式由业务管理员检查修正，你不必自检公式；在 aiInferences 的 inferredRule 里写明选用的公式模型。',
           '不设权重、不做归一化：总分为各计分项满分直接相加；加分项（附加题）标 bonus，满分不计入总满分；一票否决、门槛一律作为通过项；唯一的分数调整是 defaultRetryPolicy.attemptScoreCaps。',
           '请调用 compile_hybrid_rubric 工具一次性输出结构化结果与 aiInferences 解释说明。',
         ].join('\n'),
@@ -1435,7 +1408,8 @@ export async function compileExcelToRubric(params: {
     },
     async verifyOutput(_raw, c) {
       const draft = getDraft(c);
-      const check = HybridRubricSchema.safeParse(draft.schemaJson);
+      // v7.3：只按结构自愈；公式错误不重试，随结果返回由人工修正。
+      const check = HybridRubricSchema.safeParse(draft.schemaJson, { allowFormulaErrors: true });
       if (!check.valid || !check.data) {
         return { valid: false, errors: check.errors };
       }
@@ -1528,7 +1502,8 @@ export async function runHybridRubricCopilot(params: {
       return {
         systemPrompt: [
           '你是 foliover 评分体系工坊 AI 助手（RUBRIC_COPILOT），评分体系为 3.0。',
-          '请根据业务管理员的自然语言要求调用原子工具调整评估维度、评估项（主观计分/通过/意见，客观项用公式范本）、加分项、及格线与再评策略。',
+          '请根据业务管理员的自然语言要求调用原子工具调整评估维度、评估项（主观计分/通过/意见；客观项先选公式模型 formulaModel 再写公式 formula）、加分项、及格线与再评策略。',
+          `公式模型：${FORMULA_MODEL_GUIDE}。公式由业务管理员检查修正，你不必自检公式。`,
           '3.0 不设权重与归一化，没有门禁/否决标记：任一通过项不通过即本次评审不通过。',
           `当前草稿 JSON：${JSON.stringify(draft.schemaJson)}`,
         ].join('\n'),
@@ -1541,7 +1516,8 @@ export async function runHybridRubricCopilot(params: {
     },
     async verifyOutput(_raw, c) {
       const draft = getDraft(c);
-      const check = HybridRubricSchema.safeParse(draft.schemaJson);
+      // v7.3：只按结构自愈；公式错误不重试，随结果返回由人工修正。
+      const check = HybridRubricSchema.safeParse(draft.schemaJson, { allowFormulaErrors: true });
       if (!check.valid || !check.data) {
         return { valid: false, errors: check.errors };
       }

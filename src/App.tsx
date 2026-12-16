@@ -85,7 +85,7 @@ export default function App() {
       { path: '/projects', label: '项目与阶段治理', icon: FolderKanban },
     ];
     if (role === 'BIZ_ADMIN' || currentUser.isExpert) {
-      items.push({ path: '/rubrics', label: '评分体系工坊', icon: BookOpenCheck });
+      items.push({ path: '/rubrics', label: '评分模型', icon: BookOpenCheck });
     }
     if (role === 'BIZ_ADMIN') {
       items.push({ path: '/reviews', label: '评审', icon: Layers });
@@ -110,7 +110,7 @@ export default function App() {
     if (route === '/dashboard') return '结果看板';
     if (route.startsWith('/dashboard/projects/')) return '项目结果看板';
     if (route.startsWith('/activities/')) return '活动筹备与分支时间线';
-    if (route === '/rubrics') return '评分体系与 AI 编译工坊';
+    if (route === '/rubrics') return '评分模型';
     if (route === '/stages') return '全局有序阶段目录';
     if (route === '/review-kinds') return '评审种类';
     if (route === '/experts') return '专家库维护';

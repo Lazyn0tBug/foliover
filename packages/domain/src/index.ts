@@ -8,6 +8,7 @@ export * from './activities/review/types.ts';
 export * from './activities/review/actions.ts';
 export * from './activities/review/objective.ts';
 export * from './activities/review/experts.ts';
+export * from './activities/review/rubric-model.ts';
 export * from './activities/review/kinds.ts';
 export * from './activities/review/reviews.ts';
 export * from './tasks/avoidance.ts';

@@ -267,32 +267,15 @@ export function runMigrations(db: DbClient): void {
     CREATE INDEX IF NOT EXISTS idx_activity_project_stage ON activity (project_id, stage_order, sort_order);
 
     -- Domain C: 评分体系、分支链表执行与 AI 编译追踪 (7 tables)
-    CREATE TABLE IF NOT EXISTS rubric (
-      id                    TEXT PRIMARY KEY,
-      code                  TEXT NOT NULL,
-      name                  TEXT NOT NULL,
-      version               TEXT NOT NULL DEFAULT '1.0',
-      status                TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')),
-      source_type           TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MANUAL', 'EXCEL_AI_COMPILED', 'CLONE')),
-      source_meta_json      TEXT NOT NULL DEFAULT '{}',
-      revision              INTEGER NOT NULL DEFAULT 1,
-      schema_json           TEXT NOT NULL,
-      sop_markdown          TEXT NOT NULL DEFAULT '',
-      created_by            TEXT NOT NULL REFERENCES sys_user(id),
-      published_by          TEXT REFERENCES sys_user(id),
-      published_at          TEXT,
-      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE (code, version)
-    );
-    CREATE INDEX IF NOT EXISTS idx_rubric_status ON rubric (status, updated_at DESC);
+    ${rubricTableDdl('rubric')}
+    CREATE INDEX IF NOT EXISTS idx_rubric_code ON rubric (code, version DESC);
 
     -- v6：评审种类（长期存在、可配置，绑定一个研发阶段；只停用不删除）
     CREATE TABLE IF NOT EXISTS review_kind (
       kind_code             TEXT PRIMARY KEY,
       name                  TEXT NOT NULL,
       stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
-      default_rubric_id     TEXT REFERENCES rubric(id),
+      default_rubric_code   TEXT,
       default_retry_policy_json TEXT NOT NULL DEFAULT '{"allowRetry":true,"maxAttempts":3}',
       allow_late_join       INTEGER NOT NULL DEFAULT 0,
       sort_order            INTEGER NOT NULL DEFAULT 1,
@@ -310,6 +293,10 @@ export function runMigrations(db: DbClient): void {
       kind_code             TEXT NOT NULL REFERENCES review_kind(kind_code),
       stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
       rubric_id             TEXT REFERENCES rubric(id),
+      rubric_owned          INTEGER NOT NULL DEFAULT 0,
+      rubric_confirmed_by   TEXT REFERENCES sys_user(id),
+      rubric_confirmed_at   TEXT,
+      rubric_confirmed_revision INTEGER,
       retry_policy_json     TEXT NOT NULL,
       materials_json        TEXT NOT NULL DEFAULT '[]',
       status                TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'IN_PROGRESS', 'CLOSED')),
@@ -468,6 +455,107 @@ ${OBJECTIVE_TABLE_DDL}
   migrateReviewItems(db);
   migrateTaskDispatch(db);
   migrateObjectiveCounts(db);
+  migrateRubricVersions(db);
+}
+
+/**
+ * v7.3：评分模型一行一个版本，只有内容、版本号（同一编码下递增的整数）与是否完成
+ * （completed_at 为空即编辑中，所属评审开评时写入）。修改、锁定与确认在 review 上。
+ */
+function rubricTableDdl(name: string): string {
+  return `
+    CREATE TABLE IF NOT EXISTS ${name} (
+      id                    TEXT PRIMARY KEY,
+      code                  TEXT NOT NULL,
+      name                  TEXT NOT NULL,
+      version               INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+      completed_at          TEXT,
+      source_type           TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MANUAL', 'EXCEL_AI_COMPILED', 'CLONE')),
+      source_meta_json      TEXT NOT NULL DEFAULT '{}',
+      revision              INTEGER NOT NULL DEFAULT 1,
+      schema_json           TEXT NOT NULL,
+      sop_markdown          TEXT NOT NULL DEFAULT '',
+      created_by            TEXT NOT NULL REFERENCES sys_user(id),
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (code, version)
+    );`;
+}
+
+/**
+ * v7.3：旧库的 rubric 有状态与发布列、版本号是文字。SQLite 不能删外键列，
+ * 按新结构建新表、搬数据、删旧表、改名（关掉外键检查，ID 不变，引用不受影响；
+ * 不先改旧表名，因为 SQLite 改名会把其他表的外键一并改指旧表）：
+ * 版本号在同一编码下按创建顺序重编为 1、2、3…，旧评分模型一律视为已完成；
+ * 评审种类的默认评分体系改指编码；review 补上修改与确认列。
+ */
+function migrateRubricVersions(db: DbClient): void {
+  const reviewCols = db.prepare('PRAGMA table_info(review)').all() as Array<{ name: string }>;
+  if (!reviewCols.some((c) => c.name === 'rubric_owned')) {
+    db.exec(`
+      ALTER TABLE review ADD COLUMN rubric_owned INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE review ADD COLUMN rubric_confirmed_by TEXT REFERENCES sys_user(id);
+      ALTER TABLE review ADD COLUMN rubric_confirmed_at TEXT;
+      ALTER TABLE review ADD COLUMN rubric_confirmed_revision INTEGER;
+    `);
+  }
+  const rubricCols = db.prepare('PRAGMA table_info(rubric)').all() as Array<{ name: string }>;
+  const kindCols = db.prepare('PRAGMA table_info(review_kind)').all() as Array<{ name: string }>;
+  const oldRubric = rubricCols.some((c) => c.name === 'status');
+  const oldKind = kindCols.some((c) => c.name === 'default_rubric_id');
+  if (!oldRubric && !oldKind) return;
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    withTransaction(db, () => {
+      if (oldRubric) {
+        db.exec(`
+          DROP INDEX IF EXISTS idx_rubric_status;
+          DROP INDEX IF EXISTS idx_rubric_code;
+          ${rubricTableDdl('rubric_v73')}
+          INSERT INTO rubric_v73 (id, code, name, version, completed_at, source_type, source_meta_json,
+                              revision, schema_json, sop_markdown, created_by, created_at, updated_at)
+          SELECT id, code, name,
+                 ROW_NUMBER() OVER (PARTITION BY code ORDER BY created_at, id),
+                 COALESCE(published_at, updated_at), source_type, source_meta_json,
+                 revision, schema_json, sop_markdown, created_by, created_at, updated_at
+            FROM rubric;
+          DROP TABLE rubric;
+          ALTER TABLE rubric_v73 RENAME TO rubric;
+          CREATE INDEX IF NOT EXISTS idx_rubric_code ON rubric (code, version DESC);
+        `);
+      }
+      if (oldKind) {
+        db.exec(`
+          ALTER TABLE review_kind ADD COLUMN default_rubric_code TEXT;
+          UPDATE review_kind
+             SET default_rubric_code = (SELECT code FROM rubric WHERE rubric.id = review_kind.default_rubric_id);
+          CREATE TABLE review_kind_v73 (
+            kind_code             TEXT PRIMARY KEY,
+            name                  TEXT NOT NULL,
+            stage_code            TEXT NOT NULL REFERENCES stage_definition(stage_code),
+            default_rubric_code   TEXT,
+            default_retry_policy_json TEXT NOT NULL DEFAULT '{"allowRetry":true,"maxAttempts":3}',
+            allow_late_join       INTEGER NOT NULL DEFAULT 0,
+            sort_order            INTEGER NOT NULL DEFAULT 1,
+            is_active             INTEGER NOT NULL DEFAULT 1,
+            revision              INTEGER NOT NULL DEFAULT 1,
+            updated_by            TEXT REFERENCES sys_user(id),
+            updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
+          );
+          INSERT INTO review_kind_v73 (kind_code, name, stage_code, default_rubric_code,
+                                       default_retry_policy_json, allow_late_join, sort_order,
+                                       is_active, revision, updated_by, updated_at)
+          SELECT kind_code, name, stage_code, default_rubric_code, default_retry_policy_json,
+                 allow_late_join, sort_order, is_active, revision, updated_by, updated_at
+            FROM review_kind;
+          DROP TABLE review_kind;
+          ALTER TABLE review_kind_v73 RENAME TO review_kind;
+        `);
+      }
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
 }
 
 /**

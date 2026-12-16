@@ -47,6 +47,16 @@ describe('v6 step 5: results dashboard', () => {
     return { status: res.status, json: (await res.json()) as { code: string; data: any } };
   };
 
+  /** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
+  const confirmReviewRubric = async (token: string, reviewId: string) => {
+    const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
+    expect(current.status).toBe(200);
+    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+      revision: current.json.data.rubric.revision,
+    });
+    expect(res.status).toBe(200);
+  };
+
   const login = async (username: string) => {
     const res = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
@@ -170,6 +180,7 @@ describe('v6 step 5: results dashboard', () => {
     });
     expect(created.status).toBe(200);
     const reviewId = created.json.data.review.id as string;
+    await confirmReviewRubric(pmo, reviewId);
     const itemA = (created.json.data.items as any[]).find((i) => i.project.id === pA);
 
     const preview = await call(pmo, 'POST', '/tasks/dispatch/preview', {

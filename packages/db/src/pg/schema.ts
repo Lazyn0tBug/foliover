@@ -295,8 +295,10 @@ export const rubric = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     code: varchar('code', { length: 64 }).notNull(),
     name: varchar('name', { length: 128 }).notNull(),
-    version: varchar('version', { length: 32 }).notNull().default('1.0'),
-    status: varchar('status', { length: 16 }).notNull().default('DRAFT'),
+    /** v7.3：同一编码下递增的整数版本号 */
+    version: integer('version').notNull().default(1),
+    /** v7.3：为空即编辑中；所属评审开评时写入，之后内容不再改变 */
+    completedAt: timestamp('completed_at', { withTimezone: true }),
     sourceType: varchar('source_type', { length: 24 }).notNull().default('MANUAL'),
     sourceMetaJson: jsonb('source_meta_json').notNull().default({}),
     revision: integer('revision').notNull().default(1),
@@ -305,14 +307,12 @@ export const rubric = pgTable(
     createdBy: uuid('created_by')
       .notNull()
       .references(() => sysUser.id),
-    publishedBy: uuid('published_by').references(() => sysUser.id),
-    publishedAt: timestamp('published_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('uq_rubric_code_version').on(t.code, t.version),
-    index('idx_rubric_status').on(t.status, t.updatedAt),
+    index('idx_rubric_code').on(t.code, t.version),
   ],
 );
 
@@ -323,7 +323,8 @@ export const reviewKind = pgTable('review_kind', {
   stageCode: varchar('stage_code', { length: 32 })
     .notNull()
     .references(() => stageDefinition.stageCode),
-  defaultRubricId: uuid('default_rubric_id').references(() => rubric.id),
+  /** v7.3：指向评分模型编码，新建评审时取最新的完成版本 */
+  defaultRubricCode: varchar('default_rubric_code', { length: 64 }),
   defaultRetryPolicyJson: jsonb('default_retry_policy_json')
     .notNull()
     .default({ allowRetry: true, maxAttempts: 3 }),
@@ -348,6 +349,12 @@ export const review = pgTable(
       .notNull()
       .references(() => stageDefinition.stageCode),
     rubricId: uuid('rubric_id').references(() => rubric.id),
+    /** v7.3：所选版本由本评审导入或修改产生，可原地修改 */
+    rubricOwned: boolean('rubric_owned').notNull().default(false),
+    rubricConfirmedBy: uuid('rubric_confirmed_by').references(() => sysUser.id),
+    rubricConfirmedAt: timestamp('rubric_confirmed_at', { withTimezone: true }),
+    /** v7.3：确认时的内容修订号，与所选版本当前 revision 一致才有效 */
+    rubricConfirmedRevision: integer('rubric_confirmed_revision'),
     retryPolicyJson: jsonb('retry_policy_json').notNull(),
     materialsJson: jsonb('materials_json').notNull().default([]),
     status: varchar('status', { length: 16 }).notNull().default('PLANNING'),

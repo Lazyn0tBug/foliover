@@ -11,7 +11,7 @@ import {
 const ctx = {
   stageCodes: new Set(['INITIATION', 'DESIGN', 'OLD']),
   activeStageCodes: new Set(['INITIATION', 'DESIGN']),
-  publishedRubricIds: new Set(['r1']),
+  completedRubricCodes: new Set(['RUBRIC_A']),
 };
 
 describe('review kinds', () => {
@@ -28,7 +28,7 @@ describe('review kinds', () => {
     expect(k.allowLateJoin).toBe(false);
   });
 
-  test('rejects duplicate codes, unknown stages and unpublished rubrics', () => {
+  test('rejects duplicate codes, unknown stages and models without a completed version', () => {
     expect(() =>
       validateReviewKinds(
         [
@@ -43,7 +43,14 @@ describe('review kinds', () => {
     ).toThrow();
     expect(() =>
       validateReviewKinds(
-        [{ kindCode: 'A_REVIEW', name: 'a', stageCode: 'INITIATION', defaultRubricId: 'r2' }],
+        [
+          {
+            kindCode: 'A_REVIEW',
+            name: 'a',
+            stageCode: 'INITIATION',
+            defaultRubricCode: 'RUBRIC_B',
+          },
+        ],
         ctx,
       ),
     ).toThrow();
@@ -65,7 +72,7 @@ describe('review kinds', () => {
       kindCode: 'A_REVIEW',
       name: '甲评审',
       stageCode: 'INITIATION',
-      defaultRubricId: null,
+      defaultRubricCode: null,
       defaultRetryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] },
       allowLateJoin: false,
       sortOrder: 1,

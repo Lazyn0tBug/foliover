@@ -24,9 +24,18 @@ import type {
   MaterialRef,
   SkeletonStageDefinition,
 } from '../../domain/src/skeleton/types.ts';
+import {
+  assertReviewRubricEditable,
+  assertRubricSelectable,
+  isReviewRubricConfirmed,
+} from '../../domain/src/activities/review/rubric-model.ts';
 import { type RetryPolicyDTO, validateRetryPolicy } from '../../rubric-core/src/index.ts';
-import { recomputeExecutionObjective } from './objective.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
+import {
+  completeReviewRubric,
+  discardOwnedDraft,
+  syncReviewRubricToItems,
+} from './review-rubric.ts';
 import { detachProjectsFromReviewTasks, listActiveReviewTasks } from './review-tasks.ts';
 
 /**
@@ -49,12 +58,11 @@ function parseRetryPolicy(raw: unknown): RetryPolicyDTO {
   return rp.data;
 }
 
-async function loadPublishedRubric(repos: RepositoryBundle, rubricId: string) {
+/** 选用评分模型：只能选完成的版本。 */
+async function loadSelectableRubric(repos: RepositoryBundle, rubricId: string) {
   const rubric = await repos.rubrics.findRubricById(rubricId);
-  if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分体系不存在');
-  if (rubric.status !== 'PUBLISHED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只能选用已发布 (PUBLISHED) 状态的评分体系');
-  }
+  if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
+  assertRubricSelectable(rubric);
   return rubric;
 }
 
@@ -206,7 +214,16 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
       : null,
     stageName: stages.find((s) => s.stageCode === review.stageCode)?.name ?? null,
     rubricMeta: rubric
-      ? { id: rubric.id, code: rubric.code, name: rubric.name, version: rubric.version }
+      ? {
+          id: rubric.id,
+          code: rubric.code,
+          name: rubric.name,
+          version: rubric.version,
+          completed: !!rubric.completedAt,
+          revision: rubric.revision,
+          owned: review.rubricOwned,
+          confirmed: isReviewRubricConfirmed(review, rubric),
+        }
       : null,
     items: itemViews,
     dispatch: {
@@ -232,11 +249,14 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
     );
   }
 
-  const requestedRubricId =
-    body.rubricId !== undefined ? body.rubricId?.trim() || null : (kind.defaultRubricId ?? null);
-  const rubricId = requestedRubricId
-    ? (await loadPublishedRubric(repos, requestedRubricId)).id
-    : null;
+  // v7.3：未指定时取评审种类默认评分模型的最新完成版本。
+  let rubricId: string | null = null;
+  if (body.rubricId !== undefined) {
+    const requested = body.rubricId?.trim();
+    rubricId = requested ? (await loadSelectableRubric(repos, requested)).id : null;
+  } else if (kind.defaultRubricCode) {
+    rubricId = (await repos.rubrics.findLatestCompletedRubric(kind.defaultRubricCode))?.id ?? null;
+  }
   const retryPolicy =
     body.retryPolicy !== undefined ? parseRetryPolicy(body.retryPolicy) : kind.defaultRetryPolicy;
   const materials = validateMaterialRefs(body.materials ?? []);
@@ -289,26 +309,33 @@ export async function updateReview(
   const title = body.title !== undefined ? normalizeReviewTitle(body.title) : undefined;
   const materials: MaterialRef[] | undefined =
     body.materials !== undefined ? validateMaterialRefs(body.materials) : undefined;
-  const changesRules = body.rubricId !== undefined || body.retryPolicy !== undefined;
+  const changesRubric = body.rubricId !== undefined;
+  const changesRules = changesRubric || body.retryPolicy !== undefined;
   const nextRubric =
-    body.rubricId !== undefined && body.rubricId?.trim()
-      ? await loadPublishedRubric(repos, body.rubricId.trim())
+    changesRubric && body.rubricId?.trim()
+      ? await loadSelectableRubric(repos, body.rubricId.trim())
       : undefined;
-  const nextRubricId = body.rubricId !== undefined ? (nextRubric?.id ?? null) : existing.rubricId;
+  const nextRubricId = changesRubric ? (nextRubric?.id ?? null) : existing.rubricId;
   const nextRetryPolicy =
     body.retryPolicy !== undefined ? parseRetryPolicy(body.retryPolicy) : existing.retryPolicy;
 
-  const clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
+  let clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
+  let discardedRubricId: string | null = null;
   await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
+    if (changesRubric) assertReviewRubricEditable(review);
     if (changesRules) assertCanChangeReviewRules(review);
+    // v7.3：改选成另一个版本时清除确认；自有的编辑中版本被换掉后若无引用则删除。
+    const reselect = changesRubric && nextRubricId !== review.rubricId;
+    const previousOwnedId = reselect && review.rubricOwned ? review.rubricId : null;
 
     await tx.reviews.updateReview(reviewId, {
       title,
       materials,
       rubricId: changesRules ? nextRubricId : undefined,
       retryPolicy: changesRules ? nextRetryPolicy : undefined,
+      ...(reselect ? { rubricOwned: false, rubricConfirmation: null } : {}),
     });
 
     const items = await tx.activities.listActivitiesByReview(reviewId);
@@ -317,27 +344,19 @@ export async function updateReview(
       if (title !== undefined && item.title === review.title) {
         await tx.activities.updateActivity(item.id, { title });
       }
-      if (!changesRules) continue;
-      await tx.executions.upsertReviewSpec({
-        activityId: item.id,
-        rubricId: nextRubricId,
-        retryPolicy: nextRetryPolicy,
-      });
-      // 尚未开评时只可能有筹备中的执行：随评审改用新的评分体系。
-      if (body.rubricId !== undefined) {
-        for (const exec of await tx.executions.listExecutionsByActivity(item.id)) {
-          if (exec.isRevoked || exec.lifecycleStatus !== 'PREPARING') continue;
-          await tx.executions.updatePreparingExecution(exec.id, {
-            rubricId: nextRubricId,
-            rubricSnapshot: nextRubric?.schemaJson,
-            sopSnapshot: nextRubric?.sopMarkdown,
-          });
-          // v7.2：按新快照重算已录入的客观数据，清除不再适用的项。
-          if (nextRubric) {
-            const itemIds = await recomputeExecutionObjective(tx, exec.id, nextRubric.schemaJson);
-            if (itemIds.length > 0) clearedObjectiveItemIds.push({ executionId: exec.id, itemIds });
-          }
-        }
+    }
+    if (changesRules) {
+      // 评审项规则与筹备中的执行同步到当前评分模型与再评约定。
+      const updated = (await tx.reviews.findReviewById(reviewId))!;
+      const rubric = reselect
+        ? nextRubric
+        : updated.rubricId
+          ? await tx.rubrics.findRubricById(updated.rubricId)
+          : undefined;
+      clearedObjectiveItemIds = (await syncReviewRubricToItems(tx, updated, rubric))
+        .clearedObjectiveItemIds;
+      if (previousOwnedId && (await discardOwnedDraft(tx, previousOwnedId))) {
+        discardedRubricId = previousOwnedId;
       }
     }
 
@@ -352,6 +371,7 @@ export async function updateReview(
         title: title ?? review.title,
         rubricId: nextRubricId,
         rulesChanged: changesRules,
+        ...(discardedRubricId ? { discardedRubricId } : {}),
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
       clientIp,
@@ -454,13 +474,21 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
   return getReview(ctx, { reviewId });
 }
 
-/** 评审项开评时调用：评审由筹备中转为进行中。 */
-export async function markReviewStarted(tx: RepositoryBundle, activity: Activity): Promise<void> {
+/**
+ * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成（v7.3）。
+ */
+export async function markReviewStarted(
+  tx: RepositoryBundle,
+  activity: Activity,
+  ctx: Pick<UseCaseContext, 'actor' | 'traceId' | 'clientIp'>,
+): Promise<void> {
   if (!activity.reviewId) return;
   const review = await tx.reviews.findReviewByIdForUpdate(activity.reviewId);
-  if (review?.status === 'PLANNING') {
+  if (!review) return;
+  if (review.status === 'PLANNING') {
     await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS' });
   }
+  await completeReviewRubric(tx, review, ctx);
 }
 
 /**

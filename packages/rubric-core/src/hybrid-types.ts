@@ -8,7 +8,7 @@
  * - 加分项（附加题）：得分照加进总分，但满分不计入总满分，所以总分可超过满分。
  * - 唯一的分数调整是按轮次的总分上限（retryPolicy.attemptScoreCaps）。
  * - 客观项录入两个个数（应完成、已完成），或填「/」表示不适用；
- *   用 Excel 式公式从个数算出得分或是否通过；常用算法做成公式范本（formula-templates.ts）。
+ *   用 Excel 式公式从个数算出得分或是否通过；常用算法做成公式模型的起始公式（formula-models.ts）。
  */
 
 export type RubricItemSource = 'SUBJECTIVE' | 'OBJECTIVE';
@@ -49,28 +49,6 @@ export interface ExpertCommentMethodDTO {
 
 // —— 客观（v7.2：每个执行节点开评前录入一次，录入的是个数）——
 
-/**
- * 公式范本（v7.2）。公式只能引用：应完成、已完成、完成率（= 已完成 / 应完成 × 100）、满分（仅计分项）。
- * - RATE_TIERS：按完成率分档（计分）
- * - COUNT_TIERS：按完成数分档（计分）
- * - RATE_SCORE：按完成率折算（计分）
- * - SHORTFALL_DEDUCTION：按未完成数扣分（计分）
- * - RATE_PASS：完成率达标（通过）
- * - COUNT_PASS：完成数达标（通过）
- */
-export type FormulaTemplateKind =
-  | 'RATE_TIERS'
-  | 'COUNT_TIERS'
-  | 'RATE_SCORE'
-  | 'SHORTFALL_DEDUCTION'
-  | 'RATE_PASS'
-  | 'COUNT_PASS';
-
-export interface FormulaTemplateRefDTO {
-  kind: FormulaTemplateKind;
-  params: Record<string, unknown>;
-}
-
 export interface ObjectiveMethodDTO {
   method: 'OBJECTIVE';
   /** 客观项只能是计分项或通过项 */
@@ -83,10 +61,11 @@ export interface ObjectiveMethodDTO {
   allowNotApplicable?: boolean;
   /** 仅计分项且可不适用时：填「/」的得分，0 ~ maxScore；缺省为满分（加分项缺省为 0） */
   notApplicableScore?: number;
-  /** Excel 式公式；SCORE 结果为数值，PASS_FAIL 结果为真假 */
+  /**
+   * Excel 式公式（开头可带 `=`）；SCORE 结果为数值，PASS_FAIL 结果为真假。
+   * v7.3：保存时允许有错误，评审确认与开评时必须没有错误；不记录来自哪个公式模型。
+   */
   formula: string;
-  /** 由范本生成时记录，编辑台据此回填；计算只认 formula */
-  template?: FormulaTemplateRefDTO;
 }
 
 export type ScoringMethodDTO =
@@ -140,11 +119,22 @@ export interface HybridRubricSchemaDTO {
   dimensions: HybridRubricDimensionDTO[];
 }
 
+/** 客观项公式的错误（v7.3）：哪个评估项、什么错误、出错的字符位置 */
+export interface FormulaIssueDTO {
+  itemId: string;
+  title: string;
+  message: string;
+  /** 公式中出错的字符位置（从 0 起）；求值期错误没有位置 */
+  position?: number;
+}
+
 export interface HybridRubricValidationResult {
   valid: boolean;
   data?: HybridRubricSchemaDTO;
   errors: string[];
   warnings: string[];
+  /** 客观项公式的错误；`allowFormulaErrors` 时不计入 errors（v7.3） */
+  formulaErrors: FormulaIssueDTO[];
 }
 
 // —— 评分记录（v7）——

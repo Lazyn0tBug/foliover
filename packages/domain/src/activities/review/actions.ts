@@ -29,7 +29,6 @@ import type {
   ExecutionObjectiveValue,
   ExecutionSubmission,
   ReviewExecution,
-  RubricRecord,
 } from './types.ts';
 
 /**
@@ -72,22 +71,6 @@ export function projectReviewActivityState(
     status: canRetry ? 'FAILED_RETRYABLE' : 'FAILED_FINAL',
     currentExecutionId: tail.id,
   };
-}
-
-export function assertCanPublishHybridRubric(rubric: RubricRecord): HybridRubricSchemaDTO {
-  if (rubric.status !== 'DRAFT') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只有草稿状态的评分体系才能发布');
-  }
-  const check = HybridRubricSchema.safeParse(rubric.schemaJson);
-  if (!check.valid || !check.data) {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      `评分体系校验未通过：${check.errors.join('；')}`,
-      400,
-      check.errors,
-    );
-  }
-  return check.data;
 }
 
 export function findActiveMainChainTail(executions: ReviewExecution[]): ReviewExecution | null {
@@ -176,7 +159,10 @@ export function prepareNewExecution(params: {
   const sequenceNo = maxSeq + 1;
 
   const validatedMaterials = validateMaterialRefs(materialsSnapshot ?? activity.materials);
-  const schemaCheck = HybridRubricSchema.safeParse(rubricSnapshot);
+  // v7.3：筹备中的节点允许带着有错误的公式（评审尚未确认），开评时再严格校验。
+  const schemaCheck = HybridRubricSchema.safeParse(rubricSnapshot, {
+    allowFormulaErrors: !startImmediately,
+  });
   if (startImmediately && (!schemaCheck.valid || !schemaCheck.data)) {
     throw new DomainError(
       'EXECUTION_NOT_READY',

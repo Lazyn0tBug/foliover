@@ -184,7 +184,7 @@ export function AdminConsoleView({ currentUser }: { currentUser: any }) {
         <p className="text-xs text-slate-500 mt-1">
           {isSysAdmin
             ? '管理系统用户、角色权限边界、OpenAI 兼容内部模型端点（AES-256-GCM 加密）、全局参数字典、操作审计及备份健康状态。'
-            : '查阅项目治理、评分体系、分支链表执行与撤回等关键业务审计留痕（仅追加不可篡改）。'}
+            : '查阅项目治理、评分模型、分支链表执行与撤回等关键业务审计留痕（仅追加不可篡改）。'}
         </p>
       </div>
 

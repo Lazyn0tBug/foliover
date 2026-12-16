@@ -9,10 +9,9 @@ import {
   typeCheckFormula,
   type FormulaValueType,
 } from './formula.ts';
-import { FORMULA_TEMPLATE_KINDS, templateToFormula } from './formula-templates.ts';
 import type {
   ExpertScoreDTO,
-  FormulaTemplateKind,
+  FormulaIssueDTO,
   HybridRubricDimensionDTO,
   HybridRubricItemDTO,
   HybridRubricSchemaDTO,
@@ -31,11 +30,6 @@ import { isStepMultiple } from './numeric.ts';
 const ITEM_ID_REGEX = /^[a-z0-9_]+$/;
 const EPSILON = 1e-6;
 const MAX_UNIT_LENGTH = 10;
-
-/** 去掉空白后比较两段公式是否相同 */
-function sameFormula(a: string, b: string): boolean {
-  return a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
-}
 
 export function validateRetryPolicy(raw: unknown): {
   valid: boolean;
@@ -111,31 +105,38 @@ function objectiveVars(kind: 'SCORE' | 'PASS_FAIL'): Map<string, FormulaValueTyp
   return vars;
 }
 
+export type FormulaCheckResult =
+  | { ok: true; usesCounts: boolean }
+  | { ok: false; message: string; position?: number };
+
 /**
- * 检查客观项公式；返回错误说明，正确时返回 null（编辑台“检查公式”也用它）。
+ * 检查客观项公式（v7.3）：语法、名称、函数、参数个数与结果类型。
+ * 编辑台即时检查、保存、确认与开评共用；出错时给出原公式中出错的字符位置。
  * usesCounts 为 false 表示公式没用到任何个数（结果与录入无关）。
  */
-export function checkObjectiveFormula(
-  formula: string,
-  kind: 'SCORE' | 'PASS_FAIL',
-): { error: string | null; usesCounts: boolean } {
+export function checkFormula(formula: string, kind: 'SCORE' | 'PASS_FAIL'): FormulaCheckResult {
   try {
     const ast = parseFormula(formula);
     const resultType = typeCheckFormula(ast, objectiveVars(kind));
     const want: FormulaValueType = kind === 'SCORE' ? 'number' : 'boolean';
     if (resultType !== want) {
       return {
-        error: `公式结果应为${want === 'number' ? '数值' : '是/否'}，实际是${resultType === 'number' ? '数值' : '是/否'}`,
-        usesCounts: false,
+        ok: false,
+        message: `${kind === 'SCORE' ? '计分项' : '通过项'}的公式结果应为${want === 'number' ? '数值' : '是/否'}，实际是${resultType === 'number' ? '数值' : '是/否'}`,
       };
     }
     const used = collectVariables(ast);
     return {
-      error: null,
+      ok: true,
       usesCounts: used.has(TARGET_VAR) || used.has(ACTUAL_VAR) || used.has(RATE_VAR),
     };
   } catch (e) {
-    return { error: e instanceof FormulaError ? e.message : String(e), usesCounts: false };
+    if (e instanceof FormulaError) {
+      return e.position === undefined
+        ? { ok: false, message: e.message }
+        : { ok: false, message: e.message, position: e.position };
+    }
+    return { ok: false, message: String(e) };
   }
 }
 
@@ -146,6 +147,7 @@ function parseScoring(
   scoreStep: number,
   errors: string[],
   warnings: string[],
+  onFormulaError: (message: string, position?: number) => void,
 ): ScoringMethodDTO | undefined {
   if (!raw || typeof raw !== 'object') {
     errors.push(`评估项「${label}」缺少计分方式 scoring`);
@@ -237,12 +239,10 @@ function parseScoring(
         notApplicableScore = v;
       }
       const formula = typeof s.formula === 'string' ? s.formula.trim() : '';
-      const check = checkObjectiveFormula(formula, s.kind);
-      if (check.error) {
-        errors.push(`客观项「${label}」公式有误：${check.error}`);
-        return undefined;
-      }
-      if (!check.usesCounts) {
+      const check = checkFormula(formula, s.kind);
+      if (!check.ok) {
+        onFormulaError(check.message, check.position);
+      } else if (!check.usesCounts) {
         warnings.push(
           `客观项「${label}」的公式没有用到${TARGET_VAR}、${ACTUAL_VAR}或${RATE_VAR}，结果与录入无关`,
         );
@@ -252,27 +252,6 @@ function parseScoring(
       if (unit) out.unit = unit;
       if (allowNotApplicable) out.allowNotApplicable = true;
       if (notApplicableScore !== undefined) out.notApplicableScore = notApplicableScore;
-      const tpl = s.template as Record<string, unknown> | undefined;
-      if (tpl && typeof tpl === 'object') {
-        const kind = tpl.kind as FormulaTemplateKind;
-        const params =
-          tpl.params && typeof tpl.params === 'object'
-            ? (tpl.params as Record<string, unknown>)
-            : {};
-        let keep = false;
-        if (FORMULA_TEMPLATE_KINDS.has(kind)) {
-          try {
-            keep = sameFormula(templateToFormula(kind, params, maxScore).formula, formula);
-          } catch {
-            keep = false;
-          }
-        }
-        if (keep) {
-          out.template = { kind, params };
-        } else {
-          warnings.push(`客观项「${label}」的公式已手工修改，不再按范本回填`);
-        }
-      }
       return out;
     }
     default:
@@ -281,13 +260,27 @@ function parseScoring(
   }
 }
 
+export interface HybridRubricParseOptions {
+  /**
+   * v7.3：保存评分模型时允许客观项公式有错误：错误列入 formulaErrors，不计入 errors，
+   * 公式原样保留。缺省（开评、快照、录入、出分）公式有错误即校验失败。
+   */
+  allowFormulaErrors?: boolean;
+}
+
 export const HybridRubricSchema = {
-  safeParse(raw: unknown): HybridRubricValidationResult {
+  safeParse(raw: unknown, options: HybridRubricParseOptions = {}): HybridRubricValidationResult {
     const errors: string[] = [];
     const warnings: string[] = [];
+    const formulaErrors: FormulaIssueDTO[] = [];
 
     if (!raw || typeof raw !== 'object') {
-      return { valid: false, errors: ['评分体系 schemaJson 必须为 JSON 对象'], warnings };
+      return {
+        valid: false,
+        errors: ['评分体系 schemaJson 必须为 JSON 对象'],
+        warnings,
+        formulaErrors,
+      };
     }
 
     const obj = raw as Record<string, unknown>;
@@ -369,7 +362,21 @@ export const HybridRubricSchema = {
             errors.push(`评估项 ${itemId || iIdx + 1} 标题长度必须在 1~120 字符之间`);
           }
 
-          const scoring = parseScoring(it.scoring, label, scoreStep, errors, warnings);
+          const scoring = parseScoring(
+            it.scoring,
+            label,
+            scoreStep,
+            errors,
+            warnings,
+            (message, position) => {
+              const issue: FormulaIssueDTO = { itemId, title: itemTitle, message };
+              if (position !== undefined) issue.position = position;
+              formulaErrors.push(issue);
+              if (!options.allowFormulaErrors) {
+                errors.push(`客观项「${label}」公式有误：${message}`);
+              }
+            },
+          );
           if (!scoring) return;
 
           const item: HybridRubricItemDTO = {
@@ -441,7 +448,7 @@ export const HybridRubricSchema = {
     }
 
     if (errors.length > 0 || !retryRes.data) {
-      return { valid: false, errors, warnings };
+      return { valid: false, errors, warnings, formulaErrors };
     }
 
     return {
@@ -456,6 +463,7 @@ export const HybridRubricSchema = {
       },
       errors: [],
       warnings,
+      formulaErrors,
     };
   },
 };

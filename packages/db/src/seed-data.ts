@@ -138,7 +138,8 @@ export const SEED_RUBRICS: Array<{
   id: string;
   code: string;
   name: string;
-  version: string;
+  /** v7.3：同一编码下的整数版本号；种子版本一律视为已完成 */
+  version: number;
   sourceType: 'MANUAL' | 'EXCEL_AI_COMPILED';
   sourceMetaJson: Record<string, unknown>;
   schemaJson: HybridRubricSchemaDTO;
@@ -148,7 +149,7 @@ export const SEED_RUBRICS: Array<{
     id: '33333333-3333-4333-8333-333333333301',
     code: 'RUBRIC_INIT_SCORE',
     name: '立项可行性量化评分体系',
-    version: '1.0',
+    version: 1,
     sourceType: 'MANUAL',
     sourceMetaJson: {
       preset: true,
@@ -237,7 +238,7 @@ export const SEED_RUBRICS: Array<{
     id: '33333333-3333-4333-8333-333333333302',
     code: 'RUBRIC_DESIGN_HYBRID',
     name: '系统设计混合评审体系（打分 + 安全通过项 + 意见）',
-    version: '1.0',
+    version: 1,
     sourceType: 'EXCEL_AI_COMPILED',
     sourceMetaJson: {
       sourceFileName: '研发设计混合评审表_v2.xlsx',
@@ -326,7 +327,7 @@ export const SEED_RUBRICS: Array<{
     id: '33333333-3333-4333-8333-333333333303',
     code: 'RUBRIC_GATE_RELEASE',
     name: '上线准出检查表（只有通过项）',
-    version: '1.0',
+    version: 1,
     sourceType: 'MANUAL',
     sourceMetaJson: { preset: true, description: '只有通过项的准出检查：不打分、不设及格线' },
     schemaJson: {
@@ -367,7 +368,6 @@ export const SEED_RUBRICS: Array<{
                 kind: 'PASS_FAIL',
                 unit: '个',
                 formula: '完成率 >= 80',
-                template: { kind: 'RATE_PASS', params: { minRate: 80 } },
               },
             },
             {
@@ -381,7 +381,6 @@ export const SEED_RUBRICS: Array<{
                 unit: '个',
                 allowNotApplicable: true,
                 formula: '已完成 >= 应完成',
-                template: { kind: 'COUNT_PASS', params: {} },
               },
             },
             {
@@ -428,7 +427,8 @@ export const SEED_REVIEW_KINDS: Array<{
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricId: string | null;
+  /** v7.3：默认评分体系指向编码，新建评审时取最新的完成版本 */
+  defaultRubricCode: string | null;
   defaultRetryPolicy: typeof SEED_RETRY_POLICY;
   allowLateJoin: boolean;
   sortOrder: number;
@@ -437,7 +437,7 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'INIT_REVIEW',
     name: '立项评审',
     stageCode: 'INITIATION',
-    defaultRubricId: '33333333-3333-4333-8333-333333333301',
+    defaultRubricCode: 'RUBRIC_INIT_SCORE',
     defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: true,
     sortOrder: 1,
@@ -446,7 +446,7 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'DESIGN_REVIEW',
     name: '系统设计评审',
     stageCode: 'DESIGN',
-    defaultRubricId: '33333333-3333-4333-8333-333333333302',
+    defaultRubricCode: 'RUBRIC_DESIGN_HYBRID',
     defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: false,
     sortOrder: 2,
@@ -455,7 +455,7 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'PRE_ACCEPT_REVIEW',
     name: '初验评审',
     stageCode: 'PRE_ACCEPTANCE',
-    defaultRubricId: '33333333-3333-4333-8333-333333333303',
+    defaultRubricCode: 'RUBRIC_GATE_RELEASE',
     defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: false,
     sortOrder: 3,
@@ -464,7 +464,7 @@ export const SEED_REVIEW_KINDS: Array<{
     kindCode: 'FINAL_ACCEPT_REVIEW',
     name: '终验评审',
     stageCode: 'FINAL_ACCEPTANCE',
-    defaultRubricId: '33333333-3333-4333-8333-333333333303',
+    defaultRubricCode: 'RUBRIC_GATE_RELEASE',
     defaultRetryPolicy: SEED_RETRY_POLICY,
     allowLateJoin: false,
     sortOrder: 4,

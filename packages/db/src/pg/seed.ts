@@ -99,15 +99,15 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     for (const r of SEED_RUBRICS) {
       await tx`
         INSERT INTO rubric
-          (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by, published_by, published_at)
-        VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, 'PUBLISHED', ${r.sourceType}, ${tx.json(r.sourceMetaJson as any)}, 1, ${tx.json(r.schemaJson as any)}, ${r.sopMarkdown}, ${pmoId}, ${pmoId}, NOW())
+          (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by)
+        VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, NOW(), ${r.sourceType}, ${tx.json(r.sourceMetaJson as any)}, 1, ${tx.json(r.schemaJson as any)}, ${r.sopMarkdown}, ${pmoId})
       `;
     }
 
     for (const k of SEED_REVIEW_KINDS) {
       await tx`
-        INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
-        VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricId}, ${tx.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
+        INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by)
+        VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.defaultRubricCode}, ${tx.json(k.defaultRetryPolicy as any)}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
       `;
     }
 

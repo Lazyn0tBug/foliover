@@ -71,7 +71,7 @@ export function ObjectiveEntryPanel({
   onProgress,
 }: {
   execId: string;
-  /** 评分体系保存后变化，用于重新读取（换评分体系时后端会重算并清除不再适用的项） */
+  /** 评分模型保存后变化，用于重新读取（换评分模型时后端会重算并清除不再适用的项） */
   reloadKey: number;
   onProgress: (progress: { total: number; entered: number }) => void;
 }) {

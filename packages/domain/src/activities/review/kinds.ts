@@ -11,7 +11,7 @@ export interface ReviewKindInput {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricId?: string | null;
+  defaultRubricCode?: string | null;
   defaultRetryPolicy?: unknown;
   allowLateJoin?: boolean;
   sortOrder?: number;
@@ -22,7 +22,7 @@ export interface ReviewKindInput {
  * 校验评审种类词表（整表提交）。种类只停用不删除：提交中缺少的已有种类由调用方置为停用。
  * - 编码 2~32 位大写字母、数字或下划线，且不重复；
  * - 启用的种类必须绑定启用中的阶段；
- * - 默认评分体系若填写，必须是已发布的评分体系；
+ * - 默认评分模型若填写，必须是至少有一个完成版本的评分模型编码（v7.3，新建评审时取最新完成版本）；
  * - 默认再评约定沿用 rubric-core 的校验，未填时为“最多 3 次”。
  */
 export function validateReviewKinds(
@@ -30,7 +30,7 @@ export function validateReviewKinds(
   ctx: {
     stageCodes: ReadonlySet<string>;
     activeStageCodes: ReadonlySet<string>;
-    publishedRubricIds: ReadonlySet<string>;
+    completedRubricCodes: ReadonlySet<string>;
   },
 ): Array<Omit<ReviewKind, 'revision'>> {
   if (!Array.isArray(kinds)) {
@@ -78,11 +78,13 @@ export function validateReviewKinds(
         );
       }
 
-      const defaultRubricId = k.defaultRubricId ? String(k.defaultRubricId).trim() : null;
-      if (defaultRubricId && !ctx.publishedRubricIds.has(defaultRubricId)) {
+      const defaultRubricCode = k.defaultRubricCode
+        ? String(k.defaultRubricCode).trim().toUpperCase()
+        : null;
+      if (defaultRubricCode && !ctx.completedRubricCodes.has(defaultRubricCode)) {
         throw new DomainError(
           'VALIDATION_ERROR',
-          `评审种类「${name}」的默认评分体系不存在或未发布`,
+          `评审种类「${name}」的默认评分模型不存在或还没有完成的版本`,
         );
       }
 
@@ -107,7 +109,7 @@ export function validateReviewKinds(
         kindCode,
         name,
         stageCode,
-        defaultRubricId,
+        defaultRubricCode,
         defaultRetryPolicy,
         allowLateJoin: k.allowLateJoin === true,
         sortOrder,

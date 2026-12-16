@@ -308,31 +308,29 @@ async function main(): Promise<void> {
 
       // Domain C
       const insRubric = sqliteDb.prepare(
-        `INSERT INTO rubric (id, code, name, version, status, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by, published_by, published_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO rubric (id, code, name, version, completed_at, source_type, source_meta_json, revision, schema_json, sop_markdown, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('rubric')) {
         insRubric.run(
           r.id,
           r.code,
           r.name,
-          r.version,
-          r.status,
+          Number(r.version),
+          pgTimestampToSqliteUtc(r.completed_at),
           r.source_type,
           jsonValueToSqliteText(r.source_meta_json, '{}'),
           Number(r.revision ?? 1),
           jsonValueToSqliteText(r.schema_json, '{}'),
           r.sop_markdown ?? '',
           r.created_by,
-          r.published_by ?? null,
-          pgTimestampToSqliteUtc(r.published_at),
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
 
       const insKind = sqliteDb.prepare(
-        `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_id, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
+        `INSERT INTO review_kind (kind_code, name, stage_code, default_rubric_code, default_retry_policy_json, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_kind')) {
@@ -340,7 +338,7 @@ async function main(): Promise<void> {
           r.kind_code,
           r.name,
           r.stage_code,
-          r.default_rubric_id ?? null,
+          r.default_rubric_code ?? null,
           jsonValueToSqliteText(r.default_retry_policy_json, '{"allowRetry":true,"maxAttempts":3}'),
           booleanToSqliteInt(r.allow_late_join),
           Number(r.sort_order ?? 1),
@@ -353,8 +351,8 @@ async function main(): Promise<void> {
 
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, rubric_owned, rubric_confirmed_by, rubric_confirmed_at, rubric_confirmed_revision, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -364,6 +362,10 @@ async function main(): Promise<void> {
           r.kind_code,
           r.stage_code,
           r.rubric_id ?? null,
+          booleanToSqliteInt(r.rubric_owned),
+          r.rubric_confirmed_by ?? null,
+          pgTimestampToSqliteUtc(r.rubric_confirmed_at),
+          r.rubric_confirmed_revision ?? null,
           jsonValueToSqliteText(r.retry_policy_json, '{"allowRetry":true,"maxAttempts":3}'),
           jsonValueToSqliteText(r.materials_json, '[]'),
           r.status,

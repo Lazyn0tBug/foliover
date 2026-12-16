@@ -24,14 +24,20 @@ import {
   useCaseContext,
 } from './middleware.ts';
 import {
-  archiveRubric,
-  createRubric,
+  deleteRubric,
   getRubric,
   listRubrics,
-  publishRubric,
   simulateRubric,
-  updateRubric,
 } from '../../../packages/application/src/rubrics.ts';
+import {
+  assertReviewRubricImportable,
+  confirmReviewRubric,
+  getReviewRubric,
+  importReviewRubric,
+  loadWritableReviewRubric,
+  reviewRubricFormulaErrors,
+  updateReviewRubric,
+} from '../../../packages/application/src/review-rubric.ts';
 import { listStages, replaceStages } from '../../../packages/application/src/stages.ts';
 
 export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
@@ -56,7 +62,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     }
   });
 
-  // ==================== 3.3 Hybrid Rubrics & Excel AI Compile ====================
+  // ==================== 3.3 评分模型（v7.3：只读、试算、删除） ====================
   app.get('/rubrics', requireAuth, async (c) => {
     try {
       const query = parseQuery(c, Query.listRubrics);
@@ -71,118 +77,6 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
       return sendOk(
         c,
         await getRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/rubrics/compile-excel', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const actor = c.get('currentUser')!;
-      const traceId = c.get('traceId');
-      const { file, buffer, fields: rawFields } = await readUploadedFile(c, 20 * 1024 * 1024);
-      const fields = parseFormFields(rawFields, UploadFields.compileRubricExcel);
-      if (!file || !buffer) {
-        throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 评分表文件');
-      }
-      if (!file.name.toLowerCase().endsWith('.xlsx')) {
-        throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 格式的 Excel 评审表文件');
-      }
-
-      const extracted = await extractExcelForRubricCompile(buffer);
-      const rubricId = crypto.randomUUID();
-      const customName = fields.name?.trim() || file.name.replace(/\.xlsx$/i, '');
-      const customCode =
-        fields.code?.trim().toUpperCase() || `RUBRIC_XL_${Date.now().toString(36).toUpperCase()}`;
-      const version = fields.version?.trim() || '1.0';
-
-      const dup = await repos.rubrics.findRubricByCodeAndVersion(customCode, version);
-      if (dup) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          `评分体系编码 ${customCode} 的版本 ${version} 已存在`,
-        );
-      }
-
-      const compiled = await compileExcelToRubric({
-        repos,
-        rubricId,
-        traceId,
-        actorId: actor.id,
-        fileName: file.name,
-        extracted,
-        rubricName: customName,
-      });
-
-      const sourceMetaJson = {
-        fileName: file.name,
-        sheetNames: extracted.sheetNames,
-        hasMergedCells: extracted.hasMergedCells,
-        totalNotesCount: extracted.totalNotesCount,
-        degraded: compiled.degraded,
-        traceRecordId: compiled.traceRecordId,
-        aiInferences: compiled.aiInferences,
-        warnings: compiled.warnings,
-      };
-
-      await repos.runInTx(async (tx) => {
-        await tx.rubrics.createRubricDraft({
-          id: rubricId,
-          code: customCode,
-          name: customName,
-          version,
-          sourceType: 'EXCEL_AI_COMPILED',
-          sourceMetaJson,
-          schemaJson: compiled.schemaJson,
-          sopMarkdown: compiled.sopMarkdown,
-          createdBy: actor.id,
-        });
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'RUBRIC_EXCEL_COMPILED',
-          targetType: 'RUBRIC',
-          targetId: rubricId,
-          diffSnapshot: {
-            code: customCode,
-            fileName: file.name,
-            degraded: compiled.degraded,
-            itemCount: compiled.aiInferences.length,
-          },
-          clientIp: c.get('clientIp'),
-        });
-      });
-
-      const created = await repos.rubrics.findRubricById(rubricId);
-      return sendOk(c, {
-        rubric: created!,
-        aiInferences: compiled.aiInferences,
-        warnings: compiled.warnings,
-        degraded: compiled.degraded,
-        traceRecordId: compiled.traceRecordId,
-      });
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/rubrics', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.createRubric);
-      return sendOk(c, await createRubric(useCaseContext(c, repos), { body }));
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.put('/rubrics/:rubricId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.updateRubric);
-      return sendOk(
-        c,
-        await updateRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId'), body }),
       );
     } catch (err) {
       return sendError(c, err);
@@ -209,19 +103,140 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     },
   );
 
+  /** 只提供接口，暂无界面：没有任何引用的版本才能删除。 */
+  app.delete('/rubrics/:rubricId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      return sendOk(
+        c,
+        await deleteRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  // ==================== 3.4 评审里的评分模型：修改、导入、AI 调整、确认 ====================
+  app.get('/reviews/:reviewId/rubric', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      return sendOk(
+        c,
+        await getReviewRubric(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.put('/reviews/:reviewId/rubric', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.updateReviewRubric);
+      return sendOk(
+        c,
+        await updateReviewRubric(useCaseContext(c, repos), {
+          reviewId: pathId(c, 'reviewId'),
+          body,
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
   app.post(
-    '/rubrics/:rubricId/copilot/chat',
+    '/reviews/:reviewId/rubric/confirm',
     requireAuth,
     requirePlatformRole('BIZ_ADMIN'),
     async (c) => {
       try {
-        const actor = c.get('currentUser')!;
-        const traceId = c.get('traceId');
-        const rubricId = String(pathId(c, 'rubricId'));
-        const rubric = await repos.rubrics.findRubricById(rubricId);
-        if (!rubric) {
-          throw new DomainError('NOT_FOUND', '未找到评分体系');
+        const body = await parseJsonBody(c, Req.confirmReviewRubric);
+        return sendOk(
+          c,
+          await confirmReviewRubric(useCaseContext(c, repos), {
+            reviewId: pathId(c, 'reviewId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.post(
+    '/reviews/:reviewId/rubric/import-excel',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const ctx = useCaseContext(c, repos);
+        const reviewId = pathId(c, 'reviewId');
+        // 先检查评审可改，避免白白调用 AI。
+        await assertReviewRubricImportable(ctx, { reviewId });
+
+        const { file, buffer, fields: rawFields } = await readUploadedFile(c, 20 * 1024 * 1024);
+        const fields = parseFormFields(rawFields, UploadFields.importReviewRubricExcel);
+        if (!file || !buffer) {
+          throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 评分表文件');
         }
+        if (!file.name.toLowerCase().endsWith('.xlsx')) {
+          throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 格式的 Excel 评分表文件');
+        }
+
+        const extracted = await extractExcelForRubricCompile(buffer);
+        const rubricId = crypto.randomUUID();
+        const name = fields.name?.trim() || file.name.replace(/\.xlsx$/i, '');
+        const compiled = await compileExcelToRubric({
+          repos,
+          rubricId,
+          traceId: ctx.traceId,
+          actorId: ctx.actor.id,
+          fileName: file.name,
+          extracted,
+          rubricName: name,
+        });
+
+        const imported = await importReviewRubric(ctx, {
+          reviewId,
+          rubricId,
+          name,
+          schemaJson: compiled.schemaJson,
+          sopMarkdown: compiled.sopMarkdown,
+          sourceMetaJson: {
+            fileName: file.name,
+            sheetNames: extracted.sheetNames,
+            hasMergedCells: extracted.hasMergedCells,
+            totalNotesCount: extracted.totalNotesCount,
+            degraded: compiled.degraded,
+            traceRecordId: compiled.traceRecordId,
+            aiInferences: compiled.aiInferences,
+            warnings: compiled.warnings,
+          },
+        });
+        return sendOk(c, {
+          rubric: imported.rubric,
+          aiInferences: compiled.aiInferences,
+          warnings: [...compiled.warnings, ...imported.warnings],
+          degraded: compiled.degraded,
+          traceRecordId: compiled.traceRecordId,
+          formulaErrors: imported.formulaErrors,
+        });
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** AI 调整：只返回建议（不写入）；页面采纳后经 PUT 保存。 */
+  app.post(
+    '/reviews/:reviewId/rubric/copilot/chat',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const ctx = useCaseContext(c, repos);
+        const { rubric } = await loadWritableReviewRubric(ctx, {
+          reviewId: pathId(c, 'reviewId'),
+        });
 
         const body = await parseJsonBody(c, Req.rubricCopilotChat);
         const message = String(body.message ?? '').trim();
@@ -247,14 +262,14 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
           try {
             await stream.writeSSE({
               event: 'progress',
-              data: JSON.stringify({ stage: 'ANALYZING', detail: '正在解析评分体系调整指令' }),
+              data: JSON.stringify({ stage: 'ANALYZING', detail: '正在解析评分模型调整指令' }),
             });
 
             const res = await runHybridRubricCopilot({
               repos,
-              rubricId,
-              traceId,
-              actorId: actor.id,
+              rubricId: rubric.id,
+              traceId: ctx.traceId,
+              actorId: ctx.actor.id,
               message,
               historyMessages,
               currentSchemaJson,
@@ -267,14 +282,16 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
               },
             });
 
+            const schemaJson = res.output?.schemaJson ?? currentSchemaJson;
             await stream.writeSSE({
               event: 'done',
               data: JSON.stringify({
                 status: res.status,
                 traceRecordId: res.traceRecordId,
                 assistantMessage: res.assistantMessage,
-                schemaJson: res.output?.schemaJson ?? currentSchemaJson,
+                schemaJson,
                 sopMarkdown: res.output?.sopMarkdown ?? currentSopMarkdown,
+                formulaErrors: reviewRubricFormulaErrors(schemaJson),
                 preSnapshot,
                 appliedTools: res.appliedTools,
                 errors: res.errors,
@@ -288,38 +305,6 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
             });
           }
         });
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
-  app.post(
-    '/rubrics/:rubricId/publish',
-    requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
-    async (c) => {
-      try {
-        return sendOk(
-          c,
-          await publishRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
-  app.post(
-    '/rubrics/:rubricId/archive',
-    requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
-    async (c) => {
-      try {
-        return sendOk(
-          c,
-          await archiveRubric(useCaseContext(c, repos), { rubricId: pathId(c, 'rubricId') }),
-        );
       } catch (err) {
         return sendError(c, err);
       }

@@ -32,7 +32,7 @@ function round2(n: number): number {
 
 /**
  * v7 专家评分表：只填主观项（计分、通过、意见）；客观项由业务管理员在开评前录入，这里只读展示。
- * 不设草稿：未打分的项保持空白，提交时由后端按评分体系校验必填。
+ * 不设草稿：未打分的项保持空白，提交时由后端按评分模型校验必填。
  */
 export function RubricFormRenderer({
   rubric,

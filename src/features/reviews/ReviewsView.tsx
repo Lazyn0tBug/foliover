@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Info, Lock, Plus, Save, Trash2, X } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import { apiFetch } from '../../lib/api.ts';
+import {
+  loadSelectableRubricVersions,
+  rubricVersionLabel,
+  type RubricVersionOption,
+} from '../../lib/rubric-options.ts';
 import { DispatchDesk } from './DispatchDesk.tsx';
+import { ReviewRubricPanel } from './ReviewRubricPanel.tsx';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -19,16 +25,18 @@ interface KindOption {
   kindCode: string;
   name: string;
   stageCode: string;
-  defaultRubricId: string | null;
+  defaultRubricCode: string | null;
   defaultRetryPolicy: RetryPolicy;
   allowLateJoin: boolean;
   isActive: boolean;
 }
 
-interface RubricOption {
-  id: string;
-  name: string;
-  version: string;
+/** 评审类型默认的评分模型：该模型最新的完成版本 */
+function latestCompletedOf(rubrics: RubricVersionOption[], code: string | null | undefined) {
+  if (!code) return '';
+  const versions = rubrics.filter((r) => r.code === code && r.completed);
+  versions.sort((a, b) => b.version - a.version);
+  return versions[0]?.id ?? '';
 }
 
 interface BatchOption {
@@ -59,7 +67,14 @@ interface ReviewDetail {
   };
   kind: { kindCode: string; name: string; allowLateJoin: boolean };
   stageName: string | null;
-  rubricMeta: { id: string; name: string; version: string } | null;
+  rubricMeta: {
+    id: string;
+    name: string;
+    version: number;
+    completed: boolean;
+    owned: boolean;
+    confirmed: boolean;
+  } | null;
   items: Array<{
     activity: { id: string; title: string; status: string; materials?: MaterialRef[] };
     project: { id: string; projectCode: string; name: string; batchName: string | null };
@@ -185,7 +200,7 @@ function CreateReviewModal({
   onCreated,
 }: {
   kinds: KindOption[];
-  rubrics: RubricOption[];
+  rubrics: RubricVersionOption[];
   projects: any[];
   batches: BatchOption[];
   onClose: () => void;
@@ -195,7 +210,7 @@ function CreateReviewModal({
   const [title, setTitle] = useState('');
   const [kindCode, setKindCode] = useState(activeKinds[0]?.kindCode ?? '');
   const kind = activeKinds.find((k) => k.kindCode === kindCode);
-  const [rubricId, setRubricId] = useState(kind?.defaultRubricId ?? '');
+  const [rubricId, setRubricId] = useState(latestCompletedOf(rubrics, kind?.defaultRubricCode));
   const [maxAttempts, setMaxAttempts] = useState(kind?.defaultRetryPolicy.maxAttempts ?? 3);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -204,7 +219,7 @@ function CreateReviewModal({
   const pickKind = (code: string) => {
     setKindCode(code);
     const k = activeKinds.find((x) => x.kindCode === code);
-    setRubricId(k?.defaultRubricId ?? '');
+    setRubricId(latestCompletedOf(rubrics, k?.defaultRubricCode));
     setMaxAttempts(k?.defaultRetryPolicy.maxAttempts ?? 3);
   };
 
@@ -288,7 +303,9 @@ function CreateReviewModal({
             />
           </div>
           <div className="col-span-2">
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">评分体系</label>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              评分模型（只列完成的版本；创建后可在评审里修改或从 Excel 导入）
+            </label>
             <select
               value={rubricId}
               onChange={(e) => setRubricId(e.target.value)}
@@ -297,7 +314,7 @@ function CreateReviewModal({
               <option value="">（稍后指定）</option>
               {rubrics.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.name} v{r.version}
+                  {rubricVersionLabel(r)}
                 </option>
               ))}
             </select>
@@ -444,7 +461,7 @@ export function ReviewsView({
 }) {
   const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [kinds, setKinds] = useState<KindOption[]>([]);
-  const [rubrics, setRubrics] = useState<RubricOption[]>([]);
+  const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [kindFilter, setKindFilter] = useState('');
@@ -478,13 +495,13 @@ export function ReviewsView({
   useEffect(() => {
     void Promise.all([
       apiFetch<{ kinds: KindOption[] }>('/review-kinds?includeInactive=true'),
-      apiFetch<{ items: RubricOption[] }>('/rubrics?status=PUBLISHED&pageSize=100'),
+      loadSelectableRubricVersions(),
       apiFetch<{ batches: BatchOption[] }>('/batches'),
       apiFetch<any[]>('/projects'),
     ])
       .then(([k, r, b, p]) => {
         setKinds(k.kinds ?? []);
-        setRubrics(r.items ?? []);
+        setRubrics(r);
         setBatches(b.batches ?? []);
         setProjects(Array.isArray(p) ? p : []);
       })
@@ -497,7 +514,7 @@ export function ReviewsView({
         <div>
           <h1 className="text-xl font-semibold text-slate-900">评审</h1>
           <p className="text-xs text-slate-500 mt-1">
-            一个评审针对某个研发阶段，可包含多个项目；评分体系与再评约定在评审中统一设置。
+            一个评审针对某个研发阶段，可包含多个项目；评分模型与再评约定在评审中统一设置。
           </p>
         </div>
         <button
@@ -621,11 +638,9 @@ export function ReviewDetailView({
   onNavigate: (path: string) => void;
 }) {
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
-  const [rubrics, setRubrics] = useState<RubricOption[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [title, setTitle] = useState('');
-  const [rubricId, setRubricId] = useState('');
   const [maxAttempts, setMaxAttempts] = useState(3);
   const [materials, setMaterials] = useState<MaterialRef[]>([]);
   const [editingProjects, setEditingProjects] = useState(false);
@@ -636,7 +651,6 @@ export function ReviewDetailView({
   const apply = (d: ReviewDetail) => {
     setDetail(d);
     setTitle(d.review.title);
-    setRubricId(d.review.rubricId ?? '');
     setMaxAttempts(d.review.retryPolicy.maxAttempts ?? 3);
     setMaterials(d.review.materials ?? []);
     setSelected(new Set(d.items.map((i) => i.project.id)));
@@ -653,11 +667,9 @@ export function ReviewDetailView({
   useEffect(() => {
     void load();
     void Promise.all([
-      apiFetch<{ items: RubricOption[] }>('/rubrics?status=PUBLISHED&pageSize=100'),
       apiFetch<{ batches: BatchOption[] }>('/batches'),
       apiFetch<any[]>('/projects'),
-    ]).then(([r, b, p]) => {
-      setRubrics(r.items ?? []);
+    ]).then(([b, p]) => {
       setBatches(b.batches ?? []);
       setProjects(Array.isArray(p) ? p : []);
     });
@@ -712,7 +724,6 @@ export function ReviewDetailView({
               ? {
                   title: title.trim(),
                   materials: cleanMaterials(materials),
-                  rubricId: rubricId || null,
                   retryPolicy: {
                     allowRetry: maxAttempts > 1,
                     maxAttempts,
@@ -789,14 +800,14 @@ export function ReviewDetailView({
       <Banner banner={banner} />
 
       <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">评审信息与评分规则</h2>
+        <h2 className="text-sm font-semibold text-slate-900">评审信息与再评约定</h2>
         {!planning && !closed && (
           <div className="flex items-start gap-2 text-[11px] text-slate-600">
             <Info className="w-3.5 h-3.5 mt-0.5 text-blue-600 shrink-0" />
-            评审已开评，评分体系与再评约定保持不变；名称与通用材料仍可修改。
+            评审已开评，评分模型与再评约定保持不变；名称与通用材料仍可修改。
           </div>
         )}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-medium text-slate-600 mb-1">评审名称</label>
             <input
@@ -806,27 +817,6 @@ export function ReviewDetailView({
               onChange={(e) => setTitle(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
             />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">评分体系</label>
-            <select
-              disabled={!planning}
-              value={rubricId}
-              onChange={(e) => setRubricId(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-            >
-              <option value="">（未指定）</option>
-              {detail.rubricMeta && !rubrics.some((r) => r.id === detail.rubricMeta?.id) && (
-                <option value={detail.rubricMeta.id}>
-                  {detail.rubricMeta.name} v{detail.rubricMeta.version}
-                </option>
-              )}
-              {rubrics.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} v{r.version}
-                </option>
-              ))}
-            </select>
           </div>
           <div>
             <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -861,6 +851,8 @@ export function ReviewDetailView({
           </button>
         )}
       </section>
+
+      <ReviewRubricPanel reviewId={reviewId} closed={closed} onChanged={() => void load()} />
 
       <section className="bg-white border border-slate-200 rounded-lg">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">

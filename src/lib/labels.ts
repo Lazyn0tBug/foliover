@@ -43,16 +43,10 @@ export const EXECUTION_OUTCOME_META: Record<string, { label: string; tone: strin
   REVOKED: { label: '已撤回作废', tone: 'text-slate-500 line-through' },
 };
 
-export const RUBRIC_STATUS_META: Record<string, { label: string; tone: string }> = {
-  DRAFT: { label: '草稿', tone: 'text-amber-700' },
-  PUBLISHED: { label: '已发布', tone: 'text-emerald-700' },
-  ARCHIVED: { label: '已归档', tone: 'text-slate-500' },
-};
-
 export const RUBRIC_SOURCE_LABELS: Record<string, string> = {
   EXCEL_AI_COMPILED: 'Excel AI 编译',
   MANUAL: '手工编排',
-  CLONE: '版本克隆',
+  CLONE: '评审内修改',
 };
 
 /** v7：评估项种类 */
@@ -103,8 +97,8 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   BACKUP_TRIGGER: '手工冷备份触发',
   AUDIT_VIEW_MASKED: '全链路审计（分值脱敏）',
   STAGE_MANAGE: '有序阶段目录维护',
-  RUBRIC_MANAGE: '评分体系工坊编排',
-  RUBRIC_COMPILE_EXCEL: 'Excel AI 同步编译',
+  RUBRIC_MANAGE: '评审内修改与确认评分模型',
+  RUBRIC_COMPILE_EXCEL: '评审内从 Excel 导入评分模型',
   PROJECT_MANAGE: '研发项目立项与维护',
   ACTIVITY_MANAGE: '评审活动与材料说明配置',
   EXPERT_POOL_MANAGE: '专家资格库维护',
@@ -123,6 +117,11 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   RUBRIC_UPDATED: '保存评分体系草稿',
   RUBRIC_PUBLISHED: '发布评分体系正式版',
   RUBRIC_ARCHIVED: '归档停用评分体系',
+  RUBRIC_COMPLETED: '评分模型版本完成（评审开评）',
+  RUBRIC_DELETED: '删除评分模型版本',
+  REVIEW_RUBRIC_UPDATED: '修改评审的评分模型',
+  REVIEW_RUBRIC_IMPORTED: '评审从 Excel 导入评分模型',
+  REVIEW_RUBRIC_CONFIRMED: '确认评审的评分模型',
   PROJECT_CREATED: '创建研发项目',
   PROJECT_UPDATED: '更新项目信息 / 所处阶段',
   PROJECT_MEMBERS_UPDATED: '变更项目成员',
