@@ -8,15 +8,9 @@ import {
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
   type ItemScoreDTO,
+  type ObjectiveEntryItemDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-
-/** 已录入的客观数据（只读展示；录入在 P5.2） */
-export interface ObjectiveValueView {
-  itemId: string;
-  inputs: Record<string, number | boolean>;
-  resultScore: number | null;
-  resultPassed: boolean | null;
-}
+import { formatObjectiveCounts } from '../../lib/labels.ts';
 
 interface RubricFormRendererProps {
   rubric: HybridRubricSchemaDTO;
@@ -24,7 +18,8 @@ interface RubricFormRendererProps {
   /** 专家评分各项（只含主观项；未填的项可以缺省） */
   scoreItems: ItemScoreDTO[];
   overallComment: string;
-  objectiveValues?: ObjectiveValueView[];
+  /** v7.2：业务管理员开评前录入的客观数据（开评后冻结，这里只读展示） */
+  objectiveItems?: ObjectiveEntryItemDTO[];
   readOnly?: boolean;
   previewMode?: boolean;
   onChangeScoreItems: (next: ItemScoreDTO[]) => void;
@@ -35,14 +30,8 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function formatInputs(inputs: Record<string, number | boolean>): string {
-  return Object.entries(inputs)
-    .map(([k, v]) => `${k} ${typeof v === 'boolean' ? (v ? '是' : '否') : v}`)
-    .join('，');
-}
-
 /**
- * v7 专家评分表：只填主观项（计分、通过、意见）；客观项由录入人录入，这里只读展示。
+ * v7 专家评分表：只填主观项（计分、通过、意见）；客观项由业务管理员在开评前录入，这里只读展示。
  * 不设草稿：未打分的项保持空白，提交时由后端按评分体系校验必填。
  */
 export function RubricFormRenderer({
@@ -50,7 +39,7 @@ export function RubricFormRenderer({
   sopMarkdown,
   scoreItems,
   overallComment,
-  objectiveValues = [],
+  objectiveItems = [],
   readOnly = false,
   previewMode = false,
   onChangeScoreItems,
@@ -64,8 +53,8 @@ export function RubricFormRenderer({
     [scoreItems],
   );
   const objectiveLookup = useMemo(
-    () => new Map(objectiveValues.map((v) => [v.itemId, v] as const)),
-    [objectiveValues],
+    () => new Map(objectiveItems.map((v) => [v.itemId, v] as const)),
+    [objectiveItems],
   );
 
   const allItems = useMemo(() => rubric.dimensions.flatMap((d) => d.items), [rubric]);
@@ -359,25 +348,43 @@ export function RubricFormRenderer({
 
                       {s.method === 'OBJECTIVE' && (
                         <div className="text-xs text-right shrink-0 space-y-0.5">
-                          {objective ? (
-                            <>
-                              <div className="text-slate-600">{formatInputs(objective.inputs)}</div>
-                              <div
-                                className={`font-semibold tabular-nums ${
-                                  objective.resultPassed === false
-                                    ? 'text-red-700'
-                                    : 'text-emerald-700'
-                                }`}
-                              >
+                          {objective?.value?.complete && objective.value.result ? (
+                            objective.value.notApplicable ? (
+                              <div className="font-semibold text-slate-500">
+                                不适用
                                 {s.kind === 'SCORE'
-                                  ? `得分 ${objective.resultScore ?? '—'} / ${s.maxScore ?? '—'}`
-                                  : objective.resultPassed
-                                    ? '通过'
-                                    : '不通过'}
+                                  ? `（按 ${objective.value.result.score ?? 0} 分计）`
+                                  : '（不参与判定）'}
                               </div>
-                            </>
+                            ) : (
+                              <>
+                                <div className="text-slate-600">
+                                  {formatObjectiveCounts(objective.value, s.unit)}
+                                </div>
+                                <div
+                                  className={`font-semibold tabular-nums ${
+                                    objective.value.result.passed === false
+                                      ? 'text-red-700'
+                                      : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {s.kind === 'SCORE'
+                                    ? `得分 ${objective.value.result.score ?? '—'} / ${s.maxScore ?? '—'}`
+                                    : objective.value.result.passed
+                                      ? '通过'
+                                      : '不通过'}
+                                </div>
+                              </>
+                            )
                           ) : (
-                            <div className="text-slate-400">尚未录入</div>
+                            <div className="text-slate-400">
+                              {previewMode ? '开评前由业务管理员录入' : '尚未录入'}
+                            </div>
+                          )}
+                          {objective?.value?.comment && (
+                            <div className="text-[11px] text-slate-500 max-w-[220px] ml-auto">
+                              {objective.value.comment}
+                            </div>
                           )}
                         </div>
                       )}

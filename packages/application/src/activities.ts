@@ -3,6 +3,7 @@ import {
   prepareNewExecution,
   projectReviewActivityState,
 } from '../../domain/src/activities/review/actions.ts';
+import { assertObjectiveDataComplete } from '../../domain/src/activities/review/objective.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import {
@@ -19,6 +20,7 @@ import {
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { findItemReview, markReviewStarted } from './reviews.ts';
+import { carryForwardObjective } from './objective.ts';
 import { resolveItemExpertIds } from './review-tasks.ts';
 
 export async function createActivity(
@@ -445,6 +447,19 @@ export async function createExecution(
       })),
     });
 
+    // v7.2：带出同一评审项上一个有录入节点的客观数据；直接开评时须带出后已录完，否则整笔回滚、不建节点。
+    const carriedObjectiveCount = await carryForwardObjective(tx, {
+      newExecutionId: executionId,
+      schema: plan.validatedSchema,
+      previousExecutions: existingExecutions,
+    });
+    if (startImmediately) {
+      assertObjectiveDataComplete(
+        plan.validatedSchema,
+        await tx.executions.listExecutionObjectiveValues(executionId),
+      );
+    }
+
     await tx.activities.updateActivityProjection(activityId, 'IN_PROGRESS', executionId);
     if (startImmediately) await markReviewStarted(tx, activity);
 
@@ -476,6 +491,7 @@ export async function createExecution(
         sequenceNo: plan.sequenceNo,
         lifecycleStatus: plan.initialLifecycleStatus,
         expertCount: experts.length,
+        carriedObjectiveCount,
       },
       clientIp: clientIp,
     });

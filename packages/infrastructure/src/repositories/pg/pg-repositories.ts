@@ -236,7 +236,6 @@ function mapReviewRow(r: Record<string, any>): Review {
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
     dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
-    dataEntryUserIds: parseJsonSafe<string[]>(r.data_entry_user_ids_json, []),
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
@@ -354,13 +353,16 @@ function mapObjectiveRow(r: Record<string, any>): ExecutionObjectiveValue {
   return {
     executionId: r.execution_id,
     itemId: r.item_id,
-    inputs: parseJsonSafe<Record<string, number | boolean>>(r.values_json, {}),
+    notApplicable: Boolean(r.not_applicable),
+    target: r.target_count === null || r.target_count === undefined ? null : Number(r.target_count),
+    actual: r.actual_count === null || r.actual_count === undefined ? null : Number(r.actual_count),
     resultScore:
       r.result_score === null || r.result_score === undefined ? null : Number(r.result_score),
     resultPassed:
       r.result_passed === null || r.result_passed === undefined ? null : Boolean(r.result_passed),
     comment: r.comment ?? '',
     enteredBy: r.entered_by,
+    enteredByName: r.entered_by_name ?? undefined,
     enteredAt: toIsoStringRequired(r.entered_at),
   };
 }
@@ -1192,8 +1194,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async createReview(input) {
         await q`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, data_entry_user_ids_json, created_by)
-          VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.rubricId ?? null}, ${q.json(input.retryPolicy as any)}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${q.json((input.dataEntryUserIds ?? []) as any)}, ${input.createdBy})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
+          VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.rubricId ?? null}, ${q.json(input.retryPolicy as any)}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${input.createdBy})
         `;
       },
 
@@ -1223,10 +1225,6 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         if (patch.dispatchParams !== undefined) {
           args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
           sets.push(`dispatch_params_json = $${args.length}::jsonb`);
-        }
-        if (patch.dataEntryUserIds !== undefined) {
-          args.push(JSON.stringify(patch.dataEntryUserIds));
-          sets.push(`data_entry_user_ids_json = $${args.length}::jsonb`);
         }
         if (sets.length === 0) return;
         sets.push('updated_at = NOW()');
@@ -1749,10 +1747,40 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
       async listExecutionObjectiveValues(executionId) {
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_execution_objective WHERE execution_id = ${executionId}
-          ORDER BY item_id ASC
+          SELECT o.*, u.display_name AS entered_by_name
+          FROM review_execution_objective o
+          LEFT JOIN sys_user u ON u.id = o.entered_by
+          WHERE o.execution_id = ${executionId}
+          ORDER BY o.item_id ASC
         `;
         return rows.map(mapObjectiveRow);
+      },
+
+      async upsertExecutionObjectiveValues(executionId, rows) {
+        for (const r of rows) {
+          await q`
+            INSERT INTO review_execution_objective
+              (execution_id, item_id, not_applicable, target_count, actual_count, result_score, result_passed, comment, entered_by, entered_at)
+            VALUES (${executionId}, ${r.itemId}, ${r.notApplicable}, ${r.target}, ${r.actual}, ${r.resultScore}, ${r.resultPassed}, ${r.comment}, ${r.enteredBy}, COALESCE(${r.enteredAt ?? null}::timestamptz, NOW()))
+            ON CONFLICT (execution_id, item_id) DO UPDATE SET
+              not_applicable = EXCLUDED.not_applicable,
+              target_count = EXCLUDED.target_count,
+              actual_count = EXCLUDED.actual_count,
+              result_score = EXCLUDED.result_score,
+              result_passed = EXCLUDED.result_passed,
+              comment = EXCLUDED.comment,
+              entered_by = EXCLUDED.entered_by,
+              entered_at = EXCLUDED.entered_at
+          `;
+        }
+      },
+
+      async deleteExecutionObjectiveValues(executionId, itemIds) {
+        if (itemIds.length === 0) return;
+        await q`
+          DELETE FROM review_execution_objective
+          WHERE execution_id = ${executionId} AND item_id = ANY(${itemIds}::text[])
+        `;
       },
 
       async completeExecution(executionId, params) {

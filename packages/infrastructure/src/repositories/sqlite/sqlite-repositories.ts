@@ -235,7 +235,6 @@ function mapReviewRow(r: Record<string, any>): Review {
     materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
     dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
-    dataEntryUserIds: parseJsonSafe<string[]>(r.data_entry_user_ids_json, []),
     createdBy: r.created_by,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -353,13 +352,16 @@ function mapObjectiveRow(r: Record<string, any>): ExecutionObjectiveValue {
   return {
     executionId: r.execution_id,
     itemId: r.item_id,
-    inputs: parseJsonSafe<Record<string, number | boolean>>(r.values_json, {}),
+    notApplicable: Boolean(r.not_applicable),
+    target: r.target_count === null || r.target_count === undefined ? null : Number(r.target_count),
+    actual: r.actual_count === null || r.actual_count === undefined ? null : Number(r.actual_count),
     resultScore:
       r.result_score === null || r.result_score === undefined ? null : Number(r.result_score),
     resultPassed:
       r.result_passed === null || r.result_passed === undefined ? null : Boolean(r.result_passed),
     comment: r.comment ?? '',
     enteredBy: r.entered_by,
+    enteredByName: r.entered_by_name ?? undefined,
     enteredAt: r.entered_at,
   };
 }
@@ -1331,8 +1333,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
     async createReview(input) {
       db.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, data_entry_user_ids_json, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
       ).run(
         input.id,
         input.reviewCode,
@@ -1342,7 +1344,6 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         input.rubricId ?? null,
         JSON.stringify(input.retryPolicy),
         JSON.stringify(input.materials ?? []),
-        JSON.stringify(input.dataEntryUserIds ?? []),
         input.createdBy,
       );
     },
@@ -1373,10 +1374,6 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       if (patch.dispatchParams !== undefined) {
         sets.push('dispatch_params_json = ?');
         args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
-      }
-      if (patch.dataEntryUserIds !== undefined) {
-        sets.push('data_entry_user_ids_json = ?');
-        args.push(JSON.stringify(patch.dataEntryUserIds));
       }
       if (sets.length === 0) return;
       sets.push(`updated_at = datetime('now')`);
@@ -1975,10 +1972,53 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     async listExecutionObjectiveValues(executionId) {
       const rows = db
         .prepare(
-          `SELECT * FROM review_execution_objective WHERE execution_id = ? ORDER BY item_id ASC`,
+          `SELECT o.*, u.display_name AS entered_by_name
+           FROM review_execution_objective o
+           LEFT JOIN sys_user u ON u.id = o.entered_by
+           WHERE o.execution_id = ?
+           ORDER BY o.item_id ASC`,
         )
         .all(executionId) as Array<Record<string, any>>;
       return rows.map(mapObjectiveRow);
+    },
+
+    async upsertExecutionObjectiveValues(executionId, rows) {
+      const stmt = db.prepare(
+        `INSERT INTO review_execution_objective
+           (execution_id, item_id, not_applicable, target_count, actual_count, result_score, result_passed, comment, entered_by, entered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))
+         ON CONFLICT (execution_id, item_id) DO UPDATE SET
+           not_applicable = excluded.not_applicable,
+           target_count = excluded.target_count,
+           actual_count = excluded.actual_count,
+           result_score = excluded.result_score,
+           result_passed = excluded.result_passed,
+           comment = excluded.comment,
+           entered_by = excluded.entered_by,
+           entered_at = excluded.entered_at`,
+      );
+      for (const r of rows) {
+        stmt.run(
+          executionId,
+          r.itemId,
+          r.notApplicable ? 1 : 0,
+          r.target,
+          r.actual,
+          r.resultScore,
+          r.resultPassed === null ? null : r.resultPassed ? 1 : 0,
+          r.comment,
+          r.enteredBy,
+          r.enteredAt ?? null,
+        );
+      }
+    },
+
+    async deleteExecutionObjectiveValues(executionId, itemIds) {
+      if (itemIds.length === 0) return;
+      const placeholders = itemIds.map(() => '?').join(', ');
+      db.prepare(
+        `DELETE FROM review_execution_objective WHERE execution_id = ? AND item_id IN (${placeholders})`,
+      ).run(executionId, ...itemIds);
     },
 
     async completeExecution(executionId, params) {

@@ -17,6 +17,7 @@ import {
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import type { RetryPolicyDTO } from '../../../packages/rubric-core/src/index.ts';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { ObjectiveEntryPanel } from './ObjectiveEntryPanel.tsx';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -337,6 +338,7 @@ export function ActivityBranchView({
       {/* Parallel Preparing Workspace */}
       {isBizAdmin && preparingExec && (
         <PreparingExecutionEditor
+          key={preparingExec.id}
           execution={preparingExec}
           dependencyPassed={!dependencyActivity || dependencyActivity.status === 'PASSED'}
           rubricLocked={Boolean(activity.reviewId)}
@@ -605,22 +607,39 @@ function PreparingExecutionEditor({
   );
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [objectiveReloadKey, setObjectiveReloadKey] = useState(0);
+  const [objectiveProgress, setObjectiveProgress] = useState<{
+    total: number;
+    entered: number;
+  }>(execution.objectiveProgress ?? { total: 0, entered: 0 });
+  const objectiveIncomplete = objectiveProgress.entered < objectiveProgress.total;
 
-  const savePrep = () =>
-    apiFetch(`/executions/${execution.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        rubricId: rubricId || null,
-        scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
-      }),
-    });
+  const savePrep = async () => {
+    const res = await apiFetch<{ clearedObjectiveItemIds?: string[] }>(
+      `/executions/${execution.id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          rubricId: rubricId || null,
+          scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
+        }),
+      },
+    );
+    // v7.2：换评分体系时后端按新快照重算客观数据，不再适用的项会被清除
+    setObjectiveReloadKey((k) => k + 1);
+    return res.clearedObjectiveItemIds ?? [];
+  };
 
   const handleSavePrep = async () => {
     setSaving(true);
     onError('');
     try {
-      await savePrep();
-      onUpdated('筹备节点配置已保存（尚未向专家派发待办）。');
+      const cleared = await savePrep();
+      onUpdated(
+        cleared.length > 0
+          ? `筹备节点配置已保存；新评分体系不再适用的 ${cleared.length} 项客观数据已清除，请核对。`
+          : '筹备节点配置已保存（尚未向专家派发待办）。',
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : '保存筹备配置失败');
     } finally {
@@ -669,7 +688,12 @@ function PreparingExecutionEditor({
           </button>
           <button
             type="button"
-            disabled={starting || taskExperts.length === 0}
+            disabled={starting || taskExperts.length === 0 || objectiveIncomplete}
+            title={
+              objectiveIncomplete
+                ? `客观数据尚未录完（${objectiveProgress.entered}/${objectiveProgress.total}）`
+                : undefined
+            }
             onClick={handleStart}
             className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
@@ -718,6 +742,20 @@ function PreparingExecutionEditor({
           />
         </div>
       </div>
+
+      {objectiveIncomplete && (
+        <div className="p-2.5 rounded border border-amber-200 bg-amber-50 text-xs text-amber-800 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          客观数据是专家评审的依据：还有 {objectiveProgress.total - objectiveProgress.entered}{' '}
+          项未录完，全部录完后才能正式发起打分。
+        </div>
+      )}
+
+      <ObjectiveEntryPanel
+        execId={execution.id}
+        reloadKey={objectiveReloadKey}
+        onProgress={setObjectiveProgress}
+      />
 
       <div className="space-y-2 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">

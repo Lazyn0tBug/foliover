@@ -215,8 +215,8 @@ async function main(): Promise<void> {
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       for (const r of allRows('review')) {
         await tx`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, data_entry_user_ids_json, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${tx.json(parseJsonSafe(r.data_entry_user_ids_json, []) as any)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${tx.json(parseJsonSafe(r.retry_policy_json, { allowRetry: true, maxAttempts: 3 }) as any)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of activityRows) {
@@ -259,8 +259,8 @@ async function main(): Promise<void> {
 
       for (const r of allRows('review_execution_objective')) {
         await tx`
-          INSERT INTO review_execution_objective (execution_id, item_id, values_json, result_score, result_passed, comment, entered_by, entered_at)
-          VALUES (${r.execution_id}, ${r.item_id}, ${tx.json(parseJsonSafe(r.values_json, {}) as any)}, ${r.result_score}, ${r.result_passed === null ? null : sqliteIntToBoolean(r.result_passed)}, ${r.comment ?? ''}, ${r.entered_by}, ${sqliteTextToPgTimestamp(r.entered_at)})
+          INSERT INTO review_execution_objective (execution_id, item_id, not_applicable, target_count, actual_count, result_score, result_passed, comment, entered_by, entered_at)
+          VALUES (${r.execution_id}, ${r.item_id}, ${sqliteIntToBoolean(r.not_applicable ?? 0)}, ${r.target_count ?? null}, ${r.actual_count ?? null}, ${r.result_score}, ${r.result_passed === null ? null : sqliteIntToBoolean(r.result_passed)}, ${r.comment ?? ''}, ${r.entered_by}, ${sqliteTextToPgTimestamp(r.entered_at)})
         `;
       }
 

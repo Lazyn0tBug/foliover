@@ -19,6 +19,10 @@ import {
   updateActivity,
 } from '../../../packages/application/src/activities.ts';
 import {
+  getExecutionObjective,
+  saveExecutionObjective,
+} from '../../../packages/application/src/objective.ts';
+import {
   completeExecution,
   exportExecutionWorkbook,
   getExecution,
@@ -217,6 +221,38 @@ export function registerProjectsAndReviewsRoutes(
       return sendError(c, err);
     }
   });
+
+  // ==================== 3.5 Objective Data (v7.2) ====================
+  app.get('/executions/:execId/objective', requireAuth, async (c) => {
+    try {
+      return sendOk(
+        c,
+        await getExecutionObjective(useCaseContext(c, repos), { execId: pathId(c, 'execId') }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.put(
+    '/executions/:execId/objective',
+    requireAuth,
+    requirePlatformRole('BIZ_ADMIN'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.objectiveValues);
+        return sendOk(
+          c,
+          await saveExecutionObjective(useCaseContext(c, repos), {
+            execId: pathId(c, 'execId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   // ==================== 3.5 Expert Scoring Workspace ====================
   app.get('/executions/:execId/submissions/me', requireAuth, async (c) => {

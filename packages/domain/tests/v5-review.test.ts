@@ -55,7 +55,7 @@ const baseRubric: HybridRubricSchemaDTO = {
   ],
 };
 
-/** 含客观项的评分体系：P5.2 之前客观数据无法录入，出分应给出 422 */
+/** 含客观项的评分体系：客观数据未录完时出分给出 422（开评前已校验，出分为兜底） */
 const objectiveRubric: HybridRubricSchemaDTO = {
   ...baseRubric,
   dimensions: [
@@ -70,8 +70,9 @@ const objectiveRubric: HybridRubricSchemaDTO = {
           scoring: {
             method: 'OBJECTIVE',
             kind: 'PASS_FAIL',
-            inputs: [{ name: '覆盖率', type: 'NUMBER', unit: '%' }],
-            formula: '覆盖率 >= 80',
+            unit: '个',
+            formula: '完成率 >= 80',
+            template: { kind: 'RATE_PASS', params: { minRate: 80 } },
           },
         },
       ],

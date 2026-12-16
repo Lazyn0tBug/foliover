@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Send } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import type { ItemScoreDTO } from '../../../packages/rubric-core/src/index.ts';
-import {
-  RubricFormRenderer,
-  type ObjectiveValueView,
-} from '../../components/sdui/RubricFormRenderer.tsx';
+import type {
+  ItemScoreDTO,
+  ObjectiveEntryItemDTO,
+} from '../../../packages/rubric-core/src/index.ts';
+import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 
@@ -21,7 +21,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
   const [project, setProject] = useState<any | null>(null);
   const [submission, setSubmission] = useState<any | null>(null);
   const [scoreItems, setScoreItems] = useState<ItemScoreDTO[]>([]);
-  const [objectiveValues, setObjectiveValues] = useState<ObjectiveValueView[]>([]);
+  const [objectiveItems, setObjectiveItems] = useState<ObjectiveEntryItemDTO[]>([]);
   const [overallComment, setOverallComment] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -39,7 +39,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         setSubmission(res.submission);
         setScoreItems(res.submission?.score?.items ?? []);
         setOverallComment(res.submission?.overallComment ?? '');
-        setObjectiveValues(Array.isArray(res.objectiveValues) ? res.objectiveValues : []);
+        setObjectiveItems(Array.isArray(res.objectiveItems) ? res.objectiveItems : []);
       })
       .catch((err) => setError(err instanceof Error ? err.message : '加载评分表失败'))
       .finally(() => setLoading(false));
@@ -242,7 +242,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         sopMarkdown={execution.sopSnapshot ?? ''}
         scoreItems={scoreItems}
         overallComment={overallComment}
-        objectiveValues={objectiveValues}
+        objectiveItems={objectiveItems}
         readOnly={isReadOnly}
         onChangeScoreItems={setScoreItems}
         onChangeOverallComment={setOverallComment}

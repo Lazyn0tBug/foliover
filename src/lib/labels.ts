@@ -139,6 +139,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   EXECUTION_CREATED: '新建筹备中评审执行',
   EXECUTION_UPDATED: '更新筹备中评审配置',
   EXECUTION_STARTED: '正式启动评审打分',
+  OBJECTIVE_DATA_SAVED: '录入客观数据',
   SUBMISSION_SUBMITTED: '专家提交独立评分',
   SUBMISSION_RETURNED: '退回专家评分修改',
   EXPERT_REPLACED: '更换评审专家',
@@ -156,3 +157,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   BACKUP_RUN: '执行数据库冷备份',
   ARTIFACT_GC: '孤儿附件清理',
 };
+
+/** v7.2：客观项录入的两个个数，如「应完成 6 个，已完成 4 个」 */
+export function formatObjectiveCounts(
+  counts: { target?: number | null; actual?: number | null } | undefined | null,
+  unit?: string,
+): string {
+  if (!counts) return '';
+  const u = unit ?? '';
+  const part = (label: string, v: number | null | undefined) =>
+    v === null || v === undefined ? `${label} —` : `${label} ${v}${u}`;
+  return `${part('应完成', counts.target)}，${part('已完成', counts.actual)}`;
+}

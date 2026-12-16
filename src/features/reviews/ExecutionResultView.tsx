@@ -23,18 +23,16 @@ import {
   ITEM_SOURCE_LABELS,
   ITEM_TYPE_LABELS,
   SUBMISSION_PROGRESS_LABELS,
+  formatObjectiveCounts,
 } from '../../lib/labels.ts';
-
-function formatInputs(inputs: Record<string, number | boolean> | undefined): string {
-  if (!inputs) return '';
-  return Object.entries(inputs)
-    .map(([k, v]) => `${k} ${typeof v === 'boolean' ? (v ? '是' : '否') : v}`)
-    .join('，');
-}
 
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {
   if (!it) return '—';
+  // v7.2：填「/」的客观项：计分项按不适用时得分计，通过项不参与判定
+  if (it.notApplicable) {
+    return it.itemType === 'SCORE' ? `不适用（按 ${it.score ?? 0} 分计）` : '不适用';
+  }
   if (it.itemType === 'SCORE')
     return `${it.score ?? '—'}${it.maxScore !== undefined ? ` / ${it.maxScore}` : ''}`;
   if (it.itemType === 'PASS_FAIL') {
@@ -527,18 +525,25 @@ export function ExecutionResultView({
                                   <td className="py-2.5 px-4 text-right font-mono tabular-nums">
                                     <div
                                       className={
-                                        itemType === 'PASS_FAIL'
-                                          ? failed
-                                            ? 'text-red-700 font-semibold'
-                                            : 'text-emerald-700 font-semibold'
-                                          : 'text-blue-700 font-semibold'
+                                        ov?.notApplicable
+                                          ? 'text-slate-500 font-semibold'
+                                          : itemType === 'PASS_FAIL'
+                                            ? failed
+                                              ? 'text-red-700 font-semibold'
+                                              : 'text-emerald-700 font-semibold'
+                                            : 'text-blue-700 font-semibold'
                                       }
                                     >
                                       {overallCell(ov)}
                                     </div>
-                                    {ov?.inputs && (
+                                    {ov?.counts && (
                                       <div className="text-[11px] text-slate-500 font-sans">
-                                        {formatInputs(ov.inputs)}
+                                        {formatObjectiveCounts(
+                                          ov.counts,
+                                          item.scoring.method === 'OBJECTIVE'
+                                            ? item.scoring.unit
+                                            : undefined,
+                                        )}
                                       </div>
                                     )}
                                   </td>

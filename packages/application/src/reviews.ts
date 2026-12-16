@@ -25,6 +25,7 @@ import type {
   SkeletonStageDefinition,
 } from '../../domain/src/skeleton/types.ts';
 import { type RetryPolicyDTO, validateRetryPolicy } from '../../rubric-core/src/index.ts';
+import { recomputeExecutionObjective } from './objective.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
 import { detachProjectsFromReviewTasks, listActiveReviewTasks } from './review-tasks.ts';
 
@@ -297,6 +298,7 @@ export async function updateReview(
   const nextRetryPolicy =
     body.retryPolicy !== undefined ? parseRetryPolicy(body.retryPolicy) : existing.retryPolicy;
 
+  const clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
   await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
@@ -330,6 +332,11 @@ export async function updateReview(
             rubricSnapshot: nextRubric?.schemaJson,
             sopSnapshot: nextRubric?.sopMarkdown,
           });
+          // v7.2：按新快照重算已录入的客观数据，清除不再适用的项。
+          if (nextRubric) {
+            const itemIds = await recomputeExecutionObjective(tx, exec.id, nextRubric.schemaJson);
+            if (itemIds.length > 0) clearedObjectiveItemIds.push({ executionId: exec.id, itemIds });
+          }
         }
       }
     }
@@ -345,12 +352,13 @@ export async function updateReview(
         title: title ?? review.title,
         rubricId: nextRubricId,
         rulesChanged: changesRules,
+        ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
       clientIp,
     });
   });
 
-  return getReview(ctx, { reviewId });
+  return { ...(await getReview(ctx, { reviewId })), clearedObjectiveItemIds };
 }
 
 /** 设置评审包含的项目（整表）：新增项目生成评审项，移出项目删除尚未开评的评审项。 */

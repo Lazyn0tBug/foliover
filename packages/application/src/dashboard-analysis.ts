@@ -259,7 +259,8 @@ export function buildDashboardAnalysisDataSource(
             maxScore: i.maxScore ?? null,
             passed: i.itemType === 'PASS_FAIL' ? (i.passed ?? null) : null,
             votes: i.votes ?? null,
-            inputs: i.inputs ?? null,
+            notApplicable: i.notApplicable ?? false,
+            counts: i.counts ?? null,
           })),
       };
     });

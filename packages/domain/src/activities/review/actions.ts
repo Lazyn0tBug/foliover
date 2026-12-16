@@ -10,8 +10,8 @@ import {
   type HybridRubricSchemaDTO,
   type OverallScoreDTO,
   type RetryPolicyDTO,
-  type StoredObjectiveValueDTO,
 } from '../../../../rubric-core/src/index.ts';
+import { toStoredObjectiveValues } from './objective.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../common/types.ts';
 import type { AvoidanceProject } from '../../tasks/avoidance.ts';
@@ -329,24 +329,10 @@ export function assertCanReplaceExecutionExpert(params: {
   assertExpertsSatisfyAvoidance([newExpert], project, { projectMemberIds });
 }
 
-/** 把录入记录转成判定所需的客观数据（结果在保存时已算出，这里只抄录）。 */
-export function toStoredObjectiveValues(
-  values: ExecutionObjectiveValue[],
-): StoredObjectiveValueDTO[] {
-  return values.map((v) => ({
-    itemId: v.itemId,
-    inputs: v.inputs,
-    comment: v.comment,
-    result: {
-      ...(v.resultScore !== null ? { score: v.resultScore } : {}),
-      ...(v.resultPassed !== null ? { passed: v.resultPassed } : {}),
-    },
-  }));
-}
-
 /**
- * v7：汇总出分。全部有效专家都已提交、全部客观项都已录入后，算出总体评分（一次写入）。
- * 只算有效分配专家的评分；客观项直接抄录保存时算出的结果，不重算。
+ * v7：汇总出分。全部有效专家都已提交后，算出总体评分（一次写入）。
+ * 只算有效分配专家的评分；客观项直接抄录保存时算出的结果，不重算
+ * （v7.2：客观数据在开评前已录完并冻结，缺失时的 422 只作兜底）。
  */
 export function completeReviewExecution(params: {
   execution: ReviewExecution;
@@ -398,7 +384,7 @@ export function completeReviewExecution(params: {
     if (err instanceof ObjectiveDataIncompleteError) {
       throw new DomainError(
         'OBJECTIVE_DATA_INCOMPLETE',
-        `仍有客观项未录入（${err.missingItemIds.join('、')}），录入齐全后才能汇总出分`,
+        `仍有客观项未录完（${err.missingItemIds.join('、')}），无法汇总出分`,
         422,
         { missingItemIds: err.missingItemIds },
       );

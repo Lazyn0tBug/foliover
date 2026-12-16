@@ -314,7 +314,6 @@ export function runMigrations(db: DbClient): void {
       materials_json        TEXT NOT NULL DEFAULT '[]',
       status                TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'IN_PROGRESS', 'CLOSED')),
       dispatch_params_json  TEXT,
-      data_entry_user_ids_json TEXT NOT NULL DEFAULT '[]',   -- v7：客观数据录入人
       created_by            TEXT NOT NULL REFERENCES sys_user(id),
       created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at            TEXT NOT NULL DEFAULT (datetime('now'))
@@ -396,18 +395,7 @@ export function runMigrations(db: DbClient): void {
       UNIQUE (execution_id, expert_id)
     );
 
-    -- v7：客观数据录入（每个执行节点每个客观项一条；保存时算出结果并存下）
-    CREATE TABLE IF NOT EXISTS review_execution_objective (
-      execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE CASCADE,
-      item_id               TEXT NOT NULL,
-      values_json           TEXT NOT NULL,
-      result_score          REAL,
-      result_passed         INTEGER,
-      comment               TEXT NOT NULL DEFAULT '',
-      entered_by            TEXT NOT NULL REFERENCES sys_user(id),
-      entered_at            TEXT NOT NULL DEFAULT (datetime('now')),
-      PRIMARY KEY (execution_id, item_id)
-    );
+${OBJECTIVE_TABLE_DDL}
 
     CREATE TABLE IF NOT EXISTS agent_run_trace (
       id                    TEXT PRIMARY KEY,
@@ -479,6 +467,45 @@ export function runMigrations(db: DbClient): void {
   migrateDerivedProjectStatus(db);
   migrateReviewItems(db);
   migrateTaskDispatch(db);
+  migrateObjectiveCounts(db);
+}
+
+/**
+ * v7.2：客观数据录入个数（应完成、已完成）或「/」；已录完的行在保存时算出结果并存下。
+ * 只填了一个个数的行是录入页自动保存的半成品，result_* 为空。
+ */
+const OBJECTIVE_TABLE_DDL = `
+    CREATE TABLE IF NOT EXISTS review_execution_objective (
+      execution_id          TEXT NOT NULL REFERENCES review_execution(id) ON DELETE CASCADE,
+      item_id               TEXT NOT NULL,
+      not_applicable        INTEGER NOT NULL DEFAULT 0 CHECK (not_applicable IN (0, 1)),
+      target_count          INTEGER CHECK (target_count IS NULL OR target_count >= 1),
+      actual_count          INTEGER CHECK (actual_count IS NULL OR actual_count >= 0),
+      result_score          REAL,
+      result_passed         INTEGER,
+      comment               TEXT NOT NULL DEFAULT '',
+      entered_by            TEXT NOT NULL REFERENCES sys_user(id),
+      entered_at            TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (execution_id, item_id),
+      CHECK (not_applicable = 0 OR (target_count IS NULL AND actual_count IS NULL))
+    );`;
+
+/**
+ * v7.2：P5.1 的库里客观数据表是 values_json 结构，且 review 有录入人列。
+ * P5.1 没有录入接口，表里不会有数据：直接重建该表，并删除录入人列（只由业务管理员录入）。
+ */
+function migrateObjectiveCounts(db: DbClient): void {
+  const objCols = db.prepare('PRAGMA table_info(review_execution_objective)').all() as Array<{
+    name: string;
+  }>;
+  if (objCols.some((c) => c.name === 'values_json')) {
+    db.exec('DROP TABLE review_execution_objective;');
+    db.exec(OBJECTIVE_TABLE_DDL);
+  }
+  const reviewCols = db.prepare('PRAGMA table_info(review)').all() as Array<{ name: string }>;
+  if (reviewCols.some((c) => c.name === 'data_entry_user_ids_json')) {
+    db.exec('ALTER TABLE review DROP COLUMN data_entry_user_ids_json;');
+  }
 }
 
 /**

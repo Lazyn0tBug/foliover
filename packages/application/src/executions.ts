@@ -7,6 +7,11 @@ import {
   planRevokeOrAbortExecution,
   validateExpertScoreSubmission,
 } from '../../domain/src/activities/review/actions.ts';
+import {
+  assertObjectiveDataComplete,
+  buildObjectiveEntryView,
+  objectiveProgress,
+} from '../../domain/src/activities/review/objective.ts';
 import { isOverallScore } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
@@ -35,6 +40,7 @@ import {
   resolveItemExpertIds,
 } from './review-tasks.ts';
 import { findItemReview, markReviewStarted, resumeReviewAfterRevoke } from './reviews.ts';
+import { recomputeExecutionObjective } from './objective.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,
@@ -112,6 +118,12 @@ export async function updateExecution(
       scoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
     });
 
+    // v7.2：评分体系快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
+    const clearedObjectiveItemIds =
+      nextRubricSnapshot !== undefined
+        ? await recomputeExecutionObjective(tx, execId, nextRubricSnapshot)
+        : [];
+
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -121,13 +133,14 @@ export async function updateExecution(
       targetId: execId,
       diffSnapshot: {
         rubricId: nextRubricId,
+        ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
       clientIp: clientIp,
     });
 
     const updated = await tx.executions.findExecutionById(execId);
     const experts = await tx.executions.listExecutionAssignmentsWithUsers(execId);
-    return { execution: updated!, experts };
+    return { execution: updated!, experts, clearedObjectiveItemIds };
   });
 
   return updatedResult;
@@ -182,6 +195,11 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
     });
+    // v7.2：客观数据是专家评审的依据，开评前须全部录完；开评后冻结。
+    assertObjectiveDataComplete(
+      validSchema,
+      await tx.executions.listExecutionObjectiveValues(execId),
+    );
 
     await tx.executions.startExecution(execId, {
       rubricSnapshot: validSchema,
@@ -241,12 +259,16 @@ export async function getExecution(ctx: UseCaseContext, input: { execId: string 
   }
 
   const project = await repos.projects.findProjectById(activity.projectId);
-  const assignments = await repos.executions.listExecutionAssignmentsWithUsers(execId);
+  const [assignments, objectiveValues] = await Promise.all([
+    repos.executions.listExecutionAssignmentsWithUsers(execId),
+    repos.executions.listExecutionObjectiveValues(execId),
+  ]);
 
   return {
     execution: sanitizeExecutionForRole(exec, actor),
     activity,
     project,
+    objectiveProgress: objectiveProgress(exec.rubricSnapshot, objectiveValues),
     experts: assignments.map((a) => ({
       id: a.id,
       userId: a.userId,
@@ -277,11 +299,19 @@ export async function getMySubmission(ctx: UseCaseContext, input: { execId: stri
   const activity = await repos.activities.findActivityById(exec.activityId);
   const project = activity ? await repos.projects.findProjectById(activity.projectId) : undefined;
 
-  // v7：不设服务端草稿；未提交时 submission 为空。客观数据只读展示（录入在 P5.2）。
+  // v7：不设服务端草稿；未提交时 submission 为空。
+  // v7.2：客观数据由业务管理员在开评前录完并冻结，专家只读；筹备期不给专家看。
   const [submission, objectiveValues] = await Promise.all([
     repos.executions.findExecutionSubmission(execId, actor.id),
-    repos.executions.listExecutionObjectiveValues(execId),
+    exec.lifecycleStatus === 'PREPARING'
+      ? Promise.resolve([])
+      : repos.executions.listExecutionObjectiveValues(execId),
   ]);
+  const objectiveItems =
+    exec.lifecycleStatus === 'PREPARING'
+      ? []
+      : buildObjectiveEntryView({ execution: exec, values: objectiveValues, editable: false })
+          .items;
 
   return {
     execution: {
@@ -299,7 +329,7 @@ export async function getMySubmission(ctx: UseCaseContext, input: { execId: stri
     activity,
     project,
     submission: submission ?? null,
-    objectiveValues,
+    objectiveItems,
   };
 }
 

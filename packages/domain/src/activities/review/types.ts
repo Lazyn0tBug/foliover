@@ -112,17 +112,30 @@ export interface ExecutionSubmission {
   submittedAt: string;
 }
 
-/** v7：一个客观项在一个执行节点上的录入值，保存时已按公式算出结果。 */
+/**
+ * v7.2：一个客观项在一个执行节点上的录入：应完成、已完成，或「/」（不适用）。
+ * 已录完（填「/」或两个个数都有）的行在保存时按公式算出结果；只填了一个个数的行没有结果。
+ */
 export interface ExecutionObjectiveValue {
   executionId: string;
   itemId: string;
-  inputs: Record<string, number | boolean>;
+  notApplicable: boolean;
+  target: number | null;
+  actual: number | null;
   resultScore: number | null;
   resultPassed: boolean | null;
   comment: string;
   enteredBy: string;
+  /** 录入人姓名（查询时关联带出） */
+  enteredByName?: string;
   enteredAt: string;
 }
+
+/** 写入一行客观数据；不给 enteredAt 时取当前时间（带出时沿用原录入人与时间） */
+export type ExecutionObjectiveRowInput = Omit<
+  ExecutionObjectiveValue,
+  'executionId' | 'enteredByName' | 'enteredAt'
+> & { enteredAt?: string };
 
 /**
  * v6：评审种类。长期存在、可新增修改停用的评审类别（如“初验评审”），绑定一个研发阶段，
@@ -161,8 +174,6 @@ export interface Review {
   status: ReviewStatus;
   /** 最近一次确认的分派参数；中途加入项目后重新分派时带出。 */
   dispatchParams: DispatchParams | null;
-  /** v7：客观数据录入人（业务管理员始终可录入）。 */
-  dataEntryUserIds: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

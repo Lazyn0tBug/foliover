@@ -25,18 +25,17 @@ import {
   itemMaxScore,
   parseSopAnchors,
   removeSopAnchor,
-  templateToFormula,
   upsertSopAnchor,
   type HybridRubricDimensionDTO,
   type HybridRubricItemDTO,
   type HybridRubricSchemaDTO,
   type HybridSimulationCaseResult,
   type ItemScoreDTO,
-  type ObjectiveMethodDTO,
   type ScoringMethodDTO,
   type ScoringMethodType,
 } from '../../../packages/rubric-core/src/index.ts';
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
+import { ObjectiveItemEditor, defaultObjectiveScoring } from './ObjectiveItemEditor.tsx';
 import { apiFetch, apiSsePost, apiUpload, formatDateTime } from '../../lib/api.ts';
 import {
   EXECUTION_OUTCOME_META,
@@ -59,32 +58,6 @@ interface Snapshot {
   sopMarkdown: string;
 }
 
-type CompareOperator = '>=' | '>' | '<=' | '<' | '=';
-const COMPARE_OPERATORS: CompareOperator[] = ['>=', '>', '<=', '<', '='];
-const OBJECTIVE_INPUT_NAME = '指标值';
-
-/** 客观比较通过项：由“数值比较”范本生成公式（其余范本与自由公式在公式编辑台提供） */
-function objectiveCompareScoring(
-  operator: CompareOperator,
-  targetValue: number,
-  unit?: string,
-): ObjectiveMethodDTO {
-  const params: Record<string, unknown> = {
-    inputName: OBJECTIVE_INPUT_NAME,
-    operator,
-    targetValue,
-    ...(unit ? { unit } : {}),
-  };
-  const built = templateToFormula('COMPARE_PASS', params);
-  return {
-    method: 'OBJECTIVE',
-    kind: 'PASS_FAIL',
-    inputs: built.inputs,
-    formula: built.formula,
-    template: { kind: 'COMPARE_PASS', params },
-  };
-}
-
 /** 切换计分方式时的默认设置；能沿用的旧设置尽量沿用 */
 function defaultScoring(method: ScoringMethodType, old?: ScoringMethodDTO): ScoringMethodDTO {
   switch (method) {
@@ -99,7 +72,7 @@ function defaultScoring(method: ScoringMethodType, old?: ScoringMethodDTO): Scor
     case 'EXPERT_COMMENT':
       return { method };
     case 'OBJECTIVE':
-      return objectiveCompareScoring('>=', 80, '%');
+      return defaultObjectiveScoring();
   }
 }
 
@@ -1485,97 +1458,14 @@ function RubricWorkshopEditor({
                             </div>
                           )}
 
-                          {it.scoring.method === 'OBJECTIVE' &&
-                            (() => {
-                              const sc = it.scoring;
-                              const tpl = sc.template;
-                              if (!tpl || tpl.kind !== 'COMPARE_PASS') {
-                                return (
-                                  <div className="md:col-span-12 text-slate-600 space-y-1">
-                                    <div>
-                                      客观{sc.kind === 'SCORE' ? '计分' : '通过'}
-                                      项，由录入人每次评审录入一次：
-                                      <span className="font-mono ml-1">{sc.formula}</span>
-                                    </div>
-                                    <div className="text-[11px] text-slate-500">
-                                      这类公式目前只能通过 Excel 导入或 AI
-                                      助手调整，公式编辑稍后提供。
-                                    </div>
-                                  </div>
-                                );
-                              }
-                              const params = tpl.params as {
-                                operator?: CompareOperator;
-                                targetValue?: number;
-                                unit?: string;
-                              };
-                              const rebuild = (patch: Partial<typeof params>) => {
-                                const merged = { ...params, ...patch };
-                                updateScoring(
-                                  dimIdx,
-                                  itemIdx,
-                                  objectiveCompareScoring(
-                                    merged.operator ?? '>=',
-                                    Number(merged.targetValue ?? 0),
-                                    merged.unit || undefined,
-                                  ),
-                                );
-                              };
-                              return (
-                                <>
-                                  <div className="md:col-span-12 text-[11px] text-slate-500">
-                                    客观通过项：录入人录入“{OBJECTIVE_INPUT_NAME}”，满足条件即通过。
-                                  </div>
-                                  <div className="md:col-span-2">
-                                    <label className="block text-[11px] text-slate-500 mb-1">
-                                      比较
-                                    </label>
-                                    <select
-                                      disabled={!isDraft}
-                                      value={params.operator ?? '>='}
-                                      onChange={(e) =>
-                                        rebuild({ operator: e.target.value as CompareOperator })
-                                      }
-                                      className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono"
-                                    >
-                                      {COMPARE_OPERATORS.map((op) => (
-                                        <option key={op} value={op}>
-                                          {op}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                  <div className="md:col-span-3">
-                                    <label className="block text-[11px] text-slate-500 mb-1">
-                                      目标值
-                                    </label>
-                                    <input
-                                      type="number"
-                                      step="any"
-                                      disabled={!isDraft}
-                                      value={params.targetValue ?? 0}
-                                      onChange={(e) =>
-                                        rebuild({ targetValue: Number(e.target.value) })
-                                      }
-                                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
-                                    />
-                                  </div>
-                                  <div className="md:col-span-2">
-                                    <label className="block text-[11px] text-slate-500 mb-1">
-                                      单位
-                                    </label>
-                                    <input
-                                      type="text"
-                                      disabled={!isDraft}
-                                      value={params.unit ?? ''}
-                                      onChange={(e) => rebuild({ unit: e.target.value })}
-                                      placeholder="如 ms / %"
-                                      className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-                                    />
-                                  </div>
-                                </>
-                              );
-                            })()}
+                          {it.scoring.method === 'OBJECTIVE' && (
+                            <ObjectiveItemEditor
+                              scoring={it.scoring}
+                              bonus={it.bonus === true}
+                              disabled={!isDraft}
+                              onChange={(next) => updateScoring(dimIdx, itemIdx, next)}
+                            />
+                          )}
                         </div>
 
                         {/* SOP Editor */}

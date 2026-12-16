@@ -352,7 +352,6 @@ export const review = pgTable(
     materialsJson: jsonb('materials_json').notNull().default([]),
     status: varchar('status', { length: 16 }).notNull().default('PLANNING'),
     dispatchParamsJson: jsonb('dispatch_params_json'),
-    dataEntryUserIdsJson: jsonb('data_entry_user_ids_json').notNull().default([]),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => sysUser.id),
@@ -530,7 +529,7 @@ export const reviewSubmission = pgTable(
   (t) => [uniqueIndex('uq_exec_submission_expert').on(t.executionId, t.expertId)],
 );
 
-// v7：客观数据录入（每个执行节点每个客观项一条；保存时算出结果并存下）
+// v7.2：客观数据录入（每个执行节点每个客观项一条：应完成、已完成或「/」；已录完时算出结果并存下）
 export const reviewExecutionObjective = pgTable(
   'review_execution_objective',
   {
@@ -538,7 +537,9 @@ export const reviewExecutionObjective = pgTable(
       .notNull()
       .references(() => reviewExecution.id, { onDelete: 'cascade' }),
     itemId: varchar('item_id', { length: 64 }).notNull(),
-    valuesJson: jsonb('values_json').notNull(),
+    notApplicable: boolean('not_applicable').notNull().default(false),
+    targetCount: integer('target_count'),
+    actualCount: integer('actual_count'),
     resultScore: numeric('result_score', { precision: 6, scale: 2, mode: 'number' }),
     resultPassed: boolean('result_passed'),
     comment: text('comment').notNull().default(''),

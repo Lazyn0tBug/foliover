@@ -729,16 +729,16 @@ export async function buildHybridExecutionExportWorkbook(params: {
       const o = overallMap.get(item.itemId);
       let overallCell: string | number = '-';
       if (o) {
-        if (type === 'SCORE') overallCell = o.score ?? '-';
+        if (o.notApplicable) {
+          // v7.2：填了「/」的客观项：计分项按不适用时得分计，通过项不参与判定
+          overallCell = type === 'SCORE' ? `${o.score ?? '-'}（不适用）` : '不适用';
+        } else if (type === 'SCORE') overallCell = o.score ?? '-';
         else if (type === 'PASS_FAIL') {
           const tag = o.passed ? '通过' : '不通过';
           overallCell = o.votes ? `${tag}（${o.votes.passed}/${o.votes.total} 票）` : tag;
         } else overallCell = o.comment || '-';
-        if (o.inputs) {
-          const inputs = Object.entries(o.inputs)
-            .map(([k, v]) => `${k}=${typeof v === 'boolean' ? (v ? '是' : '否') : v}`)
-            .join('，');
-          overallCell = `${overallCell}（录入：${inputs}）`;
+        if (o.counts) {
+          overallCell = `${overallCell}（应完成 ${o.counts.target}，已完成 ${o.counts.actual}）`;
         }
       }
       ws.addRow([

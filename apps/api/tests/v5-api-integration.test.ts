@@ -293,14 +293,15 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     const flatItems = compiledRubric.schemaJson.dimensions.flatMap((d: any) => d.items);
     // 原「否决」伴随项 → 主观通过项
     expect(flatItems.some((it: any) => it.scoring.method === 'EXPERT_PASS')).toBe(true);
-    // 原阈值行 → 客观比较通过项
+    // 原百分比阈值行 → 客观「完成率达标」通过项（v7.2 按应完成 / 已完成个数录入）
     expect(
       flatItems.some(
         (it: any) =>
           it.scoring.method === 'OBJECTIVE' &&
           it.scoring.kind === 'PASS_FAIL' &&
-          it.scoring.template?.params?.operator === '>=' &&
-          it.scoring.template?.params?.targetValue === 85,
+          it.scoring.template?.kind === 'RATE_PASS' &&
+          it.scoring.template?.params?.minRate === 85 &&
+          it.scoring.formula === '完成率 >= 85',
       ),
     ).toBe(true);
     expect(flatItems.some((it: any) => it.scoring.method === 'EXPERT_COMMENT')).toBe(true);
@@ -1022,7 +1023,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(
       rubric.schemaJson.dimensions[0].items.every(
         (it: any) =>
-          it.scoring.method === 'OBJECTIVE' && it.scoring.template?.params?.targetValue === 85,
+          it.scoring.method === 'OBJECTIVE' && it.scoring.template?.params?.minRate === 85,
       ),
     ).toBe(true);
 
@@ -1088,7 +1089,8 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     updated = await runCopilot('把成果输出的完成率阈值改为90%');
     expect(
       updated.schemaJson.dimensions[0].items.every(
-        (i: any) => i.scoring.template?.params?.targetValue === 90,
+        (i: any) =>
+          i.scoring.template?.params?.minRate === 90 && i.scoring.formula === '完成率 >= 90',
       ),
     ).toBe(true);
 

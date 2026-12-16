@@ -335,7 +335,7 @@ export const SEED_RUBRICS: Array<{
       requireOverallComment: true,
       verdictRule: {
         customSummaryNote:
-          '安全扫描须全票通过；覆盖率与回归缺陷由录入人按实测录入，全部通过方可准出。',
+          '安全扫描须全票通过；用例完成率与严重缺陷关闭数由业务管理员在开评前录入，全部通过方可准出。',
       },
       defaultRetryPolicy: {
         allowRetry: true,
@@ -359,34 +359,29 @@ export const SEED_RUBRICS: Array<{
             },
             {
               itemId: 'rel_cov_threshold',
-              title: '核心模块单测与集成覆盖率不低于 80%',
+              title: '核心模块自动化测试用例完成率不低于 80%',
               categoryTag: 'DELIVERY',
               sopAnchor: 'rel_cov_threshold',
               scoring: {
                 method: 'OBJECTIVE',
                 kind: 'PASS_FAIL',
-                inputs: [{ name: '覆盖率', type: 'NUMBER', unit: '%' }],
-                formula: '覆盖率 >= 80',
-                template: {
-                  kind: 'COMPARE_PASS',
-                  params: { inputName: '覆盖率', unit: '%', operator: '>=', targetValue: 80 },
-                },
+                unit: '个',
+                formula: '完成率 >= 80',
+                template: { kind: 'RATE_PASS', params: { minRate: 80 } },
               },
             },
             {
               itemId: 'rel_open_bugs',
-              title: '回归测试无未关闭的严重缺陷',
+              title: '回归测试发现的严重缺陷全部关闭',
               categoryTag: 'DELIVERY',
               sopAnchor: 'rel_open_bugs',
               scoring: {
                 method: 'OBJECTIVE',
                 kind: 'PASS_FAIL',
-                inputs: [{ name: '严重缺陷数', type: 'NUMBER', unit: '个' }],
-                formula: '严重缺陷数 = 0',
-                template: {
-                  kind: 'COMPARE_PASS',
-                  params: { inputName: '严重缺陷数', unit: '个', operator: '==', targetValue: 0 },
-                },
+                unit: '个',
+                allowNotApplicable: true,
+                formula: '已完成 >= 应完成',
+                template: { kind: 'COUNT_PASS', params: {} },
               },
             },
             {
@@ -402,8 +397,8 @@ export const SEED_RUBRICS: Array<{
     },
     sopMarkdown: [
       '<!-- item:rel_sec_gate -->\n### 安全扫描无中高危遗留漏洞\n- 须全票通过。',
-      '<!-- item:rel_cov_threshold -->\n### 核心模块单测与集成覆盖率（>= 80%）\n- 客观项：由录入人按测试报告录入实际覆盖百分比，系统按公式判定。',
-      '<!-- item:rel_open_bugs -->\n### 回归测试无未关闭的严重缺陷\n- 客观项：由录入人录入未关闭的严重缺陷个数，为 0 才通过。',
+      '<!-- item:rel_cov_threshold -->\n### 核心模块自动化测试用例完成率（>= 80%）\n- 客观项：业务管理员按测试报告录入应完成、已完成的用例个数，系统算出完成率并判定。',
+      '<!-- item:rel_open_bugs -->\n### 回归测试发现的严重缺陷全部关闭\n- 客观项：应完成填发现的严重缺陷个数，已完成填已关闭的个数，全部关闭才通过；没有发现严重缺陷时填「/」，本项不参与判定。',
       '<!-- item:rel_notes -->\n### 上线交接与回滚预案意见\n- 填写回滚窗口与值守安排。',
     ].join('\n\n'),
   },

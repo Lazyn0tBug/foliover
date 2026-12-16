@@ -1,14 +1,15 @@
 import {
-  FORMULA_NAME_RE,
+  ACTUAL_VAR,
   FormulaError,
   MAX_SCORE_VAR,
-  RESERVED_NAMES,
+  RATE_VAR,
+  TARGET_VAR,
   collectVariables,
   parseFormula,
   typeCheckFormula,
   type FormulaValueType,
 } from './formula.ts';
-import { templateToFormula } from './formula-templates.ts';
+import { FORMULA_TEMPLATE_KINDS, templateToFormula } from './formula-templates.ts';
 import type {
   ExpertScoreDTO,
   FormulaTemplateKind,
@@ -17,7 +18,6 @@ import type {
   HybridRubricSchemaDTO,
   HybridRubricValidationResult,
   ItemScoreDTO,
-  ObjectiveInputDTO,
   ObjectiveMethodDTO,
   RetryPolicyDTO,
   ScoringMethodDTO,
@@ -30,29 +30,11 @@ import { isStepMultiple } from './numeric.ts';
 
 const ITEM_ID_REGEX = /^[a-z0-9_]+$/;
 const EPSILON = 1e-6;
-const MAX_INPUTS = 5;
-const TEMPLATE_KINDS = new Set<FormulaTemplateKind>([
-  'RULE_TIERS',
-  'RATIO_SCORE',
-  'DEDUCTION',
-  'COUNT_SCORE',
-  'BOOL_SCORE',
-  'COMPARE_PASS',
-  'BOOL_PASS',
-]);
+const MAX_UNIT_LENGTH = 10;
 
 /** 去掉空白后比较两段公式是否相同 */
 function sameFormula(a: string, b: string): boolean {
   return a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
-}
-
-/** 录入值名称是否可用 */
-export function isValidInputName(name: string): boolean {
-  return (
-    FORMULA_NAME_RE.test(name) &&
-    !RESERVED_NAMES.has(name) &&
-    !RESERVED_NAMES.has(name.toUpperCase())
-  );
 }
 
 export function validateRetryPolicy(raw: unknown): {
@@ -118,71 +100,42 @@ function positiveScore(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
 }
 
-/** 校验客观项的录入值定义；返回合法的 inputs 与类型表 */
-function parseInputs(
-  raw: unknown,
-  label: string,
-  errors: string[],
-): { inputs: ObjectiveInputDTO[]; vars: Map<string, FormulaValueType> } {
-  const inputs: ObjectiveInputDTO[] = [];
-  const vars = new Map<string, FormulaValueType>();
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_INPUTS) {
-    errors.push(`客观项「${label}」需要 1~${MAX_INPUTS} 个录入值`);
-    return { inputs, vars };
-  }
-  raw.forEach((r, i) => {
-    const o = (r ?? {}) as Record<string, unknown>;
-    const name = typeof o.name === 'string' ? o.name.trim() : '';
-    if (!name || !isValidInputName(name)) {
-      errors.push(
-        `客观项「${label}」第 ${i + 1} 个录入值名称「${name}」无效：须以中文、字母或下划线开头，且不能是函数名、TRUE/FALSE 或“${MAX_SCORE_VAR}”`,
-      );
-      return;
-    }
-    if (vars.has(name)) {
-      errors.push(`客观项「${label}」录入值名称重复：${name}`);
-      return;
-    }
-    if (o.type !== 'NUMBER' && o.type !== 'BOOLEAN') {
-      errors.push(`客观项「${label}」录入值「${name}」类型必须是 NUMBER 或 BOOLEAN`);
-      return;
-    }
-    const input: ObjectiveInputDTO = { name, type: o.type };
-    if (typeof o.label === 'string' && o.label.trim()) input.label = o.label.trim().slice(0, 120);
-    if (typeof o.unit === 'string' && o.unit.trim()) input.unit = o.unit.trim().slice(0, 20);
-    inputs.push(input);
-    vars.set(name, o.type === 'NUMBER' ? 'number' : 'boolean');
-  });
-  return { inputs, vars };
+/** 客观项公式可用的变量：三个个数变量，计分项另有“满分” */
+function objectiveVars(kind: 'SCORE' | 'PASS_FAIL'): Map<string, FormulaValueType> {
+  const vars = new Map<string, FormulaValueType>([
+    [TARGET_VAR, 'number'],
+    [ACTUAL_VAR, 'number'],
+    [RATE_VAR, 'number'],
+  ]);
+  if (kind === 'SCORE') vars.set(MAX_SCORE_VAR, 'number');
+  return vars;
 }
 
-/** 检查客观项公式；返回错误说明，正确时返回 null（编辑台“检查公式”也用它） */
+/**
+ * 检查客观项公式；返回错误说明，正确时返回 null（编辑台“检查公式”也用它）。
+ * usesCounts 为 false 表示公式没用到任何个数（结果与录入无关）。
+ */
 export function checkObjectiveFormula(
   formula: string,
   kind: 'SCORE' | 'PASS_FAIL',
-  inputs: ObjectiveInputDTO[],
-): { error: string | null; unusedInputs: string[] } {
-  const vars = new Map<string, FormulaValueType>(
-    inputs.map((i) => [i.name, i.type === 'NUMBER' ? 'number' : 'boolean']),
-  );
-  if (kind === 'SCORE') vars.set(MAX_SCORE_VAR, 'number');
+): { error: string | null; usesCounts: boolean } {
   try {
     const ast = parseFormula(formula);
-    const resultType = typeCheckFormula(ast, vars);
+    const resultType = typeCheckFormula(ast, objectiveVars(kind));
     const want: FormulaValueType = kind === 'SCORE' ? 'number' : 'boolean';
     if (resultType !== want) {
       return {
         error: `公式结果应为${want === 'number' ? '数值' : '是/否'}，实际是${resultType === 'number' ? '数值' : '是/否'}`,
-        unusedInputs: [],
+        usesCounts: false,
       };
     }
     const used = collectVariables(ast);
     return {
       error: null,
-      unusedInputs: inputs.filter((i) => !used.has(i.name)).map((i) => i.name),
+      usesCounts: used.has(TARGET_VAR) || used.has(ACTUAL_VAR) || used.has(RATE_VAR),
     };
   } catch (e) {
-    return { error: e instanceof FormulaError ? e.message : String(e), unusedInputs: [] };
+    return { error: e instanceof FormulaError ? e.message : String(e), usesCounts: false };
   }
 }
 
@@ -252,20 +205,53 @@ function parseScoring(
           return undefined;
         }
       }
-      const before = errors.length;
-      const { inputs } = parseInputs(s.inputs, label, errors);
-      if (errors.length > before) return undefined;
+      let unit: string | undefined;
+      if (s.unit !== undefined && s.unit !== null) {
+        if (typeof s.unit !== 'string') {
+          errors.push(`客观项「${label}」的单位必须是文字`);
+          return undefined;
+        }
+        unit = s.unit.trim() || undefined;
+        if (unit && unit.length > MAX_UNIT_LENGTH) {
+          errors.push(`客观项「${label}」的单位不能超过 ${MAX_UNIT_LENGTH} 个字`);
+          return undefined;
+        }
+      }
+      const allowNotApplicable = s.allowNotApplicable === true;
+      let notApplicableScore: number | undefined;
+      if (s.notApplicableScore !== undefined && s.notApplicableScore !== null) {
+        if (s.kind !== 'SCORE' || !allowNotApplicable) {
+          errors.push(`客观项「${label}」只有可不适用的计分项才能设置不适用时得分`);
+          return undefined;
+        }
+        const v = s.notApplicableScore;
+        if (
+          typeof v !== 'number' ||
+          !Number.isFinite(v) ||
+          v < 0 ||
+          v > (maxScore as number) + EPSILON
+        ) {
+          errors.push(`客观项「${label}」的不适用时得分必须在 0 ~ ${maxScore} 之间`);
+          return undefined;
+        }
+        notApplicableScore = v;
+      }
       const formula = typeof s.formula === 'string' ? s.formula.trim() : '';
-      const check = checkObjectiveFormula(formula, s.kind, inputs);
+      const check = checkObjectiveFormula(formula, s.kind);
       if (check.error) {
         errors.push(`客观项「${label}」公式有误：${check.error}`);
         return undefined;
       }
-      if (check.unusedInputs.length > 0) {
-        warnings.push(`客观项「${label}」的公式没有用到录入值：${check.unusedInputs.join('、')}`);
+      if (!check.usesCounts) {
+        warnings.push(
+          `客观项「${label}」的公式没有用到${TARGET_VAR}、${ACTUAL_VAR}或${RATE_VAR}，结果与录入无关`,
+        );
       }
-      const out: ObjectiveMethodDTO = { method: 'OBJECTIVE', kind: s.kind, inputs, formula };
+      const out: ObjectiveMethodDTO = { method: 'OBJECTIVE', kind: s.kind, formula };
       if (maxScore !== undefined) out.maxScore = maxScore;
+      if (unit) out.unit = unit;
+      if (allowNotApplicable) out.allowNotApplicable = true;
+      if (notApplicableScore !== undefined) out.notApplicableScore = notApplicableScore;
       const tpl = s.template as Record<string, unknown> | undefined;
       if (tpl && typeof tpl === 'object') {
         const kind = tpl.kind as FormulaTemplateKind;
@@ -274,7 +260,7 @@ function parseScoring(
             ? (tpl.params as Record<string, unknown>)
             : {};
         let keep = false;
-        if (TEMPLATE_KINDS.has(kind)) {
+        if (FORMULA_TEMPLATE_KINDS.has(kind)) {
           try {
             keep = sameFormula(templateToFormula(kind, params, maxScore).formula, formula);
           } catch {

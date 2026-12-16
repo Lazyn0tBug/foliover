@@ -353,8 +353,8 @@ async function main(): Promise<void> {
 
       // v6：跨项目评审，评审写入后再补上评审项的 review_id
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, data_entry_user_ids_json, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, retry_policy_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -370,7 +370,6 @@ async function main(): Promise<void> {
           r.dispatch_params_json === null || r.dispatch_params_json === undefined
             ? null
             : jsonValueToSqliteText(r.dispatch_params_json, 'null'),
-          jsonValueToSqliteText(r.data_entry_user_ids_json, '[]'),
           r.created_by,
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
@@ -473,14 +472,16 @@ async function main(): Promise<void> {
       }
 
       const insObjective = sqliteDb.prepare(
-        `INSERT INTO review_execution_objective (execution_id, item_id, values_json, result_score, result_passed, comment, entered_by, entered_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review_execution_objective (execution_id, item_id, not_applicable, target_count, actual_count, result_score, result_passed, comment, entered_by, entered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_execution_objective')) {
         insObjective.run(
           r.execution_id,
           r.item_id,
-          jsonValueToSqliteText(r.values_json, '{}'),
+          booleanToSqliteInt(r.not_applicable === true),
+          r.target_count === null || r.target_count === undefined ? null : Number(r.target_count),
+          r.actual_count === null || r.actual_count === undefined ? null : Number(r.actual_count),
           r.result_score === null || r.result_score === undefined ? null : Number(r.result_score),
           r.result_passed === null || r.result_passed === undefined
             ? null

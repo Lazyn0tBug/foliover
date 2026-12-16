@@ -63,75 +63,98 @@ describe('公式引擎：解析、类型检查与求值', () => {
   });
 });
 
-describe('公式范本', () => {
+describe('公式范本（v7.2：个数）', () => {
+  /** 用应完成、已完成代入范本公式（完成率由此算出） */
   const evalTpl = (
     kind: Parameters<typeof templateToFormula>[0],
     params: Record<string, unknown>,
     max: number | undefined,
-    vars: Record<string, FormulaValue>,
+    target: number,
+    actual: number,
   ) => {
-    const { formula, inputs } = templateToFormula(kind, params, max);
-    expect(inputs.length).toBe(1);
-    return run(formula, { ...vars, ...(max !== undefined ? { 满分: max } : {}) });
+    const { formula } = templateToFormula(kind, params, max);
+    return run(formula, {
+      应完成: target,
+      已完成: actual,
+      完成率: (actual / target) * 100,
+      ...(max !== undefined ? { 满分: max } : {}),
+    });
   };
 
-  test('规则计分：从上往下第一个满足的档位，都不满足得 0', () => {
+  test('按完成率分档：门槛自动从高到低，达到的最高档得分，都达不到得 0', () => {
     const params = {
-      inputName: '覆盖率',
-      unit: '%',
       tiers: [
-        { operator: '>=', value: 95, score: 10 },
-        { operator: '>=', value: 90, score: 8 },
+        { minRate: 60, score: 5 },
+        { minRate: 100, score: 8 },
       ],
     };
-    expect(templateToFormula('RULE_TIERS', params, 10).formula).toBe(
-      'IF(覆盖率 >= 95, 10, IF(覆盖率 >= 90, 8, 0))',
+    expect(templateToFormula('RATE_TIERS', params, 8).formula).toBe(
+      'IF(完成率 >= 100, 8, IF(完成率 >= 60, 5, 0))',
     );
-    expect(evalTpl('RULE_TIERS', params, 10, { 覆盖率: 96 })).toBe(10);
-    expect(evalTpl('RULE_TIERS', params, 10, { 覆盖率: 91 })).toBe(8);
-    expect(evalTpl('RULE_TIERS', params, 10, { 覆盖率: 50 })).toBe(0);
+    expect(evalTpl('RATE_TIERS', params, 8, 6, 6)).toBe(8);
+    expect(evalTpl('RATE_TIERS', params, 8, 6, 4)).toBe(5);
+    expect(evalTpl('RATE_TIERS', params, 8, 6, 3)).toBe(0);
+    expect(() =>
+      templateToFormula('RATE_TIERS', { tiers: [{ minRate: 50, score: 20 }] }, 10),
+    ).toThrow(FormulaError);
     expect(() =>
       templateToFormula(
-        'RULE_TIERS',
-        { inputName: 'x', tiers: [{ operator: '>=', value: 1, score: 20 }] },
+        'RATE_TIERS',
+        {
+          tiers: [
+            { minRate: 50, score: 2 },
+            { minRate: 50, score: 3 },
+          ],
+        },
         10,
       ),
-    ).toThrow(FormulaError);
+    ).toThrow('不能重复');
   });
 
-  test('比例积分：两端截断，支持越小越好', () => {
-    const up = { inputName: '完成率', fullValue: 100 };
-    expect(evalTpl('RATIO_SCORE', up, 20, { 完成率: 50 })).toBe(10);
-    expect(evalTpl('RATIO_SCORE', up, 20, { 完成率: 150 })).toBe(20);
-    expect(evalTpl('RATIO_SCORE', up, 20, { 完成率: -5 })).toBe(0);
-    const down = { inputName: '耗时', fullValue: 100, zeroValue: 300 };
-    expect(evalTpl('RATIO_SCORE', down, 10, { 耗时: 200 })).toBe(5);
-    expect(() => templateToFormula('RATIO_SCORE', { inputName: 'x', fullValue: 0 }, 10)).toThrow();
+  test('按完成数分档：6 个完成 4 个得 5 分，完成 6 个得 8 分', () => {
+    const params = {
+      tiers: [
+        { minCount: 6, score: 8 },
+        { minCount: 4, score: 5 },
+      ],
+    };
+    expect(evalTpl('COUNT_TIERS', params, 8, 6, 6)).toBe(8);
+    expect(evalTpl('COUNT_TIERS', params, 8, 6, 4)).toBe(5);
+    expect(evalTpl('COUNT_TIERS', params, 8, 6, 3)).toBe(0);
+    expect(() =>
+      templateToFormula('COUNT_TIERS', { tiers: [{ minCount: 1.5, score: 1 }] }, 8),
+    ).toThrow('整数');
   });
 
-  test('扣分制与计数计分：最低 0、最高满分', () => {
-    expect(evalTpl('DEDUCTION', { inputName: '缺陷数', unitScore: 2 }, 10, { 缺陷数: 3 })).toBe(4);
-    expect(evalTpl('DEDUCTION', { inputName: '缺陷数', unitScore: 2 }, 10, { 缺陷数: 9 })).toBe(0);
-    expect(evalTpl('COUNT_SCORE', { inputName: '专利数', unitScore: 2 }, 5, { 专利数: 2 })).toBe(4);
-    expect(evalTpl('COUNT_SCORE', { inputName: '专利数', unitScore: 2 }, 5, { 专利数: 9 })).toBe(5);
+  test('按完成率折算：超额完成封顶满分', () => {
+    expect(evalTpl('RATE_SCORE', {}, 20, 4, 2)).toBe(10);
+    expect(evalTpl('RATE_SCORE', {}, 20, 4, 8)).toBe(20);
+    expect(evalTpl('RATE_SCORE', {}, 20, 4, 0)).toBe(0);
   });
 
-  test('是/否计分、数值比较与是/否通过', () => {
-    expect(evalTpl('BOOL_SCORE', { inputName: '材料齐全' }, 5, { 材料齐全: true })).toBe(5);
-    expect(evalTpl('BOOL_SCORE', { inputName: '材料齐全' }, 5, { 材料齐全: false })).toBe(0);
-    const cmp = { inputName: 'P99耗时', operator: '<=', targetValue: 200, unit: 'ms' };
-    expect(templateToFormula('COMPARE_PASS', cmp).formula).toBe('P99耗时 <= 200');
-    expect(evalTpl('COMPARE_PASS', cmp, undefined, { P99耗时: 180 })).toBe(true);
-    expect(evalTpl('COMPARE_PASS', cmp, undefined, { P99耗时: 250 })).toBe(false);
-    expect(
-      evalTpl('BOOL_PASS', { inputName: '通过等保测评' }, undefined, { 通过等保测评: true }),
-    ).toBe(true);
+  test('按未完成数扣分：最低 0，超额完成不加分', () => {
+    expect(evalTpl('SHORTFALL_DEDUCTION', { perMissing: 2 }, 10, 5, 2)).toBe(4);
+    expect(evalTpl('SHORTFALL_DEDUCTION', { perMissing: 2 }, 10, 9, 0)).toBe(0);
+    expect(evalTpl('SHORTFALL_DEDUCTION', { perMissing: 2 }, 10, 5, 7)).toBe(10);
+    expect(() => templateToFormula('SHORTFALL_DEDUCTION', { perMissing: 0 }, 10)).toThrow(
+      FormulaError,
+    );
   });
 
-  test('录入值名称不能是保留字，计分范本必须给满分', () => {
-    expect(() => templateToFormula('BOOL_PASS', { inputName: 'IF' })).toThrow(FormulaError);
-    expect(() => templateToFormula('BOOL_PASS', { inputName: '满分' })).toThrow(FormulaError);
-    expect(() => templateToFormula('BOOL_PASS', { inputName: '1abc' })).toThrow(FormulaError);
-    expect(() => templateToFormula('BOOL_SCORE', { inputName: 'ok' })).toThrow(FormulaError);
+  test('完成率达标与完成数达标', () => {
+    expect(templateToFormula('RATE_PASS', { minRate: 80 }).formula).toBe('完成率 >= 80');
+    expect(evalTpl('RATE_PASS', { minRate: 80 }, undefined, 5, 4)).toBe(true);
+    expect(evalTpl('RATE_PASS', { minRate: 80 }, undefined, 5, 3)).toBe(false);
+    expect(templateToFormula('COUNT_PASS', {}).formula).toBe('已完成 >= 应完成');
+    expect(evalTpl('COUNT_PASS', {}, undefined, 3, 3)).toBe(true);
+    expect(evalTpl('COUNT_PASS', {}, undefined, 3, 2)).toBe(false);
+    expect(evalTpl('COUNT_PASS', { minCount: 2 }, undefined, 3, 2)).toBe(true);
+  });
+
+  test('计分范本必须给满分，未知范本报错', () => {
+    expect(() => templateToFormula('RATE_SCORE', {})).toThrow(FormulaError);
+    expect(() =>
+      templateToFormula('COMPARE_PASS' as Parameters<typeof templateToFormula>[0], {}),
+    ).toThrow('未知的公式范本');
   });
 });

@@ -22,6 +22,7 @@ import type {
   ExecutionAssignMode,
   ExecutionExpertAssignment,
   ExecutionLifecycleStatus,
+  ExecutionObjectiveRowInput,
   ExecutionObjectiveValue,
   ExecutionSubmission,
   ReviewActivitySpec,
@@ -113,12 +114,7 @@ export interface ReviewRepository {
   findReviewById(reviewId: string): Promise<Review | undefined>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
   createReview(
-    input: Omit<
-      Review,
-      'status' | 'dispatchParams' | 'dataEntryUserIds' | 'createdAt' | 'updatedAt'
-    > & {
-      dataEntryUserIds?: string[];
-    },
+    input: Omit<Review, 'status' | 'dispatchParams' | 'createdAt' | 'updatedAt'>,
   ): Promise<void>;
   updateReview(
     reviewId: string,
@@ -129,7 +125,6 @@ export interface ReviewRepository {
       retryPolicy?: Review['retryPolicy'];
       status?: ReviewStatus;
       dispatchParams?: DispatchParams | null;
-      dataEntryUserIds?: string[];
     },
   ): Promise<void>;
 }
@@ -396,8 +391,15 @@ export interface ReviewExecutionRepository {
     score: ExpertScoreDTO;
     overallComment: string;
   }): Promise<void>;
-  /** v7：执行节点上已录入的客观数据（结果在保存时已算出）。 */
+  /** v7.2：执行节点上已录入的客观数据（结果在保存时已算出），按评估项排序，带录入人姓名。 */
   listExecutionObjectiveValues(executionId: string): Promise<ExecutionObjectiveValue[]>;
+  /** v7.2：按评估项整条写入（已有则覆盖）。 */
+  upsertExecutionObjectiveValues(
+    executionId: string,
+    rows: ExecutionObjectiveRowInput[],
+  ): Promise<void>;
+  /** v7.2：删除指定评估项的录入。 */
+  deleteExecutionObjectiveValues(executionId: string, itemIds: string[]): Promise<void>;
   completeExecution(
     executionId: string,
     params: {

@@ -2,12 +2,13 @@
  * 评分体系 3.0（通用评分规则模型，v7）。
  *
  * 每个评估项 = 公共字段 + 一个「计分方式」对象（scoring，用 method 区分）。
- * - 来源：主观项（EXPERT_*）由每位专家填；客观项（OBJECTIVE）由录入人每次执行录入一次。
+ * - 来源：主观项（EXPERT_*）由每位专家填；客观项（OBJECTIVE）由业务管理员在开评前为每个执行节点录入一次。
  * - 种类：计分项的得分直接加进总分；通过项不计分，任一不通过即整体不通过；意见项只收集文字。
  * - 不设权重、不做归一化：表上写多少分，该项满分就是多少，总分为各计分项直接相加。
  * - 加分项（附加题）：得分照加进总分，但满分不计入总满分，所以总分可超过满分。
  * - 唯一的分数调整是按轮次的总分上限（retryPolicy.attemptScoreCaps）。
- * - 客观项用 Excel 式公式从本项录入值算出；常用算法做成公式范本（formula-templates.ts）。
+ * - 客观项录入两个个数（应完成、已完成），或填「/」表示不适用；
+ *   用 Excel 式公式从个数算出得分或是否通过；常用算法做成公式范本（formula-templates.ts）。
  */
 
 export type RubricItemSource = 'SUBJECTIVE' | 'OBJECTIVE';
@@ -46,28 +47,24 @@ export interface ExpertCommentMethodDTO {
   method: 'EXPERT_COMMENT';
 }
 
-// —— 客观（每个执行节点录入一次）——
+// —— 客观（v7.2：每个执行节点开评前录入一次，录入的是个数）——
 
-export type ObjectiveInputType = 'NUMBER' | 'BOOLEAN';
-
-export interface ObjectiveInputDTO {
-  /** 公式中引用的名称，中文或英文，不得与函数名、TRUE/FALSE、“满分”重名 */
-  name: string;
-  type: ObjectiveInputType;
-  /** 录入表上的显示文字，缺省用 name */
-  label?: string;
-  /** 如 "%"、"ms"、"项" */
-  unit?: string;
-}
-
+/**
+ * 公式范本（v7.2）。公式只能引用：应完成、已完成、完成率（= 已完成 / 应完成 × 100）、满分（仅计分项）。
+ * - RATE_TIERS：按完成率分档（计分）
+ * - COUNT_TIERS：按完成数分档（计分）
+ * - RATE_SCORE：按完成率折算（计分）
+ * - SHORTFALL_DEDUCTION：按未完成数扣分（计分）
+ * - RATE_PASS：完成率达标（通过）
+ * - COUNT_PASS：完成数达标（通过）
+ */
 export type FormulaTemplateKind =
-  | 'RULE_TIERS'
-  | 'RATIO_SCORE'
-  | 'DEDUCTION'
-  | 'COUNT_SCORE'
-  | 'BOOL_SCORE'
-  | 'COMPARE_PASS'
-  | 'BOOL_PASS';
+  | 'RATE_TIERS'
+  | 'COUNT_TIERS'
+  | 'RATE_SCORE'
+  | 'SHORTFALL_DEDUCTION'
+  | 'RATE_PASS'
+  | 'COUNT_PASS';
 
 export interface FormulaTemplateRefDTO {
   kind: FormulaTemplateKind;
@@ -80,9 +77,13 @@ export interface ObjectiveMethodDTO {
   kind: 'SCORE' | 'PASS_FAIL';
   /** kind = 'SCORE' 时必填 */
   maxScore?: number;
-  /** 1~5 个，名称在本项内唯一 */
-  inputs: ObjectiveInputDTO[];
-  /** Excel 式公式，可引用本项录入值名与“满分”；SCORE 结果为数值，PASS_FAIL 结果为真假 */
+  /** 计数单位，如“件”“项”“篇”，仅用于显示，≤ 10 字 */
+  unit?: string;
+  /** 可不适用：允许填「/」，默认 false */
+  allowNotApplicable?: boolean;
+  /** 仅计分项且可不适用时：填「/」的得分，0 ~ maxScore；缺省为满分（加分项缺省为 0） */
+  notApplicableScore?: number;
+  /** Excel 式公式；SCORE 结果为数值，PASS_FAIL 结果为真假 */
   formula: string;
   /** 由范本生成时记录，编辑台据此回填；计算只认 formula */
   template?: FormulaTemplateRefDTO;
@@ -176,8 +177,10 @@ export interface OverallItemScoreDTO extends ItemScoreDTO {
   maxScore?: number;
   /** 主观通过项的票数 */
   votes?: PassVotesDTO;
-  /** 客观项的录入值（抄自录入记录） */
-  inputs?: Record<string, number | boolean>;
+  /** 客观项录入的应完成、已完成（抄自录入记录；填「/」时没有） */
+  counts?: { target: number; actual: number };
+  /** 客观项填了「/」：计分项 score 为不适用时得分，通过项没有 passed 且不参与判定 */
+  notApplicable?: boolean;
 }
 
 /** 总体评分：出分时写入一次，含全部评估项 */
@@ -206,12 +209,18 @@ export interface OverallScoreDTO {
   expertCount: number;
 }
 
-// —— 客观数据（v7）——
+// —— 客观数据（v7.2）——
 
-/** 录入人对一个客观项的录入 */
+/** 一个客观项的录入：两个个数，或「/」 */
 export interface ObjectiveValueDTO {
   itemId: string;
-  inputs: Record<string, number | boolean>;
+  /** 填「/」：只允许可不适用的项，此时不给个数 */
+  notApplicable?: boolean;
+  /** 应完成，整数 1 ~ 1000000 */
+  target?: number | null;
+  /** 已完成，整数 0 ~ 1000000，可超过应完成 */
+  actual?: number | null;
+  /** 数据来源或说明，≤ 1000 字 */
   comment?: string;
 }
 
@@ -219,14 +228,56 @@ export interface ObjectiveValuesDTO {
   values: ObjectiveValueDTO[];
 }
 
-export interface ObjectiveResultDTO {
+/** 一项录完后的结果 */
+export interface ObjectiveItemResultDTO {
+  /** 计分项：公式结果；填「/」时为不适用时得分 */
   score?: number;
+  /** 通过项：公式结果；填「/」时没有 */
   passed?: boolean;
+  notApplicable?: boolean;
 }
 
-/** 录入保存时算出并存下的结果；出分时直接抄录，不重算 */
-export interface StoredObjectiveValueDTO extends ObjectiveValueDTO {
-  result: ObjectiveResultDTO;
+/** 保存时规整并算好的录入；已录完（填「/」或两个个数都有）才有 result，出分时直接抄录，不重算 */
+export interface StoredObjectiveValueDTO {
+  itemId: string;
+  notApplicable: boolean;
+  target: number | null;
+  actual: number | null;
+  comment: string;
+  result?: ObjectiveItemResultDTO;
+}
+
+/** 录入页的一行（只含客观项，按评分体系顺序） */
+export interface ObjectiveEntryItemDTO {
+  itemId: string;
+  title: string;
+  dimensionTitle: string;
+  kind: 'SCORE' | 'PASS_FAIL';
+  bonus?: boolean;
+  maxScore?: number;
+  unit?: string;
+  allowNotApplicable: boolean;
+  /** 已按缺省规则补齐 */
+  notApplicableScore?: number;
+  formula: string;
+  value?: ObjectiveValueDTO & {
+    complete: boolean;
+    /** 已录完时才有 */
+    result?: ObjectiveItemResultDTO;
+    enteredBy?: { userId: string; name: string };
+    enteredAt?: string;
+  };
+}
+
+/** GET /executions/{execId}/objective 与 PUT 的返回 */
+export interface ObjectiveEntryViewDTO {
+  executionId: string;
+  lifecycleStatus: 'PREPARING' | 'SCORING' | 'COMPLETED';
+  /** 仅业务管理员、PREPARING 且未撤回时为 true */
+  editable: boolean;
+  items: ObjectiveEntryItemDTO[];
+  /** entered 为已录完的项数 */
+  progress: { total: number; entered: number };
 }
 
 // —— 试算与校验 ——
@@ -272,6 +323,16 @@ export function itemType(item: Pick<HybridRubricItemDTO, 'scoring'>): RubricItem
     case 'OBJECTIVE':
       return item.scoring.kind;
   }
+}
+
+/** 客观计分项填「/」时的得分：显式设置的值，否则满分（加分项为 0）；其他项为 undefined */
+export function objectiveNotApplicableScore(
+  item: Pick<HybridRubricItemDTO, 'scoring' | 'bonus'>,
+): number | undefined {
+  const s = item.scoring;
+  if (s.method !== 'OBJECTIVE' || s.kind !== 'SCORE' || !s.allowNotApplicable) return undefined;
+  if (typeof s.notApplicableScore === 'number') return s.notApplicableScore;
+  return item.bonus ? 0 : (s.maxScore ?? 0);
 }
 
 /** 计分项满分；非计分项为 undefined */

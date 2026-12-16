@@ -1,7 +1,7 @@
 /**
  * 评分公式：Excel 式表达式的解析、类型检查与求值（不使用 eval）。
  *
- * 只支持：数字、TRUE/FALSE、变量（客观项的录入值名、`满分`）、括号、
+ * 只支持：数字、TRUE/FALSE、变量（`应完成`、`已完成`、`完成率`、`满分`）、括号、
  * 四则运算与负号、比较（= <> < <= > >=，也接受 == !=）、
  * 函数 MIN MAX IF ROUND ABS INT AND OR NOT。
  * 没有循环、没有字符串、不能访问任何外部对象；长度与嵌套深度都有上限。
@@ -23,15 +23,24 @@ type BinaryOp = '+' | '-' | '*' | '/' | '=' | '<>' | '<' | '<=' | '>' | '>=';
 const FUNCTIONS = ['MIN', 'MAX', 'IF', 'ROUND', 'ABS', 'INT', 'AND', 'OR', 'NOT'] as const;
 type FunctionName = (typeof FUNCTIONS)[number];
 
-/** 公式里固定可用的变量：本项满分 */
+/** 公式里固定可用的变量：本项满分（仅计分项） */
 export const MAX_SCORE_VAR = '满分';
+/** 客观项录入的应完成个数 */
+export const TARGET_VAR = '应完成';
+/** 客观项录入的已完成个数 */
+export const ACTUAL_VAR = '已完成';
+/** 完成率 = 已完成 / 应完成 × 100（百分数），由系统算出 */
+export const RATE_VAR = '完成率';
 
-/** 录入值名不能和这些保留字相同 */
+/** 保留字：函数名、TRUE/FALSE 与固定变量名 */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set<string>([
   ...FUNCTIONS,
   'TRUE',
   'FALSE',
   MAX_SCORE_VAR,
+  TARGET_VAR,
+  ACTUAL_VAR,
+  RATE_VAR,
 ]);
 
 /** 变量名：中文、字母、下划线开头，后接中文、字母、数字、下划线 */
@@ -283,7 +292,9 @@ export function typeCheckFormula(
     case 'var': {
       const t = vars.get(node.name);
       if (!t)
-        throw new FormulaError(`公式里的「${node.name}」不是录入值，也不是「${MAX_SCORE_VAR}」`);
+        throw new FormulaError(
+          `公式里的「${node.name}」不能用：只能引用${[...vars.keys()].map((k) => `「${k}」`).join('、')}`,
+        );
       return t;
     }
     case 'neg':

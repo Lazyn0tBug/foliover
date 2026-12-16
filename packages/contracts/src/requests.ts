@@ -245,6 +245,22 @@ export const Req = {
     items: z.array(ItemScoreSchema, { error: 'items 必须为数组' }),
     overallComment: optionalText('总体评语'),
   }),
+  /**
+   * v7.2：客观数据录入（ObjectiveValuesDTO），按评估项整条覆盖。
+   * 这里只校验类型；个数范围、「/」规则与公式求值由领域层校验，并逐项指出错误。
+   */
+  objectiveValues: z.object({
+    values: z.array(
+      z.object({
+        itemId: required('评估项'),
+        notApplicable: z.boolean({ error: '「/」标记必须为布尔值' }).optional(),
+        target: z.number({ error: '应完成必须为数字' }).nullish(),
+        actual: z.number({ error: '已完成必须为数字' }).nullish(),
+        comment: optionalText('说明'),
+      }),
+      { error: 'values 必须为数组' },
+    ),
+  }),
   reason: z.object({
     reason: optionalText('原因'),
   }),
