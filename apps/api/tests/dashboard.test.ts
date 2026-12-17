@@ -1,27 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
-
-const PASSWORD = 'Foliover@2026';
-// 与种子数据一致（测试不直接引用 packages/db）。
-const SEED_PROJ1_ID = '44444444-4444-4444-8444-444444444401';
-const SEED_BATCH1_ID = '66666666-6666-4666-8666-666666666601';
-const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';
-const RUBRIC_INIT_ID = '33333333-3333-4333-8333-333333333301';
-const CHEN_ID = '11111111-1111-4111-8111-111111111107';
-const EXPERTS = {
-  zhang_arch: '11111111-1111-4111-8111-111111111103',
-  li_sec: '11111111-1111-4111-8111-111111111104',
-  wang_qa: '11111111-1111-4111-8111-111111111105',
-  zhao_mfg: '11111111-1111-4111-8111-111111111106',
-} as const;
-const USERNAME_BY_ID = new Map<string, string>(
-  Object.entries(EXPERTS).map(([name, id]) => [id, name]),
-);
+import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import {
+  SEED_USER_IDS,
+  SEED_EXPERT_IDS,
+  SEED_USERNAME_BY_ID,
+  SEED_RUBRIC_INIT_ID,
+  SEED_PROJ1_ID,
+  SEED_BATCH1_ID,
+  SEED_REVIEW_DESIGN_ID,
+} from './support/seed.ts';
 
 const LOW_SCORES = [
   { itemId: 'init_val_01', score: 10, comment: '论证不足' },
@@ -32,63 +19,26 @@ const LOW_SCORES = [
 ];
 
 describe('results dashboard', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
   let pmo: string;
   const tokens = new Map<string, string>();
 
-  const call = async (token: string, method: string, apiPath: string, body?: unknown) => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await app.request(`http://localhost:3000/api/v1${apiPath}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    return { status: res.status, json: (await res.json()) as { code: string; data: any } };
-  };
-
-  /** v7.3：开评前须由业务管理员确认评审当前的评分模型 */
-  const confirmReviewRubric = async (token: string, reviewId: string) => {
-    const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
-    expect(current.status).toBe(200);
-    // v7.4：先取得修改锁，再确认（不带请求体）
-    const lock = await call(token, 'POST', `/reviews/${reviewId}/rubric/lock`);
-    expect(lock.status).toBe(200);
-    const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`);
-    expect(res.status).toBe(200);
-  };
-
-  const login = async (username: string) => {
-    const res = await app.request('http://localhost:3000/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password: PASSWORD }),
-    });
-    const json = (await res.json()) as { data: { sessionToken: string } };
-    return json.data.sessionToken;
-  };
-
-  const tokenOf = (userId: string) => tokens.get(USERNAME_BY_ID.get(userId)!)!;
+  const tokenOf = (userId: string) => tokens.get(SEED_USERNAME_BY_ID.get(userId)!)!;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-dashboard-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'dashboard.sqlite'));
-    app = createApiApp(repos);
-    pmo = await login('pmo');
-    for (const name of [...Object.keys(EXPERTS), 'chen_dev', 'admin']) {
-      tokens.set(name, await login(name));
+    api = await createApiHarness('dashboard');
+    pmo = await api.login('pmo');
+    for (const name of [...Object.keys(SEED_EXPERT_IDS), 'chen_dev', 'admin']) {
+      tokens.set(name, await api.login(name));
     }
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
   test('overview on seed data: distribution, groups and people-only progress', async () => {
-    const res = await call(pmo, 'GET', '/dashboard/overview');
+    const res = await api.call(pmo, 'GET', '/dashboard/overview');
     expect(res.status).toBe(200);
     const data = res.json.data;
     expect(data.totals.itemCount).toBe(4);
@@ -115,9 +65,9 @@ describe('results dashboard', () => {
     expect(data.items).toBeNull();
 
     // 按阶段、按评审筛选
-    const design = await call(pmo, 'GET', '/dashboard/overview?stageCode=design');
+    const design = await api.call(pmo, 'GET', '/dashboard/overview?stageCode=design');
     expect(design.json.data.totals.itemCount).toBe(1);
-    const one = await call(pmo, 'GET', `/dashboard/overview?reviewId=${SEED_REVIEW_DESIGN_ID}`);
+    const one = await api.call(pmo, 'GET', `/dashboard/overview?reviewId=${SEED_REVIEW_DESIGN_ID}`);
     expect(one.status).toBe(200);
     expect(one.json.data.items).toHaveLength(1);
     expect(one.json.data.items[0].projectId).toBe(SEED_PROJ1_ID);
@@ -125,29 +75,43 @@ describe('results dashboard', () => {
 
     // 看板不含任何分数或专家身份
     const text = JSON.stringify(data);
-    for (const id of Object.values(EXPERTS)) expect(text).not.toContain(id);
+    for (const id of Object.values(SEED_EXPERT_IDS)) expect(text).not.toContain(id);
     expect(text).not.toContain('Score');
   });
 
   test('overview is for business admins only and checks its filters', async () => {
-    expect((await call(tokens.get('chen_dev')!, 'GET', '/dashboard/overview')).status).toBe(403);
-    expect((await call(tokens.get('zhang_arch')!, 'GET', '/dashboard/overview')).status).toBe(403);
-    expect((await call(tokens.get('admin')!, 'GET', '/dashboard/overview')).status).toBe(403);
+    expect((await api.call(tokens.get('chen_dev')!, 'GET', '/dashboard/overview')).status).toBe(
+      403,
+    );
+    expect((await api.call(tokens.get('zhang_arch')!, 'GET', '/dashboard/overview')).status).toBe(
+      403,
+    );
+    expect((await api.call(tokens.get('admin')!, 'GET', '/dashboard/overview')).status).toBe(403);
     // 编号格式不对在入口回 400；格式对但不存在回 404。
-    expect((await call(pmo, 'GET', '/dashboard/overview?reviewId=nope')).status).toBe(400);
+    expect((await api.call(pmo, 'GET', '/dashboard/overview?reviewId=nope')).status).toBe(400);
     expect(
-      (await call(pmo, 'GET', '/dashboard/overview?reviewId=99999999-9999-4999-8999-999999999999'))
-        .status,
+      (
+        await api.call(
+          pmo,
+          'GET',
+          '/dashboard/overview?reviewId=99999999-9999-4999-8999-999999999999',
+        )
+      ).status,
     ).toBe(404);
     expect(
-      (await call(pmo, 'GET', '/dashboard/overview?batchId=99999999-9999-4999-8999-999999999999'))
-        .status,
+      (
+        await api.call(
+          pmo,
+          'GET',
+          '/dashboard/overview?batchId=99999999-9999-4999-8999-999999999999',
+        )
+      ).status,
     ).toBe(404);
-    expect((await call(pmo, 'GET', '/dashboard/overview?stageCode=NOPE')).status).toBe(404);
+    expect((await api.call(pmo, 'GET', '/dashboard/overview?stageCode=NOPE')).status).toBe(404);
   });
 
   test('retry rounds, progress and the single-project view', async () => {
-    const batch = await call(pmo, 'POST', '/batches', {
+    const batch = await api.call(pmo, 'POST', '/batches', {
       batchCode: 'B_DASH',
       name: '看板测试批次',
     });
@@ -155,15 +119,15 @@ describe('results dashboard', () => {
     const batchId = batch.json.data.id as string;
 
     const createProject = async (code: string) => {
-      const res = await call(pmo, 'POST', '/projects', {
+      const res = await api.call(pmo, 'POST', '/projects', {
         projectCode: code,
         name: `看板测试项目 ${code}`,
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
-        ownerId: CHEN_ID,
+        ownerId: SEED_USER_IDS.chen_dev,
         currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
-        memberIds: [CHEN_ID],
+        memberIds: [SEED_USER_IDS.chen_dev],
         batchId,
       });
       expect(res.status).toBe(200);
@@ -172,24 +136,24 @@ describe('results dashboard', () => {
     const pA = await createProject('PRJ-DASH-A');
     const pB = await createProject('PRJ-DASH-B');
 
-    const created = await call(pmo, 'POST', '/reviews', {
+    const created = await api.call(pmo, 'POST', '/reviews', {
       title: '看板测试立项评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: RUBRIC_INIT_ID,
+      rubricId: SEED_RUBRIC_INIT_ID,
       projectIds: [pA, pB],
     });
     expect(created.status).toBe(200);
     const reviewId = created.json.data.review.id as string;
-    await confirmReviewRubric(pmo, reviewId);
+    await api.confirmReviewRubric(pmo, reviewId);
     const itemA = (created.json.data.items as any[]).find((i) => i.project.id === pA);
 
-    const preview = await call(pmo, 'POST', '/tasks/dispatch/preview', {
+    const preview = await api.call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },
       params: { expertsPerProject: 2, maxProjectsPerExpert: 2 },
     });
     expect(preview.status).toBe(200);
     const plan = preview.json.data;
-    const confirm = await call(pmo, 'POST', '/tasks/dispatch/confirm', {
+    const confirm = await api.call(pmo, 'POST', '/tasks/dispatch/confirm', {
       plan: {
         sourceRef: plan.sourceRef,
         params: plan.params,
@@ -203,25 +167,25 @@ describe('results dashboard', () => {
     expect(confirm.status).toBe(200);
 
     // 首评：两位专家都给低分并写意见，出分为“未通过可再评”
-    const start1 = await call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
+    const start1 = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });
     expect(start1.status).toBe(200);
     const exec1 = start1.json.data.execution.id as string;
-    const detail1 = await call(pmo, 'GET', `/executions/${exec1}`);
+    const detail1 = await api.call(pmo, 'GET', `/executions/${exec1}`);
     const experts = (detail1.json.data.experts as any[])
       .filter((e) => e.status === 'ASSIGNED')
       .map((e) => e.userId as string);
     expect(experts).toHaveLength(2);
 
-    const scoring = await call(pmo, 'GET', `/dashboard/overview?reviewId=${reviewId}`);
+    const scoring = await api.call(pmo, 'GET', `/dashboard/overview?reviewId=${reviewId}`);
     const scoringA = (scoring.json.data.items as any[]).find((i) => i.projectId === pA);
     expect(scoringA.status).toBe('IN_PROGRESS');
     expect(scoringA.scoringAssigned).toBe(2);
     expect(scoringA.scoringSubmitted).toBe(0);
 
     for (const [i, uid] of experts.entries()) {
-      const submit = await call(
+      const submit = await api.call(
         tokenOf(uid),
         'POST',
         `/executions/${exec1}/submissions/me/submit`,
@@ -232,17 +196,17 @@ describe('results dashboard', () => {
       );
       expect(submit.status).toBe(200);
     }
-    const complete1 = await call(pmo, 'POST', `/executions/${exec1}/complete`, {});
+    const complete1 = await api.call(pmo, 'POST', `/executions/${exec1}/complete`, {});
     expect(complete1.status).toBe(200);
     expect(complete1.json.data.activityStatus).toBe('FAILED_RETRYABLE');
 
     // 再评开始，一人已提交
-    const start2 = await call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
+    const start2 = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });
     expect(start2.status).toBe(200);
     const exec2 = start2.json.data.execution.id as string;
-    const submit2 = await call(
+    const submit2 = await api.call(
       tokenOf(experts[0]!),
       'POST',
       `/executions/${exec2}/submissions/me/submit`,
@@ -250,7 +214,7 @@ describe('results dashboard', () => {
     );
     expect(submit2.status).toBe(200);
 
-    const overview = await call(pmo, 'GET', `/dashboard/overview?batchId=${batchId}`);
+    const overview = await api.call(pmo, 'GET', `/dashboard/overview?batchId=${batchId}`);
     expect(overview.status).toBe(200);
     const totals = overview.json.data.totals;
     expect(totals.itemCount).toBe(2);
@@ -263,7 +227,7 @@ describe('results dashboard', () => {
     expect(overview.json.data.byReview.map((r: any) => r.reviewId)).toEqual([reviewId]);
 
     // 单项目视图：项目成员可看；意见按轮次汇总；打分中的轮次可看已提交专家的明细（不署名）
-    const view = await call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
+    const view = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
     expect(view.status).toBe(200);
     const stages = view.json.data.stages as any[];
     expect(stages.map((s) => s.stageCode)).toEqual(['INITIATION']);
@@ -290,20 +254,24 @@ describe('results dashboard', () => {
     expect(viewText).not.toContain('李雪梅');
 
     // 业务管理员可看；非成员专家看不到；系统管理员被拒绝
-    expect((await call(pmo, 'GET', `/dashboard/projects/${pA}`)).status).toBe(200);
-    expect((await call(tokenOf(experts[0]!), 'GET', `/dashboard/projects/${pA}`)).status).toBe(404);
-    expect((await call(tokens.get('admin')!, 'GET', `/dashboard/projects/${pA}`)).status).toBe(403);
-    expect((await call(pmo, 'GET', '/dashboard/projects/nope')).status).toBe(404);
+    expect((await api.call(pmo, 'GET', `/dashboard/projects/${pA}`)).status).toBe(200);
+    expect((await api.call(tokenOf(experts[0]!), 'GET', `/dashboard/projects/${pA}`)).status).toBe(
+      404,
+    );
+    expect((await api.call(tokens.get('admin')!, 'GET', `/dashboard/projects/${pA}`)).status).toBe(
+      403,
+    );
+    expect((await api.call(pmo, 'GET', '/dashboard/projects/nope')).status).toBe(404);
 
     // 同组专家：本轮打分中的专家即使能看该项目，也看不到本轮明细，只看到提交人数；已出分的轮次照常可看
-    const members = await call(pmo, 'PUT', `/projects/${pA}/members`, {
+    const members = await api.call(pmo, 'PUT', `/projects/${pA}/members`, {
       members: [
-        { userId: CHEN_ID, role: 'OWNER' },
+        { userId: SEED_USER_IDS.chen_dev, role: 'OWNER' },
         { userId: experts[1]!, role: 'MEMBER' },
       ],
     });
     expect(members.status).toBe(200);
-    const peerView = await call(tokenOf(experts[1]!), 'GET', `/dashboard/projects/${pA}`);
+    const peerView = await api.call(tokenOf(experts[1]!), 'GET', `/dashboard/projects/${pA}`);
     expect(peerView.status).toBe(200);
     const peerRounds = peerView.json.data.stages[0].items[0].rounds as any[];
     expect(peerRounds[1].lifecycleStatus).toBe('SCORING');
@@ -313,7 +281,7 @@ describe('results dashboard', () => {
     expect(peerRounds[0].details).toHaveLength(2);
     expect(JSON.stringify(peerView.json.data)).not.toContain('再评意见');
     // 非同组的项目成员仍可看本轮已提交的明细
-    const ownerView = await call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
+    const ownerView = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
     expect(ownerView.json.data.stages[0].items[0].rounds[1].details).toHaveLength(1);
   });
 });

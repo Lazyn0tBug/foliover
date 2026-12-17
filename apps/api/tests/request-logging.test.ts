@@ -1,13 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
 import { Hono } from 'hono';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
+import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import { SEED_PASSWORD } from './support/seed.ts';
 import {
   acceptTraceId,
   type AppEnv,
@@ -40,19 +36,16 @@ function login(app: Hono<any>, username: string, password: string) {
 }
 
 describe('请求与安全事件日志', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
+  let app: ApiApp;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-logging-test-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'test.sqlite'));
-    app = createApiApp(repos);
+    api = await createApiHarness('request-logging');
+    app = api.app;
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
   test('追踪号：合法的沿用，过长或含特殊字符的重新生成', () => {
@@ -68,7 +61,7 @@ describe('请求与安全事件日志', () => {
     const records = await capture(async () => {
       expect((await login(app, 'no-such-user', 'whatever')).status).toBe(401);
       expect((await login(app, 'admin', 'wrong-password')).status).toBe(401);
-      expect((await login(app, 'admin', 'Foliover@2026')).status).toBe(200);
+      expect((await login(app, 'admin', SEED_PASSWORD)).status).toBe(200);
     });
     const failed = records.filter((r) => r.event === 'auth.login_failed');
     expect(failed.map((r) => r.fields.reason)).toEqual(['unknown_account', 'wrong_password']);

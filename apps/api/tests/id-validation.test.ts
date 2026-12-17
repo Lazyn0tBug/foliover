@@ -1,52 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
-
-// 与种子数据一致（测试不直接引用 packages/db）。
-const SEED_PROJ1_ID = '44444444-4444-4444-8444-444444444401';
-const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';
-const MISSING_ID = '99999999-9999-4999-8999-999999999999';
+import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import { MISSING_ID, SEED_PROJ1_ID, SEED_REVIEW_DESIGN_ID } from './support/seed.ts';
 
 /**
  * 编号入口校验：系统里的编号都是 UUID。路径上的编号格式不对按“不存在”回 404，
  * 请求体与查询里的编号格式不对回 400 并写明字段；PostgreSQL 下也不会因 uuid 列报错而回 500。
  */
 describe('id validation at the API boundary', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
   let pmo = '';
 
-  const call = async (method: string, apiPath: string, body?: unknown) => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${pmo}` };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await app.request(`http://localhost:3000/api/v1${apiPath}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    return { status: res.status, json: (await res.json()) as { code: string; message: string } };
-  };
+  const call = (method: string, apiPath: string, body?: unknown) =>
+    api.call(pmo, method, apiPath, body);
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-id-validation-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'id-validation.sqlite'));
-    app = createApiApp(repos);
-    const res = await app.request('http://localhost:3000/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'pmo', password: 'Foliover@2026' }),
-    });
-    pmo = ((await res.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    api = await createApiHarness('id-validation');
+    pmo = await api.login('pmo');
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
   test('malformed path ids are 404, like missing records', async () => {

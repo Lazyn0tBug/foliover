@@ -1,26 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
+import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import { SEED_PASSWORD, SEED_RUBRIC_INIT_ID } from './support/seed.ts';
 
 describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
+  let app: ApiApp;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-gateway-'));
-    const dbPath = path.join(tmpDir, 'test.sqlite');
-    repos = await createTestRepositoryContext(dbPath);
-    app = createApiApp(repos);
+    api = await createApiHarness('gateway');
+    app = api.app;
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
   test('healthz, Origin CSRF guard, Argon2id login, Bearer/Cookie auth, and logout work on Hono', async () => {
@@ -38,7 +30,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
         Origin: 'https://evil.example.com',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ username: 'admin', password: 'Foliover@2026' }),
+      body: JSON.stringify({ username: 'admin', password: SEED_PASSWORD }),
     });
     expect(csrfBlocked.status).toBe(403);
 
@@ -50,7 +42,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
         Origin: 'http://localhost:3000',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ username: 'admin', password: 'Foliover@2026' }),
+      body: JSON.stringify({ username: 'admin', password: SEED_PASSWORD }),
     });
     expect(loginRes.status).toBe(200);
     const setCookieHeader = loginRes.headers.get('set-cookie') ?? '';
@@ -94,7 +86,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
     const loginRes = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'pmo', password: 'Foliover@2026' }),
+      body: JSON.stringify({ username: 'pmo', password: SEED_PASSWORD }),
     });
     expect(loginRes.status).toBe(200);
     const { data: authData } = (await loginRes.json()) as { data: { sessionToken: string } };
@@ -107,7 +99,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
       body: JSON.stringify({
         title: 'SSE 评分模型助手测试',
         kindCode: 'INIT_REVIEW',
-        rubricId: '33333333-3333-4333-8333-333333333301',
+        rubricId: SEED_RUBRIC_INIT_ID,
       }),
     });
     expect(createReviewRes.status).toBe(200);

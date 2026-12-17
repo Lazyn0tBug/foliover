@@ -1,0 +1,53 @@
+/**
+ * 接口测试用到的种子数据编号与演示密码。
+ *
+ * apps/ 下的代码（含测试）不引用 packages/db（一致性检查第 7 条），所以这里照抄种子里的值；
+ * packages/db/tests/seed-test-ids.test.ts 核对它们与 packages/db/src/seed-data.ts 一致，种子改了会报错。
+ */
+
+/** 种子账号的演示密码（开发与测试环境不强制改密码）。 */
+export const SEED_PASSWORD = 'Foliover@2026';
+
+/** 种子账号：用户名 → 编号。 */
+export const SEED_USER_IDS = {
+  admin: '11111111-1111-4111-8111-111111111101',
+  pmo: '11111111-1111-4111-8111-111111111102',
+  zhang_arch: '11111111-1111-4111-8111-111111111103', // DEPT_ARCH / IND_FIN
+  li_sec: '11111111-1111-4111-8111-111111111104', // DEPT_QA / IND_ENERGY
+  wang_qa: '11111111-1111-4111-8111-111111111105', // DEPT_QA / IND_GOV
+  zhao_mfg: '11111111-1111-4111-8111-111111111106', // DEPT_BIZ / IND_MFG
+  chen_dev: '11111111-1111-4111-8111-111111111107',
+} as const;
+
+export type SeedUsername = keyof typeof SEED_USER_IDS;
+
+/** 种子里的四位专家（zhang_arch、li_sec、wang_qa、zhao_mfg）：用户名 → 编号。 */
+export const SEED_EXPERT_IDS = {
+  zhang_arch: SEED_USER_IDS.zhang_arch,
+  li_sec: SEED_USER_IDS.li_sec,
+  wang_qa: SEED_USER_IDS.wang_qa,
+  zhao_mfg: SEED_USER_IDS.zhao_mfg,
+} as const;
+
+/** 编号 → 用户名（按专家编号取登录令牌时用）。 */
+export const SEED_USERNAME_BY_ID = new Map<string, SeedUsername>(
+  (Object.entries(SEED_USER_IDS) as Array<[SeedUsername, string]>).map(([name, id]) => [id, name]),
+);
+
+export const SEED_MOCK_MODEL_ID = '22222222-2222-4222-8222-222222222201';
+
+/** 种子评分模型（各自编码下的版本 1，均已完成）。 */
+export const SEED_RUBRIC_INIT_ID = '33333333-3333-4333-8333-333333333301'; // RUBRIC_INIT_SCORE
+export const SEED_RUBRIC_DESIGN_ID = '33333333-3333-4333-8333-333333333302'; // RUBRIC_DESIGN_HYBRID
+export const SEED_RUBRIC_GATE_ID = '33333333-3333-4333-8333-333333333303'; // RUBRIC_GATE_RELEASE
+
+export const SEED_PROJ1_ID = '44444444-4444-4444-8444-444444444401';
+export const SEED_PROJ2_ID = '44444444-4444-4444-8444-444444444402';
+export const SEED_BATCH1_ID = '66666666-6666-4666-8666-666666666601';
+
+export const SEED_REVIEW_INIT_ID = '77777777-7777-4777-8777-777777777701';
+export const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';
+export const SEED_REVIEW_PRE_ACCEPT_ID = '77777777-7777-4777-8777-777777777703';
+
+/** 格式正确、库里没有的编号（测 404 用）。 */
+export const MISSING_ID = '99999999-9999-4999-8999-999999999999';

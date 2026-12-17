@@ -1,17 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
 import ExcelJS from 'exceljs';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { pgDumpInvocation } from '../../../packages/infrastructure/src/repositories/pg/pg-dump.ts';
 import {
   inspectZipDirectory,
   loadXlsxWorkbook,
   XLSX_LIMITS,
 } from '../../../packages/infrastructure/src/xlsx-guard.ts';
-import { createApiApp } from '../src/app.ts';
+import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import { SEED_PASSWORD } from './support/seed.ts';
 import { JSON_BODY_MAX_BYTES, uploadFileMaxBytes } from '../src/body-limits.ts';
 
 const BASE = 'http://localhost:3000/api/v1';
@@ -90,26 +86,23 @@ describe('pg_dump 口令不上命令行', () => {
 });
 
 describe('请求体大小限制', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
+  let app: ApiApp;
   let adminToken: string;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-io-limits-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'test.sqlite'));
-    app = createApiApp(repos);
+    api = await createApiHarness('io-limits');
+    app = api.app;
     const res = await app.request(`${BASE}/auth/login`, {
       method: 'POST',
       headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'Foliover@2026' }),
+      body: JSON.stringify({ username: 'admin', password: SEED_PASSWORD }),
     });
     adminToken = ((await res.json()) as { data: { sessionToken: string } }).data.sessionToken;
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
   test('JSON 请求体超过上限回 413 PAYLOAD_TOO_LARGE', async () => {
@@ -123,7 +116,7 @@ describe('请求体大小限制', () => {
   });
 
   test('单文件上限取管理员配置 upload.maxSizeMb，超出回 413', async () => {
-    expect(await uploadFileMaxBytes(repos)).toBe(50 * MB);
+    expect(await uploadFileMaxBytes(api.repos)).toBe(50 * MB);
     const set = await app.request(`${BASE}/admin/configs/upload.maxSizeMb`, {
       method: 'PUT',
       headers: {
@@ -134,7 +127,7 @@ describe('请求体大小限制', () => {
       body: JSON.stringify({ value: 1 }),
     });
     expect(set.status).toBe(200);
-    expect(await uploadFileMaxBytes(repos)).toBe(1 * MB);
+    expect(await uploadFileMaxBytes(api.repos)).toBe(1 * MB);
 
     const form = new FormData();
     form.set('file', new File([Buffer.alloc(2 * MB)], 'users.xlsx'));

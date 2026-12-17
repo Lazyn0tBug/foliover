@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
+import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import { SEED_PASSWORD } from './support/seed.ts';
 
 /**
  * 安全加固（代码审查第 5~7 项）：Cookie SameSite=Lax、靠 Cookie 的修改请求须带来源、
@@ -12,23 +8,19 @@ import { createApiApp } from '../src/app.ts';
  */
 describe('security hardening', () => {
   const BASE = 'http://localhost:3000/api/v1';
-  const PASSWORD = 'Foliover@2026';
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
+  let app: ApiApp;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-security-test-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'test.sqlite'));
-    app = createApiApp(repos);
+    api = await createApiHarness('security');
+    app = api.app;
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
-  function login(username: string, password = PASSWORD, extra: Record<string, string> = {}) {
+  function login(username: string, password = SEED_PASSWORD, extra: Record<string, string> = {}) {
     return app.request(`${BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...extra },
@@ -44,7 +36,7 @@ describe('security hardening', () => {
 
   test('session cookie is SameSite=Lax over both HTTP and HTTPS', async () => {
     for (const headers of [{}, { 'X-Forwarded-Proto': 'https' }] as Record<string, string>[]) {
-      const res = await login('pmo', PASSWORD, headers);
+      const res = await login('pmo', SEED_PASSWORD, headers);
       expect(res.status).toBe(200);
       const cookie = (res.headers.get('set-cookie') ?? '').toLowerCase();
       expect(cookie).toContain('samesite=lax');
@@ -116,7 +108,7 @@ describe('security hardening', () => {
     const changed = await app.request(`${BASE}/auth/change-password`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${current}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ oldPassword: PASSWORD, newPassword: 'NewPassword@2026' }),
+      body: JSON.stringify({ oldPassword: SEED_PASSWORD, newPassword: 'NewPassword@2026' }),
     });
     expect(changed.status).toBe(200);
 

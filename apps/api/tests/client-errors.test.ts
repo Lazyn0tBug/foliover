@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
-import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
+import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import { SEED_PASSWORD } from './support/seed.ts';
 import { createRateLimiter } from '../src/rate-limit.ts';
 import { CLIENT_ERROR_RATE_LIMIT } from '../src/routes-client-errors.ts';
 
@@ -24,9 +20,8 @@ async function capture(fn: () => Promise<unknown>): Promise<LogRecord[]> {
 }
 
 describe('前端错误回报接口 POST /client-errors', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
+  let app: ApiApp;
 
   const post = (body: unknown, headers: Record<string, string> = {}) =>
     app.request(`${BASE}/client-errors`, {
@@ -36,14 +31,12 @@ describe('前端错误回报接口 POST /client-errors', () => {
     });
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-client-errors-test-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'test.sqlite'));
-    app = createApiApp(repos);
+    api = await createApiHarness('client-errors');
+    app = api.app;
   });
 
   afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await api.close();
   });
 
   test('未登录也能回报；日志的 traceId 就是前端给的错误编号；超长文本被截断', async () => {
@@ -80,7 +73,7 @@ describe('前端错误回报接口 POST /client-errors', () => {
     const login = await app.request(`${BASE}/auth/login`, {
       method: 'POST',
       headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'Foliover@2026' }),
+      body: JSON.stringify({ username: 'admin', password: SEED_PASSWORD }),
     });
     const { data } = (await login.json()) as {
       data: { sessionToken: string; user: { id: string } };

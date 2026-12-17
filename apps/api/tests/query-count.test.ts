@@ -1,24 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'pathe';
 import type {
   RepositoryBundle,
   RepositoryContext,
 } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import { createApiApp } from '../src/app.ts';
+import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import { SEED_RUBRIC_INIT_ID, SEED_USER_IDS } from './support/seed.ts';
 
 /**
  * B 组回归：列表与详情接口的数据库往返次数不随项目数增长（防止逐个查询的写法回来）。
  * 两个评审除项目数外完全相同，比较同一接口调用仓储方法的次数是否一致。
  * 计数包在仓储外层（每个仓储方法基本对应一次查询），不依赖具体数据库驱动，SQLite 与 PostgreSQL 都适用。
  */
-
-const PASSWORD = 'Foliover@2026';
-// 与种子数据一致（测试不直接引用 packages/db）。
-const RUBRIC_INIT_ID = '33333333-3333-4333-8333-333333333301';
-const CHEN_ID = '11111111-1111-4111-8111-111111111107';
 
 /** 把仓储的每个方法包一层计数；事务内拿到的仓储同样计数。 */
 function countingRepositories(repos: RepositoryContext, onCall: () => void): RepositoryContext {
@@ -49,33 +41,16 @@ function countingRepositories(repos: RepositoryContext, onCall: () => void): Rep
 }
 
 describe('B 组：查询次数不随项目数增长', () => {
-  let tmpDir: string;
-  let repos: RepositoryContext;
-  let app: ReturnType<typeof createApiApp>;
+  let api: ApiHarness;
   let pmo: string;
   let counting = false;
   let count = 0;
 
+  /** 发请求并要求成功，返回响应里的 data。 */
   const call = async (token: string, method: string, apiPath: string, body?: unknown) => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await app.request(`http://localhost:3000/api/v1${apiPath}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const json = (await res.json()) as { code: string; data: any };
+    const res = await api.call(token, method, apiPath, body);
     expect(res.status).toBe(200);
-    return json.data;
-  };
-
-  const login = async (username: string) => {
-    const res = await app.request('http://localhost:3000/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password: PASSWORD }),
-    });
-    return ((await res.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    return res.json.data;
   };
 
   /** 建一个含 n 个项目的评审，确认评分模型、每项目分派 2 名专家，并开评一半评审项。 */
@@ -87,7 +62,7 @@ describe('B 组：查询次数不随项目数增长', () => {
         name: `查询计数 ${prefix} ${i}`,
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
-        ownerId: CHEN_ID,
+        ownerId: SEED_USER_IDS.chen_dev,
         currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [],
@@ -97,7 +72,7 @@ describe('B 组：查询次数不随项目数增长', () => {
     const created = await call(pmo, 'POST', '/reviews', {
       title: `查询计数 ${prefix}`,
       kindCode: 'INIT_REVIEW',
-      rubricId: RUBRIC_INIT_ID,
+      rubricId: SEED_RUBRIC_INIT_ID,
       projectIds,
     });
     const reviewId = created.review.id as string;
@@ -142,20 +117,16 @@ describe('B 组：查询次数不随项目数增长', () => {
   };
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-query-count-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'query-count.sqlite'));
-    app = createApiApp(
-      countingRepositories(repos, () => {
-        if (counting) count += 1;
-      }),
-    );
-    pmo = await login('pmo');
+    api = await createApiHarness('query-count', {
+      wrapRepos: (repos) =>
+        countingRepositories(repos, () => {
+          if (counting) count += 1;
+        }),
+    });
+    pmo = await api.login('pmo');
   });
 
-  afterAll(async () => {
-    await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
+  afterAll(() => api.close());
 
   test('任务列表、评审详情：3 个项目与 9 个项目的仓储调用次数相同，视图内容正确', async () => {
     const small = await setupReview('QC-S', 3);
