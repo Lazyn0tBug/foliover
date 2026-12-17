@@ -4,11 +4,9 @@ import {
   compileExcelToRubric,
   runHybridRubricCopilot,
 } from '../../../packages/agent-harness/src/rubric-copilot.ts';
-import {
-  buildHybridExecutionExportWorkbook,
-  extractExcelForRubricCompile,
-  parseUserImportFile,
-} from '../../../packages/infrastructure/src/doc-extract.ts';
+import { extractExcelForRubricCompile } from '../../../packages/infrastructure/src/excel/rubric-extract.ts';
+import { parseUserImportFile } from '../../../packages/infrastructure/src/excel/user-import.ts';
+import { buildHybridExecutionExportWorkbook } from '../../../packages/infrastructure/src/excel/execution-export.ts';
 import { createBackupStorage } from '../../../packages/infrastructure/src/backup-storage.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import type { PlatformServices } from '../../../packages/domain/src/ports/services.ts';

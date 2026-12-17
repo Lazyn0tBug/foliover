@@ -92,7 +92,7 @@ V0（`Node 22 + node:sqlite (WAL) + Express + Vite/React 19`）不仅用于当�
 
 - **目标**：完成向 `docs/` 终态拓扑的最后一步割接。
 - **改造清单**：
-  1. **HTTP 网关切 Hono**：由于接口逻辑已抽离至 Ports + Domain Actions，仅替换 `apps/api/src/middleware.ts` 与路由注册为 Hono（沿用 Cookie + 内存 Bearer + `Origin` CSRF + SSE 流式推送）。
+  1. **HTTP 网关切 Hono**：由于接口逻辑已抽离至 Ports + Domain Actions，仅替换 HTTP 中间层（当时的 `middleware.ts`，现为 `apps/api/src/http/`）与路由注册为 Hono（沿用 Cookie + 内存 Bearer + `Origin` CSRF + SSE 流式推送）。
   2. **进程与定时任务拆分**：将 `apps/worker` 从 HTTP 进程剥离为独立守护进程（支持 `SIGTERM` 优雅停机与多 Worker `SKIP LOCKED` 并发），并补充每日凌晨定时触发 `BACKUP_RUN` 与 `ARTIFACT_GC` 的 Cron 调度。
   3. **离线容器交付**：编写 `docker/Dockerfile`（`oven/bun` + 显式安装 `postgresql-client-17`）与 `docker-compose.yml`（内含 `pgvector/pgvector:pg17`），对齐 `DOC-06` W1.6 / W3.3 离线交付标准。
 

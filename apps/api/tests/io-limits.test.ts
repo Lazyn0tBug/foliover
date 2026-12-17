@@ -5,7 +5,7 @@ import {
   inspectZipDirectory,
   loadXlsxWorkbook,
   XLSX_LIMITS,
-} from '../../../packages/infrastructure/src/xlsx-guard.ts';
+} from '../../../packages/infrastructure/src/excel/xlsx-guard.ts';
 import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import { JSON_BODY_MAX_BYTES, uploadFileMaxBytes } from '../src/body-limits.ts';

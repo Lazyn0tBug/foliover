@@ -10,17 +10,11 @@ import {
   setReviewProjects,
   updateReview,
 } from '../../../packages/application/src/reviews.ts';
-import {
-  type AppEnv,
-  authSessionMiddleware,
-  parseJsonBody,
-  parseQuery,
-  pathId,
-  requireCapability,
-  sendError,
-  sendOk,
-  useCaseContext,
-} from './middleware.ts';
+import type { AppEnv } from './http/context.ts';
+import { sendError, sendOk } from './http/responses.ts';
+import { parseJsonBody, parseQuery, pathId } from './http/request.ts';
+import { authSessionMiddleware, requireCapability } from './http/session.ts';
+import { useCaseContext } from './http/use-case.ts';
 
 /**
  * 跨项目评审（业务管理员维护）。评审项只能经评审创建，

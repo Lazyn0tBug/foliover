@@ -22,6 +22,8 @@
    - **用例层 `packages/application`**：每个业务动作一个用例函数（如 `createProject`、`startExecution`、`submitMySubmission`、`revokeExecution`），接收 `UseCaseContext`（仓储、平台服务端口、当前用户、追踪号、客户端 IP）与已校验的请求数据，负责权限判定、事务（`runInTx`）、审计与通知编排。用例只依赖 domain / contracts / rubric-core 与 `packages/domain/src/ports` 中的端口（`RepositoryContext`、`PlatformServices`），**不得引用** Hono、数据库驱动或 `packages/infrastructure`；端口由 `apps/api/src/platform-services.ts` 注入实现。
    - **维护动作也是用例**：数据库备份与 AI 执行记录清理在 `packages/application/src/maintenance.ts`，接收只含仓储、备份存放端口（`BackupStorage`）、追踪号与日志的 `MaintenanceContext`，审计记 `actorRole = SYSTEM`。手动备份（系统管理员）与每日自动备份走同一份流程；`apps/worker` 只负责调度（何时做、失败后 30 分钟再试、错误日志限流），从环境变量读出开关与钟点后传给用例。两个应用之间不互相引用，只有 `apps/api/src/index.ts` 内嵌 worker 时可以启动它的调度循环（一致性检查第 18 条）。
    - **接口层路由只做三件事**：鉴权与角色守卫、用 zod 解析请求（请求体、查询参数与路径参数；系统里的编号都是 UUID，入口先检查格式：路径上的不对回 `404`，请求体与查询里的不对回 `400`）、调用用例并返回统一响应。仅与协议强相关的端点（登录/登出的会话 Cookie、Copilot SSE 流式对话、Excel 上传编译）保留在路由中。以上边界同样由一致性门禁守卫。
+   - **接口层的公共部分在 `apps/api/src/http/`**：`context.ts`（每个请求挂在上下文上的变量类型）、`responses.ts`（统一成功与错误响应、错误日志、流式推送中的错误）、`request.ts`（请求体、查询、路径参数与上传文件的 zod 校验，一致性检查第 10 条只允许这里直接读请求）、`trace.ts`（客户端 IP 与追踪号、每请求一条访问日志）、`security.ts`（来源校验与安全响应头）、`session.ts`（会话令牌、登录校验、按能力放行、会话 Cookie）、`use-case.ts`（为用例组装调用上下文）。路由文件按需从这几个文件引入。
+   - **Excel 读写在 `packages/infrastructure/src/excel/`**：`xlsx-guard.ts`（载入前后的大小与行列限制）、`cell-text.ts`（单元格与批注转文字）、`rubric-extract.ts` 加 `rubric-sheets.ts`、`rubric-types.ts`（评分表抽取成给 AI 编译的矩阵，及其中的表头、工作表角色与阈值判断）、`user-import.ts`（人员批量导入）、`execution-export.ts`（评审结果导出工作簿）。
 2. **极简骨架与多态活动隔离（Skeleton vs Activity Plugin）**：
    - 领域层严格拆分为两个内聚子域：
      - **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。
@@ -211,7 +213,7 @@ function projectReviewActivityState(
    - 日期键与可放进文件名的时间戳用 `packages/infrastructure/src/time.ts` 的 `localDateKey` / `fileSafeTimestamp`。
 6. **输入输出边界（IO）**：
    - **请求体上限**：`apps/api/src/body-limits.ts` 统一设置。JSON 等非上传请求 5 MB；`multipart/form-data` 以 `MAX_REQUEST_BODY_MB`（默认 60 MB）为整个请求的上限，同一数值也设为 `Bun.serve` 的 `maxRequestBodySize`，超大请求在读入内存前就被拒绝；单个上传文件的上限取系统参数 `upload.maxSizeMb`（默认 50 MB），且不超过整个请求上限减 1 MB。超限一律 `413 PAYLOAD_TOO_LARGE`，提示写明上限。
-   - **Excel 解析**：上传的 `.xlsx` 先经 `packages/infrastructure/src/xlsx-guard.ts` 读 zip 目录检查（声明的解压总大小 200 MB、条目 2000 个，不支持 zip64），再交给 ExcelJS 载入，载入后检查工作表 30 张、每张 5000 行、200 列；合并单元格的展开范围限在工作表实际行列内。不是有效工作簿时提示用 Excel 另存为 `.xlsx`。人员批量导入只收 `.xlsx`（不再收 CSV：Excel 另存的 CSV 在中文 Windows 上是 GBK 编码，且前导零、长数字与日期会被改写）。
+   - **Excel 解析**：上传的 `.xlsx` 先经 `packages/infrastructure/src/excel/xlsx-guard.ts` 读 zip 目录检查（声明的解压总大小 200 MB、条目 2000 个，不支持 zip64），再交给 ExcelJS 载入，载入后检查工作表 30 张、每张 5000 行、200 列；合并单元格的展开范围限在工作表实际行列内。不是有效工作簿时提示用 Excel 另存为 `.xlsx`。人员批量导入只收 `.xlsx`（不再收 CSV：Excel 另存的 CSV 在中文 Windows 上是 GBK 编码，且前导零、长数字与日期会被改写）。
    - **数据库备份**：PostgreSQL 备份调用 `pg_dump` 时，口令经 `PGPASSWORD` 环境变量传入（`pg-dump.ts` 的 `pgDumpInvocation`），命令行只带去掉口令的连接串，避免口令出现在进程列表与错误日志里。子进程环境用 `env.ts` 的 `childProcessEnv` 生成。
    - **静态文件**：生产模式下以流的方式发送 `dist/` 内文件并带 `Content-Length`；`index.html` 为 `Cache-Control: no-cache`，`assets/` 下带哈希的文件为一年且 `immutable`，其余一小时。`/assets/` 下或带已知静态扩展名的路径找不到时回 `404`，只有页面路由回落 `index.html`，避免缺失的脚本被当成 HTML 返回。
    - **导出下载**：前端经 `src/lib/api.ts` 的 `apiDownload`（`DownloadButton` 组件）以请求方式下载导出文件，带登录凭据与 `X-Trace-Id`；失败时在按钮旁显示与其他接口相同的错误提示，而不是把浏览器带到一页 JSON。

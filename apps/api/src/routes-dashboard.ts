@@ -12,18 +12,11 @@ import {
   prepareDashboardAnalysis,
   runDashboardAnalysis,
 } from '../../../packages/application/src/dashboard-analysis.ts';
-import {
-  type AppEnv,
-  authSessionMiddleware,
-  parseJsonBody,
-  parseQuery,
-  pathId,
-  requireCapability,
-  sendError,
-  sendOk,
-  useCaseContext,
-  reportStreamError,
-} from './middleware.ts';
+import type { AppEnv } from './http/context.ts';
+import { sendError, sendOk, reportStreamError } from './http/responses.ts';
+import { parseJsonBody, parseQuery, pathId } from './http/request.ts';
+import { authSessionMiddleware, requireCapability } from './http/session.ts';
+import { useCaseContext } from './http/use-case.ts';
 
 /**
  * 结果看板（只读）。整体视图仅业务管理员可看；单项目视图对业务管理员与项目成员开放：

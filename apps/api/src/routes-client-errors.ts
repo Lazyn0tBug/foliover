@@ -2,14 +2,11 @@ import type { Hono } from 'hono';
 import { Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createLogThrottle } from '../../../packages/infrastructure/src/logger.ts';
-import {
-  type AppEnv,
-  getClientIp,
-  parseJsonBody,
-  requestLog,
-  resolveOptionalUser,
-  sendError,
-} from './middleware.ts';
+import type { AppEnv } from './http/context.ts';
+import { requestLog, sendError } from './http/responses.ts';
+import { parseJsonBody } from './http/request.ts';
+import { getClientIp } from './http/trace.ts';
+import { resolveOptionalUser } from './http/session.ts';
 import { createRateLimiter } from './rate-limit.ts';
 
 /** 同一来源每分钟最多收 30 条前端错误回报，超出的直接丢弃（只记一条限流告警）。 */

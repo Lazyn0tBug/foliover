@@ -1,4 +1,4 @@
-import type { ExcelExtractedMatrix } from '../../../infrastructure/src/doc-extract.ts';
+import type { ExcelExtractedMatrix } from '../../../infrastructure/src/excel/rubric-types.ts';
 import {
   HybridRubricSchema,
   itemMaxScore,

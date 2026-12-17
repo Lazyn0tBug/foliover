@@ -2,20 +2,17 @@ import type { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { Query, Req, UploadFields } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
+import type { AppEnv } from './http/context.ts';
+import { sendError, sendOk, reportStreamError } from './http/responses.ts';
 import {
-  type AppEnv,
-  authSessionMiddleware,
   parseFormFields,
   parseJsonBody,
   parseQuery,
   pathId,
   readUploadedFile,
-  requireCapability,
-  sendError,
-  sendOk,
-  useCaseContext,
-  reportStreamError,
-} from './middleware.ts';
+} from './http/request.ts';
+import { authSessionMiddleware, requireCapability } from './http/session.ts';
+import { useCaseContext } from './http/use-case.ts';
 import { uploadFileMaxBytes } from './body-limits.ts';
 import {
   deleteRubric,

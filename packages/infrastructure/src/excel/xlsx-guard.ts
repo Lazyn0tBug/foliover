@@ -2,7 +2,7 @@
 // 一个几 MB 的「压缩炸弹」可以解压成几 GB；工作表的行列数和合并单元格范围也来自文件本身，
 // 不加限制时一个 A1:XFD1048576 的合并区域就要循环上百亿次。这里在解压前后各把一道关。
 import ExcelJS from 'exceljs';
-import { DomainError } from '../../domain/src/common/errors.ts';
+import { DomainError } from '../../../domain/src/common/errors.ts';
 
 export const XLSX_LIMITS = {
   /** 包内所有文件解压后的总大小。 */

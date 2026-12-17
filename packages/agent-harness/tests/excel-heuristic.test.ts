@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type {
   ExcelExtractedMatrix,
   ExcelExtractedRow,
-} from '../../infrastructure/src/doc-extract.ts';
+} from '../../infrastructure/src/excel/rubric-types.ts';
 import type { HybridRubricItemDTO } from '../../rubric-core/src/index.ts';
 import { compileExcelHeuristically } from '../src/rubric-copilot/excel-heuristic.ts';
 

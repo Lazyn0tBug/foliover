@@ -11,7 +11,7 @@ import { createRepositoryContext } from '../../../packages/infrastructure/src/re
 import { startWorkerLoop, stopWorkerLoop } from '../../worker/src/worker.ts';
 import { createApiApp } from './app.ts';
 import { requestBodyMaxBytes } from './body-limits.ts';
-import { securityHeaders } from './middleware.ts';
+import { securityHeaders } from './http/security.ts';
 import { serveDist } from './static-files.ts';
 import { assertEnv } from '../../../packages/infrastructure/src/env.ts';
 

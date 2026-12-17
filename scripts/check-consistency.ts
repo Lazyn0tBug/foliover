@@ -197,10 +197,10 @@ for (const file of [
   }
 }
 
-// 10. API 路由的請求內容、查詢參數與路徑參數都要經過 zod（middleware 的 parseJsonBody / parseQuery / parseFormFields / pathId / pathText）
+// 10. API 路由的請求內容、查詢參數與路徑參數都要經過 zod（apps/api/src/http/request.ts 的 parseJsonBody / parseQuery / parseFormFields / pathId / pathText）
 for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   const relative = rel(file);
-  if (relative === 'apps/api/src/middleware.ts') continue;
+  if (relative === 'apps/api/src/http/request.ts') continue;
   const content = fs.readFileSync(file, 'utf8');
   if (/c\.req\.(json|query|queries|parseBody|param)\(|readJsonBody\(/.test(content)) {
     failures.push(

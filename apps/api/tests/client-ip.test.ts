@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
-import { getClientIp, type AppEnv } from '../src/middleware.ts';
+import type { AppEnv } from '../src/http/context.ts';
+import { getClientIp } from '../src/http/trace.ts';
 
 /** 只挂一个回显客户端 IP 的接口；第三个参数模拟 Bun.serve 传进来的伺服器对象。 */
 const app = new Hono<AppEnv>().get('/ip', (c) => c.text(getClientIp(c) ?? 'null'));

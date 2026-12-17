@@ -1,5 +1,5 @@
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
-import type { ExcelExtractedMatrix } from '../../infrastructure/src/doc-extract.ts';
+import type { ExcelExtractedMatrix } from '../../infrastructure/src/excel/rubric-types.ts';
 import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import type { AgentTaskSpec, CoreMessage, HarnessContext } from './contracts.ts';
 import { hasActiveModel } from './model-router.ts';

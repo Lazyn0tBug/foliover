@@ -12,17 +12,11 @@ import {
   listReviewKinds,
   replaceReviewKinds,
 } from '../../../packages/application/src/review-kinds.ts';
-import {
-  type AppEnv,
-  authSessionMiddleware,
-  parseJsonBody,
-  parseQuery,
-  pathId,
-  requireCapability,
-  sendError,
-  sendOk,
-  useCaseContext,
-} from './middleware.ts';
+import type { AppEnv } from './http/context.ts';
+import { sendError, sendOk } from './http/responses.ts';
+import { parseJsonBody, parseQuery, pathId } from './http/request.ts';
+import { authSessionMiddleware, requireCapability } from './http/session.ts';
+import { useCaseContext } from './http/use-case.ts';
 
 /**
  * 项目批次与评审种类（业务管理员维护，所有登录用户可读）。

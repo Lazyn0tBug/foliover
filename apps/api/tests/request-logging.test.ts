@@ -4,13 +4,9 @@ import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
 import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
-import {
-  acceptTraceId,
-  type AppEnv,
-  reportStreamError,
-  sendError,
-  traceMiddleware,
-} from '../src/middleware.ts';
+import type { AppEnv } from '../src/http/context.ts';
+import { reportStreamError, sendError } from '../src/http/responses.ts';
+import { acceptTraceId, traceMiddleware } from '../src/http/trace.ts';
 
 const BASE = 'http://localhost:3000/api/v1';
 const SAME_ORIGIN = { Host: 'localhost:3000', Origin: 'http://localhost:3000' };
