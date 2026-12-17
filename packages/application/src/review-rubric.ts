@@ -18,6 +18,7 @@ import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import { recomputeExecutionObjective } from './objective.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
+import { assertCan } from '../../domain/src/common/permissions.ts';
 
 /**
  * v7.3：评审里的评分模型。评分模型本身只有内容、版本号与是否完成；
@@ -37,9 +38,7 @@ import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
  */
 
 function assertBizAdmin(ctx: UseCaseContext): void {
-  if (ctx.actor.platformRole !== 'BIZ_ADMIN') {
-    throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可修改评审的评分模型');
-  }
+  assertCan(ctx.actor, 'RUBRIC_MANAGE', '仅业务管理员可修改评审的评分模型');
 }
 
 async function loadReviewForUpdate(tx: RepositoryBundle, reviewId: string): Promise<Review> {

@@ -18,7 +18,7 @@ import {
   parseJsonBody,
   parseQuery,
   pathId,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   useCaseContext,
@@ -39,7 +39,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
     }
   });
 
-  app.post('/batches', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.post('/batches', requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.createBatch);
       return sendOk(c, await createBatch(useCaseContext(c, repos), { body }));
@@ -48,7 +48,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
     }
   });
 
-  app.patch('/batches/:batchId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.patch('/batches/:batchId', requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.updateBatch);
       return sendOk(
@@ -60,7 +60,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
     }
   });
 
-  app.delete('/batches/:batchId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.delete('/batches/:batchId', requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
     try {
       return sendOk(
         c,
@@ -71,7 +71,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
     }
   });
 
-  app.put('/projects/batch', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.put('/projects/batch', requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.setProjectsBatch);
       return sendOk(c, await setProjectsBatch(useCaseContext(c, repos), { body }));
@@ -89,7 +89,7 @@ export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: Reposito
     }
   });
 
-  app.put('/review-kinds', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.put('/review-kinds', requireAuth, requireCapability('REVIEW_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.replaceReviewKinds);
       return sendOk(c, await replaceReviewKinds(useCaseContext(c, repos), { body }));

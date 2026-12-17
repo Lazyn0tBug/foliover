@@ -2,6 +2,7 @@ import type { RubricVersionSummary } from '../../domain/src/activities/review/ty
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { HybridRubricSchema, simulateRubricVerdict } from '../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+import { assertCan, can } from '../../domain/src/common/permissions.ts';
 
 /**
  * v7.3：评分模型只有内容、版本号与是否完成，在这里只能查看、试算与（无人使用时）删除。
@@ -10,7 +11,7 @@ import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
 function assertCanView(ctx: UseCaseContext, what: string): void {
   const { actor } = ctx;
-  if (actor.platformRole !== 'BIZ_ADMIN' && !actor.isExpert) {
+  if (!can(actor, 'RUBRIC_MANAGE') && !actor.isExpert) {
     throw new DomainError('FORBIDDEN_ROLE', `仅业务管理员或评审专家可查看${what}`);
   }
 }
@@ -115,9 +116,7 @@ export async function simulateRubric(
 /** 删除一个版本：只有业务管理员，且没有评审、评审项规则或执行在用（只提供接口）。 */
 export async function deleteRubric(ctx: UseCaseContext, input: { rubricId: string }) {
   const { repos, actor, traceId, clientIp } = ctx;
-  if (actor.platformRole !== 'BIZ_ADMIN') {
-    throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可删除评分模型');
-  }
+  assertCan(actor, 'RUBRIC_MANAGE', '仅业务管理员可删除评分模型');
   const rubricId = String(input.rubricId);
   await repos.runInTx(async (tx) => {
     const rubric = await tx.rubrics.findRubricById(rubricId);

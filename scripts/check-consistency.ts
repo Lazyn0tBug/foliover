@@ -382,11 +382,36 @@ for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
   }
 }
 
+// 17. 权限（DOC-02 §3）：角色与能力的对应只定义在 packages/domain/src/common/permissions.ts；
+//     路由用 requireCapability(能力) 放行，用例与领域规则用 can / assertCan / isScoreBlind，
+//     其他代码不再拿 platformRole 和角色名字面量比较（前端暂时保留 src/app/permissions.ts 的 roleFlags）
+const permissionModules = new Set([
+  'packages/domain/src/common/permissions.ts',
+  'src/app/permissions.ts',
+]);
+for (const scanDir of ['apps', 'packages', 'src']) {
+  for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+    const relative = rel(file);
+    if (permissionModules.has(relative) || relative.includes('/tests/')) continue;
+    const content = fs.readFileSync(file, 'utf8');
+    if (/platformRole\s*[!=]==\s*['"](SYS_ADMIN|BIZ_ADMIN|USER)['"]/.test(content)) {
+      failures.push(
+        `Role literal comparison in ${relative}; use can / assertCan / isScoreBlind from packages/domain/src/common/permissions.ts`,
+      );
+    }
+    if (/\brequirePlatformRole\(/.test(content)) {
+      failures.push(
+        `requirePlatformRole in ${relative}; guard routes with requireCapability(capability)`,
+      );
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions).',
 );

@@ -1,4 +1,7 @@
 import type { UserRecord } from '../../packages/domain/src/common/types.ts';
+import { can } from '../../packages/domain/src/common/permissions.ts';
+
+export { can, isScoreBlind } from '../../packages/domain/src/common/permissions.ts';
 
 /**
  * 登录者：`/auth/me` 返回的账号信息里，前端用到的字段。
@@ -25,7 +28,8 @@ export interface RoleFlags {
 
 /**
  * 平台角色的判断只写在这里，页面不再各自比较 `platformRole` 字符串。
- * 这只决定界面显示哪些入口与按钮；真正的权限由服务端按角色与能力校验。
+ * 这只决定界面显示哪些入口与按钮；真正的权限由服务端按能力校验
+ * （能力与角色的对应见 packages/domain/src/common/permissions.ts，新代码请直接用 can）。
  */
 export function roleFlags(user: Pick<CurrentUser, 'platformRole'>): RoleFlags {
   return {
@@ -36,5 +40,5 @@ export function roleFlags(user: Pick<CurrentUser, 'platformRole'>): RoleFlags {
 
 /** 能进评分模型页：业务管理员，或被登记为专家的用户（看模型说明） */
 export function canOpenRubrics(user: Pick<CurrentUser, 'platformRole' | 'isExpert'>): boolean {
-  return roleFlags(user).isBizAdmin || user.isExpert;
+  return can(user, 'RUBRIC_MANAGE') || user.isExpert;
 }

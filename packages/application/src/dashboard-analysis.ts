@@ -28,6 +28,7 @@ import {
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
 import { getDashboardOverview } from './dashboard.ts';
 import { loadProjectProgress } from './projects.ts';
+import { assertCan } from '../../domain/src/common/permissions.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 一次分析里列出的项目上限；更多时告诉模型列表已截断。 */
@@ -35,9 +36,7 @@ const MAX_LISTED_PROJECTS = 200;
 const HISTORY_LIMIT = 10;
 
 function assertBizAdmin(ctx: UseCaseContext): void {
-  if (ctx.actor.platformRole !== 'BIZ_ADMIN') {
-    throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可使用看板 AI 分析');
-  }
+  assertCan(ctx.actor, 'DASHBOARD_ANALYZE', '仅业务管理员可使用看板 AI 分析');
 }
 
 interface ResolvedScope {

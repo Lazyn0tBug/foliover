@@ -32,6 +32,7 @@ import {
   startedProjectIds,
   type ReviewItemState,
 } from './review-tasks.ts';
+import { can } from '../../domain/src/common/permissions.ts';
 
 /**
  * v6 第 4 步：通用任务与分派（DOC-00 §2.8、§2.10）。
@@ -43,7 +44,7 @@ import {
 const TASK_STATUSES: ReadonlySet<string> = new Set(['OPEN', 'DONE', 'CANCELLED']);
 
 function isBizAdmin(actor: UserRecord): boolean {
-  return actor.platformRole === 'BIZ_ADMIN';
+  return can(actor, 'TASK_MANAGE');
 }
 
 function uniqueIds(ids: ReadonlyArray<string | number> | undefined): string[] {

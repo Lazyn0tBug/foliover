@@ -1,4 +1,5 @@
 import { DomainError } from '../common/errors.ts';
+import { can } from '../common/permissions.ts';
 import type { PlatformRole } from '../common/types.ts';
 import type {
   Activity,
@@ -202,7 +203,7 @@ export function canViewSkeletonProject(params: {
   isAssignedExpert: boolean;
 }): boolean {
   const { project, userId, userDeptCode, platformRole, isMember, isAssignedExpert } = params;
-  if (platformRole === 'SYS_ADMIN' || platformRole === 'BIZ_ADMIN') {
+  if (can(platformRole, 'PROJECT_VIEW_ALL')) {
     return true;
   }
   if (project.ownerId === userId || isMember || isAssignedExpert) {

@@ -5,7 +5,8 @@ import { z } from 'zod';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { matchedRoutes } from 'hono/route';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
-import type { PlatformRole, UserRecord } from '../../../packages/domain/src/common/types.ts';
+import type { UserRecord } from '../../../packages/domain/src/common/types.ts';
+import { can, type GateCapability } from '../../../packages/domain/src/common/permissions.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { log as rootLog, type EventLogger } from '../../../packages/infrastructure/src/logger.ts';
 import { hashSessionToken } from '../../../packages/infrastructure/src/security.ts';
@@ -451,13 +452,14 @@ export function authSessionMiddleware(
   };
 }
 
-export function requirePlatformRole(...roles: PlatformRole[]): MiddlewareHandler<AppEnv> {
+/** 按能力放行（能力与角色的对应见 packages/domain/src/common/permissions.ts）。 */
+export function requireCapability(capability: GateCapability): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const user = c.get('currentUser');
     if (!user) {
       return sendError(c, new DomainError('UNAUTHORIZED', '未登录'));
     }
-    if (!roles.includes(user.platformRole)) {
+    if (!can(user, capability)) {
       return sendError(c, new DomainError('FORBIDDEN_ROLE', '当前账号缺少执行此操作的平台权限'));
     }
     await next();

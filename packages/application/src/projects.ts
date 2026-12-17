@@ -11,6 +11,7 @@ import type { ProjectProgress } from '../../domain/src/skeleton/types.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+import { can } from '../../domain/src/common/permissions.ts';
 
 export async function listProjects(
   ctx: UseCaseContext,
@@ -253,11 +254,7 @@ export async function updateProject(
   }
 
   const memberRole = await repos.projects.getProjectMemberRole(projectId, actor.id);
-  if (
-    actor.platformRole !== 'BIZ_ADMIN' &&
-    project.ownerId !== actor.id &&
-    memberRole !== 'OWNER'
-  ) {
+  if (!can(actor, 'PROJECT_MANAGE') && project.ownerId !== actor.id && memberRole !== 'OWNER') {
     throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或项目负责人可更新项目信息');
   }
 
@@ -276,7 +273,7 @@ export async function updateProject(
   if (body.batchId !== undefined) {
     const requested = body.batchId ? String(body.batchId).trim() : '';
     if ((requested || null) !== (project.batchId ?? null)) {
-      if (actor.platformRole !== 'BIZ_ADMIN') {
+      if (!can(actor, 'PROJECT_MANAGE')) {
         throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可调整项目所属批次');
       }
       nextBatchId = requested
@@ -335,11 +332,7 @@ export async function setProjectMembers(
     throw new DomainError('NOT_FOUND', '项目不存在');
   }
   const memberRole = await repos.projects.getProjectMemberRole(projectId, actor.id);
-  if (
-    actor.platformRole !== 'BIZ_ADMIN' &&
-    project.ownerId !== actor.id &&
-    memberRole !== 'OWNER'
-  ) {
+  if (!can(actor, 'PROJECT_MANAGE') && project.ownerId !== actor.id && memberRole !== 'OWNER') {
     throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员或项目负责人可维护项目成员');
   }
 

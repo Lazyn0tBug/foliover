@@ -11,7 +11,7 @@ import {
   pathId,
   pathText,
   readUploadedFile,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   setSessionCookie,
@@ -109,7 +109,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/dicts', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.post('/admin/dicts', requireAuth, requireCapability('DICT_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.upsertDict);
       return sendOk(c, await upsertDictItem(useCaseContext(c, repos), { body }));
@@ -118,7 +118,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.get('/admin/roles', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
+  app.get('/admin/roles', requireAuth, requireCapability('ROLE_VIEW'), async (c) => {
     try {
       return sendOk(c, await listRoles(useCaseContext(c, repos)));
     } catch (err) {
@@ -126,7 +126,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.get('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
+  app.get('/admin/users', requireAuth, requireCapability('USER_VIEW'), async (c) => {
     try {
       const query = parseQuery(c, Query.listUsers);
       return sendOk(c, await listUsers(useCaseContext(c, repos), { query }));
@@ -135,7 +135,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/users', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.post('/admin/users', requireAuth, requireCapability('USER_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.createUser);
       return sendOk(c, await createUser(useCaseContext(c, repos), { body }));
@@ -144,7 +144,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/users/import', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.post('/admin/users/import', requireAuth, requireCapability('USER_IMPORT'), async (c) => {
     try {
       const ctx = useCaseContext(c, repos);
       const { file, buffer } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
@@ -159,7 +159,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.patch('/admin/users/:userId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.patch('/admin/users/:userId', requireAuth, requireCapability('USER_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.updateUser);
       return sendOk(
@@ -174,7 +174,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   app.post(
     '/admin/users/:userId/reset-password',
     requireAuth,
-    requirePlatformRole('SYS_ADMIN'),
+    requireCapability('USER_MANAGE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.resetPassword);
@@ -192,7 +192,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   );
 
   // Expert Pool Management
-  app.get('/experts', requireAuth, requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'), async (c) => {
+  app.get('/experts', requireAuth, requireCapability('EXPERT_POOL_MANAGE'), async (c) => {
     try {
       const query = parseQuery(c, Query.listExperts);
       return sendOk(c, await listExperts(useCaseContext(c, repos), { query }));
@@ -201,24 +201,19 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.put(
-    '/experts/:userId',
-    requireAuth,
-    requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'),
-    async (c) => {
-      try {
-        const body = await parseJsonBody(c, Req.setExpert);
-        return sendOk(
-          c,
-          await setExpertProfile(useCaseContext(c, repos), { userId: pathId(c, 'userId'), body }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
+  app.put('/experts/:userId', requireAuth, requireCapability('EXPERT_POOL_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.setExpert);
+      return sendOk(
+        c,
+        await setExpertProfile(useCaseContext(c, repos), { userId: pathId(c, 'userId'), body }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
 
-  app.get('/admin/configs', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.get('/admin/configs', requireAuth, requireCapability('SYSTEM_CONFIG'), async (c) => {
     try {
       return sendOk(c, await listConfigs(useCaseContext(c, repos)));
     } catch (err) {
@@ -226,31 +221,31 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.put('/admin/configs/:configKey', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.setConfig);
-      return sendOk(
-        c,
-        await setConfig(useCaseContext(c, repos), { configKey: pathText(c, 'configKey'), body }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.get(
-    '/admin/audit-logs',
+  app.put(
+    '/admin/configs/:configKey',
     requireAuth,
-    requirePlatformRole('SYS_ADMIN', 'BIZ_ADMIN'),
+    requireCapability('SYSTEM_CONFIG'),
     async (c) => {
       try {
-        const query = parseQuery(c, Query.auditLogs);
-        return sendOk(c, await listAuditLogs(useCaseContext(c, repos), { query }));
+        const body = await parseJsonBody(c, Req.setConfig);
+        return sendOk(
+          c,
+          await setConfig(useCaseContext(c, repos), { configKey: pathText(c, 'configKey'), body }),
+        );
       } catch (err) {
         return sendError(c, err);
       }
     },
   );
+
+  app.get('/admin/audit-logs', requireAuth, requireCapability('AUDIT_VIEW'), async (c) => {
+    try {
+      const query = parseQuery(c, Query.auditLogs);
+      return sendOk(c, await listAuditLogs(useCaseContext(c, repos), { query }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
 
   app.get('/admin/health', requireAuth, async (c) => {
     try {
@@ -260,16 +255,21 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/backups/trigger', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
-    try {
-      return sendOk(c, await triggerBackup(useCaseContext(c, repos)));
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.post(
+    '/admin/backups/trigger',
+    requireAuth,
+    requireCapability('BACKUP_TRIGGER'),
+    async (c) => {
+      try {
+        return sendOk(c, await triggerBackup(useCaseContext(c, repos)));
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   // ==================== 3.3 Models & Agent Routes ====================
-  app.get('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.get('/admin/models', requireAuth, requireCapability('MODEL_MANAGE'), async (c) => {
     try {
       return sendOk(c, await listModels(useCaseContext(c, repos)));
     } catch (err) {
@@ -277,7 +277,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/models', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.post('/admin/models', requireAuth, requireCapability('MODEL_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.createModel);
       return sendOk(c, await createModel(useCaseContext(c, repos), { body }));
@@ -286,7 +286,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.patch('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.patch('/admin/models/:modelId', requireAuth, requireCapability('MODEL_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.updateModel);
       return sendOk(
@@ -301,7 +301,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   app.post(
     '/admin/models/:modelId/test',
     requireAuth,
-    requirePlatformRole('SYS_ADMIN'),
+    requireCapability('MODEL_MANAGE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.testModel);
@@ -315,18 +315,23 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     },
   );
 
-  app.delete('/admin/models/:modelId', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
-    try {
-      return sendOk(
-        c,
-        await deleteModel(useCaseContext(c, repos), { modelId: pathId(c, 'modelId') }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.delete(
+    '/admin/models/:modelId',
+    requireAuth,
+    requireCapability('MODEL_MANAGE'),
+    async (c) => {
+      try {
+        return sendOk(
+          c,
+          await deleteModel(useCaseContext(c, repos), { modelId: pathId(c, 'modelId') }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
-  app.put('/admin/models/order', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
+  app.put('/admin/models/order', requireAuth, requireCapability('MODEL_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.reorderModels);
       return sendOk(c, await reorderModels(useCaseContext(c, repos), { body }));

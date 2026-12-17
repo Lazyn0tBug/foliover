@@ -3,6 +3,7 @@ import path from 'pathe';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { maskScoresRecursively } from './admin-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 
 export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody<'upsertDict'> }) {
   const { repos, actor, traceId, clientIp } = ctx;
@@ -92,7 +93,7 @@ export async function listAuditLogs(
   const items = result.items.map((item) => {
     // Strictly mask any review score/verdict/comment fields from SYS_ADMIN per DOC-03-API §3.1
     if (
-      actor.platformRole === 'SYS_ADMIN' &&
+      isScoreBlind(actor) &&
       (item.targetType.startsWith('REVIEW_') ||
         item.action.startsWith('ROUND_') ||
         item.action.startsWith('EXECUTION_') ||
@@ -111,7 +112,7 @@ export async function getSystemHealth(ctx: UseCaseContext) {
   const dbLatencyMs = await repos.admin.pingDbLatency();
   const modelEndpoints = await repos.admin.listModels();
 
-  if (actor.platformRole !== 'SYS_ADMIN') {
+  if (!can(actor, 'SYSTEM_MONITOR')) {
     return {
       dbStatus: 'OK',
       dbLatencyMs,

@@ -17,6 +17,7 @@ import { isOverallScore } from '../../domain/src/activities/review/types.ts';
 import { sumExpertScore } from '../../rubric-core/src/index.ts';
 import type { QueryInput, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
+import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -129,14 +130,14 @@ export async function getDashboardOverview(
 
 export async function getProjectDashboard(ctx: UseCaseContext, input: { projectId: string }) {
   const { repos, actor } = ctx;
-  if (actor.platformRole === 'SYS_ADMIN') {
+  if (isScoreBlind(actor)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能查看评审结果与专家意见');
   }
   const projectId = String(input.projectId);
   assertIdShape(projectId, '项目');
   const project = await repos.projects.findProjectById(projectId);
   if (!project) throw new DomainError('NOT_FOUND', '项目不存在或无访问权限');
-  if (actor.platformRole !== 'BIZ_ADMIN') {
+  if (!can(actor, 'PROJECT_VIEW_ALL')) {
     const role = await repos.projects.getProjectMemberRole(projectId, actor.id);
     if (!role) throw new DomainError('NOT_FOUND', '项目不存在或无访问权限');
   }

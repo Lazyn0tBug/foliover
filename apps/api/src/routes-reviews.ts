@@ -16,7 +16,7 @@ import {
   parseJsonBody,
   parseQuery,
   pathId,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   useCaseContext,
@@ -28,7 +28,7 @@ import {
  */
 export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
-  const bizAdmin = requirePlatformRole('BIZ_ADMIN');
+  const bizAdmin = requireCapability('REVIEW_MANAGE');
 
   app.get('/reviews', requireAuth, bizAdmin, async (c) => {
     try {

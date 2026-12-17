@@ -50,6 +50,7 @@ import {
   assertReviewRubricReady,
   assertRubricSelectable,
 } from '../../domain/src/activities/review/rubric-model.ts';
+import { isScoreBlind } from '../../domain/src/common/permissions.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,
@@ -248,7 +249,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
 
 export async function getExecution(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, actor } = ctx;
-  if (actor.platformRole === 'SYS_ADMIN') {
+  if (isScoreBlind(actor)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止查看评审执行详情');
   }
   const execId = String(input.execId);
@@ -289,7 +290,7 @@ export async function getExecution(ctx: UseCaseContext, input: { execId: string 
 
 export async function getMySubmission(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, actor } = ctx;
-  if (actor.platformRole === 'SYS_ADMIN') {
+  if (isScoreBlind(actor)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止进入专家评分工作台');
   }
   const execId = String(input.execId);
@@ -758,7 +759,7 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
   if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
 
   // Deny SYS_ADMIN first, then check project visibility & SCORING blind isolation
-  if (actor.platformRole === 'SYS_ADMIN') {
+  if (isScoreBlind(actor)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止查看任何评审分值与专家意见明细');
   }
   const activeAssignment = await repos.executions.findActiveExecutionAssignment(execId, actor.id);
@@ -808,7 +809,7 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
 export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, services, actor } = ctx;
 
-  if (actor.platformRole === 'SYS_ADMIN') {
+  if (isScoreBlind(actor)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止导出评审分值明细');
   }
   const execId = input.execId;

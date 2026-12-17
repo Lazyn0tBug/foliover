@@ -13,6 +13,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { HybridRubricSchemaDTO, ObjectiveEntryViewDTO } from '../../rubric-core/src/index.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { can } from '../../domain/src/common/permissions.ts';
 
 function isEditable(execution: ReviewExecution): boolean {
   return execution.lifecycleStatus === 'PREPARING' && !execution.isRevoked;
@@ -31,7 +32,7 @@ export async function getExecutionObjective(
   const exec = await repos.executions.findExecutionById(execId);
   if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
 
-  if (actor.platformRole !== 'BIZ_ADMIN') {
+  if (!can(actor, 'EXECUTION_ORCHESTRATE')) {
     const assignment = await repos.executions.findActiveExecutionAssignment(execId, actor.id);
     if (!assignment) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
     if (exec.lifecycleStatus === 'PREPARING') {
@@ -43,7 +44,7 @@ export async function getExecutionObjective(
   return buildObjectiveEntryView({
     execution: exec,
     values,
-    editable: actor.platformRole === 'BIZ_ADMIN' && isEditable(exec),
+    editable: can(actor, 'EXECUTION_ORCHESTRATE') && isEditable(exec),
   });
 }
 

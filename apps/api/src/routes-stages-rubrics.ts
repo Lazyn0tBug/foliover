@@ -10,7 +10,7 @@ import {
   parseQuery,
   pathId,
   readUploadedFile,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   useCaseContext,
@@ -49,7 +49,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     }
   });
 
-  app.put('/stages', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.put('/stages', requireAuth, requireCapability('STAGE_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.replaceStages);
       return sendOk(c, await replaceStages(useCaseContext(c, repos), { body }));
@@ -82,7 +82,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   app.post(
     '/rubrics/:rubricId/simulate',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('RUBRIC_MANAGE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.simulateRubric);
@@ -100,7 +100,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   );
 
   /** 只提供接口，暂无界面：没有任何引用的版本才能删除。 */
-  app.delete('/rubrics/:rubricId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.delete('/rubrics/:rubricId', requireAuth, requireCapability('RUBRIC_MANAGE'), async (c) => {
     try {
       return sendOk(
         c,
@@ -112,36 +112,46 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   });
 
   // ==================== 3.4 评审里的评分模型：修改、导入、AI 调整、确认 ====================
-  app.get('/reviews/:reviewId/rubric', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      return sendOk(
-        c,
-        await getReviewRubric(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.get(
+    '/reviews/:reviewId/rubric',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        return sendOk(
+          c,
+          await getReviewRubric(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
-  app.put('/reviews/:reviewId/rubric', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.updateReviewRubric);
-      return sendOk(
-        c,
-        await updateReviewRubric(useCaseContext(c, repos), {
-          reviewId: pathId(c, 'reviewId'),
-          body,
-        }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.put(
+    '/reviews/:reviewId/rubric',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateReviewRubric);
+        return sendOk(
+          c,
+          await updateReviewRubric(useCaseContext(c, repos), {
+            reviewId: pathId(c, 'reviewId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.post(
     '/reviews/:reviewId/rubric/confirm',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('RUBRIC_MANAGE'),
     async (c) => {
       try {
         return sendOk(
@@ -160,7 +170,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   app.post(
     '/reviews/:reviewId/rubric/lock',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('RUBRIC_MANAGE'),
     async (c) => {
       try {
         return sendOk(
@@ -177,7 +187,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   app.delete(
     '/reviews/:reviewId/rubric/lock',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('RUBRIC_MANAGE'),
     async (c) => {
       try {
         await releaseRubricEditLock(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') });
@@ -191,7 +201,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   app.post(
     '/reviews/:reviewId/rubric/import-excel',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('RUBRIC_COMPILE_EXCEL'),
     async (c) => {
       try {
         const ctx = useCaseContext(c, repos);
@@ -219,7 +229,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   app.post(
     '/reviews/:reviewId/rubric/copilot/chat',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('RUBRIC_MANAGE'),
     async (c) => {
       try {
         const ctx = useCaseContext(c, repos);

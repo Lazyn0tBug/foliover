@@ -1,8 +1,12 @@
-export const PLATFORM_ROLE_LABELS: Record<string, string> = {
-  SYS_ADMIN: '系统管理员',
-  BIZ_ADMIN: '业务管理员（PMO）',
-  USER: '普通员工',
-};
+import {
+  CAPABILITY_LABELS as DOMAIN_CAPABILITY_LABELS,
+  ROLE_DEFINITIONS,
+} from '../../packages/domain/src/common/permissions.ts';
+
+/** 角色简称与能力名称都取自权限定义（packages/domain/src/common/permissions.ts），不在前端另写一份。 */
+export const PLATFORM_ROLE_LABELS: Record<string, string> = Object.fromEntries(
+  ROLE_DEFINITIONS.map((d) => [d.role, d.shortLabel]),
+);
 
 /** v6：项目状态由研发阶段评审通过推出；还没有任何设了状态的阶段通过时显示这个。 */
 export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
@@ -87,28 +91,7 @@ export const SUBMISSION_PROGRESS_LABELS: Record<string, { label: string; tone: s
   SUBMITTED: { label: '已提交', tone: 'text-emerald-700 font-medium' },
 };
 
-export const CAPABILITY_LABELS: Record<string, string> = {
-  USER_MANAGE: '人员账号管理',
-  USER_IMPORT: '批量花名册导入',
-  ROLE_VIEW: '角色权限目录查看',
-  DICT_MANAGE: '部门/行业字典维护',
-  MODEL_MANAGE: '模型配置（主模型与备用顺序）',
-  SYSTEM_CONFIG: '系统运行参数配置',
-  BACKUP_TRIGGER: '手工冷备份触发',
-  AUDIT_VIEW_MASKED: '全链路审计（分值脱敏）',
-  STAGE_MANAGE: '有序阶段目录维护',
-  RUBRIC_MANAGE: '评审内修改与确认评分模型',
-  RUBRIC_COMPILE_EXCEL: '评审内从 Excel 导入评分模型',
-  PROJECT_MANAGE: '研发项目立项与维护',
-  ACTIVITY_MANAGE: '评审活动与材料说明配置',
-  EXPERT_POOL_MANAGE: '专家资格库维护',
-  EXECUTION_ORCHESTRATE: '发起/退回/换人/出分/撤回',
-  AUDIT_VIEW: '全链路审计查看',
-  PROJECT_VIEW_VISIBLE: '可见范围项目查看',
-  ACTIVITY_VIEW_VISIBLE: '阶段评审活动查看',
-  EXPERT_SCORE_WHEN_ASSIGNED: '获派评审独立打分填报',
-  EXECUTION_RESULT_VIEW: '已出分评审结果查看与导出',
-};
+export const CAPABILITY_LABELS: Record<string, string> = DOMAIN_CAPABILITY_LABELS;
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   STAGES_UPDATED: '更新有序阶段目录',

@@ -18,7 +18,7 @@ import {
   parseJsonBody,
   parseQuery,
   pathId,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   useCaseContext,
@@ -34,7 +34,7 @@ import {
 export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
-  app.get('/dashboard/overview', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.get('/dashboard/overview', requireAuth, requireCapability('DASHBOARD_VIEW'), async (c) => {
     try {
       const query = parseQuery(c, Query.dashboardOverview);
       return sendOk(c, await getDashboardOverview(useCaseContext(c, repos), { query }));
@@ -57,7 +57,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryCont
   });
 
   // ==================== 看板 AI 增强分析 ====================
-  app.get('/dashboard/analyses', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.get('/dashboard/analyses', requireAuth, requireCapability('DASHBOARD_ANALYZE'), async (c) => {
     try {
       const query = parseQuery(c, Query.dashboardAnalyses);
       return sendOk(c, await getDashboardAnalyses(useCaseContext(c, repos), { query }));
@@ -69,7 +69,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryCont
   app.get(
     '/dashboard/analyses/:analysisId',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('DASHBOARD_ANALYZE'),
     async (c) => {
       try {
         return sendOk(
@@ -84,35 +84,40 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryCont
     },
   );
 
-  app.post('/dashboard/analyses', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.dashboardAnalysisRun);
-      const ctx = useCaseContext(c, repos);
-      // 权限、范围与模型检查在推送开始前完成，错误按普通接口返回
-      const prepared = await prepareDashboardAnalysis(ctx, { body });
-      return streamSSE(c, async (stream) => {
-        try {
-          await stream.writeSSE({
-            event: 'progress',
-            data: JSON.stringify({
-              stage: 'PREPARING',
-              detail: `正在分析：${prepared.resolved.scopeLabel}`,
-            }),
-          });
-          const analysis = await runDashboardAnalysis(ctx, prepared, (stage, detail) => {
-            void stream.writeSSE({ event: 'progress', data: JSON.stringify({ stage, detail }) });
-          });
-          await stream.writeSSE({ event: 'done', data: JSON.stringify({ analysis }) });
-        } catch (err) {
-          const msg = reportStreamError(c, err, '分析未能生成');
-          await stream.writeSSE({
-            event: 'error',
-            data: JSON.stringify({ message: msg, traceId: c.get('traceId') }),
-          });
-        }
-      });
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.post(
+    '/dashboard/analyses',
+    requireAuth,
+    requireCapability('DASHBOARD_ANALYZE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.dashboardAnalysisRun);
+        const ctx = useCaseContext(c, repos);
+        // 权限、范围与模型检查在推送开始前完成，错误按普通接口返回
+        const prepared = await prepareDashboardAnalysis(ctx, { body });
+        return streamSSE(c, async (stream) => {
+          try {
+            await stream.writeSSE({
+              event: 'progress',
+              data: JSON.stringify({
+                stage: 'PREPARING',
+                detail: `正在分析：${prepared.resolved.scopeLabel}`,
+              }),
+            });
+            const analysis = await runDashboardAnalysis(ctx, prepared, (stage, detail) => {
+              void stream.writeSSE({ event: 'progress', data: JSON.stringify({ stage, detail }) });
+            });
+            await stream.writeSSE({ event: 'done', data: JSON.stringify({ analysis }) });
+          } catch (err) {
+            const msg = reportStreamError(c, err, '分析未能生成');
+            await stream.writeSSE({
+              event: 'error',
+              data: JSON.stringify({ message: msg, traceId: c.get('traceId') }),
+            });
+          }
+        });
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 }

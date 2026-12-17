@@ -13,6 +13,7 @@ import {
 } from '../../../../rubric-core/src/index.ts';
 import { toStoredObjectiveValues } from './objective.ts';
 import { DomainError } from '../../common/errors.ts';
+import { isScoreBlind } from '../../common/permissions.ts';
 import type { PlatformRole, UserRecord } from '../../common/types.ts';
 import type { AvoidanceProject } from '../../tasks/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from './experts.ts';
@@ -486,7 +487,7 @@ export function assertCanViewExecutionScores(
   platformRole: PlatformRole,
   execution: ReviewExecution,
 ): void {
-  if (platformRole === 'SYS_ADMIN') {
+  if (isScoreBlind(platformRole)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止查看任何评审分值与专家意见明细');
   }
   if (!execution.isRevoked && execution.lifecycleStatus === 'SCORING') {

@@ -7,7 +7,7 @@ import {
   parseJsonBody,
   parseQuery,
   pathId,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   useCaseContext,
@@ -65,7 +65,7 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  app.post('/projects', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.post('/projects', requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.createProject);
       return sendOk(c, await createProject(useCaseContext(c, repos), { body }));
@@ -119,7 +119,7 @@ export function registerProjectsAndReviewsRoutes(
   app.post(
     '/projects/:projectId/activities',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('ACTIVITY_MANAGE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.createActivity);
@@ -147,26 +147,31 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  app.patch('/activities/:activityId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.updateActivity);
-      return sendOk(
-        c,
-        await updateActivity(useCaseContext(c, repos), {
-          activityId: pathId(c, 'activityId'),
-          body,
-        }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.patch(
+    '/activities/:activityId',
+    requireAuth,
+    requireCapability('ACTIVITY_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateActivity);
+        return sendOk(
+          c,
+          await updateActivity(useCaseContext(c, repos), {
+            activityId: pathId(c, 'activityId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   // ==================== 3.5 Branching Review Executions（专家来自评审任务） ====================
   app.post(
     '/activities/:activityId/executions',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.createExecution);
@@ -183,22 +188,27 @@ export function registerProjectsAndReviewsRoutes(
     },
   );
 
-  app.patch('/executions/:execId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.updateExecution);
-      return sendOk(
-        c,
-        await updateExecution(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
+  app.patch(
+    '/executions/:execId',
+    requireAuth,
+    requireCapability('EXECUTION_ORCHESTRATE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateExecution);
+        return sendOk(
+          c,
+          await updateExecution(useCaseContext(c, repos), { execId: pathId(c, 'execId'), body }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.post(
     '/executions/:execId/start',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         return sendOk(
@@ -237,7 +247,7 @@ export function registerProjectsAndReviewsRoutes(
   app.put(
     '/executions/:execId/objective',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.objectiveValues);
@@ -282,7 +292,7 @@ export function registerProjectsAndReviewsRoutes(
   app.get(
     '/executions/:execId/progress',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         return sendOk(
@@ -298,7 +308,7 @@ export function registerProjectsAndReviewsRoutes(
   app.post(
     '/executions/:execId/experts/:userId/replace',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.replaceExpert);
@@ -319,7 +329,7 @@ export function registerProjectsAndReviewsRoutes(
   app.post(
     '/executions/:execId/complete',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.completeExecution);
@@ -339,7 +349,7 @@ export function registerProjectsAndReviewsRoutes(
   app.post(
     '/executions/:execId/revoke',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('EXECUTION_ORCHESTRATE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.reason);

@@ -190,6 +190,7 @@ function projectReviewActivityState(
    - 客户端 IP（审计记录、前端错误回报限流）：默认取连接的对端地址，不读任何转发头；部署在反向代理之后时用 `TRUST_PROXY_HOPS` 声明代理层数，只取 `X-Forwarded-For` 从右往左第 N 个地址，更左边由客户端自填的值一律不采用。
    - 未知的 `/api/*` 路径返回 `404 NOT_FOUND`（JSON），不回落到前端页面。
 2. **双层权限与盲评隔离**：
+   - **权限只定义在一处**：`packages/domain/src/common/permissions.ts` 的 `ROLE_DEFINITIONS` 列出每个角色的能力（闸门能力与范围能力），路由用 `requireCapability(能力)` 放行，用例与领域规则用 `can` / `assertCan` / `isScoreBlind` 判断，角色目录页（`GET /admin/roles`）与前端的角色、能力名称也取自这里；其他代码不得拿 `platformRole` 与角色名字面量比较（一致性检查第 17 条）。范围能力（如「获派评审独立打分填报」）只作说明，是否可做由领域规则按数据范围判断；
    - `SYS_ADMIN` 管理账号、字典与模型配置，**接口与审计日志中严禁回传任何具体评审分数与专家意见**；
    - `SCORING` 期间：专家仅能读写本人提交；项目成员与非相关人员被 `403 SCORING_IN_PROGRESS` 拦截（v6 例外：单项目看板对 `BIZ_ADMIN` 与项目成员显示已提交专家的不署名明细，本轮同组专家除外，见 §2.6）；`BIZ_ADMIN` 进度接口仅返回状态标记而不含分数，且换人审计日志不含分值。
 3. **材料 `isOnline` 平滑迁移边界**：

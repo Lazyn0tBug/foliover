@@ -4,65 +4,23 @@ import type { PlatformRole } from '../../domain/src/common/types.ts';
 import type { ImportUserRow } from '../../domain/src/ports/services.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
+import { parsePlatformRole, ROLE_DEFINITIONS } from '../../domain/src/common/permissions.ts';
 
+/** 角色目录：展示的能力就是实际生效的能力（定义见 domain/common/permissions.ts）。 */
 export async function listRoles(ctx: UseCaseContext) {
   const { repos } = ctx;
   const counts: Record<PlatformRole, number> = repos.admin.countUsersByRole
     ? await repos.admin.countUsersByRole()
     : { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
 
-  return [
-    {
-      role: 'SYS_ADMIN',
-      label: '系统管理员',
-      description:
-        '负责用户账号、角色与组织字典、AI 模型端点与路由、全局参数及安全审计（严格执行评审分数盲视隔离）。',
-      scoreBlind: true,
-      userCount: counts.SYS_ADMIN,
-      capabilities: [
-        'USER_MANAGE',
-        'USER_IMPORT',
-        'ROLE_VIEW',
-        'DICT_MANAGE',
-        'MODEL_MANAGE',
-        'SYSTEM_CONFIG',
-        'BACKUP_TRIGGER',
-        'AUDIT_VIEW_MASKED',
-      ],
-    },
-    {
-      role: 'BIZ_ADMIN',
-      label: '业务管理员（PMO）',
-      description:
-        '负责有序阶段维护、评分模型工坊与 Excel AI 编译、项目立项、专家库维护及分支链表评审统筹。',
-      scoreBlind: false,
-      userCount: counts.BIZ_ADMIN,
-      capabilities: [
-        'STAGE_MANAGE',
-        'RUBRIC_MANAGE',
-        'RUBRIC_COMPILE_EXCEL',
-        'PROJECT_MANAGE',
-        'ACTIVITY_MANAGE',
-        'EXPERT_POOL_MANAGE',
-        'EXECUTION_ORCHESTRATE',
-        'AUDIT_VIEW',
-      ],
-    },
-    {
-      role: 'USER',
-      label: '普通用户 / 评审专家',
-      description:
-        '项目团队成员按可见范围查看项目进展与已出分结果；具备专家资格时受邀对获派评审活动独立盲评打分。',
-      scoreBlind: false,
-      userCount: counts.USER,
-      capabilities: [
-        'PROJECT_VIEW_VISIBLE',
-        'ACTIVITY_VIEW_VISIBLE',
-        'EXPERT_SCORE_WHEN_ASSIGNED',
-        'EXECUTION_RESULT_VIEW',
-      ],
-    },
-  ];
+  return ROLE_DEFINITIONS.map((d) => ({
+    role: d.role,
+    label: d.label,
+    description: d.description,
+    scoreBlind: d.scoreBlind,
+    userCount: counts[d.role],
+    capabilities: [...d.capabilities],
+  }));
 }
 
 export async function listUsers(ctx: UseCaseContext, input: { query: QueryInput<'listUsers'> }) {
@@ -126,8 +84,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
   }
 
   const userId = crypto.randomUUID();
-  const role: PlatformRole =
-    platformRole === 'SYS_ADMIN' || platformRole === 'BIZ_ADMIN' ? platformRole : 'USER';
+  const role: PlatformRole = parsePlatformRole(platformRole);
   const pwdHash = await services.hashPassword(String(initPassword));
 
   await repos.runInTx(async (tx) => {

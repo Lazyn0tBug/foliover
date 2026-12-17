@@ -16,7 +16,7 @@ import {
   parseJsonBody,
   parseQuery,
   pathId,
-  requirePlatformRole,
+  requireCapability,
   sendError,
   sendOk,
   useCaseContext,
@@ -31,7 +31,7 @@ import {
 export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
-  app.post('/tasks/dispatch/preview', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.post('/tasks/dispatch/preview', requireAuth, requireCapability('TASK_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.dispatchPreview);
       return sendOk(c, await previewDispatch(useCaseContext(c, repos), { body }));
@@ -40,7 +40,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
     }
   });
 
-  app.post('/tasks/dispatch/confirm', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.post('/tasks/dispatch/confirm', requireAuth, requireCapability('TASK_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.dispatchConfirm);
       return sendOk(c, await confirmDispatch(useCaseContext(c, repos), { body }));
@@ -53,7 +53,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
   app.get(
     '/activities/:activityId/expert-candidates',
     requireAuth,
-    requirePlatformRole('BIZ_ADMIN'),
+    requireCapability('ACTIVITY_MANAGE'),
     async (c) => {
       try {
         return sendOk(
@@ -85,7 +85,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
     }
   });
 
-  app.patch('/tasks/:taskId', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.patch('/tasks/:taskId', requireAuth, requireCapability('TASK_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.updateTask);
       return sendOk(
@@ -97,7 +97,7 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
     }
   });
 
-  app.put('/tasks/:taskId/projects', requireAuth, requirePlatformRole('BIZ_ADMIN'), async (c) => {
+  app.put('/tasks/:taskId/projects', requireAuth, requireCapability('TASK_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.setTaskProjects);
       return sendOk(

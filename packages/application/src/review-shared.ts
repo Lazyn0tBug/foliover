@@ -5,6 +5,7 @@ import type { RepositoryBundle } from '../../domain/src/ports/repository-context
 import { canViewSkeletonProject } from '../../domain/src/skeleton/actions.ts';
 import type { SkeletonProject } from '../../domain/src/skeleton/types.ts';
 import type { HybridRubricSchemaDTO, RetryPolicyDTO } from '../../rubric-core/src/index.ts';
+import { isScoreBlind } from '../../domain/src/common/permissions.ts';
 
 export function defaultRetryPolicy(): RetryPolicyDTO {
   return {
@@ -59,7 +60,7 @@ export function sanitizeExecutionForRole(
   actor: UserRecord,
 ): ReviewExecution {
   const hideScores =
-    actor.platformRole === 'SYS_ADMIN' || (!exec.isRevoked && exec.lifecycleStatus !== 'COMPLETED');
+    isScoreBlind(actor) || (!exec.isRevoked && exec.lifecycleStatus !== 'COMPLETED');
   if (!hideScores) {
     return exec;
   }

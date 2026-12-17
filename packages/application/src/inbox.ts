@@ -1,6 +1,7 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { AdminExecutionTodo } from '../../domain/src/ports/repository-context.ts';
 import type { UseCaseContext, QueryInput } from './context.ts';
+import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 
 export async function listNotifications(
   ctx: UseCaseContext,
@@ -41,15 +42,14 @@ export async function markAllNotificationsRead(ctx: UseCaseContext) {
 export async function getTodoSummary(ctx: UseCaseContext) {
   const { repos, actor } = ctx;
   const unreadNotifications = await repos.notifications.countUnreadNotifications(actor.id);
-  const myScoringExecutions =
-    actor.platformRole === 'SYS_ADMIN'
-      ? []
-      : await repos.executions.listMyScoringExecutions(actor.id);
+  const myScoringExecutions = isScoreBlind(actor)
+    ? []
+    : await repos.executions.listMyScoringExecutions(actor.id);
 
   let waitingOrPreparing: AdminExecutionTodo[] = [];
   let scoringInFlight: AdminExecutionTodo[] = [];
 
-  if (actor.platformRole === 'BIZ_ADMIN') {
+  if (can(actor, 'EXECUTION_ORCHESTRATE')) {
     const inFlight = await repos.executions.listInFlightExecutionsForAdmin();
     waitingOrPreparing = inFlight.filter((e) => e.lifecycleStatus === 'PREPARING');
     scoringInFlight = inFlight.filter((e) => e.lifecycleStatus === 'SCORING');
