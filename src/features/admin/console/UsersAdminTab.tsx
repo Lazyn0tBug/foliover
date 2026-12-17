@@ -5,8 +5,10 @@ import { useLatestQuery } from '../../../lib/latest-query.ts';
 import { PLATFORM_ROLE_LABELS } from '../../../lib/labels.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { EditUserModal, CreateUserModal } from './UserModals.tsx';
+import { useCurrentUser } from '../../../app/session.tsx';
 
-export function UsersAdminTab({ currentUser }: { currentUser: any }) {
+export function UsersAdminTab() {
+  const currentUser = useCurrentUser();
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [keyword, setKeyword] = useState('');

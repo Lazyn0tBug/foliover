@@ -13,18 +13,15 @@ import {
 import { errorMessage } from '../../lib/errors.ts';
 import { PreparingExecutionEditor } from './PreparingExecutionEditor.tsx';
 import { EditActivityModal, RevokeModal } from './ActivityModals.tsx';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 
 interface ActivityBranchViewProps {
   activityId: string;
-  currentUser: any;
   onNavigate: (route: string) => void;
 }
 
-export function ActivityBranchView({
-  activityId,
-  currentUser,
-  onNavigate,
-}: ActivityBranchViewProps) {
+export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchViewProps) {
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,8 +32,8 @@ export function ActivityBranchView({
   const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
   const [creatingExec, setCreatingExec] = useState(false);
 
-  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
-  const isSysAdmin = currentUser.platformRole === 'SYS_ADMIN';
+  const currentUser = useCurrentUser();
+  const { isBizAdmin, isSysAdmin } = roleFlags(currentUser);
 
   const loadData = async () => {
     setLoading(true);

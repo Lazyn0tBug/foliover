@@ -20,7 +20,7 @@ function versionStatus(v: { completed: boolean }) {
 /**
  * v7.3：评分模型目录（只看）。每个评分模型列出全部版本；修改、导入与确认都在评审页里进行。
  */
-export function RubricsView({ currentUser: _currentUser }: { currentUser: any }) {
+export function RubricsView() {
   const [filterKeyword, setFilterKeyword] = useState('');
   const [viewing, setViewing] = useState<any | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);

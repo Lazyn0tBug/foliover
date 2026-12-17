@@ -5,9 +5,11 @@ import { ModelsTab } from './console/ModelsTab.tsx';
 import { ConfigsDictsTab } from './console/ConfigsDictsTab.tsx';
 import { AuditLogsTab } from './console/AuditLogsTab.tsx';
 import { HealthBackupTab } from './console/HealthBackupTab.tsx';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 
-export function AdminConsoleView({ currentUser }: { currentUser: any }) {
-  const isSysAdmin = currentUser.platformRole === 'SYS_ADMIN';
+export function AdminConsoleView() {
+  const { isSysAdmin } = roleFlags(useCurrentUser());
   const [tab, setTab] = useState<'users' | 'roles' | 'models' | 'configs' | 'audit' | 'health'>(
     isSysAdmin ? 'users' : 'audit',
   );
@@ -54,7 +56,7 @@ export function AdminConsoleView({ currentUser }: { currentUser: any }) {
         ))}
       </div>
 
-      {tab === 'users' && isSysAdmin && <UsersAdminTab currentUser={currentUser} />}
+      {tab === 'users' && isSysAdmin && <UsersAdminTab />}
       {tab === 'roles' && <RolesMatrixTab />}
       {tab === 'models' && isSysAdmin && <ModelsTab />}
       {tab === 'configs' && isSysAdmin && <ConfigsDictsTab />}

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Info, Plus, Save } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 interface KindItem {
   kindCode: string;
   name: string;
@@ -22,7 +24,7 @@ interface StageOption {
  * v6：评审种类词表维护页（业务管理员）。种类只停用不删除。
  * v7.4：种类只用于分类与绑定阶段，不带默认评分模型与再评规则；评审的评分模型派生自往次评审或另选。
  */
-export function ReviewKindsView({ currentUser }: { currentUser: any }) {
+export function ReviewKindsView() {
   const [revision, setRevision] = useState(1);
   const [kinds, setKinds] = useState<KindItem[]>([]);
   const [stages, setStages] = useState<StageOption[]>([]);
@@ -32,7 +34,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
   const [newName, setNewName] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
+  const { isBizAdmin } = roleFlags(useCurrentUser());
 
   const loadData = async () => {
     setLoading(true);

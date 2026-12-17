@@ -6,13 +6,14 @@ import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/label
 import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 import { CreateProjectModal } from './CreateProjectModal.tsx';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 
 interface ProjectsViewProps {
-  currentUser: any;
   onSelectProject: (projectId: string) => void;
 }
 
-export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps) {
+export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
   const [keyword, setKeyword] = useState('');
   const [progressFilter, setProgressFilter] = useState('');
   const [industryFilter, setIndustryFilter] = useState('');
@@ -23,7 +24,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [showBatches, setShowBatches] = useState(false);
-  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
+  const { isBizAdmin } = roleFlags(useCurrentUser());
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -57,7 +58,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
       apiFetch<any[]>('/dicts/DEPT'),
       apiFetch<any[]>('/dicts/INDUSTRY'),
       apiFetch<{ stages: any[] }>('/stages?includeInactive=false').then((d) => d.stages ?? []),
-      currentUser.platformRole === 'BIZ_ADMIN'
+      isBizAdmin
         ? apiFetch<{ items: any[] }>('/admin/users?pageSize=100').then((d) => d.items)
         : Promise.resolve([]),
       apiFetch<{ batches: BatchItem[] }>('/batches').then((d) => d.batches ?? []),
@@ -68,7 +69,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
       setUsers(u);
       setBatches(b);
     });
-  }, [currentUser.platformRole]);
+  }, [isBizAdmin]);
 
   const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
   const indMap = Object.fromEntries(industries.map((i) => [i.code, i.label]));

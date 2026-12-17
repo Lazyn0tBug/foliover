@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Info, Plus, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 
 interface StageItem {
   stageCode: string;
@@ -13,7 +15,7 @@ interface StageItem {
   projectStatusLabel?: string | null;
 }
 
-export function StageCatalogView({ currentUser }: { currentUser: any }) {
+export function StageCatalogView() {
   const [revision, setRevision] = useState(1);
   const [stages, setStages] = useState<StageItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,7 +24,7 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
   const [newName, setNewName] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
+  const { isBizAdmin } = roleFlags(useCurrentUser());
 
   const loadData = async () => {
     setLoading(true);

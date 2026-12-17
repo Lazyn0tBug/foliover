@@ -1,0 +1,135 @@
+import type { ReactNode } from 'react';
+import { TodosDashboard } from '../features/dashboard/TodosDashboard.tsx';
+import { lazyPage } from '../lib/lazy-page.ts';
+import type { RouteMatch } from './route-table.ts';
+
+// 登录、改密码与工作台（登录后的首页）随入口一起加载；其余页面进入时才下载（路由级拆包）。
+const AdminConsoleView = lazyPage(
+  () => import('../features/admin/AdminConsoleView.tsx'),
+  'AdminConsoleView',
+);
+const ExpertsPoolView = lazyPage(
+  () => import('../features/admin/ExpertsPoolView.tsx'),
+  'ExpertsPoolView',
+);
+const ProjectDashboardView = lazyPage(
+  () => import('../features/dashboard/ProjectDashboardView.tsx'),
+  'ProjectDashboardView',
+);
+const ResultsDashboardView = lazyPage(
+  () => import('../features/dashboard/ResultsDashboardView.tsx'),
+  'ResultsDashboardView',
+);
+const StageCatalogView = lazyPage(
+  () => import('../features/stages/StageCatalogView.tsx'),
+  'StageCatalogView',
+);
+const ReviewKindsView = lazyPage(
+  () => import('../features/review-kinds/ReviewKindsView.tsx'),
+  'ReviewKindsView',
+);
+const ActivityBranchView = lazyPage(
+  () => import('../features/projects/ActivityBranchView.tsx'),
+  'ActivityBranchView',
+);
+const ProjectDetailView = lazyPage(
+  () => import('../features/projects/ProjectDetailView.tsx'),
+  'ProjectDetailView',
+);
+const ProjectsView = lazyPage(
+  () => import('../features/projects/ProjectsView.tsx'),
+  'ProjectsView',
+);
+const ExecutionResultView = lazyPage(
+  () => import('../features/reviews/ExecutionResultView.tsx'),
+  'ExecutionResultView',
+);
+const ExecutionScoringView = lazyPage(
+  () => import('../features/reviews/ExecutionScoringView.tsx'),
+  'ExecutionScoringView',
+);
+const RubricsView = lazyPage(() => import('../features/rubrics/RubricsView.tsx'), 'RubricsView');
+const ReviewsView = lazyPage(() => import('../features/reviews/ReviewsView.tsx'), 'ReviewsView');
+const ReviewDetailView = lazyPage(
+  () => import('../features/reviews/ReviewDetailView.tsx'),
+  'ReviewDetailView',
+);
+
+export interface PageContext {
+  navigate: (route: string) => void;
+  /** 工作台标记已读后刷新右上角未读数 */
+  refreshSession: () => void;
+  canAnalyze: boolean;
+}
+
+/** 路由对应的页面。登录者由页面自己经 useCurrentUser() 取得，这里只传网址参数与跳转。 */
+export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
+  const { navigate } = ctx;
+  const p = match.params;
+  switch (match.id) {
+    case 'projects':
+      return <ProjectsView onSelectProject={(pid) => navigate(`/projects/${pid}`)} />;
+    case 'projectDetail':
+      return (
+        <ProjectDetailView
+          projectId={p.projectId!}
+          onBack={() => navigate('/projects')}
+          onNavigate={navigate}
+        />
+      );
+    case 'projectDashboard':
+      return (
+        <ProjectDashboardView
+          projectId={p.projectId!}
+          canAnalyze={ctx.canAnalyze}
+          onBack={() => window.history.back()}
+        />
+      );
+    case 'resultsDashboard':
+      return <ResultsDashboardView onNavigate={navigate} />;
+    case 'reviews':
+      return <ReviewsView onNavigate={navigate} />;
+    case 'reviewDetail':
+      return <ReviewDetailView reviewId={p.reviewId!} onNavigate={navigate} />;
+    case 'activity':
+      return <ActivityBranchView activityId={p.activityId!} onNavigate={navigate} />;
+    case 'executionScore':
+      return (
+        <ExecutionScoringView
+          execId={p.execId!}
+          onBack={() => navigate('/')}
+          onNavigate={navigate}
+        />
+      );
+    case 'executionManage':
+      return (
+        <ExecutionResultView
+          execId={p.execId!}
+          mode="manage"
+          onBack={() => navigate('/')}
+          onNavigate={navigate}
+        />
+      );
+    case 'executionResult':
+      return (
+        <ExecutionResultView
+          execId={p.execId!}
+          mode="result"
+          onBack={() => navigate('/projects')}
+          onNavigate={navigate}
+        />
+      );
+    case 'rubrics':
+      return <RubricsView />;
+    case 'stages':
+      return <StageCatalogView />;
+    case 'reviewKinds':
+      return <ReviewKindsView />;
+    case 'experts':
+      return <ExpertsPoolView />;
+    case 'admin':
+      return <AdminConsoleView />;
+    case 'todos':
+      return <TodosDashboard onNavigate={navigate} onUnreadChanged={ctx.refreshSession} />;
+  }
+}

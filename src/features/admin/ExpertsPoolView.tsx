@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Search, UserCheck } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
+import { useCurrentUser } from '../../app/session.tsx';
 
-export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
+export function ExpertsPoolView() {
+  const currentUser = useCurrentUser();
   const [industries, setIndustries] = useState<any[]>([]);
   const [industryFilter, setIndustryFilter] = useState('');
   const [keyword, setKeyword] = useState('');

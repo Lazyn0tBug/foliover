@@ -20,7 +20,6 @@ export function ReviewDetailView({
   onNavigate,
 }: {
   reviewId: string;
-  currentUser: any;
   onNavigate: (path: string) => void;
 }) {
   const [detail, setDetail] = useState<ReviewDetail | null>(null);

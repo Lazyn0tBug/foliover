@@ -1,0 +1,173 @@
+import { canOpenRubrics, roleFlags, type CurrentUser } from './permissions.ts';
+
+/**
+ * 路由表：网址、页面标题、谁能进、侧栏入口都在这一处定义。
+ *
+ * 原来这些散在 App.tsx 的三处（按网址渲染页面、面包屑标题、侧栏菜单），新增一页要改三个地方，
+ * 角色判断也各写一份。这里只放纯数据与纯函数（不引用页面组件与图标），可以单独测试；
+ * 路由对应的页面组件在 pages.tsx，侧栏图标在 AppShell.tsx。
+ */
+
+export type RouteId =
+  | 'todos'
+  | 'projects'
+  | 'projectDetail'
+  | 'projectDashboard'
+  | 'resultsDashboard'
+  | 'reviews'
+  | 'reviewDetail'
+  | 'activity'
+  | 'executionScore'
+  | 'executionManage'
+  | 'executionResult'
+  | 'rubrics'
+  | 'stages'
+  | 'reviewKinds'
+  | 'experts'
+  | 'admin';
+
+type UserForRoute = Pick<CurrentUser, 'platformRole' | 'isExpert'>;
+
+export interface RouteDef {
+  id: RouteId;
+  /** 网址模式，`:name` 是一段参数，整段匹配（不匹配更深的路径） */
+  pattern: string;
+  title: string | ((user: UserForRoute) => string);
+  /** 不填表示登录即可进；不满足时显示工作台 */
+  allow?: (user: UserForRoute) => boolean;
+}
+
+const bizAdminOnly = (user: UserForRoute) => roleFlags(user).isBizAdmin;
+
+export const ROUTES: readonly RouteDef[] = [
+  { id: 'todos', pattern: '/', title: '工作台与待办' },
+  { id: 'projects', pattern: '/projects', title: '项目与阶段活动治理' },
+  { id: 'projectDetail', pattern: '/projects/:projectId', title: '项目阶段分组看板' },
+  { id: 'reviews', pattern: '/reviews', title: '评审', allow: bizAdminOnly },
+  { id: 'reviewDetail', pattern: '/reviews/:reviewId', title: '评审详情', allow: bizAdminOnly },
+  { id: 'resultsDashboard', pattern: '/dashboard', title: '结果看板', allow: bizAdminOnly },
+  { id: 'projectDashboard', pattern: '/dashboard/projects/:projectId', title: '项目结果看板' },
+  { id: 'activity', pattern: '/activities/:activityId', title: '活动筹备与分支时间线' },
+  { id: 'executionScore', pattern: '/executions/:execId/score', title: '专家独立打分台' },
+  {
+    id: 'executionManage',
+    pattern: '/executions/:execId/manage',
+    title: '评审进度监管与汇总出分',
+  },
+  { id: 'executionResult', pattern: '/executions/:execId/result', title: '评审结果明细与导出' },
+  // 进评分模型页不限角色（侧栏只给业务管理员与专家显示入口），与原来一致
+  { id: 'rubrics', pattern: '/rubrics', title: '评分模型' },
+  { id: 'stages', pattern: '/stages', title: '全局有序阶段目录', allow: bizAdminOnly },
+  { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: bizAdminOnly },
+  { id: 'experts', pattern: '/experts', title: '专家库维护', allow: bizAdminOnly },
+  {
+    id: 'admin',
+    pattern: '/admin',
+    title: (user) => (roleFlags(user).isSysAdmin ? '系统管理与运维' : '全链路审计日志'),
+    allow: (user) => {
+      const { isBizAdmin, isSysAdmin } = roleFlags(user);
+      return isBizAdmin || isSysAdmin;
+    },
+  },
+];
+
+/** 没有匹配、或没有权限进的网址显示工作台，标题用这个 */
+export const FALLBACK_TITLE = '工作台';
+
+export interface RouteMatch {
+  id: RouteId;
+  params: Record<string, string>;
+  title: string;
+}
+
+/** 按网址模式匹配一条路由；不匹配返回 null */
+export function matchPattern(pattern: string, path: string): Record<string, string> | null {
+  const want = pattern.split('/').filter(Boolean);
+  const got = path.split('/').filter(Boolean);
+  if (want.length !== got.length) return null;
+  const params: Record<string, string> = {};
+  for (let i = 0; i < want.length; i++) {
+    const w = want[i]!;
+    const g = got[i]!;
+    // 参数原样保留（不解码），与原来按正则取值一致；id 都是不含特殊字符的字符串
+    if (w.startsWith(':')) params[w.slice(1)] = g;
+    else if (w !== g) return null;
+  }
+  return params;
+}
+
+/** 网址对应的页面；没有匹配或没有权限时为工作台 */
+export function resolveRoute(path: string, user: UserForRoute): RouteMatch {
+  for (const def of ROUTES) {
+    const params = matchPattern(def.pattern, path);
+    if (!params) continue;
+    if (def.allow && !def.allow(user)) break;
+    return {
+      id: def.id,
+      params,
+      title: typeof def.title === 'function' ? def.title(user) : def.title,
+    };
+  }
+  return { id: 'todos', params: {}, title: FALLBACK_TITLE };
+}
+
+export type NavIconKey =
+  | 'todos'
+  | 'projects'
+  | 'rubrics'
+  | 'reviews'
+  | 'dashboard'
+  | 'stages'
+  | 'reviewKinds'
+  | 'experts'
+  | 'admin';
+
+export interface NavItem {
+  path: string;
+  label: string;
+  icon: NavIconKey;
+  /** 这些前缀下的页面也算在本入口下（高亮） */
+  alsoActiveUnder?: readonly string[];
+}
+
+/** 侧栏入口，按角色给出 */
+export function navItemsFor(user: UserForRoute): NavItem[] {
+  const { isBizAdmin, isSysAdmin } = roleFlags(user);
+  const items: NavItem[] = [
+    { path: '/', label: '工作台与待办', icon: 'todos' },
+    {
+      path: '/projects',
+      label: '项目与阶段治理',
+      icon: 'projects',
+      // 活动与评审执行从项目进入，算在项目入口下
+      alsoActiveUnder: ['/activities/', '/executions/'],
+    },
+  ];
+  if (canOpenRubrics(user)) {
+    items.push({ path: '/rubrics', label: '评分模型', icon: 'rubrics' });
+  }
+  if (isBizAdmin) {
+    items.push({ path: '/reviews', label: '评审', icon: 'reviews' });
+    items.push({ path: '/dashboard', label: '结果看板', icon: 'dashboard' });
+    items.push({ path: '/stages', label: '阶段目录配置', icon: 'stages' });
+    items.push({ path: '/review-kinds', label: '评审种类', icon: 'reviewKinds' });
+    items.push({ path: '/experts', label: '专家库维护', icon: 'experts' });
+    items.push({ path: '/admin', label: '业务审计与权限', icon: 'admin' });
+  }
+  if (isSysAdmin) {
+    items.push({ path: '/admin', label: '系统管理与运维', icon: 'admin' });
+  }
+  return items;
+}
+
+/** 当前网址是否落在这个侧栏入口下 */
+export function isNavActive(item: NavItem, path: string): boolean {
+  if (item.path === '/') return path === '/';
+  if (path === item.path || path.startsWith(`${item.path}/`)) return true;
+  return (item.alsoActiveUnder ?? []).some((prefix) => path.startsWith(prefix));
+}
+
+/** 统一网址写法：补上开头的斜杠 */
+export function normalizePath(path: string): string {
+  return path.startsWith('/') ? path : `/${path}`;
+}

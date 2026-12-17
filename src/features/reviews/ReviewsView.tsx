@@ -13,12 +13,7 @@ import { Banner } from './ReviewFormParts.tsx';
 import { CreateReviewModal } from './CreateReviewModal.tsx';
 
 /** v6：跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
-export function ReviewsView({
-  onNavigate,
-}: {
-  currentUser: any;
-  onNavigate: (path: string) => void;
-}) {
+export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kinds, setKinds] = useState<KindOption[]>([]);
   const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);

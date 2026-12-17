@@ -8,14 +8,17 @@ import {
   SUBMISSION_PROGRESS_LABELS,
   TASK_STATUS_META,
 } from '../../lib/labels.ts';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 
 interface TodosDashboardProps {
-  currentUser: any;
   onNavigate: (route: string) => void;
   onUnreadChanged: () => void;
 }
 
-export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: TodosDashboardProps) {
+export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardProps) {
+  const currentUser = useCurrentUser();
+  const { isBizAdmin, isSysAdmin } = roleFlags(currentUser);
   const [loading, setLoading] = useState(true);
   const [todos, setTodos] = useState<{
     myScoringExecutions: any[];
@@ -226,7 +229,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
         </section>
 
         {/* BIZ_ADMIN Todos */}
-        {currentUser.platformRole === 'BIZ_ADMIN' ? (
+        {isBizAdmin ? (
           <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">
@@ -304,7 +307,7 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
           <section className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-center space-y-2">
             <div className="text-sm font-semibold text-slate-900">我的角色职责</div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {currentUser.platformRole === 'SYS_ADMIN'
+              {isSysAdmin
                 ? '您当前为系统管理员：负责人员账号与角色矩阵、组织字典、AI 模型端点接入与安全运维。为严守盲评边界，系统已对系统管理员屏蔽所有评审分值及专家意见。'
                 : '您可在「项目与阶段治理」中查看有权限的项目活动进展及已出分结果；若被分配为跨行业评审专家，请在左侧「待我打分的评审」中独立完成评价与提交。'}
             </p>

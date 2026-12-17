@@ -19,6 +19,8 @@ import {
 } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { ReasonModal, ReplaceExpertModal } from './ExecutionResultModals.tsx';
+import { useCurrentUser } from '../../app/session.tsx';
+import { roleFlags } from '../../app/permissions.ts';
 
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {
@@ -47,13 +49,11 @@ function expertCell(itemType: string, entry: ItemScoreDTO | undefined): string {
 export function ExecutionResultView({
   execId,
   mode,
-  currentUser,
   onBack,
   onNavigate,
 }: {
   execId: string;
   mode: 'manage' | 'result';
-  currentUser: any;
   onBack: () => void;
   onNavigate: (r: string) => void;
 }) {
@@ -68,7 +68,7 @@ export function ExecutionResultView({
   const [summaryComment, setSummaryComment] = useState('');
   const [completing, setCompleting] = useState(false);
 
-  const isBizAdmin = currentUser.platformRole === 'BIZ_ADMIN';
+  const { isBizAdmin } = roleFlags(useCurrentUser());
 
   const loadData = async () => {
     setLoading(true);
