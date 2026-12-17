@@ -1,20 +1,33 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Lock, Send, Shuffle, X } from 'lucide-react';
-import * as tasksApi from '../../api/tasks.ts';
-import { TASK_STATUS_META } from '../../lib/labels.ts';
-import { errorMessage } from '../../lib/errors.ts';
-import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
+import { useEffect, useState } from 'react';
+import { Shuffle } from 'lucide-react';
+import { FeedbackNotice } from '../../components/Notice.tsx';
 import { useConfirm } from '../../components/ConfirmDialog.tsx';
+import {
+  activeTasks as activeTasksOf,
+  avoidedPairs,
+  candidateIdsForPreview,
+  capText,
+  clampPerProject,
+  coverage as coverageOf,
+  nameLookup,
+  paramsFromForm,
+  projectLabelLookup,
+  shortProjects as shortProjectsOf,
+  toggleExcluded,
+  type DispatchParams,
+  type TaskViewRow,
+} from './dispatch/dispatch-draft.ts';
+import { useDispatch } from './dispatch/useDispatch.ts';
+import { DispatchPreviewPanel, DispatchTaskList } from './dispatch/DispatchParts.tsx';
 
 /**
  * 分派台（DOC-00 §3.1 任务与分派）：一个评审 + 一批专家 → 生成预案 → 人工调整 → 确认。
  * 任务 = 分派给一位专家的若干项目；任务中有项目开评即锁定，锁定任务只能经「更换专家」调整。
  * 重新分派只动未开评的项目：锁定任务里的专家计入每个项目的人数，也计入专家自己的项目数上限。
+ *
+ * 规则在 dispatch/dispatch-draft.ts，数据读写在 dispatch/useDispatch.ts，
+ * 任务列表与预案编辑在 dispatch/DispatchParts.tsx；本组件只管表单状态与组装。
  */
-
-type PreviewResult = tasksApi.DispatchPreview;
-type DispatchParams = PreviewResult['params'];
-type TaskViewRow = tasksApi.TaskList['tasks'][number];
 
 export function DispatchDesk({
   reviewId,
@@ -30,110 +43,29 @@ export function DispatchDesk({
   needsDispatchCount: number;
   onChanged: () => void;
 }) {
-  const [tasks, setTasks] = useState<TaskViewRow[]>([]);
+  const d = useDispatch(reviewId, onChanged);
   const [perProject, setPerProject] = useState<number>(savedParams?.expertsPerProject ?? 3);
-  const [cap, setCap] = useState<string>(
-    savedParams?.maxProjectsPerExpert != null ? String(savedParams.maxProjectsPerExpert) : '',
-  );
+  const [cap, setCap] = useState<string>(savedParams ? capText(savedParams) : '');
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
-  /** 全部在库专家（首次预案时取得），取消勾选的人不参与下一次预案。 */
-  const [roster, setRoster] = useState<PreviewResult['candidates']>([]);
-  const [preview, setPreview] = useState<PreviewResult | null>(null);
-  const [draft, setDraft] = useState<Map<string, string[]>>(new Map());
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Feedback | null>(null);
   const { confirm: askConfirm, confirmDialog } = useConfirm();
-
-  const loadTasks = async () => {
-    try {
-      const res = await tasksApi.listTasks({
-        sourceType: 'REVIEW',
-        sourceId: reviewId,
-        status: 'OPEN,DONE',
-      });
-      setTasks(res.tasks);
-    } catch (err) {
-      setMessage({ type: 'err', text: errorMessage(err, '加载任务失败') });
-    }
-  };
-
-  useEffect(() => {
-    void loadTasks();
-  }, [reviewId]);
 
   useEffect(() => {
     if (!savedParams) return;
     setPerProject(savedParams.expertsPerProject);
-    setCap(
-      savedParams.maxProjectsPerExpert != null ? String(savedParams.maxProjectsPerExpert) : '',
-    );
+    setCap(capText(savedParams));
   }, [savedParams?.expertsPerProject, savedParams?.maxProjectsPerExpert]);
 
-  const params = (): DispatchParams => ({
-    expertsPerProject: perProject,
-    maxProjectsPerExpert: cap.trim() ? Number(cap) : null,
-  });
-
-  const runPreview = async (opts?: { useSaved?: boolean }) => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const p = opts?.useSaved && savedParams ? savedParams : params();
-      if (opts?.useSaved && savedParams) {
-        setPerProject(savedParams.expertsPerProject);
-        setCap(
-          savedParams.maxProjectsPerExpert != null ? String(savedParams.maxProjectsPerExpert) : '',
-        );
-      }
-      const candidateUserIds =
-        roster.length > 0 && excluded.size > 0
-          ? roster.map((c) => c.userId).filter((id) => !excluded.has(id))
-          : undefined;
-      const res = await tasksApi.previewDispatch({
-        sourceRef: { type: 'REVIEW', id: reviewId },
-        params: p,
-        candidateUserIds,
-      });
-      setPreview(res);
-      if (!candidateUserIds) setRoster(res.candidates);
-      setDraft(new Map(res.tasks.map((t) => [t.assigneeUserId, [...t.projectIds]])));
-    } catch (err) {
-      setMessage({ type: 'err', text: errorMessage(err, '生成分派预案失败') });
-    } finally {
-      setBusy(false);
+  /** 生成预案；按上次参数时先把表单改回上次的参数 */
+  const runPreview = (opts?: { useSaved?: boolean }) => {
+    const useSaved = opts?.useSaved && savedParams;
+    if (useSaved) {
+      setPerProject(savedParams.expertsPerProject);
+      setCap(capText(savedParams));
     }
-  };
-
-  const confirm = async () => {
-    if (!preview) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      const res = await tasksApi.confirmDispatch({
-        plan: {
-          sourceRef: { type: 'REVIEW', id: reviewId },
-          params: preview.params,
-          projectIds: preview.projectIds,
-          tasks: [...draft.entries()]
-            .filter(([, ids]) => ids.length > 0)
-            .map(([assigneeUserId, projectIds]) => ({ assigneeUserId, projectIds })),
-        },
-      });
-      setPreview(null);
-      setDraft(new Map());
-      setMessage({
-        type: 'ok',
-        text: `已分派 ${res.taskIds.length} 个任务并通知专家${
-          res.cancelledTaskCount ? `，取消 ${res.cancelledTaskCount} 个旧任务` : ''
-        }。`,
-      });
-      await loadTasks();
-      onChanged();
-    } catch (err) {
-      setMessage({ type: 'err', text: errorMessage(err, '确认分派失败') });
-    } finally {
-      setBusy(false);
-    }
+    void d.runPreview(
+      useSaved ? savedParams : paramsFromForm(perProject, cap),
+      candidateIdsForPreview(d.roster, excluded),
+    );
   };
 
   const cancelTask = async (row: TaskViewRow) => {
@@ -144,76 +76,11 @@ export function DispatchDesk({
       confirmLabel: '取消任务',
       danger: true,
     });
-    if (!ok) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await tasksApi.updateTask(row.task.id, { status: 'CANCELLED' });
-      await loadTasks();
-      onChanged();
-    } catch (err) {
-      setMessage({ type: 'err', text: errorMessage(err, '取消任务失败') });
-    } finally {
-      setBusy(false);
-    }
+    if (ok) await d.cancelTask(row);
   };
 
-  const nameOf = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const c of roster) m.set(c.userId, c.displayName);
-    for (const c of preview?.candidates ?? []) m.set(c.userId, c.displayName);
-    for (const t of tasks) if (t.assignee) m.set(t.assignee.id, t.assignee.displayName);
-    return (id: string) => m.get(id) ?? id;
-  }, [preview, tasks, roster]);
-
-  const projectLabel = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const t of tasks) {
-      for (const p of t.projects) m.set(p.projectId, p.projectCode ?? p.name ?? p.projectId);
-    }
-    for (const p of preview?.projects ?? []) {
-      m.set(p.projectId, p.projectCode ?? p.name ?? p.projectId);
-    }
-    return (id: string) => m.get(id) ?? id;
-  }, [preview, tasks]);
-
-  /** 预案中要回避的「专家:项目」组合；手动加项目时不列出，回避的专家不会被派出。 */
-  const avoided = useMemo(
-    () => new Set((preview?.conflicts ?? []).map((c) => `${c.userId}:${c.projectId}`)),
-    [preview],
-  );
-
-  /** 每个范围内项目在预案中的人数（含锁定任务中的专家）。 */
-  const coverage = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const p of preview?.projects ?? []) m.set(p.projectId, p.lockedAssigneeIds.length);
-    for (const ids of draft.values()) for (const id of ids) m.set(id, (m.get(id) ?? 0) + 1);
-    return m;
-  }, [preview, draft]);
-
-  const shortProjects = (preview?.projects ?? []).filter(
-    (p) => (coverage.get(p.projectId) ?? 0) < (preview?.params.expertsPerProject ?? 1),
-  );
-
-  const removeFromDraft = (userId: string, projectId: string) =>
-    setDraft((prev) => {
-      const next = new Map(prev);
-      next.set(
-        userId,
-        (next.get(userId) ?? []).filter((id) => id !== projectId),
-      );
-      return next;
-    });
-
-  const addToDraft = (userId: string, projectId: string) =>
-    setDraft((prev) => {
-      const next = new Map(prev);
-      const list = next.get(userId) ?? [];
-      if (!list.includes(projectId)) next.set(userId, [...list, projectId]);
-      return next;
-    });
-
-  const activeTasks = tasks.filter((t) => t.task.status !== 'CANCELLED');
+  const activeTasks = activeTasksOf(d.tasks);
+  const coverage = coverageOf(d.preview, d.draft);
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg">
@@ -228,49 +95,14 @@ export function DispatchDesk({
         )}
       </div>
 
-      <FeedbackNotice feedback={message} />
+      <FeedbackNotice feedback={d.message} />
 
-      {activeTasks.length === 0 ? (
-        <div className="p-4 text-xs text-slate-400">还没有任务，先生成分派预案。</div>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {activeTasks.map((row) => {
-            const meta = TASK_STATUS_META[row.task.status];
-            return (
-              <li
-                key={row.task.id}
-                className="px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs"
-              >
-                <span className="font-medium text-slate-900 w-24 truncate">
-                  {row.assignee?.displayName ?? row.task.assigneeId}
-                </span>
-                <span className={`${meta?.tone ?? ''} w-14`}>{meta?.label ?? row.task.status}</span>
-                {row.locked && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                    <Lock className="w-3 h-3" /> 已锁定
-                  </span>
-                )}
-                <span className="flex-1 min-w-0 text-slate-600">
-                  {row.projects.map((p) => p.projectCode ?? p.name).join('、')}
-                  <span className="text-slate-400 ml-2 tabular-nums">
-                    （{row.finishedCount}/{row.projects.length} 已出结果）
-                  </span>
-                </span>
-                {!closed && !row.locked && row.task.status === 'OPEN' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void cancelTask(row)}
-                    className="text-[11px] text-slate-500 hover:text-red-600"
-                  >
-                    取消任务
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <DispatchTaskList
+        tasks={activeTasks}
+        closed={closed}
+        busy={d.busy}
+        onCancel={(row) => void cancelTask(row)}
+      />
 
       {!closed && (
         <div className="border-t border-slate-100 p-4 space-y-3 text-xs">
@@ -284,7 +116,7 @@ export function DispatchDesk({
                 min={1}
                 max={20}
                 value={perProject}
-                onChange={(e) => setPerProject(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) => setPerProject(clampPerProject(e.target.value))}
                 className="w-20 rounded-md border border-slate-300 px-2 py-1.5 tabular-nums"
               />
             </label>
@@ -302,8 +134,8 @@ export function DispatchDesk({
             </label>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void runPreview()}
+              disabled={d.busy}
+              onClick={() => runPreview()}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-60"
             >
               <Shuffle className="w-3.5 h-3.5" />
@@ -312,8 +144,8 @@ export function DispatchDesk({
             {savedParams && needsDispatchCount > 0 && (
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => void runPreview({ useSaved: true })}
+                disabled={d.busy}
+                onClick={() => runPreview({ useSaved: true })}
                 className="px-3.5 py-1.5 rounded-md border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 disabled:opacity-60"
               >
                 按上次参数重新分派
@@ -324,125 +156,26 @@ export function DispatchDesk({
             只分派未开评的项目；已锁定任务里的专家计入每个项目的人数，也计入专家的项目数上限。确认前不会通知任何人。
           </p>
 
-          {preview && (
-            <div className="space-y-3 border border-blue-200 rounded-lg p-3 bg-blue-50/30">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-slate-800">
-                  预案：{preview.projectIds.length} 个项目，{draft.size} 位专家承办
-                  {preview.replacedTaskIds.length > 0 &&
-                    `，将调整 ${preview.replacedTaskIds.length} 个未锁定的旧任务`}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void confirm()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
-                  >
-                    <Send className="w-3.5 h-3.5" /> 确认分派
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreview(null)}
-                    className="px-3 py-1.5 rounded-md border border-slate-300 text-slate-700"
-                  >
-                    放弃
-                  </button>
-                </div>
-              </div>
-
-              {shortProjects.length > 0 && (
-                <div className="p-2 rounded border border-amber-200 bg-amber-50 text-amber-800">
-                  人数不足的项目：
-                  {shortProjects
-                    .map(
-                      (p) =>
-                        `${p.projectCode ?? p.name}（${coverage.get(p.projectId) ?? 0}/${preview.params.expertsPerProject}）`,
-                    )
-                    .join('、')}
-                  。可放宽上限、增加候选专家，或手动调整。
-                </div>
-              )}
-
-              <ul className="space-y-1.5">
-                {[...draft.entries()].map(([userId, ids]) => {
-                  const addable = preview.projects.filter(
-                    (p) =>
-                      !ids.includes(p.projectId) &&
-                      !p.lockedAssigneeIds.includes(userId) &&
-                      !avoided.has(`${userId}:${p.projectId}`),
-                  );
-                  return (
-                    <li key={userId} className="flex flex-wrap items-center gap-2">
-                      <span className="w-24 truncate font-medium text-slate-900">
-                        {nameOf(userId)}
-                      </span>
-                      {ids.map((pid) => (
-                        <span
-                          key={pid}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white"
-                        >
-                          {projectLabel(pid)}
-                          <button
-                            type="button"
-                            aria-label="移出"
-                            onClick={() => removeFromDraft(userId, pid)}
-                            className="text-slate-400 hover:text-red-600"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      ))}
-                      {addable.length > 0 && (
-                        <select
-                          value=""
-                          onChange={(e) => e.target.value && addToDraft(userId, e.target.value)}
-                          className="rounded border border-slate-300 px-1.5 py-0.5 bg-white"
-                        >
-                          <option value="">+ 加项目</option>
-                          {addable.map((p) => (
-                            <option key={p.projectId} value={p.projectId}>
-                              {p.projectCode ?? p.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <details>
-                <summary className="cursor-pointer text-slate-600">
-                  候选专家（{roster.length - excluded.size}/{roster.length}
-                  ，取消勾选后重新生成预案）
-                </summary>
-                <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
-                  {roster.map((c) => (
-                    <label key={c.userId} className="flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={!excluded.has(c.userId)}
-                        onChange={(e) =>
-                          setExcluded((prev) => {
-                            const next = new Set(prev);
-                            if (e.target.checked) next.delete(c.userId);
-                            else next.add(c.userId);
-                            return next;
-                          })
-                        }
-                      />
-                      <span className="truncate">{c.displayName}</span>
-                      {c.lockedProjectCount > 0 && (
-                        <span className="text-[11px] text-slate-400 tabular-nums">
-                          已占 {c.lockedProjectCount}
-                        </span>
-                      )}
-                    </label>
-                  ))}
-                </div>
-              </details>
-            </div>
+          {d.preview && (
+            <DispatchPreviewPanel
+              preview={d.preview}
+              draft={d.draft}
+              roster={d.roster}
+              excluded={excluded}
+              shortProjects={shortProjectsOf(d.preview, coverage)}
+              coverage={coverage}
+              avoided={avoidedPairs(d.preview)}
+              busy={d.busy}
+              nameOf={nameLookup(d.roster, d.preview, d.tasks)}
+              projectLabel={projectLabelLookup(d.preview, d.tasks)}
+              onConfirm={() => void d.confirmPlan()}
+              onDiscard={d.discardPreview}
+              onRemoveProject={d.removeProject}
+              onAddProject={d.addProject}
+              onToggleCandidate={(userId, include) =>
+                setExcluded((prev) => toggleExcluded(prev, userId, include))
+              }
+            />
           )}
         </div>
       )}

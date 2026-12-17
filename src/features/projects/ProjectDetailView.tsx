@@ -1,35 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Edit3,
-  ExternalLink,
-  FileText,
-  GitBranch,
-  Link2,
-  Plus,
-  Users,
-} from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import {
-  getProject,
-  updateProject,
-  type ProjectActivity,
-  type ProjectDetail,
-} from '../../api/projects.ts';
-import {
-  ACTIVITY_STATUS_META,
-  EXECUTION_LIFECYCLE_META,
-  EXECUTION_OUTCOME_META,
-  PROJECT_PROGRESS_NOT_STARTED,
-  VISIBILITY_LABELS,
-} from '../../lib/labels.ts';
-import { errorMessage } from '../../lib/errors.ts';
+import { useState } from 'react';
+import { ArrowLeft, Edit3, Plus, Users } from 'lucide-react';
+import { VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { CreateActivityModal } from './CreateActivityModal.tsx';
 import { EditProjectModal, MembersModal } from './ProjectModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
 import { Notice } from '../../components/Notice.tsx';
+import {
+  canEditProject as canEditProjectRule,
+  defaultNewActivityStage,
+  projectProgressMeta,
+  stageGroups,
+} from './detail/project-detail.ts';
+import { useProjectDetail } from './detail/useProjectDetail.ts';
+import { StageBoard } from './detail/StageBoard.tsx';
+import { MaterialsOverview, MembersPanel } from './detail/ProjectSidePanels.tsx';
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -37,10 +22,13 @@ interface ProjectDetailViewProps {
   onNavigate: (route: string) => void;
 }
 
+/**
+ * 项目详情页：页头、阶段活动看板、材料清单与成员、三个弹窗。
+ * 规则在 detail/project-detail.ts，数据读写在 detail/useProjectDetail.ts，
+ * 各区块展示在 detail/ 下的组件里；本组件只管界面状态与组装。
+ */
 export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDetailViewProps) {
-  const [data, setData] = useState<ProjectDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data, loading, error, reload, switchStage } = useProjectDetail(projectId);
   const [showCreateActivity, setShowCreateActivity] = useState<string | null>(null);
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [showEditProject, setShowEditProject] = useState(false);
@@ -52,49 +40,6 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
   const canViewDashboard = can(currentUser, 'DASHBOARD_VIEW');
   const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
   const scoreBlind = isScoreBlind(currentUser);
-
-  const loadProject = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await getProject(projectId);
-      setData(res);
-    } catch (err) {
-      setError(errorMessage(err, '加载项目失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadProject();
-  }, [projectId]);
-
-  const activityById = useMemo(() => {
-    const map = new Map<string, ProjectActivity>();
-    for (const act of data?.activities ?? []) {
-      map.set(act.id, act);
-    }
-    return map;
-  }, [data]);
-
-  const stageGroups = useMemo(() => {
-    if (!data) return [];
-    const stages = [...data.stages].sort((a, b) => a.sortOrder - b.sortOrder);
-    const acts = data.activities;
-    const activeStages = stages.filter(
-      (s) =>
-        s.isActive ||
-        s.stageCode === data.project.currentStageCode ||
-        acts.some((a) => a.stageCode === s.stageCode),
-    );
-    return activeStages.map((st) => ({
-      stage: st,
-      activities: acts
-        .filter((a) => a.stageCode === st.stageCode)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    }));
-  }, [data]);
 
   if (loading && !data) {
     return <div className="p-8 text-xs text-slate-400">正在加载项目阶段与活动看板...</div>;
@@ -116,23 +61,9 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
   }
 
   const { project, progress, currentStage, stages, members, activities } = data;
-  // 项目状态由研发阶段评审通过推出，不能手工修改。
-  const projMeta = progress?.stageCode
-    ? { label: progress.label, tone: 'text-blue-700' }
-    : { label: PROJECT_PROGRESS_NOT_STARTED, tone: 'text-slate-500' };
-  const myMember = members.find((m) => m.userId === currentUser.id);
-  const canEditProject =
-    canManageProjects || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
-
-  const handleQuickStageSwitch = async (nextStageCode: string) => {
-    setError(null);
-    try {
-      await updateProject(projectId, { currentStageCode: nextStageCode });
-      await loadProject();
-    } catch (err) {
-      setError(errorMessage(err, '切换项目阶段失败'));
-    }
-  };
+  const projMeta = projectProgressMeta(progress);
+  const isMember = members.some((m) => m.userId === currentUser.id);
+  const canEditProject = canEditProjectRule(canManageProjects, currentUser.id, project, members);
 
   return (
     <div className="space-y-6">
@@ -190,18 +121,14 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
           {canManageActivities && (
             <button
               type="button"
-              onClick={() =>
-                setShowCreateActivity(
-                  project.currentStageCode ?? stages[0]?.stageCode ?? 'INITIATION',
-                )
-              }
+              onClick={() => setShowCreateActivity(defaultNewActivityStage(project, stages))}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               新建检查活动
             </button>
           )}
-          {(canViewDashboard || myMember) && (
+          {(canViewDashboard || isMember) && (
             <button
               type="button"
               onClick={() => onNavigate(`/dashboard/projects/${projectId}`)}
@@ -224,273 +151,22 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
 
       {error && <Notice>{error}</Notice>}
 
-      {/* Ordered Stages & Grouped Activities Board */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">按有序阶段分组的活动看板</h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              每个阶段可灵活挂接 0
-              至多个评审活动；同阶段或跨阶段活动间支持声明前置依赖，且允许并行筹备待启动节点
-            </p>
-          </div>
-          <span className="text-xs font-mono tabular-nums text-slate-500">
-            {stageGroups.length} 个阶段 · {activities.length} 项活动
-          </span>
-        </div>
+      <StageBoard
+        groups={stageGroups(data)}
+        activities={activities}
+        currentStageCode={project.currentStageCode}
+        canEditProject={canEditProject}
+        canManageActivities={canManageActivities}
+        canManageReviews={canManageReviews}
+        viewer={{ scoreBlind, canOrchestrate }}
+        onSwitchStage={(code) => void switchStage(code)}
+        onCreateActivity={setShowCreateActivity}
+        onNavigate={onNavigate}
+      />
 
-        <div className="space-y-4">
-          {stageGroups.map(({ stage, activities: stageActs }) => {
-            const isCurrentStage = project.currentStageCode === stage.stageCode;
-            return (
-              <div
-                key={stage.stageCode}
-                className={`bg-white rounded-lg border overflow-hidden ${
-                  isCurrentStage ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200'
-                }`}
-              >
-                <div className="px-5 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs tabular-nums text-slate-400">
-                      STAGE {String(stage.sortOrder).padStart(2, '0')}
-                    </span>
-                    <span className="text-sm font-semibold text-slate-900">{stage.name}</span>
-                    <span className="font-mono text-[11px] text-slate-500">{stage.stageCode}</span>
-                    {isCurrentStage && (
-                      <span className="text-xs font-medium text-blue-700">· 当前关注阶段</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {canEditProject && !isCurrentStage && (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStageSwitch(stage.stageCode)}
-                        className="px-2.5 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50"
-                      >
-                        设为当前阶段
-                      </button>
-                    )}
-                    {canManageActivities && (
-                      <button
-                        type="button"
-                        onClick={() => setShowCreateActivity(stage.stageCode)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-blue-200 bg-blue-50 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
-                      >
-                        <Plus className="w-3 h-3" /> 添加活动
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {stageActs.length === 0 ? (
-                  <div className="px-5 py-4 text-xs text-slate-400">本阶段暂无活动。</div>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {stageActs.map((act) => {
-                      const aMeta = ACTIVITY_STATUS_META[act.status] ?? {
-                        label: act.status,
-                        tone: 'text-slate-600',
-                      };
-                      const depAct = act.dependsOnActivityId
-                        ? activityById.get(act.dependsOnActivityId)
-                        : null;
-                      const mats: MaterialRef[] = Array.isArray(act.materials) ? act.materials : [];
-                      const onlineMats = mats.filter((m) => m.isOnline).length;
-                      const offlineMats = mats.length - onlineMats;
-                      const curExec = act.currentExecutionSummary;
-                      const execLifeMeta = curExec
-                        ? EXECUTION_LIFECYCLE_META[curExec.lifecycleStatus]
-                        : null;
-                      const execOutcomeMeta = curExec?.outcome
-                        ? EXECUTION_OUTCOME_META[curExec.outcome]
-                        : null;
-
-                      return (
-                        <div
-                          key={act.id}
-                          className="p-4 px-5 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/70"
-                        >
-                          <div className="min-w-0 space-y-1.5 flex-1">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <button
-                                type="button"
-                                onClick={() => onNavigate(`/activities/${act.id}`)}
-                                className="text-sm font-semibold text-slate-900 hover:text-blue-700 text-left"
-                              >
-                                {act.title}
-                              </button>
-                              <span className={`text-xs font-medium ${aMeta.tone}`}>
-                                {aMeta.label}
-                              </span>
-                              {act.reviewId && canManageReviews && (
-                                <button
-                                  type="button"
-                                  onClick={() => onNavigate(`/reviews/${act.reviewId}`)}
-                                  className="text-[11px] text-blue-700 hover:underline"
-                                >
-                                  所属评审
-                                </button>
-                              )}
-                              {act.executionCount > 0 && (
-                                <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                                  共 {act.executionCount} 节点（主链 {act.activeChainCount}）
-                                </span>
-                              )}
-                            </div>
-
-                            {act.description && (
-                              <p className="text-xs text-slate-600">{act.description}</p>
-                            )}
-
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                              <span>
-                                材料 {mats.length} 份
-                                {mats.length > 0
-                                  ? `（线上 ${onlineMats} / 线下说明 ${offlineMats}）`
-                                  : ''}
-                              </span>
-                              {depAct && (
-                                <span className="inline-flex items-center gap-1 text-slate-600">
-                                  <Link2 className="w-3 h-3" />
-                                  前置依赖：{depAct.title}（
-                                  {ACTIVITY_STATUS_META[depAct.status]?.label ?? depAct.status}）
-                                </span>
-                              )}
-                              {curExec && (
-                                <span className="font-mono tabular-nums text-slate-700">
-                                  当前分支：D{curExec.depth}#{curExec.sequenceNo} ·{' '}
-                                  {execLifeMeta?.label ?? curExec.lifecycleStatus}
-                                  {execOutcomeMeta ? ` (${execOutcomeMeta.label})` : ''}
-                                  {!scoreBlind &&
-                                  curExec.finalScore !== null &&
-                                  curExec.finalScore !== undefined
-                                    ? ` · 得分 ${curExec.finalScore}`
-                                    : ''}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {!scoreBlind &&
-                              canOrchestrate &&
-                              curExec?.lifecycleStatus === 'SCORING' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onNavigate(`/executions/${curExec.id}/manage`)}
-                                  className="px-2.5 py-1.5 rounded border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap"
-                                >
-                                  进度监控与出分
-                                </button>
-                              )}
-                            {!scoreBlind && curExec?.lifecycleStatus === 'COMPLETED' && (
-                              <button
-                                type="button"
-                                onClick={() => onNavigate(`/executions/${curExec.id}/result`)}
-                                className="px-2.5 py-1.5 rounded border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                              >
-                                查看结果
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onNavigate(`/activities/${act.id}`)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
-                            >
-                              <GitBranch className="w-3.5 h-3.5" />
-                              活动与分支时间线
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Project Members & Material Quick Inventory */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200">
-            <h2 className="text-sm font-semibold text-slate-900">活动材料清单总览</h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              支持登记「线下交付材料说明（isOnline=false）」或「线上链接材料（isOnline=true）」，随执行节点冻结快照
-            </p>
-          </div>
-          {activities.every((a) => !a.materials || a.materials.length === 0) ? (
-            <div className="p-6 text-center text-xs text-slate-500">当前各活动尚未登记评审材料</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {activities.flatMap((act) =>
-                (act.materials ?? []).map((mat: MaterialRef) => (
-                  <div
-                    key={`${act.id}_${mat.id}`}
-                    className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <FileText className="w-4 h-4 text-slate-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="font-medium text-slate-900 truncate">
-                          {mat.title}{' '}
-                          {mat.versionTag && (
-                            <span className="font-mono text-slate-400">({mat.versionTag})</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          所属活动：{act.title} · {mat.isOnline ? '线上材料链接' : '线下传阅材料'}
-                          {mat.description ? ` · ${mat.description}` : ''}
-                        </div>
-                      </div>
-                    </div>
-                    {mat.isOnline && mat.onlineUrl ? (
-                      <a
-                        href={mat.onlineUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 shrink-0"
-                      >
-                        <ExternalLink className="w-3 h-3" /> 打开链接
-                      </a>
-                    ) : (
-                      <span className="text-[11px] text-slate-500 shrink-0">线下材料</span>
-                    )}
-                  </div>
-                )),
-              )}
-            </div>
-          )}
-        </section>
-
-        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200">
-            <h2 className="text-sm font-semibold text-slate-900">项目成员列表</h2>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {members.map((m) => (
-              <div
-                key={m.userId}
-                className="px-5 py-3 flex items-center justify-between gap-2 text-xs"
-              >
-                <div>
-                  <div className="font-medium text-slate-900">{m.displayName}</div>
-                  <div className="text-[11px] text-slate-500 font-mono">
-                    {m.deptCode} · {m.industryCode}
-                  </div>
-                </div>
-                <span
-                  className={m.role === 'OWNER' ? 'font-medium text-blue-700' : 'text-slate-500'}
-                >
-                  {m.role === 'OWNER' ? '负责人' : '成员'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
+        <MaterialsOverview activities={activities} />
+        <MembersPanel members={members} />
       </div>
 
       {showCreateActivity && (
@@ -502,7 +178,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
           onClose={() => setShowCreateActivity(null)}
           onCreated={async (actId) => {
             setShowCreateActivity(null);
-            await loadProject();
+            await reload();
             onNavigate(`/activities/${actId}`);
           }}
         />
@@ -515,7 +191,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
           onClose={() => setShowMembersModal(false)}
           onSaved={async () => {
             setShowMembersModal(false);
-            await loadProject();
+            await reload();
           }}
         />
       )}
@@ -528,7 +204,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
           onClose={() => setShowEditProject(false)}
           onSaved={async () => {
             setShowEditProject(false);
-            await loadProject();
+            await reload();
           }}
         />
       )}

@@ -1,119 +1,52 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Edit3, ExternalLink, FileText, Link2, Plus, RotateCcw } from 'lucide-react';
-import { DownloadButton } from '../../components/DownloadButton.tsx';
+import { useState } from 'react';
+import { ArrowLeft, Edit3, Plus } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import type { RetryPolicyDTO } from '../../../packages/rubric-core/src/index.ts';
-import { formatDateTime } from '../../lib/api.ts';
 import * as executionsApi from '../../api/executions.ts';
-import { loadRubricVersions, type RubricVersionOption } from '../../lib/rubric-options.ts';
-import {
-  ACTIVITY_STATUS_META,
-  EXECUTION_LIFECYCLE_META,
-  EXECUTION_OUTCOME_META,
-} from '../../lib/labels.ts';
-import { errorMessage } from '../../lib/errors.ts';
+import { ACTIVITY_STATUS_META } from '../../lib/labels.ts';
 import { PreparingExecutionEditor } from './PreparingExecutionEditor.tsx';
 import { EditActivityModal, RevokeModal } from './ActivityModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
 import { Notice } from '../../components/Notice.tsx';
+import { canCreateNextExecution, inFlightExecutions } from './branch/activity-branch.ts';
+import { useActivityBranch } from './branch/useActivityBranch.ts';
+import { DependencyNotice, MaterialsPanel, RetryPolicyPanel } from './branch/ActivityPanels.tsx';
+import { ExecutionTimeline } from './branch/ExecutionTimeline.tsx';
 
 interface ActivityBranchViewProps {
   activityId: string;
   onNavigate: (route: string) => void;
 }
 
+/**
+ * 活动分支页：页头、依赖提示、材料与重评策略、筹备编辑器、执行时间线与弹窗。
+ * 规则在 branch/activity-branch.ts，数据读写在 branch/useActivityBranch.ts，
+ * 各区块展示在 branch/ 下的组件里；本组件只管界面状态与组装。
+ */
 export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchViewProps) {
-  const [data, setData] = useState<executionsApi.ActivityDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
-
-  const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [revokeTarget, setRevokeTarget] = useState<{
-    exec: executionsApi.ActivityExecution;
-    isAbort: boolean;
-  } | null>(null);
-  const [creatingExec, setCreatingExec] = useState(false);
-
   const currentUser = useCurrentUser();
   const canEditActivity = can(currentUser, 'ACTIVITY_MANAGE');
   const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
   const scoreBlind = isScoreBlind(currentUser);
 
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const detail = await executionsApi.getActivity(activityId);
-      setData(detail);
-      if (canOrchestrate) {
-        // 只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
-        setRubrics(await loadRubricVersions());
-      }
-    } catch (err) {
-      setError(errorMessage(err, '加载活动详情失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    data,
+    rubrics,
+    loading,
+    error,
+    setError,
+    banner,
+    setBanner,
+    creatingExec,
+    reload,
+    createExecution,
+  } = useActivityBranch(activityId, canOrchestrate);
 
-  useEffect(() => {
-    void loadData();
-  }, [activityId, canOrchestrate]);
-
-  const executions = data?.executions ?? [];
-
-  // Identify active leaf for Leaf-Only Revoke, and identify in-flight PREPARING/SCORING nodes
-  const nonRevokedIds = useMemo(
-    () => new Set(executions.filter((e) => !e.isRevoked).map((e) => e.id)),
-    [executions],
-  );
-  const parentIdsWithActiveChild = useMemo(() => {
-    const s = new Set<string>();
-    for (const e of executions) {
-      if (!e.isRevoked && e.parentExecutionId) {
-        s.add(e.parentExecutionId);
-      }
-    }
-    return s;
-  }, [executions]);
-
-  const preparingExec =
-    executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'PREPARING') ?? null;
-  const scoringExec =
-    executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'SCORING') ?? null;
-  const hasInFlight = Boolean(preparingExec || scoringExec);
-
-  const canCreateNextExecution = useMemo(() => {
-    if (!data || !canOrchestrate || hasInFlight) return false;
-    const st = data.activity.status;
-    return st === 'PENDING' || st === 'FAILED_RETRYABLE';
-  }, [data, canOrchestrate, hasInFlight]);
-
-  const createPreparingNode = async (startImmediately: boolean) => {
-    setCreatingExec(true);
-    setError(null);
-    setBanner(null);
-    try {
-      // 专家来自评审任务分派，这里不再选人。
-      const res = await executionsApi.createExecution(activityId, {
-        startImmediately,
-        rubricId: data?.reviewSpec?.rubricId ?? undefined,
-      });
-      setBanner(
-        startImmediately
-          ? `已创建并正式启动第 ${res.execution.depth} 次评审。`
-          : `已创建第 ${res.execution.depth} 次评审「筹备中 (PREPARING)」节点，专家以评审任务的分派为准。`,
-      );
-      await loadData();
-    } catch (err) {
-      setError(errorMessage(err, '创建执行节点失败'));
-    } finally {
-      setCreatingExec(false);
-    }
-  };
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<{
+    exec: executionsApi.ActivityExecution;
+    isAbort: boolean;
+  } | null>(null);
 
   if (loading && !data) {
     return <div className="p-8 text-xs text-slate-400">正在加载活动时间线与分支结构...</div>;
@@ -140,9 +73,9 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     tone: 'text-slate-700',
   };
   const materials: MaterialRef[] = Array.isArray(activity.materials) ? activity.materials : [];
-  const retryPolicy: RetryPolicyDTO | undefined = reviewSpec?.retryPolicy;
-
-  const executionById = new Map(executions.map((e) => [e.id, e]));
+  const executions = data.executions ?? [];
+  const { preparing: preparingExec, hasInFlight } = inFlightExecutions(executions);
+  const showCreate = canCreateNextExecution(activity.status, canOrchestrate, hasInFlight);
 
   return (
     <div className="space-y-6">
@@ -190,11 +123,11 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
               <Edit3 className="w-3.5 h-3.5" /> 编辑活动 / 材料 / 依赖
             </button>
           )}
-          {canCreateNextExecution && (
+          {showCreate && (
             <button
               type="button"
               disabled={creatingExec}
-              onClick={() => createPreparingNode(false)}
+              onClick={() => void createExecution(false)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -206,32 +139,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
 
       {/* Dependency Alert */}
       {dependencyActivity && (
-        <div
-          className={`p-3.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-3 ${
-            dependencyActivity.status === 'PASSED'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-amber-300 bg-amber-50 text-amber-900'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <Link2 className="w-4 h-4 shrink-0" />
-            <span>
-              本活动声明了前置依赖：
-              <span className="font-semibold">{dependencyActivity.title}</span>（当前状态：
-              {ACTIVITY_STATUS_META[dependencyActivity.status]?.label ?? dependencyActivity.status}
-              ）。
-              {dependencyActivity.status !== 'PASSED' &&
-                '前置活动通过前，可创建并编辑筹备节点，但无法点击「正式发起打分」。'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate(`/activities/${dependencyActivity.id}`)}
-            className="underline font-medium shrink-0"
-          >
-            查看前置活动
-          </button>
-        </div>
+        <DependencyNotice dependencyActivity={dependencyActivity} onNavigate={onNavigate} />
       )}
 
       {error && <Notice>{error}</Notice>}
@@ -239,81 +147,8 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
 
       {/* Activity Configuration & Materials */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">
-              活动材料定义（{materials.length} 份）
-            </h2>
-            <span className="text-[11px] text-slate-500">
-              区分线上外链与线下材料说明，启动时固化快照
-            </span>
-          </div>
-          {materials.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">未登记评审材料</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {materials.map((m) => (
-                <div
-                  key={m.id}
-                  className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="font-medium text-slate-900">
-                        {m.title}
-                        {m.versionTag && (
-                          <span className="ml-2 font-mono text-slate-400">{m.versionTag}</span>
-                        )}
-                      </div>
-                      {m.description && <div className="text-slate-500">{m.description}</div>}
-                    </div>
-                  </div>
-                  {m.isOnline && m.onlineUrl ? (
-                    <a
-                      href={m.onlineUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 shrink-0"
-                    >
-                      <ExternalLink className="w-3 h-3" /> 线上访问
-                    </a>
-                  ) : (
-                    <span className="text-[11px] text-slate-500 shrink-0">
-                      线下材料（isOnline=false）
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 text-xs">
-          <h2 className="text-sm font-semibold text-slate-900">重评与封顶策略</h2>
-          <div className="space-y-1.5 text-slate-600">
-            <div>
-              允许失败重评：
-              <span className="font-medium text-slate-900">
-                {retryPolicy?.allowRetry ? '是' : '否'}
-              </span>
-            </div>
-            <div>
-              最大有效次数：
-              <span className="font-mono font-medium text-slate-900">
-                {retryPolicy?.maxAttempts ? `${retryPolicy.maxAttempts} 次` : '不限次数'}
-              </span>
-            </div>
-            <div>
-              按评审次数封顶：
-              <span className="font-mono font-medium text-slate-900">
-                {retryPolicy?.attemptScoreCaps?.length
-                  ? retryPolicy.attemptScoreCaps.join(' → ')
-                  : '不封顶'}
-              </span>
-            </div>
-          </div>
-        </section>
+        <MaterialsPanel materials={materials} />
+        <RetryPolicyPanel retryPolicy={reviewSpec?.retryPolicy} />
       </div>
 
       {/* Parallel Preparing Workspace */}
@@ -329,197 +164,19 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           onNavigate={onNavigate}
           onUpdated={async (msg) => {
             setBanner(msg);
-            await loadData();
+            await reload();
           }}
           onError={setError}
         />
       )}
 
       {/* Branching Linked-List Execution Timeline */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">分支链表执行时间线</h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              撤回操作为只追加旁枝（isRevoked=true，不消耗重评次数）；仅允许撤回当前主链末端节点或打分中节点
-            </p>
-          </div>
-          <span className="text-xs font-mono tabular-nums text-slate-500">
-            总节点 {executions.length} · 主链 {nonRevokedIds.size} · 撤回旁枝{' '}
-            {executions.length - nonRevokedIds.size}
-          </span>
-        </div>
-
-        {executions.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            尚未创建评审执行节点。点击右上角「创建筹备评审节点」开始编排评分表与专家组。
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {executions.map((exec) => {
-              const lifeMeta = EXECUTION_LIFECYCLE_META[exec.lifecycleStatus] ?? {
-                label: exec.lifecycleStatus,
-                tone: 'text-slate-600',
-              };
-              const outMeta = exec.outcome ? EXECUTION_OUTCOME_META[exec.outcome] : null;
-              const parent = exec.parentExecutionId
-                ? executionById.get(exec.parentExecutionId)
-                : null;
-              const isLeaf = !exec.isRevoked && !parentIdsWithActiveChild.has(exec.id);
-              const canLeafRevoke =
-                canOrchestrate && isLeaf && exec.lifecycleStatus === 'COMPLETED';
-              const canAbortScoring =
-                canOrchestrate && !exec.isRevoked && exec.lifecycleStatus === 'SCORING';
-              const isMyAssignedScoring =
-                !scoreBlind &&
-                !exec.isRevoked &&
-                exec.lifecycleStatus === 'SCORING' &&
-                (exec.experts ?? []).some(
-                  (ex) => ex.userId === currentUser.id && ex.status === 'ASSIGNED',
-                );
-
-              return (
-                <div
-                  key={exec.id}
-                  className={`p-5 flex flex-wrap items-start justify-between gap-4 ${
-                    exec.isRevoked ? 'bg-slate-50/70' : 'bg-white'
-                  }`}
-                >
-                  <div className="space-y-2 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                      <span className="font-mono font-semibold text-slate-900">
-                        D{exec.depth} · 分枝 #{exec.sequenceNo}
-                      </span>
-                      <span className="text-slate-400">
-                        {parent ? `承接自 D${parent.depth}#${parent.sequenceNo}` : '初始根节点'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300">
-                        ·
-                      </span>
-                      <span className={`font-medium ${lifeMeta.tone}`}>{lifeMeta.label}</span>
-                      {outMeta && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-300">
-                            ·
-                          </span>
-                          <span className={`font-medium ${outMeta.tone}`}>{outMeta.label}</span>
-                        </>
-                      )}
-                      {exec.isRevoked && (
-                        <span className="font-medium text-slate-500">
-                          · 已撤回作废（不计次旁枝）
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
-                      <span>
-                        评分条目数：
-                        {exec.rubricSnapshot?.dimensions?.flatMap((d) => d.items).length ?? 0} 项
-                      </span>
-                      <span>本轮上限：{exec.scoreCap ?? '不设上限'}</span>
-                      {!scoreBlind && exec.finalScore !== null && exec.finalScore !== undefined && (
-                        <span className="font-mono font-semibold text-slate-900">
-                          总分 {exec.totalScore ?? '—'} → 最终 {exec.finalScore} 分
-                          {exec.isCapped ? '（按本轮上限截断）' : ''}
-                        </span>
-                      )}
-                      <span className="text-slate-400 font-mono">
-                        创建于 {formatDateTime(exec.createdAt)}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-slate-600">
-                      分配专家（
-                      {(exec.experts ?? []).filter((x) => x.status === 'ASSIGNED').length} 位）：
-                      {(exec.experts ?? []).length === 0
-                        ? '暂未指定专家'
-                        : exec.experts
-                            .map(
-                              (ex) =>
-                                `${ex.displayName}(${ex.industryCode}${ex.status === 'REPLACED' ? '·已替换' : ''})`,
-                            )
-                            .join('，')}
-                    </div>
-
-                    {exec.revokeReason && (
-                      <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 inline-block">
-                        撤回 / 中止原因：{exec.revokeReason}
-                      </div>
-                    )}
-                    {exec.summaryComment && !scoreBlind && (
-                      <div className="text-xs text-slate-600">综合结论：{exec.summaryComment}</div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
-                    {isMyAssignedScoring && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate(`/executions/${exec.id}/score`)}
-                        className="px-3 py-1.5 rounded bg-blue-600 text-white font-medium hover:bg-blue-700"
-                      >
-                        去独立打分
-                      </button>
-                    )}
-
-                    {canOrchestrate && !exec.isRevoked && exec.lifecycleStatus === 'SCORING' && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate(`/executions/${exec.id}/manage`)}
-                        className="px-3 py-1.5 rounded border border-blue-200 bg-blue-50 text-blue-700 font-medium hover:bg-blue-100"
-                      >
-                        进度监控与出分
-                      </button>
-                    )}
-
-                    {!scoreBlind && exec.lifecycleStatus === 'COMPLETED' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate(`/executions/${exec.id}/result`)}
-                          className="px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        >
-                          查看结果明细
-                        </button>
-                        {!exec.isRevoked && (
-                          <DownloadButton
-                            path={executionsApi.executionExportPath(exec.id)}
-                            fallbackName="评审结果.xlsx"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
-                          >
-                            .xlsx
-                          </DownloadButton>
-                        )}
-                      </>
-                    )}
-
-                    {canAbortScoring && (
-                      <button
-                        type="button"
-                        onClick={() => setRevokeTarget({ exec, isAbort: true })}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> 中止并撤回
-                      </button>
-                    )}
-
-                    {canLeafRevoke && (
-                      <button
-                        type="button"
-                        onClick={() => setRevokeTarget({ exec, isAbort: false })}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> 末端撤回作废
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      <ExecutionTimeline
+        executions={executions}
+        viewer={{ canOrchestrate, scoreBlind, userId: currentUser.id }}
+        onNavigate={onNavigate}
+        onRevoke={(exec, isAbort) => setRevokeTarget({ exec, isAbort })}
+      />
 
       {showEditModal && (
         <EditActivityModal
@@ -531,7 +188,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           onSaved={async () => {
             setShowEditModal(false);
             setBanner('活动属性、材料与依赖关系已保存。');
-            await loadData();
+            await reload();
           }}
         />
       )}
@@ -545,7 +202,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
             await executionsApi.revokeExecution(revokeTarget.exec.id, { reason });
             setRevokeTarget(null);
             setBanner('已生成撤回旁枝记录，未消耗有效重评次数。');
-            await loadData();
+            await reload();
           }}
         />
       )}
