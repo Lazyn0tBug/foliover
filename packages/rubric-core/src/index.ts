@@ -4,4 +4,6 @@ export * from './formula.ts';
 export * from './formula-models.ts';
 export * from './hybrid-types.ts';
 export * from './hybrid-schema.ts';
+export * from './hybrid-submission.ts';
 export * from './hybrid-verdict.ts';
+export * from './hybrid-simulation.ts';
