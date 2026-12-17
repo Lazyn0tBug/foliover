@@ -87,16 +87,7 @@ import type {
   HybridRubricSchemaDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 import { recordAuditLog } from '../../audit.ts';
-
-function parseJsonSafe<T>(raw: unknown, fallback: T): T {
-  if (raw === null || raw === undefined) return fallback;
-  if (typeof raw !== 'string') return raw as T;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
+import { parseJsonColumn } from '../json-column.ts';
 
 function mapUserRow(r: Record<string, any>): UserRecord {
   return {
@@ -128,7 +119,11 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     apiKeyEncrypted: m.api_key_encrypted,
     apiKeyMask: m.api_key_mask,
     modelName: m.model_name,
-    defaultParams: parseJsonSafe<Record<string, unknown>>(m.default_params_json, {}),
+    defaultParams: parseJsonColumn<Record<string, unknown>>(
+      'default_params_json',
+      m.default_params_json,
+      {},
+    ),
     timeoutMs: Number(m.timeout_ms),
     isActive: Boolean(m.is_active),
     lastTestedAt: m.last_tested_at ?? null,
@@ -205,7 +200,7 @@ function mapActivityRow(r: Record<string, any>): Activity {
     description: r.description ?? null,
     sortOrder: Number(r.sort_order),
     dependsOnActivityId: r.depends_on_activity_id ?? null,
-    materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
+    materials: parseJsonColumn<MaterialRef[]>('materials_json', r.materials_json, []),
     status: r.status as ActivityStatus,
     currentExecutionId: r.current_execution_id ?? null,
     createdBy: r.created_by,
@@ -229,9 +224,13 @@ function mapReviewRow(r: Record<string, any>): Review {
     derivedFromReviewId: r.derived_from_review_id ?? null,
     rubricLockUserId: r.rubric_lock_user_id ?? null,
     rubricLockExpiresAt: r.rubric_lock_expires_at ?? null,
-    materials: parseJsonSafe<MaterialRef[]>(r.materials_json, []),
+    materials: parseJsonColumn<MaterialRef[]>('materials_json', r.materials_json, []),
     status: r.status as ReviewStatus,
-    dispatchParams: parseJsonSafe<DispatchParams | null>(r.dispatch_params_json, null),
+    dispatchParams: parseJsonColumn<DispatchParams | null>(
+      'dispatch_params_json',
+      r.dispatch_params_json,
+      null,
+    ),
     createdBy: r.created_by,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -263,8 +262,16 @@ function mapRubricRow(r: Record<string, any>): RubricRecord {
     version: Number(r.version),
     completedAt: r.completed_at ?? null,
     sourceType: r.source_type as RubricSourceType,
-    sourceMetaJson: parseJsonSafe<Record<string, unknown>>(r.source_meta_json, {}),
-    schemaJson: parseJsonSafe<HybridRubricSchemaDTO>(r.schema_json, {} as HybridRubricSchemaDTO),
+    sourceMetaJson: parseJsonColumn<Record<string, unknown>>(
+      'source_meta_json',
+      r.source_meta_json,
+      {},
+    ),
+    schemaJson: parseJsonColumn<HybridRubricSchemaDTO>(
+      'schema_json',
+      r.schema_json,
+      {} as HybridRubricSchemaDTO,
+    ),
     sopMarkdown: r.sop_markdown ?? '',
     createdBy: r.created_by,
     createdAt: r.created_at,
@@ -301,12 +308,17 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     revokedBy: r.revoked_by ?? null,
     revokedAt: r.revoked_at ?? null,
     rubricId: r.rubric_id ?? null,
-    rubricSnapshot: parseJsonSafe<HybridRubricSchemaDTO>(
+    rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
+      'rubric_snapshot_json',
       r.rubric_snapshot_json,
       {} as HybridRubricSchemaDTO,
     ),
     sopSnapshot: r.sop_snapshot ?? '',
-    materialsSnapshot: parseJsonSafe<MaterialRef[]>(r.materials_snapshot_json, []),
+    materialsSnapshot: parseJsonColumn<MaterialRef[]>(
+      'materials_snapshot_json',
+      r.materials_snapshot_json,
+      [],
+    ),
     scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
     submittedExpertCount:
       r.submitted_expert_count === null || r.submitted_expert_count === undefined
@@ -318,7 +330,7 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
       r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
     overallScore: r.overall_score_json
-      ? parseJsonSafe<ExecutionOverallScore>(r.overall_score_json, {
+      ? parseJsonColumn<ExecutionOverallScore>('overall_score_json', r.overall_score_json, {
           abortedBeforeCompletion: true,
           items: [],
         })
@@ -351,7 +363,10 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
     id: r.id,
     executionId: r.execution_id,
     expertId: r.expert_id,
-    score: parseJsonSafe<ExpertScoreDTO>(r.score_json, { items: [], overallComment: '' }),
+    score: parseJsonColumn<ExpertScoreDTO>('score_json', r.score_json, {
+      items: [],
+      overallComment: '',
+    }),
     overallComment: r.overall_comment ?? '',
     submittedAt: r.submitted_at,
   };
@@ -543,11 +558,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         .prepare(`SELECT config_value FROM sys_config WHERE config_key = ?`)
         .get(key) as { config_value: string } | undefined;
       if (!row) return fallback;
-      try {
-        return JSON.parse(row.config_value) as T;
-      } catch {
-        return fallback;
-      }
+      return parseJsonColumn<T>('config_value', row.config_value, fallback);
     },
 
     async listConfigs() {
@@ -558,7 +569,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         .all() as Array<Record<string, any>>;
       return rows.map((r): ConfigItemRecord => ({
         configKey: r.config_key,
-        value: parseJsonSafe(r.config_value, r.config_value),
+        value: parseJsonColumn('config_value', r.config_value, r.config_value),
         description: r.description ?? null,
         updatedAt: r.updated_at,
       }));
@@ -590,7 +601,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         code: r.dict_code,
         label: r.dict_label,
         sortOrder: Number(r.sort_order),
-        extra: parseJsonSafe<Record<string, unknown>>(r.extra_json, {}),
+        extra: parseJsonColumn<Record<string, unknown>>('extra_json', r.extra_json, {}),
         isActive: Boolean(r.is_active),
       }));
     },
@@ -817,7 +828,11 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
           targetType: r.target_type,
           targetId: r.target_id,
           reason: r.reason ?? null,
-          diffSnapshot: parseJsonSafe<Record<string, unknown>>(r.diff_snapshot, {}),
+          diffSnapshot: parseJsonColumn<Record<string, unknown>>(
+            'diff_snapshot',
+            r.diff_snapshot,
+            {},
+          ),
           clientIp: r.client_ip ?? null,
           createdAt: r.created_at,
         })),
@@ -1709,7 +1724,11 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
             row.max_attempts === null || row.max_attempts === undefined
               ? null
               : Number(row.max_attempts),
-          attemptScoreCaps: parseJsonSafe<number[]>(row.retry_score_caps_json, []),
+          attemptScoreCaps: parseJsonColumn<number[]>(
+            'retry_score_caps_json',
+            row.retry_score_caps_json,
+            [],
+          ),
         },
         updatedAt: row.updated_at,
       } satisfies ReviewActivitySpec;
@@ -2316,10 +2335,16 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     id: String(r.id),
     scopeType: r.scope_type,
     scopeKey: String(r.scope_key),
-    scope: parseJsonSafe(r.scope_json, { type: 'OVERVIEW' } as DashboardAnalysisScope),
+    scope: parseJsonColumn('scope_json', r.scope_json, {
+      type: 'OVERVIEW',
+    } as DashboardAnalysisScope),
     dataFingerprint: String(r.data_fingerprint),
-    inputSnapshot: parseJsonSafe(r.input_snapshot_json, {} as Record<string, unknown>),
-    output: parseJsonSafe(r.output_json, {
+    inputSnapshot: parseJsonColumn(
+      'input_snapshot_json',
+      r.input_snapshot_json,
+      {} as Record<string, unknown>,
+    ),
+    output: parseJsonColumn('output_json', r.output_json, {
       summary: '',
       findings: [],
       watchItems: [],

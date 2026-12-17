@@ -22,6 +22,7 @@ import {
   sendError,
   sendOk,
   useCaseContext,
+  reportStreamError,
 } from './middleware.ts';
 import {
   deleteRubric,
@@ -41,7 +42,6 @@ import {
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';
 import { listStages, replaceStages } from '../../../packages/application/src/stages.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
@@ -331,10 +331,10 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
               }),
             });
           } catch (err) {
-            const msg = errorMessage(err, '智能体执行失败');
+            const msg = reportStreamError(c, err, '智能体执行失败');
             await stream.writeSSE({
               event: 'error',
-              data: JSON.stringify({ message: msg }),
+              data: JSON.stringify({ message: msg, traceId: c.get('traceId') }),
             });
           }
         });

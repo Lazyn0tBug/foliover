@@ -1,7 +1,12 @@
 import 'dotenv/config';
 import path from 'pathe';
 import { Hono } from 'hono';
-import { logger } from '../../../packages/infrastructure/src/logger.ts';
+import {
+  flushLogs,
+  installProcessErrorHandlers,
+  log,
+  setLogRole,
+} from '../../../packages/infrastructure/src/logger.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { startWorkerLoop, stopWorkerLoop } from '../../worker/src/worker.ts';
 import { createApiApp } from './app.ts';
@@ -37,6 +42,8 @@ type BunRuntime = {
 };
 
 async function main(): Promise<void> {
+  setLogRole('api');
+  installProcessErrorHandlers();
   const env = assertEnv();
   const repos = await createRepositoryContext();
   const apiApp = createApiApp(repos);
@@ -59,10 +66,13 @@ async function main(): Promise<void> {
     hostname: '0.0.0.0',
     fetch: rootApp.fetch,
   });
-  logger.info(
-    { port, runtime: 'bun', driver: repos.maintenance.driver, embeddedWorker, serveStatic },
-    'foliover Hono API listening on Bun',
-  );
+  log.info('process.started', {
+    port,
+    runtime: 'bun',
+    driver: repos.maintenance.driver,
+    embeddedWorker,
+    serveStatic,
+  });
   console.log(
     `foliover Hono API listening on http://0.0.0.0:${port} (driver=${repos.maintenance.driver}, worker=${embeddedWorker}, static=${serveStatic})`,
   );
@@ -74,13 +84,21 @@ async function main(): Promise<void> {
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    logger.info({ signal }, 'Shutting down foliover API server...');
+    log.info('process.stopping', { signal });
     void (embeddedWorker ? stopWorkerLoop() : Promise.resolve())
       .then(() => closeServer())
       .then(() => repos.maintenance.close())
-      .finally(() => {
-        process.exit(0);
-      });
+      .then(
+        () => {
+          log.info('process.stopped', { signal });
+          return 0;
+        },
+        (err: unknown) => {
+          log.error('process.stop_failed', { signal, err });
+          return 1;
+        },
+      )
+      .then((code) => flushLogs().then(() => process.exit(code)));
   };
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
@@ -88,7 +106,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  logger.fatal({ err }, 'Failed to start foliover API server');
+  log.fatal('process.start_failed', { err });
   console.error('Failed to start foliover API server:', err);
-  process.exit(1);
+  void flushLogs().finally(() => process.exit(1));
 });

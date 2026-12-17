@@ -24,6 +24,7 @@ import {
   sendOk,
   setSessionCookie,
   useCaseContext,
+  requestLog,
 } from './middleware.ts';
 import {
   changePassword,
@@ -81,21 +82,32 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         throw new DomainError('VALIDATION_ERROR', '请输入账号和密码');
       }
 
+      // 登录相关的安全事件都记 warn（不记录输入的账号文本，避免把误输入的密码写进日志）
+      const authLog = requestLog(c);
+      const ip = c.get('clientIp');
       const authRecord = await repos.auth.findUserAuthByUsername(username.trim());
       if (!authRecord) {
         // 账号不存在时也做一次同等耗时的密码校验，避免按响应快慢判断账号是否存在。
         await verifyPassword(password, await dummyPasswordHash());
+        authLog.warn('auth.login_failed', { reason: 'unknown_account', ip });
         throw new DomainError('UNAUTHORIZED', '账号或密码错误');
       }
       const { user, passwordHash } = authRecord;
 
       if (user.status !== 'ACTIVE') {
+        authLog.warn('auth.login_failed', { reason: 'account_disabled', userId: user.id, ip });
         throw new DomainError('UNAUTHORIZED', '该账号已被禁用，请联系系统管理员');
       }
       const lockedRemainingMs = user.lockedUntil
         ? new Date(user.lockedUntil).getTime() - Date.now()
         : 0;
       if (lockedRemainingMs > 0) {
+        authLog.warn('auth.login_failed', {
+          reason: 'account_locked',
+          userId: user.id,
+          ip,
+          lockedRemainingMs,
+        });
         throw new DomainError(
           'ACCOUNT_LOCKED',
           `连续输错密码次数过多，账号已临时锁定，请 ${Math.ceil(lockedRemainingMs / 60000)} 分钟后再试`,
@@ -113,11 +125,25 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
           lockedUntil,
         );
         if (locked) {
+          authLog.warn('auth.account_locked', {
+            userId: user.id,
+            ip,
+            attempts,
+            maxAttempts,
+            lockMinutes,
+          });
           throw new DomainError(
             'ACCOUNT_LOCKED',
             `连续登录失败 ${maxAttempts} 次，账号已锁定 ${lockMinutes} 分钟`,
           );
         }
+        authLog.warn('auth.login_failed', {
+          reason: 'wrong_password',
+          userId: user.id,
+          ip,
+          attempts,
+          maxAttempts,
+        });
         throw new DomainError(
           'UNAUTHORIZED',
           `账号或密码错误（连续失败 ${attempts}/${maxAttempts} 次将锁定）`,
@@ -144,6 +170,12 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
         });
       });
 
+      authLog.info('auth.login_succeeded', {
+        userId: user.id,
+        ip,
+        sessionId,
+        passwordHashUpgraded: Boolean(upgradedHash),
+      });
       setSessionCookie(c, rawToken);
       return sendOk(c, {
         sessionToken: rawToken,
@@ -161,6 +193,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
       if (sessionId) {
         await repos.auth.revokeSessionById(sessionId);
       }
+      requestLog(c).info('auth.logout', { userId: c.get('currentUser')?.id ?? null, sessionId });
       clearSessionCookie(c);
       return sendOk(c, { loggedOut: true });
     } catch (err) {

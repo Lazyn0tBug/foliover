@@ -18,6 +18,7 @@ import type { RepositoryContext } from '../../domain/src/ports/repository-contex
 import type { AgentTaskSpec, CoreMessage, HarnessContext, RegisteredTool } from './contracts.ts';
 import { type MockModelResponder, executeHarnessTask } from './runner.ts';
 import { errorMessage } from '../../domain/src/common/errors.ts';
+import { log } from '../../infrastructure/src/logger.ts';
 
 const PointSchema = z.object({
   title: z.string().trim().min(1, '标题不能为空').max(80, '标题不超过 80 字'),
@@ -44,6 +45,7 @@ async function safely(fn: () => Promise<unknown>): Promise<unknown> {
   try {
     return await fn();
   } catch (err) {
+    log.warn('agent.tool_failed', { component: 'dashboard-analysis', err });
     return { error: errorMessage(err, '读取失败') };
   }
 }

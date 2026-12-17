@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
-import { logger } from './logger.ts';
+import { log } from './logger.ts';
 import { readEnv } from './env.ts';
 
 let cachedMasterKey: Buffer | null = null;
@@ -42,16 +42,17 @@ function getMasterKey(): Buffer {
     return cachedMasterKey;
   }
   if (raw && raw.length >= 16) {
-    logger.warn(
-      'APP_MASTER_KEY is not 64 hex chars; deriving a key from the passphrase (development only)',
-    );
+    log.warn('security.master_key_weak', {
+      reason: 'APP_MASTER_KEY 不是 64 位十六进制，改由口令派生密钥（仅限开发环境）',
+    });
     cachedMasterKey = crypto.createHash('sha256').update(raw).digest();
     return cachedMasterKey;
   }
   // Ephemeral process-scoped key: secrets encrypted with it cannot be decrypted after a restart.
-  logger.warn(
-    'APP_MASTER_KEY is not set; using an ephemeral key. Encrypted model API keys will be unreadable after restart (development only)',
-  );
+  log.warn('security.master_key_missing', {
+    reason:
+      '未设置 APP_MASTER_KEY，改用临时密钥；重启后已加密的模型 API Key 将无法解密（仅限开发环境）',
+  });
   cachedMasterKey = crypto.randomBytes(32);
   return cachedMasterKey;
 }
@@ -94,13 +95,16 @@ export async function verifyPassword(plainPassword: string, storedHash: string):
         return await bunPwd.verify(plainPassword, storedHash);
       }
       return await argon2.verify(storedHash, plainPassword);
-    } catch {
+    } catch (err) {
+      // 存储的哈希本身损坏或格式不对：按校验失败处理，但要留下记录（不是用户输错密码）
+      log.warn('security.password_hash_invalid', { err });
       return false;
     }
   }
   // Backwards-compatible verification for legacy scrypt rows before transparent upgrade
   const parts = storedHash.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') {
+    log.warn('security.password_hash_invalid', { reason: '无法识别的密码哈希格式' });
     return false;
   }
   const [, nStr, rStr, pStr, salt, expectedHex] = parts;

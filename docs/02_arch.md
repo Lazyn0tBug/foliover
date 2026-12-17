@@ -195,7 +195,11 @@ function projectReviewActivityState(
    - 当未来开启线上附件上传与文档预览时，仅需将 `isOnline = true` 条目的 `artifactId` / `previewUrl` 接入对象存储与 `pdf.js` 预览插槽，无需改动 `Activity` 或 `ReviewExecution` 主模型。
 4. **双轨可观测性**：`X-Trace-Id` 贯穿结构化运行日志（`pino`）；关键状态变更同事务写入只追加防篡改 `AuditRecord`（`business_audit_log`）。
    - 运行日志写入 `LOG_DIR`，由 `pino-roll` 按本地日期切分为 `<LOG_FILE_NAME>.YYYY-MM-DD.<序号>.log`，只保留最近 `LOG_RETAIN_DAYS` 天；与 API 共用日志目录的独立 Worker 用不同的 `LOG_FILE_NAME`。日志目录不可写时退回标准输出并在启动时提示，运行中写盘失败只提示、不中断服务。
-   - 记录异常时把异常对象交给日志（`logger.error({ err }, …)`）以保留堆栈；需要一句话的消息（界面提示、接口响应、日志摘要）统一用 `errorMessage(err, 默认文案)`（`packages/domain/src/common/errors.ts`）。
+   - **事件式日志**：业务代码只用 `packages/infrastructure/src/logger.ts` 导出的 `log`（或请求内的 `requestLog(c)`），写法为 `log.warn('事件名', { 字段 })`。事件名是小写点分的「领域.动作」（如 `auth.login_failed`、`backup.failed`、`agent.run_completed`），同时写进 `event` 字段与 `msg`，按事件名检索与统计；不得直接 `import 'pino'`，除两个进程入口外不得用 `console.*`（一致性门禁第 14 条检查，事件名格式也由门禁检查）。每条日志自带 `service`、`pid`、`role`（api / worker）与 ISO 时间；请求内另带 `traceId`。
+   - **等级约定**：`info` 记正常的关键节点（进程启停、每个接口请求一条 `http.request`、登录成功、备份与模型调用完成）；`warn` 记可自行恢复或由用户操作引起的异常（登录失败与锁定、权限拦截、模型降级、数据列解析失败、可预期的流式失败）；`error` 记需要人处理的故障（未预期异常、备份失败、模型调用失败、Worker 循环出错）；`fatal` 只用于进程即将退出。一次失败只记一条 `error`：`http.request` 始终是 `info`，原因由对应的 `warn` / `error` 事件承担，按 `traceId` 关联。
+   - **字段约定**：异常对象放在 `err` 字段（`log.error('x.y', { err })`），按 `errWithCause` 序列化，保留堆栈、`cause` 链与 `DomainError` 的 `code` / `httpStatus`。`http.request` 带方法、接口模板（`route`，如 `/api/v1/reviews/:id`）、实际路径、状态码、错误码、耗时、用户与 IP。口令、哈希、令牌、密钥、Cookie 等字段在任意一层都会被替换为 `[REDACTED]`；日志里不写用户名明文（登录失败只记原因与已知用户的 ID）、不写评分与专家意见、不写 JSON 列原文。
+   - **限流与兜底**：可能反复出现的告警用 `createLogThrottle` 按键限流（磁盘统计失败、备份客户端不匹配、Worker 同一错误 1 小时一条，数据列损坏同一列 1 分钟一条），恢复记录时带 `suppressedSinceLast` 说明期间压掉了多少条。每日备份失败后 30 分钟内不再重试并记 `backup.failed`（含下次尝试时间）。两个进程入口安装 `unhandledRejection`、`uncaughtException`、`warning` 处理，未捕获异常记 `fatal` 后刷盘退出。
+   - 需要一句话的消息（界面提示、接口响应、日志摘要）统一用 `errorMessage(err, 默认文案)`（`packages/domain/src/common/errors.ts`）；它只负责文案，不代替把 `err` 交给日志。
 5. **跨平台与语义函数**：开发在 Windows、部署在 Linux 容器，同一份数据库可在两边迁移，因此基础操作不手写字符串拼接：
    - 路径一律用 `pathe`（任何系统都输出 `/`），不直接引入 `node:path`；判断路径是否在某目录内、把请求路径或相对路径接到某目录下，用 `packages/infrastructure/src/paths.ts` 的 `isInside` / `resolveInside`（按相对路径判断，正确处理反斜杠、盘符与同名前缀目录），不用字符串前缀比较。这两条由一致性门禁检查。
    - 写进数据库的附件路径 `storageUri` 一律用 `/` 分隔（`toStorageUri`）；读取时兼容早先在 Windows 上写入的反斜杠路径。

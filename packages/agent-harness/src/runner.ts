@@ -10,6 +10,7 @@ import type {
 } from './contracts.ts';
 import { invokeOpenAiCompatibleChat, resolveModelChain } from './model-router.ts';
 import { errorMessage } from '../../domain/src/common/errors.ts';
+import { log } from '../../infrastructure/src/logger.ts';
 
 export type MockModelResponder = (
   messages: CoreMessage[],
@@ -55,6 +56,12 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
 
   // 全應用共用一份模型清單：從主模型開始，失敗或逾時就依序換下一個。
   const modelChain = await resolveModelChain(repos);
+  const runLog = log.child({
+    component: 'agent',
+    traceId: ctx.traceId,
+    agentType: spec.agentType,
+    traceRecordId,
+  });
   let chainIndex = 0;
   let activeEndpoint: ResolvedModelEndpoint = modelChain[0]!;
   let fallbackUsed = false;
@@ -94,6 +101,18 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
   let finalVerifiedOutput: TOutput | undefined;
   let finalErrors: string[] = [];
   let status: 'SUCCEEDED' | 'DEGRADED' | 'FAILED' = 'FAILED';
+  let fatalError: unknown;
+  // 写执行记录失败不能盖掉本次结果（finally 里抛错会吞掉返回值），只记日志
+  const writeRunTrace = async (
+    id: string,
+    patch: Parameters<typeof repos.traces.completeRunTrace>[1],
+  ): Promise<void> => {
+    try {
+      await repos.traces.completeRunTrace(id, patch);
+    } catch (err) {
+      runLog.error('agent.trace_write_failed', { err });
+    }
+  };
 
   try {
     for (let step = 0; step < spec.maxSteps; step++) {
@@ -110,6 +129,14 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
         } catch (err) {
           const next = modelChain[chainIndex + 1];
           if (!next) throw err;
+          runLog.warn('model.fallback', {
+            step,
+            fromModelId: activeEndpoint.id,
+            fromModel: activeEndpoint.modelName,
+            toModelId: next.id,
+            toModel: next.modelName,
+            err,
+          });
           chainIndex += 1;
           fallbackUsed = true;
           stepsLog.push({
@@ -158,11 +185,26 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
             continue;
           }
 
+          // 参数不是合法 JSON 时不再当作 {} 去执行：把错误交还模型让它重发，并留下记录
           let parsedParams: unknown;
           try {
             parsedParams = JSON.parse(tc.argumentsJson);
-          } catch {
-            parsedParams = {};
+          } catch (err) {
+            const errMsg = `工具参数不是合法的 JSON：${errorMessage(err)}`;
+            runLog.warn('agent.tool_args_invalid', {
+              step,
+              tool: tc.name,
+              argumentsLength: tc.argumentsJson.length,
+              err,
+            });
+            messages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.name,
+              content: JSON.stringify({ error: errMsg }),
+            });
+            stepsLog.push({ step, tool: tc.name, validationError: errMsg });
+            continue;
           }
 
           const zodCheck = tool.parameters.safeParse(parsedParams);
@@ -232,11 +274,29 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     }
   } catch (err) {
     status = 'FAILED';
+    fatalError = err;
     finalErrors = [errorMessage(err, '智能体执行异常')];
     stepsLog.push({ event: 'FATAL_ERROR', message: finalErrors[0] });
   } finally {
     const latencyMs = Date.now() - startTime;
-    await repos.traces.completeRunTrace(traceRecordId, {
+    const summary = {
+      status,
+      model: activeEndpoint.modelName,
+      fallbackUsed,
+      steps: stepsLog.length,
+      retryCount,
+      promptTokens,
+      completionTokens,
+      latencyMs,
+    };
+    if (status === 'FAILED') {
+      runLog.error('agent.run_failed', { ...summary, errors: finalErrors, err: fatalError });
+    } else if (status === 'DEGRADED') {
+      runLog.warn('agent.run_degraded', { ...summary, errors: finalErrors });
+    } else {
+      runLog.info('agent.run_completed', summary);
+    }
+    await writeRunTrace(traceRecordId, {
       status,
       steps: stepsLog,
       outputPayload: {

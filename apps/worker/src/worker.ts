@@ -1,13 +1,22 @@
 import crypto from 'node:crypto';
 import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { logger } from '../../../packages/infrastructure/src/logger.ts';
+import { createLogThrottle, log } from '../../../packages/infrastructure/src/logger.ts';
 import { ensureDir, pruneOldFiles } from '../../../packages/infrastructure/src/paths.ts';
 import { fileSafeTimestamp, localDateKey } from '../../../packages/infrastructure/src/time.ts';
 import { getBackupRoot } from '../../../packages/infrastructure/src/storage.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 
 const BACKUPS_TO_KEEP = 14;
+/** 自动备份失败后，隔多久再试（避免每分钟重试一次、每分钟报错一次）。 */
+export const BACKUP_RETRY_DELAY_MS = 30 * 60 * 1000;
+/** 同一种后台错误在这段时间内只记一条，并附上期间被压下的次数。 */
+const TICK_ERROR_LOG_WINDOW_MS = 60 * 60 * 1000;
+
+const workerLog = log.child({ component: 'worker' });
+const tickErrorThrottle = createLogThrottle(TICK_ERROR_LOG_WINDOW_MS);
+/** 自动备份失败后，下一次允许重试的时间（毫秒时间戳）；成功后清零。 */
+let backupRetryNotBefore = 0;
 
 export async function performBackup(
   repos: RepositoryContext,
@@ -17,10 +26,16 @@ export async function performBackup(
 
   const ext = repos.maintenance.backupFileExtension;
   const backupFile = path.join(dbBackupDir, `foliover_${fileSafeTimestamp()}${ext}`);
+  const startedAt = Date.now();
   await repos.maintenance.backupDatabaseSnapshot(backupFile);
 
   // 只保留最近 14 份备份
-  pruneOldFiles(dbBackupDir, ext, BACKUPS_TO_KEEP);
+  const pruned = pruneOldFiles(dbBackupDir, ext, BACKUPS_TO_KEEP);
+  workerLog.info('backup.completed', {
+    backupFile: path.basename(backupFile),
+    durationMs: Date.now() - startedAt,
+    prunedCount: pruned.length,
+  });
 
   return { backupFile, createdAt: new Date().toISOString() };
 }
@@ -48,7 +63,23 @@ export async function maybeEnqueueDailyMaintenance(
     return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
   }
 
-  const backupRes = await performBackup(repos);
+  if (now.getTime() < backupRetryNotBefore) {
+    return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
+  }
+
+  let backupRes: { backupFile: string; createdAt: string };
+  try {
+    backupRes = await performBackup(repos);
+  } catch (err) {
+    backupRetryNotBefore = now.getTime() + BACKUP_RETRY_DELAY_MS;
+    workerLog.error('backup.failed', {
+      scheduledDate: todayKey,
+      nextAttemptAt: new Date(backupRetryNotBefore).toISOString(),
+      err,
+    });
+    return { backupEnqueued: true, backupRan: false, scheduledDate: todayKey };
+  }
+  backupRetryNotBefore = 0;
   await repos.runInTx(async (tx) => {
     await tx.admin.upsertConfig('maintenance.lastAutoBackupDate', todayKey, null);
     await tx.audit.recordAuditLog({
@@ -66,10 +97,10 @@ export async function maybeEnqueueDailyMaintenance(
     });
   });
 
-  logger.info(
-    { scheduledDate: todayKey, backupFile: path.basename(backupRes.backupFile) },
-    'Daily maintenance backup completed',
-  );
+  workerLog.info('maintenance.daily_completed', {
+    scheduledDate: todayKey,
+    backupFile: path.basename(backupRes.backupFile),
+  });
   return { backupEnqueued: true, backupRan: true, scheduledDate: todayKey };
 }
 
@@ -88,7 +119,10 @@ async function executeScheduledTick(repos: RepositoryContext): Promise<void> {
     try {
       await runWorkerTick(repos);
     } catch (err) {
-      logger.error({ err }, 'Worker tick error');
+      // 同一种错误一小时只记一条（带上期间被压下的次数），避免每分钟刷一条
+      const key = err instanceof Error ? `${err.name}:${err.message}` : String(err);
+      const { emit, suppressed } = tickErrorThrottle(key);
+      if (emit) workerLog.error('worker.tick_failed', { err, suppressedSinceLast: suppressed });
     } finally {
       activeTickPromise = null;
     }

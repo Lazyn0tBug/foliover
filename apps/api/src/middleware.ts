@@ -3,10 +3,11 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { matchedRoutes } from 'hono/route';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { PlatformRole, UserRecord } from '../../../packages/domain/src/common/types.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { logger } from '../../../packages/infrastructure/src/logger.ts';
+import { log as rootLog, type EventLogger } from '../../../packages/infrastructure/src/logger.ts';
 import { hashSessionToken } from '../../../packages/infrastructure/src/security.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 import type { UseCaseContext } from '../../../packages/application/src/context.ts';
@@ -22,6 +23,10 @@ export interface AppVariables {
   currentUser?: UserRecord;
   sessionId?: string;
   clientIp: string | null;
+  /** 本请求的日志器，已带上 traceId。 */
+  log: EventLogger;
+  /** 本请求失败时的错误码（写进请求日志）。 */
+  errorCode?: string;
 }
 
 export interface AppEnv {
@@ -43,9 +48,50 @@ export function sendOk<T>(c: AppContext, data: T, status: ContentfulStatusCode =
   );
 }
 
+/** 取本请求的日志器（未经过 traceMiddleware 时退回全局日志器）。 */
+export function requestLog(c: AppContext): EventLogger {
+  return c.get('log') ?? rootLog;
+}
+
+/**
+ * 实际处理本请求的接口模板（如 `/api/v1/reviews/:id`）。
+ * 中间件和兜底路由（`use`、`all`）的 method 是 ALL，跳过；第一条按方法注册的路由就是响应者。
+ * 没有命中任何接口时（404）退回实际路径。
+ */
+function handlerRoute(c: AppContext): string {
+  return matchedRoutes(c).find((r) => r.method !== 'ALL')?.path ?? c.req.path;
+}
+
+/** 请求的定位信息：方法、接口模板、用户、客户端 IP。 */
+function requestFields(c: AppContext): Record<string, unknown> {
+  return {
+    method: c.req.method,
+    route: handlerRoute(c),
+    path: c.req.path,
+    userId: c.get('currentUser')?.id ?? null,
+    ip: c.get('clientIp') ?? null,
+  };
+}
+
+/**
+ * 把异常转换成统一的错误响应，并按性质记日志：
+ * - 业务错误（DomainError）：错误码记入请求日志（http.request 的 code 字段）；
+ *   权限拒绝（含来源校验拦截）另记一条 warn security.forbidden；5xx 的业务错误记 error。
+ * - 其他异常：记 error http.unhandled_error，带完整堆栈，响应里只给通用提示与 traceId。
+ */
 export function sendError(c: AppContext, err: unknown): Response {
   const traceId = c.get('traceId') ?? 'unknown';
   if (err instanceof DomainError) {
+    c.set('errorCode', err.code);
+    if (err.code === 'FORBIDDEN_ROLE') {
+      requestLog(c).warn('security.forbidden', {
+        ...requestFields(c),
+        code: err.code,
+        reason: err.message,
+      });
+    } else if (err.httpStatus >= 500) {
+      requestLog(c).error('http.domain_error', { ...requestFields(c), code: err.code, err });
+    }
     return c.json(
       {
         code: err.code,
@@ -57,8 +103,8 @@ export function sendError(c: AppContext, err: unknown): Response {
     );
   }
 
-  const message = errorMessage(err, '服务器内部错误');
-  logger.error({ traceId, err: message }, 'Unhandled API error');
+  c.set('errorCode', 'INTERNAL_ERROR');
+  requestLog(c).error('http.unhandled_error', { ...requestFields(c), err });
   return c.json(
     {
       code: 'INTERNAL_ERROR',
@@ -199,11 +245,25 @@ export async function readUploadedFile(
   return { file: pickedFile, buffer, fields };
 }
 
+/** 调用方带来的追踪号只接受 8~64 位字母、数字、点、下划线、连字符，其余一律重新生成（防日志注入）。 */
+const TRACE_ID_PATTERN = /^[A-Za-z0-9._-]{8,64}$/;
+
+export function acceptTraceId(incoming: string | undefined): string {
+  const value = incoming?.trim();
+  return value && TRACE_ID_PATTERN.test(value) ? value : crypto.randomUUID();
+}
+
+/**
+ * 每个请求：确定追踪号、建立带 traceId 的日志器；结束时记一条 http.request
+ * （方法、接口模板、状态码、耗时、用户、IP、错误码）。它是访问记录，一律记 info；
+ * 出错的原因另由 sendError 记一条 warn / error，所以一次失败只算一条告警，不会重复计数。
+ * 流式接口（SSE）的耗时只到开始推送为止，推送中的失败另由 reportStreamError 记录。
+ */
 export const traceMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const incoming = c.req.header('x-trace-id');
-  const traceId = incoming && incoming.trim() ? incoming.trim() : crypto.randomUUID();
+  const traceId = acceptTraceId(c.req.header('x-trace-id'));
   c.set('traceId', traceId);
   c.set('clientIp', getClientIp(c));
+  c.set('log', rootLog.child({ traceId }));
   c.header('X-Trace-Id', traceId);
 
   const start = Date.now();
@@ -211,18 +271,29 @@ export const traceMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.res.headers.set('X-Trace-Id', traceId);
 
   if (c.req.path.startsWith('/api/')) {
-    logger.info(
-      {
-        traceId,
-        method: c.req.method,
-        path: c.req.path,
-        statusCode: c.res.status,
-        durationMs: Date.now() - start,
-      },
-      'api_request',
-    );
+    const status = c.res.status;
+    const fields = {
+      ...requestFields(c),
+      status,
+      durationMs: Date.now() - start,
+      code: c.get('errorCode') ?? null,
+    };
+    requestLog(c).info('http.request', fields);
   }
 };
+
+/**
+ * 流式推送（SSE）开始后出的错不会再经过 sendError：在这里记日志，并返回给前端的提示文字。
+ * 业务错误记 warn（带错误码），其他异常记 error（带堆栈）。
+ */
+export function reportStreamError(c: AppContext, err: unknown, fallback: string): string {
+  if (err instanceof DomainError) {
+    requestLog(c).warn('http.stream_failed', { ...requestFields(c), code: err.code, err });
+    return err.message;
+  }
+  requestLog(c).error('http.stream_failed', { ...requestFields(c), err });
+  return errorMessage(err, fallback);
+}
 
 export const originCsrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   const method = c.req.method;

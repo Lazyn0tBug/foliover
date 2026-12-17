@@ -288,11 +288,45 @@ for (const scanDir of ['apps', 'packages', 'scripts', 'tests']) {
   }
 }
 
+// 14. 日志（DOC-02 §3 第 4 点）：服务端代码只用 packages/infrastructure/src/logger.ts 的 log（事件式、结构化），
+//     不直接用 pino，也不用 console（只有两个入口文件在启动失败时同时打到控制台）；
+//     事件名是小写、以点分层的固定字符串，便于按事件检索与统计。
+const loggerModule = rel(path.join(ROOT, 'packages/infrastructure/src/logger.ts'));
+const consoleAllowList = new Set(['apps/api/src/index.ts', 'apps/worker/src/index.ts']);
+const eventNamePattern = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+for (const scanDir of ['apps/api/src', 'apps/worker/src', 'packages']) {
+  for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+    const relative = rel(file);
+    if (relative.includes('/tests/') || relative === loggerModule) continue;
+    // packages/db 下的命令行脚本（迁移、种子）直接输出到控制台
+    if (relative.startsWith('packages/db/')) continue;
+    const content = fs.readFileSync(file, 'utf8');
+    if (/from\s+['"]pino['"]/.test(content)) {
+      failures.push(`Import pino directly in ${relative}; use log from ${loggerModule}`);
+    }
+    if (
+      !consoleAllowList.has(relative) &&
+      /\bconsole\.(log|info|warn|error|debug)\(/.test(content)
+    ) {
+      failures.push(`console.* in server module ${relative}; use log from ${loggerModule}`);
+    }
+    for (const m of content.matchAll(
+      /\b\w*[lL]og(?:\([^)]*\))?\.(debug|info|warn|error|fatal)\(\s*['"]([^'"]*)['"]/g,
+    )) {
+      if (!eventNamePattern.test(m[2])) {
+        failures.push(
+          `Log event "${m[2]}" in ${relative} must be lower-case dotted (e.g. http.request)`,
+        );
+      }
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging).',
 );
