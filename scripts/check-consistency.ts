@@ -450,7 +450,7 @@ for (const scanDir of ['apps', 'packages', 'src', 'tests']) {
   }
 }
 
-// 20. 代码注释不带设计版本标签（DOC-02 §3）：注释说明代码现在做什么、为什么，不写它是哪一版加的
+// 20. 代码注释不带设计版本标签（DOC-02 §3 第 8 条）：注释说明代码现在做什么、为什么，不写它是哪一版加的
 //     （如 v7.3：、P5.2 之前）；版本史在 git 记录里，注释里的版本号随迭代失效，读者还得去查它指什么。
 //     只看注释：测试数据、版本字段（versionTag）、SQL 迁移不受影响；v1 不算标签
 //     （/api/v1 与“评分模型 v1”都是现行名称）。本脚本自己的说明里要举例，所以跳过本文件。
@@ -481,11 +481,33 @@ for (const scanDir of ['apps', 'packages', 'src', 'tests', 'scripts']) {
   }
 }
 
+// 21. 文档 00–05 正文不带设计版本标签（DOC-02 §3 第 8 条）：正文描述系统现状，版本演进记在各文档末尾的「修订记录」里。
+//     行内代码（反引号内）里的举例不算；标签在文档里都是小写 v，大写的 V2.1 之类是示例数据，不算；
+//     `DOC-06-IMPL-PLAN` 本身就是版本记录，不检查。
+const docDesignLabel = /\b(?:v(?:[2-9]|[1-9]\d)(?:\.\d+)?|P\d+\.\d+)\b/;
+for (const file of fs.readdirSync(path.join(ROOT, 'docs'))) {
+  if (!/^0[0-5]_.*\.md$/.test(file)) continue;
+  const relative = `docs/${file}`;
+  const lines = fs.readFileSync(path.join(ROOT, 'docs', file), 'utf8').split(/\r?\n/);
+  const historyAt = lines.findIndex((line) => line.trim() === '## 修订记录');
+  if (historyAt < 0) {
+    failures.push(`${relative} has no "## 修订记录" section; keep the version history there`);
+  }
+  lines.slice(0, historyAt < 0 ? lines.length : historyAt).forEach((line, index) => {
+    const label = docDesignLabel.exec(line.replace(/`[^`]*`/g, ''));
+    if (label) {
+      failures.push(
+        `${relative}:${index + 1} carries design label "${label[0]}"; describe the current behaviour and move the history to 修订记录`,
+      );
+    }
+  });
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels).',
 );
