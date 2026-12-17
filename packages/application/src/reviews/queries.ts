@@ -1,0 +1,130 @@
+/**
+ * 跨项目评审的查看：评审列表与评审详情（含评审项、执行与任务概况）。
+ */
+import { hasReviewItemStarted } from '../../../domain/src/activities/review/reviews.ts';
+import type { ReviewStatus } from '../../../domain/src/activities/review/types.ts';
+import { DomainError } from '../../../domain/src/common/errors.ts';
+import { isReviewRubricConfirmed } from '../../../domain/src/activities/review/rubric-model.ts';
+import type { QueryInput, UseCaseContext } from '../context.ts';
+import { loadReview } from '../review-shared.ts';
+import { groupBy, listActiveReviewTasks } from '../review-tasks.ts';
+
+const REVIEW_STATUSES: ReadonlySet<string> = new Set(['PLANNING', 'IN_PROGRESS', 'CLOSED']);
+
+export async function listReviews(
+  ctx: UseCaseContext,
+  input: { query: QueryInput<'listReviews'> },
+) {
+  const q = input.query;
+  const status = q.status ? q.status.toUpperCase() : '';
+  if (status && !REVIEW_STATUSES.has(status)) {
+    throw new DomainError('VALIDATION_ERROR', `无效的评审状态：${q.status}`);
+  }
+  const reviews = await ctx.repos.reviews.listReviews({
+    stageCode: q.stageCode ? q.stageCode.toUpperCase() : undefined,
+    kindCode: q.kindCode ? q.kindCode.toUpperCase() : undefined,
+    status: (status || undefined) as ReviewStatus | undefined,
+    batchId: q.batchId || undefined,
+  });
+  return { reviews };
+}
+
+export async function getReview(ctx: UseCaseContext, input: { reviewId: string }) {
+  const { repos } = ctx;
+  const review = await loadReview(repos, String(input.reviewId));
+  const [kind, rubric, items, stages, batches, derivedFrom] = await Promise.all([
+    repos.reviewKinds.findReviewKind(review.kindCode),
+    review.rubricId ? repos.rubrics.findRubricById(review.rubricId) : undefined,
+    repos.activities.listActivitiesByReview(review.id),
+    repos.stages.listStageDefinitions(true),
+    repos.batches.listBatches(),
+    review.derivedFromReviewId
+      ? repos.reviews.findReviewById(review.derivedFromReviewId)
+      : undefined,
+  ]);
+  const batchNames = new Map(batches.map((b) => [b.id, b.name]));
+  const tasks = await listActiveReviewTasks(repos, review.id);
+  const assigneesByProject = new Map<string, string[]>();
+  for (const task of tasks) {
+    for (const projectId of task.projectIds) {
+      const list = assigneesByProject.get(projectId) ?? [];
+      if (!list.includes(task.assigneeId)) list.push(task.assigneeId);
+      assigneesByProject.set(projectId, list);
+    }
+  }
+  const assigneeIds = [...new Set(tasks.map((t) => t.assigneeId))];
+  // B 组：用户、项目、执行节点各一次批量查询，不随评审项数量增长。
+  const [assigneeUsers, projectList, executionList] = await Promise.all([
+    repos.users.findUsersByIds(assigneeIds),
+    repos.projects.findProjectsByIds(items.map((a) => a.projectId)),
+    repos.executions.listExecutionSummariesByActivityIds(items.map((a) => a.id)),
+  ]);
+  const assigneeNames = new Map(assigneeUsers.map((u) => [u.id, u.displayName]));
+  const projectsById = new Map(projectList.map((p) => [p.id, p]));
+  const executionsByActivity = groupBy(executionList, (e) => e.activityId);
+  const expectedPerProject = review.dispatchParams?.expertsPerProject ?? 1;
+
+  const itemViews = items.map((activity) => {
+    const project = projectsById.get(activity.projectId);
+    const executions = executionsByActivity.get(activity.id) ?? [];
+    const current = executions.find((e) => e.id === activity.currentExecutionId);
+    const started = hasReviewItemStarted(executions);
+    const assignees = (assigneesByProject.get(activity.projectId) ?? []).map((userId) => ({
+      userId,
+      displayName: assigneeNames.get(userId) ?? userId,
+    }));
+    return {
+      activity,
+      project: project
+        ? {
+            id: project.id,
+            projectCode: project.projectCode,
+            name: project.name,
+            batchName: project.batchId ? (batchNames.get(project.batchId) ?? null) : null,
+          }
+        : null,
+      executionCount: executions.filter((e) => !e.isRevoked).length,
+      started,
+      // 评审项的专家来自评审任务；未开评且人数不足的需要（重新）分派。
+      assignees,
+      needsDispatch: !started && assignees.length < expectedPerProject,
+      currentExecution: current
+        ? {
+            id: current.id,
+            depth: current.depth,
+            lifecycleStatus: current.lifecycleStatus,
+            outcome: current.outcome ?? null,
+            finalScore: current.finalScore ?? null,
+          }
+        : null,
+    };
+  });
+
+  return {
+    review,
+    kind: kind
+      ? { kindCode: kind.kindCode, name: kind.name, allowLateJoin: kind.allowLateJoin }
+      : null,
+    stageName: stages.find((s) => s.stageCode === review.stageCode)?.name ?? null,
+    rubricMeta: rubric
+      ? {
+          id: rubric.id,
+          code: rubric.code,
+          name: rubric.name,
+          version: rubric.version,
+          completed: !!rubric.completedAt,
+          owned: review.rubricOwned,
+          confirmed: isReviewRubricConfirmed(review, rubric),
+        }
+      : null,
+    derivedFrom: derivedFrom
+      ? { id: derivedFrom.id, reviewCode: derivedFrom.reviewCode, title: derivedFrom.title }
+      : null,
+    items: itemViews,
+    dispatch: {
+      params: review.dispatchParams,
+      taskCount: tasks.length,
+      needsDispatchCount: itemViews.filter((i) => i.needsDispatch).length,
+    },
+  };
+}

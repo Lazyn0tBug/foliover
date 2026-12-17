@@ -1,7 +1,9 @@
 // 评审：列表、详情、新建与修改、纳入项目、关闭与废弃，以及评审内的评分模型（修改锁、保存、确认、Excel 导入、助手）。
 import type * as rubric from '../../packages/application/src/review-rubric.ts';
 import type * as rubricImport from '../../packages/application/src/review-rubric-import.ts';
-import type * as uc from '../../packages/application/src/reviews.ts';
+import type * as reviewQueries from '../../packages/application/src/reviews/queries.ts';
+import type * as reviewManage from '../../packages/application/src/reviews/manage.ts';
+import type * as reviewLifecycle from '../../packages/application/src/reviews/lifecycle.ts';
 import {
   type Body,
   type CallOptions,
@@ -15,8 +17,8 @@ import {
   withQuery,
 } from './http.ts';
 
-export type ReviewList = UseCaseResult<typeof uc.listReviews>;
-export type ReviewDetail = UseCaseResult<typeof uc.getReview>;
+export type ReviewList = UseCaseResult<typeof reviewQueries.listReviews>;
+export type ReviewDetail = UseCaseResult<typeof reviewQueries.getReview>;
 export type ReviewRubricView = UseCaseResult<typeof rubric.getReviewRubric>;
 export type RubricCopilotResult = UseCaseResult<typeof rubricImport.runReviewRubricCopilot>;
 export type RubricImportResult = UseCaseResult<typeof rubricImport.importReviewRubricFromExcel>;
@@ -28,17 +30,22 @@ export const getReview = (reviewId: string, opts?: CallOptions) =>
   getJson<ReviewDetail>(`/reviews/${seg(reviewId)}`, opts);
 
 export const createReview = (body: Body<'createReview'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.createReview>>('POST', '/reviews', body, opts);
+  sendJson<UseCaseResult<typeof reviewManage.createReview>>('POST', '/reviews', body, opts);
 
 export const updateReview = (reviewId: string, body: Body<'updateReview'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.updateReview>>('PATCH', `/reviews/${seg(reviewId)}`, body, opts);
+  sendJson<UseCaseResult<typeof reviewManage.updateReview>>(
+    'PATCH',
+    `/reviews/${seg(reviewId)}`,
+    body,
+    opts,
+  );
 
 export const setReviewProjects = (
   reviewId: string,
   body: Body<'setReviewProjects'>,
   opts?: CallOptions,
 ) =>
-  sendJson<UseCaseResult<typeof uc.setReviewProjects>>(
+  sendJson<UseCaseResult<typeof reviewManage.setReviewProjects>>(
     'PUT',
     `/reviews/${seg(reviewId)}/projects`,
     body,
@@ -46,7 +53,7 @@ export const setReviewProjects = (
   );
 
 export const closeReview = (reviewId: string, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.closeReview>>(
+  sendJson<UseCaseResult<typeof reviewLifecycle.closeReview>>(
     'POST',
     `/reviews/${seg(reviewId)}/close`,
     {},
@@ -54,7 +61,7 @@ export const closeReview = (reviewId: string, opts?: CallOptions) =>
   );
 
 export const discardReview = (reviewId: string, body: Body<'discardReview'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.discardReview>>(
+  sendJson<UseCaseResult<typeof reviewManage.discardReview>>(
     'POST',
     `/reviews/${seg(reviewId)}/discard`,
     body,

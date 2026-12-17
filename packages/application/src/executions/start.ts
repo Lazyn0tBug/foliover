@@ -17,7 +17,8 @@ import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../../rubric-
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { assertNoManualExperts } from './create.ts';
 import { resolveItemExpertIds } from '../review-tasks.ts';
-import { findItemReview, lockExecutionChain, markReviewStarted } from '../reviews.ts';
+import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
+import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { recomputeExecutionObjective } from '../objective.ts';
 import {
   assertReviewRubricReady,

@@ -1,0 +1,72 @@
+/**
+ * 评审状态随评审项推进：首个评审项开评时转为进行中，撤回后恢复，全部结束后由管理员关闭。
+ */
+import {
+  assertCanCloseReview,
+  isTerminalReviewItemStatus,
+} from '../../../domain/src/activities/review/reviews.ts';
+import type { Review } from '../../../domain/src/activities/review/types.ts';
+import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
+import type { Activity, ActivityStatus } from '../../../domain/src/skeleton/types.ts';
+import type { UseCaseContext } from '../context.ts';
+import { completeReviewRubric } from '../review-rubric.ts';
+import { loadReview } from '../review-shared.ts';
+import { getReview } from './queries.ts';
+
+/** 全部评审项进入终态（通过或未通过不可再评）后关闭评审。 */
+export async function closeReview(ctx: UseCaseContext, input: { reviewId: string }) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const reviewId = String(input.reviewId);
+  await loadReview(repos, reviewId);
+
+  await repos.runInTx(async (tx) => {
+    const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
+    const items = await tx.activities.listActivitiesByReview(reviewId);
+    assertCanCloseReview(review, items);
+    await tx.reviews.updateReview(reviewId, { status: 'CLOSED' });
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actor.platformRole,
+      action: 'REVIEW_CLOSED',
+      targetType: 'REVIEW',
+      targetId: reviewId,
+      diffSnapshot: { itemCount: items.length },
+      clientIp,
+    });
+  });
+
+  return getReview(ctx, { reviewId });
+}
+
+/**
+ * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成，
+ * 并清除评分模型修改锁（开评后不能再改，锁已无意义）。
+ */
+export async function markReviewStarted(
+  tx: RepositoryBundle,
+  activity: Activity,
+  ctx: Pick<UseCaseContext, 'actor' | 'traceId' | 'clientIp'>,
+): Promise<void> {
+  if (!activity.reviewId) return;
+  const review = await tx.reviews.findReviewByIdForUpdate(activity.reviewId);
+  if (!review) return;
+  if (review.status === 'PLANNING') {
+    await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS', rubricLock: null });
+  }
+  await completeReviewRubric(tx, review, ctx);
+}
+
+/**
+ * 已关闭的评审不重新开放；只有废止（撤回）某个评审项的结果、使该项回到未结束状态时，
+ * 评审随之回到进行中，以便该项继续评审。返回评审是否因此恢复。
+ */
+export async function resumeReviewAfterRevoke(
+  tx: RepositoryBundle,
+  review: Review,
+  itemStatus: ActivityStatus,
+): Promise<boolean> {
+  if (review.status !== 'CLOSED' || isTerminalReviewItemStatus(itemStatus)) return false;
+  await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS' });
+  return true;
+}

@@ -1,5 +1,4 @@
 import { assertReviewNotClosed } from '../../domain/src/activities/review/reviews.ts';
-import type { Review } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -19,6 +18,7 @@ import {
   type ReviewItemState,
 } from './review-tasks.ts';
 import { can } from '../../domain/src/common/permissions.ts';
+import { uniqueIds } from './review-shared.ts';
 
 /**
  * 通用任务与分派（DOC-00 §2.8、§2.10）。
@@ -31,16 +31,6 @@ const TASK_STATUSES: ReadonlySet<string> = new Set(['OPEN', 'DONE', 'CANCELLED']
 
 function isBizAdmin(actor: UserRecord): boolean {
   return can(actor, 'TASK_MANAGE');
-}
-
-export function uniqueIds(ids: ReadonlyArray<string | number> | undefined): string[] {
-  return [...new Set((ids ?? []).map((x) => String(x).trim()))].filter(Boolean);
-}
-
-export async function loadReview(repos: RepositoryBundle, reviewId: string): Promise<Review> {
-  const review = await repos.reviews.findReviewById(reviewId);
-  if (!review) throw new DomainError('NOT_FOUND', '评审不存在');
-  return review;
 }
 
 // ---------------------------------------------------------------------------

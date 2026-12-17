@@ -1,4 +1,4 @@
-import type { ReviewExecution } from '../../domain/src/activities/review/types.ts';
+import type { Review, ReviewExecution } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -6,6 +6,18 @@ import { canViewSkeletonProject } from '../../domain/src/skeleton/actions.ts';
 import type { SkeletonProject } from '../../domain/src/skeleton/types.ts';
 import type { HybridRubricSchemaDTO, RetryPolicyDTO } from '../../rubric-core/src/index.ts';
 import { isScoreBlind } from '../../domain/src/common/permissions.ts';
+
+/** 去重、去首尾空白并去掉空值的编号列表（请求里的项目、专家编号等）。 */
+export function uniqueIds(ids: ReadonlyArray<string | number> | undefined): string[] {
+  return [...new Set((ids ?? []).map((x) => String(x).trim()))].filter(Boolean);
+}
+
+/** 按编号取评审，不存在时报 404。 */
+export async function loadReview(repos: RepositoryBundle, reviewId: string): Promise<Review> {
+  const review = await repos.reviews.findReviewById(reviewId);
+  if (!review) throw new DomainError('NOT_FOUND', '评审不存在');
+  return review;
+}
 
 export function defaultRetryPolicy(): RetryPolicyDTO {
   return {

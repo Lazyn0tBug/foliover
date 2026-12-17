@@ -28,7 +28,8 @@ import {
   startedProjectIds,
   type ReviewItemState,
 } from './review-tasks.ts';
-import { buildDispatchProjects, buildTaskViews, loadReview, uniqueIds } from './tasks.ts';
+import { buildDispatchProjects, buildTaskViews } from './tasks.ts';
+import { loadReview, uniqueIds } from './review-shared.ts';
 
 /**
  * 分派的出发点：评审下未取消的任务分成两类——

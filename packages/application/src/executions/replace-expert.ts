@@ -6,7 +6,7 @@ import { assertCanReplaceExecutionExpert } from '../../../domain/src/activities/
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { moveProjectOnReplacement, refreshReviewTaskStatuses } from '../review-tasks.ts';
-import { findItemReview } from '../reviews.ts';
+import { findItemReview } from '../reviews/locks.ts';
 
 export async function replaceExecutionExpert(
   ctx: UseCaseContext,

@@ -10,7 +10,8 @@ import { DomainError } from '../../../domain/src/common/errors.ts';
 import { defaultRetryPolicy } from '../review-shared.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { refreshReviewTaskStatuses } from '../review-tasks.ts';
-import { findItemReview, lockExecutionChain, resumeReviewAfterRevoke } from '../reviews.ts';
+import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
+import { resumeReviewAfterRevoke } from '../reviews/lifecycle.ts';
 
 export async function completeExecution(
   ctx: UseCaseContext,

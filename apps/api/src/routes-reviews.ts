@@ -1,15 +1,14 @@
 import type { Hono } from 'hono';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
+import { closeReview } from '../../../packages/application/src/reviews/lifecycle.ts';
 import {
-  closeReview,
   createReview,
   discardReview,
-  getReview,
-  listReviews,
   setReviewProjects,
   updateReview,
-} from '../../../packages/application/src/reviews.ts';
+} from '../../../packages/application/src/reviews/manage.ts';
+import { getReview, listReviews } from '../../../packages/application/src/reviews/queries.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError, sendOk } from './http/responses.ts';
 import { parseJsonBody, parseQuery, pathId } from './http/request.ts';

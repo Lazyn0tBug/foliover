@@ -14,7 +14,8 @@ import {
 import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import { defaultRetryPolicy, emptyPreparingSchema } from '../review-shared.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { findItemReview, lockActivityChain, markReviewStarted } from '../reviews.ts';
+import { findItemReview, lockActivityChain } from '../reviews/locks.ts';
+import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { carryForwardObjective } from '../objective.ts';
 import {
   assertReviewRubricReady,
