@@ -1,0 +1,188 @@
+import type { Sql } from 'postgres';
+import { UpdateBuilder } from '../update-builder.ts';
+import type { ProjectMemberDetail } from '../../../../domain/src/ports/repositories.ts';
+import type {
+  SkeletonProjectListItem,
+  SkeletonProjectRepository,
+} from '../../../../domain/src/ports/repository-context.ts';
+import crypto from 'node:crypto';
+import { mapProjectRow } from './row-mappers.ts';
+
+/** 骨架项目与项目成员的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
+export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRepository } {
+  const projects: SkeletonProjectRepository = {
+    async listProjects(filter) {
+      const batchId = filter?.batchId ?? null;
+      const rows = await q<Record<string, any>[]>`
+        SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS batch_name,
+          (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
+          (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
+        FROM project p
+        LEFT JOIN sys_user u ON u.id = p.owner_id
+        LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
+        LEFT JOIN project_batch pb ON pb.id = p.batch_id
+        WHERE (${batchId}::uuid IS NULL OR p.batch_id = ${batchId})
+        ORDER BY p.updated_at DESC, p.created_at DESC
+      `;
+      return rows.map((r): SkeletonProjectListItem => ({
+        project: mapProjectRow(r),
+        ownerName: r.owner_name ?? null,
+        currentStageName: r.current_stage_name ?? null,
+        batchName: r.batch_name ?? null,
+        activityCount: Number(r.activity_count ?? 0),
+        passedCount: Number(r.passed_count ?? 0),
+      }));
+    },
+
+    async listPassedReviewStages(projectIds) {
+      if (projectIds && projectIds.length === 0) return [];
+      // 只查需要的项目，避免详情页读出全部评审项再筛。
+      const rows = projectIds
+        ? await q<{ project_id: string; stage_code: string }[]>`
+            SELECT DISTINCT project_id, stage_code FROM activity
+            WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+              AND project_id = ANY(${projectIds}::uuid[])
+          `
+        : await q<{ project_id: string; stage_code: string }[]>`
+            SELECT DISTINCT project_id, stage_code FROM activity
+            WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+          `;
+      return rows.map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
+    },
+
+    async listMemberProjectIds(userId) {
+      const rows = await q<
+        { project_id: string }[]
+      >`SELECT project_id FROM project_member WHERE user_id = ${userId}`;
+      return rows.map((r) => r.project_id);
+    },
+
+    async listExpertAssignedProjectIds(userId) {
+      const rows = await q<{ project_id: string }[]>`
+        SELECT DISTINCT a.project_id
+        FROM review_execution_expert ee
+        JOIN review_execution e ON e.id = ee.execution_id
+        JOIN activity a ON a.id = e.activity_id
+        WHERE ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.is_revoked = false
+      `;
+      return rows.map((r) => r.project_id);
+    },
+
+    async findProjectById(projectId) {
+      const rows = await q<Record<string, any>[]>`SELECT * FROM project WHERE id = ${projectId}`;
+      return rows[0] ? mapProjectRow(rows[0]) : undefined;
+    },
+
+    async findProjectsByIds(projectIds) {
+      if (projectIds.length === 0) return [];
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM project WHERE id = ANY(${[...new Set(projectIds)]}::uuid[])
+      `;
+      return rows.map(mapProjectRow);
+    },
+
+    async findProjectByCode(projectCode) {
+      const rows = await q<
+        Record<string, any>[]
+      >`SELECT * FROM project WHERE project_code = ${projectCode}`;
+      return rows[0] ? mapProjectRow(rows[0]) : undefined;
+    },
+
+    async listProjectMembersWithUsers(projectId) {
+      const rows = await q<Record<string, any>[]>`
+        SELECT pm.user_id, pm.project_role, u.username, u.display_name, u.dept_code, u.industry_code
+        FROM project_member pm
+        JOIN sys_user u ON u.id = pm.user_id
+        WHERE pm.project_id = ${projectId}
+        ORDER BY CASE WHEN pm.project_role = 'OWNER' THEN 0 ELSE 1 END, u.display_name ASC
+      `;
+      return rows.map((r): ProjectMemberDetail => ({
+        userId: r.user_id,
+        role: r.project_role as 'OWNER' | 'MEMBER',
+        username: r.username,
+        displayName: r.display_name,
+        deptCode: r.dept_code,
+        industryCode: r.industry_code,
+      }));
+    },
+
+    async getProjectMemberRole(projectId, userId) {
+      const rows = await q<{ project_role: string }[]>`
+        SELECT project_role FROM project_member WHERE project_id = ${projectId} AND user_id = ${userId}
+      `;
+      return rows[0]?.project_role;
+    },
+
+    async getProjectMemberIds(projectId) {
+      const rows = await q<
+        { user_id: string }[]
+      >`SELECT user_id FROM project_member WHERE project_id = ${projectId}`;
+      return rows.map((r) => r.user_id);
+    },
+
+    async isExpertAssignedOnProject(projectId, userId) {
+      const rows = await q<{ ok: number }[]>`
+        SELECT 1 AS ok
+        FROM review_execution_expert ee
+        JOIN review_execution e ON e.id = ee.execution_id
+        JOIN activity a ON a.id = e.activity_id
+        WHERE a.project_id = ${projectId} AND ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.is_revoked = false
+        LIMIT 1
+      `;
+      return rows.length > 0;
+    },
+
+    async listActiveBizAdminIds() {
+      const rows = await q<{ id: string }[]>`
+        SELECT id FROM sys_user WHERE platform_role = 'BIZ_ADMIN' AND status = 'ACTIVE'
+      `;
+      return rows.map((r) => r.id);
+    },
+
+    async createProject(input) {
+      await q`
+        INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+        VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, ${input.visibilityScope}, ${input.batchId ?? null})
+      `;
+      await q`
+        INSERT INTO project_member (id, project_id, user_id, project_role)
+        VALUES (${crypto.randomUUID()}, ${input.id}, ${input.ownerId}, 'OWNER')
+        ON CONFLICT (project_id, user_id) DO NOTHING
+      `;
+      for (const uid of input.memberIds) {
+        if (uid && uid !== input.ownerId) {
+          await q`
+            INSERT INTO project_member (id, project_id, user_id, project_role)
+            VALUES (${crypto.randomUUID()}, ${input.id}, ${uid}, 'MEMBER')
+            ON CONFLICT (project_id, user_id) DO NOTHING
+          `;
+        }
+      }
+    },
+
+    async updateProject(projectId, patch) {
+      const update = new UpdateBuilder('postgres', 'project')
+        .set('name', patch.name)
+        .set('description', patch.description)
+        .set('current_stage_code', patch.currentStageCode)
+        .set('visibility_scope', patch.visibilityScope)
+        .set('batch_id', patch.batchId);
+      if (!update.hasChanges) return;
+      const statement = update.buildById(projectId);
+      await q.unsafe(statement.sql, statement.args as any[]);
+    },
+
+    async replaceProjectMembers(projectId, members, primaryOwnerId) {
+      await q`DELETE FROM project_member WHERE project_id = ${projectId}`;
+      for (const m of members) {
+        await q`
+          INSERT INTO project_member (id, project_id, user_id, project_role)
+          VALUES (${crypto.randomUUID()}, ${projectId}, ${m.userId}, ${m.role})
+        `;
+      }
+      await q`UPDATE project SET owner_id = ${primaryOwnerId}, updated_at = NOW() WHERE id = ${projectId}`;
+    },
+  };
+
+  return { projects };
+}

@@ -343,12 +343,15 @@ for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
 // 16. 时间统一（DOC-02 §3 第 7 点）：接口里的时间一律是 ISO 8601 UTC。
 //     SQLite 仓储读出时间列必须经 sqliteTimeToIso（SQLite 存的 UTC 文本不带时区，直接交给 new Date 会差一个时区）；
 //     前端解析与显示服务端时间只在 src/lib/api.ts（parseServerTime / formatDateTime / formatDate）。
-const sqliteRepo = 'packages/infrastructure/src/repositories/sqlite/sqlite-repositories.ts';
-{
-  const content = fs.readFileSync(path.join(ROOT, sqliteRepo), 'utf8');
+//     SQLite 仓储按仓储拆成多个文件（sqlite/ 目录），逐个检查。
+for (const file of walkTsFiles(
+  path.join(ROOT, 'packages/infrastructure/src/repositories/sqlite'),
+)) {
+  const relative = rel(file);
+  const content = fs.readFileSync(file, 'utf8');
   for (const m of content.matchAll(/^\s+\w+(?:At|Until):\s*\w+\.\w+_(?:at|until)\b.*$/gm)) {
     if (!m[0].includes('sqliteTimeToIso(')) {
-      failures.push(`${sqliteRepo} maps a time column without sqliteTimeToIso: ${m[0].trim()}`);
+      failures.push(`${relative} maps a time column without sqliteTimeToIso: ${m[0].trim()}`);
     }
   }
 }
