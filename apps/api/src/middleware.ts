@@ -13,6 +13,7 @@ import type { UseCaseContext } from '../../../packages/application/src/context.t
 import type { PlatformServices } from '../../../packages/domain/src/ports/services.ts';
 import { createPlatformServices } from './platform-services.ts';
 import { PathId, PathText } from '../../../packages/contracts/src/requests.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 export const SESSION_COOKIE_NAME = 'foliover_session';
 
@@ -56,7 +57,7 @@ export function sendError(c: AppContext, err: unknown): Response {
     );
   }
 
-  const message = err instanceof Error ? err.message : '服务器内部错误';
+  const message = errorMessage(err, '服务器内部错误');
   logger.error({ traceId, err: message }, 'Unhandled API error');
   return c.json(
     {

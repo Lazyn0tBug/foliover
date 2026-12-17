@@ -16,6 +16,7 @@ import {
   RubricWorkshop,
   type RubricSavePayload,
 } from '../rubrics/RubricsView.tsx';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * 评审里的评分模型。开评前业务管理员可以：改选一个完成的版本、从 Excel 导入、
@@ -53,8 +54,6 @@ interface ReviewRubricView {
   };
   formulaErrors: FormulaIssueDTO[];
 }
-
-const errText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
 const isLockLost = (err: unknown) =>
   err instanceof ApiError && err.code === 'RUBRIC_EDIT_LOCK_REQUIRED';
@@ -102,7 +101,7 @@ export function ReviewRubricPanel({
       setView(next);
       return next;
     } catch (err) {
-      setBanner({ type: 'err', text: errText(err, '读取评审的评分模型失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '读取评审的评分模型失败') });
       return null;
     }
   };
@@ -150,7 +149,7 @@ export function ReviewRubricPanel({
     const next = await load();
     setBanner({
       type: 'err',
-      text: `${errText(err, '修改锁已失效')}。已重新载入${
+      text: `${errorMessage(err, '修改锁已失效')}。已重新载入${
         next?.editLock.heldByMe ? '，请检查最新内容后再操作' : ''
       }。`,
     });
@@ -163,7 +162,7 @@ export function ReviewRubricPanel({
       await fn();
     } catch (err) {
       if (isLockLost(err)) await onLockLost(err);
-      else setBanner({ type: 'err', text: errText(err, failText) });
+      else setBanner({ type: 'err', text: errorMessage(err, failText) });
     } finally {
       setBusy(false);
     }
@@ -518,7 +517,7 @@ function ConfirmRubricModal({
               try {
                 await onConfirm();
               } catch (err) {
-                setError(errText(err, '确认失败'));
+                setError(errorMessage(err, '确认失败'));
               } finally {
                 setBusy(false);
               }

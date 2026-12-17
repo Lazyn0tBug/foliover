@@ -1,32 +1,26 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
+import { ensureDir, pruneOldFiles } from '../../../packages/infrastructure/src/paths.ts';
+import { fileSafeTimestamp, localDateKey } from '../../../packages/infrastructure/src/time.ts';
 import { getBackupRoot } from '../../../packages/infrastructure/src/storage.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
+
+const BACKUPS_TO_KEEP = 14;
 
 export async function performBackup(
   repos: RepositoryContext,
 ): Promise<{ backupFile: string; createdAt: string }> {
   const backupRoot = getBackupRoot();
-  const dbBackupDir = path.join(backupRoot, 'db');
-  fs.mkdirSync(dbBackupDir, { recursive: true });
+  const dbBackupDir = ensureDir(path.join(backupRoot, 'db'));
 
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const ext = repos.maintenance.backupFileExtension;
-  const backupFile = path.join(dbBackupDir, `foliover_${stamp}${ext}`);
+  const backupFile = path.join(dbBackupDir, `foliover_${fileSafeTimestamp()}${ext}`);
   await repos.maintenance.backupDatabaseSnapshot(backupFile);
 
-  // Keep latest 14 backups
-  const files = fs
-    .readdirSync(dbBackupDir)
-    .filter((f) => f.endsWith(ext))
-    .sort()
-    .reverse();
-  for (const old of files.slice(14)) {
-    fs.rmSync(path.join(dbBackupDir, old), { force: true });
-  }
+  // 只保留最近 14 份备份
+  pruneOldFiles(dbBackupDir, ext, BACKUPS_TO_KEEP);
 
   return { backupFile, createdAt: new Date().toISOString() };
 }
@@ -35,7 +29,7 @@ export async function maybeEnqueueDailyMaintenance(
   repos: RepositoryContext,
   now: Date = new Date(),
 ): Promise<{ backupEnqueued: boolean; backupRan: boolean; scheduledDate: string }> {
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayKey = localDateKey(now);
   const env = readEnv();
   if (!env.DAILY_MAINTENANCE_ENABLED) {
     return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
@@ -94,7 +88,7 @@ async function executeScheduledTick(repos: RepositoryContext): Promise<void> {
     try {
       await runWorkerTick(repos);
     } catch (err) {
-      logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Worker tick error');
+      logger.error({ err }, 'Worker tick error');
     } finally {
       activeTickPromise = null;
     }

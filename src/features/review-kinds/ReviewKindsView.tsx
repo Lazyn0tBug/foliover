@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Info, Plus, Save } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 interface KindItem {
   kindCode: string;
   name: string;
@@ -44,7 +45,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
       setKinds(kindData.kinds);
       setStages(stageData.stages);
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '加载评审种类失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '加载评审种类失败') });
     } finally {
       setLoading(false);
     }
@@ -104,7 +105,7 @@ export function ReviewKindsView({ currentUser }: { currentUser: any }) {
       setBanner({ type: 'ok', text: `评审种类已保存（修订号 r${res.revision}）。` });
       await loadData();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存评审种类失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '保存评审种类失败') });
     } finally {
       setSaving(false);
     }

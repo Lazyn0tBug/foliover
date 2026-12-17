@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, Save, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 export interface BatchItem {
   id: string;
@@ -39,7 +40,7 @@ export function BatchManageModal({
       setBanner({ type: 'ok', text: okText });
       await onChanged();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '操作失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '操作失败') });
     } finally {
       setBusyId(null);
     }

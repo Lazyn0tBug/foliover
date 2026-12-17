@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 
 const ROOT = process.cwd();
 const failures: string[] = [];
@@ -247,7 +247,7 @@ const allowedApplicationImport = (spec: string): boolean =>
   spec.startsWith('../../rubric-core/src/') ||
   spec === 'zod' ||
   spec === 'node:crypto' ||
-  spec === 'node:path';
+  spec === 'pathe';
 for (const file of walkTsFiles(path.join(ROOT, 'packages/application/src'))) {
   const content = fs.readFileSync(file, 'utf8');
   for (const m of content.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
@@ -272,11 +272,27 @@ for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
   }
 }
 
+// 13. 路径一律用 pathe（任何系统都输出 `/`），不直接用 node:path；
+//     判断路径是否在某目录内用 packages/infrastructure/src/paths.ts 的 isInside/resolveInside，不用字符串前缀比较
+for (const scanDir of ['apps', 'packages', 'scripts', 'tests']) {
+  for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+    const content = fs.readFileSync(file, 'utf8');
+    if (/(?:from|import)\s+['"](?:node:)?path['"]/.test(content)) {
+      failures.push(`Use "pathe" instead of node:path in ${rel(file)} (cross-platform paths)`);
+    }
+    if (/startsWith\([^)]*path\.sep\)/.test(content)) {
+      failures.push(
+        `Prefix check with path.sep in ${rel(file)}; use isInside/resolveInside from packages/infrastructure/src/paths.ts`,
+      );
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths).',
 );

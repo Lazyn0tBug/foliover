@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { readEnv } from './env.ts';
+import { ensureDir, resolveInside } from './paths.ts';
 
 export function getStorageRoot(): string {
   return path.resolve(readEnv().STORAGE_ROOT ?? path.resolve(process.cwd(), 'data', 'artifacts'));
@@ -94,32 +95,36 @@ export function storeContentAddressedArtifact(params: {
   }
 
   const fileHash = crypto.createHash('sha256').update(params.buffer).digest('hex');
-  const root = getStorageRoot();
-  const bucketDir = path.join(root, 'artifacts', fileHash.slice(0, 2));
-  fs.mkdirSync(bucketDir, { recursive: true });
-  const targetPath = path.resolve(bucketDir, `${fileHash}${ext}`);
-
-  if (!targetPath.startsWith(root + path.sep)) {
-    throw new DomainError('VALIDATION_ERROR', '非法存储路径');
-  }
+  // storageUri 存进数据库，必须与操作系统无关：一律用 `/` 分隔（pathe 保证这一点），
+  // 这样在 Windows 上传的文件，数据库搬到 Linux 后仍能找到，反之亦然。
+  const storageUri = toStorageUri('artifacts', fileHash.slice(0, 2), `${fileHash}${ext}`);
+  const targetPath = resolveArtifactDiskPath(storageUri);
+  ensureDir(path.dirname(targetPath));
 
   if (!fs.existsSync(targetPath)) {
     fs.writeFileSync(targetPath, params.buffer);
   }
 
-  const relativeUri = path.join('artifacts', fileHash.slice(0, 2), `${fileHash}${ext}`);
   return {
     fileExt: ext,
     fileHash,
-    storageUri: relativeUri,
+    storageUri,
     fileSizeBytes: params.buffer.length,
   };
 }
 
+/** 由相对片段生成写入数据库的 storageUri：`/` 分隔、无前导 `/`。 */
+export function toStorageUri(...segments: string[]): string {
+  return path.join(...segments).replace(/^\/+/, '');
+}
+
+/**
+ * 把 storageUri 解析成存储根目录下的磁盘路径；越出存储根目录时拒绝。
+ * 兼容旧数据：此前在 Windows 上写入的 storageUri 可能是 `artifacts\ab\…`，pathe 会把反斜杠规范成 `/`。
+ */
 export function resolveArtifactDiskPath(storageUri: string): string {
-  const root = getStorageRoot();
-  const resolved = path.resolve(root, storageUri);
-  if (!resolved.startsWith(root + path.sep)) {
+  const resolved = resolveInside(getStorageRoot(), storageUri);
+  if (resolved === null) {
     throw new DomainError('FORBIDDEN_ROLE', '非法文件路径访问');
   }
   return resolved;

@@ -3,6 +3,7 @@ import { ArrowRight, FolderPlus, Layers, Search, X } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
 import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface ProjectsViewProps {
   currentUser: any;
@@ -97,7 +98,7 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
       });
       await Promise.all([loadList(), loadBatches()]);
     } catch (err) {
-      setBulkError(err instanceof Error ? err.message : '设置批次失败');
+      setBulkError(errorMessage(err, '设置批次失败'));
     } finally {
       setBulkBusy(false);
     }
@@ -433,7 +434,7 @@ function CreateProjectModal({
       });
       onCreated(res.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建项目失败');
+      setError(errorMessage(err, '创建项目失败'));
     } finally {
       setSubmitting(false);
     }

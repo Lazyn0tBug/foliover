@@ -3,6 +3,7 @@ import type { ModelConfigRecord } from '../../domain/src/ports/repositories.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { decryptSecret } from '../../infrastructure/src/security.ts';
 import type { CoreMessage, ResolvedModelEndpoint } from './contracts.ts';
+import { errorMessage } from '../../domain/src/common/errors.ts';
 
 function toEndpoint(row: ModelConfigRecord): ResolvedModelEndpoint {
   return {
@@ -96,7 +97,7 @@ export async function testModelEndpointConnectivity(params: {
     return {
       status: 'FAILED',
       latencyMs: Date.now() - start,
-      diagnosticMessage: err instanceof Error ? err.message : '连接失败',
+      diagnosticMessage: errorMessage(err, '连接失败'),
     };
   } finally {
     clearTimeout(timer);

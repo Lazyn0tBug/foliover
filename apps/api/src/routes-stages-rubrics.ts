@@ -41,6 +41,7 @@ import {
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';
 import { listStages, replaceStages } from '../../../packages/application/src/stages.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
@@ -330,7 +331,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
               }),
             });
           } catch (err) {
-            const msg = err instanceof Error ? err.message : '智能体执行失败';
+            const msg = errorMessage(err, '智能体执行失败');
             await stream.writeSSE({
               event: 'error',
               data: JSON.stringify({ message: msg }),

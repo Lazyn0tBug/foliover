@@ -78,6 +78,8 @@ services:
       STORAGE_ROOT: /data/foliover/artifacts
       BACKUP_DIR: /data/foliover/backups
       LOG_DIR: /data/foliover/logs
+      # 与 api 共用日志卷，用不同的文件名前缀，避免两个进程同写一个日志文件
+      LOG_FILE_NAME: foliover-worker
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - foliover_artifacts:/data/foliover/artifacts

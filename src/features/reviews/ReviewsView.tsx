@@ -15,6 +15,7 @@ import {
   EXECUTION_LIFECYCLE_META,
   REVIEW_STATUS_META,
 } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface KindOption {
   kindCode: string;
@@ -82,8 +83,6 @@ interface ReviewDetail {
     needsDispatchCount: number;
   };
 }
-
-const errText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
 function Banner({ banner }: { banner: { type: 'ok' | 'err'; text: string } | null }) {
   if (!banner) return null;
@@ -244,7 +243,7 @@ function CreateReviewModal({
       });
       onCreated(res.review.id);
     } catch (err) {
-      setError(errText(err, '新建评审失败'));
+      setError(errorMessage(err, '新建评审失败'));
     } finally {
       setBusy(false);
     }
@@ -510,7 +509,7 @@ export function ReviewsView({
       const data = await apiFetch<{ reviews: ReviewRow[] }>(`/reviews${suffix}`);
       setReviews(data.reviews ?? []);
     } catch (err) {
-      setBanner({ type: 'err', text: errText(err, '加载评审失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '加载评审失败') });
     } finally {
       setLoading(false);
     }
@@ -533,7 +532,7 @@ export function ReviewsView({
         setBatches(b.batches ?? []);
         setProjects(Array.isArray(p) ? p : []);
       })
-      .catch((err) => setBanner({ type: 'err', text: errText(err, '加载基础数据失败') }));
+      .catch((err) => setBanner({ type: 'err', text: errorMessage(err, '加载基础数据失败') }));
   }, []);
 
   return (
@@ -687,7 +686,7 @@ export function ReviewDetailView({
     try {
       apply(await apiFetch<ReviewDetail>(`/reviews/${reviewId}`));
     } catch (err) {
-      setBanner({ type: 'err', text: errText(err, '加载评审失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '加载评审失败') });
     }
   };
 
@@ -744,7 +743,7 @@ export function ReviewDetailView({
       else await load();
       setBanner({ type: 'ok', text: typeof okText === 'function' ? okText() : okText });
     } catch (err) {
-      setBanner({ type: 'err', text: errText(err, failText) });
+      setBanner({ type: 'err', text: errorMessage(err, failText) });
     } finally {
       setBusy(false);
     }
@@ -802,7 +801,7 @@ export function ReviewDetailView({
       setDiscarded(true);
       setTimeout(() => onNavigate('/reviews'), 0);
     } catch (err) {
-      setBanner({ type: 'err', text: errText(err, '废弃评审失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '废弃评审失败') });
       setBusy(false);
     }
   };

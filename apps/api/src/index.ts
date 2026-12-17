@@ -1,28 +1,13 @@
 import 'dotenv/config';
-import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 import { Hono } from 'hono';
 import { logger } from '../../../packages/infrastructure/src/logger.ts';
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { startWorkerLoop, stopWorkerLoop } from '../../worker/src/worker.ts';
 import { createApiApp } from './app.ts';
 import { securityHeaders } from './middleware.ts';
+import { serveDist } from './static-files.ts';
 import { assertEnv } from '../../../packages/infrastructure/src/env.ts';
-
-const MIME_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ico': 'image/x-icon',
-};
 
 function createRootHonoApp(apiApp: ReturnType<typeof createApiApp>, serveStatic: boolean): Hono {
   const root = new Hono();
@@ -37,31 +22,7 @@ function createRootHonoApp(apiApp: ReturnType<typeof createApiApp>, serveStatic:
   );
 
   if (serveStatic) {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    root.get('*', (c) => {
-      const reqPath = c.req.path === '/' ? '/index.html' : c.req.path;
-      const safeRel = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
-      let targetPath = path.resolve(distDir, safeRel.replace(/^\/+/, ''));
-      if (
-        !targetPath.startsWith(distDir + path.sep) &&
-        targetPath !== path.join(distDir, 'index.html')
-      ) {
-        return c.text('Forbidden', 403);
-      }
-      if (!fs.existsSync(targetPath) || fs.statSync(targetPath).isDirectory()) {
-        targetPath = path.join(distDir, 'index.html');
-      }
-      if (!fs.existsSync(targetPath)) {
-        return c.text('Frontend build (dist/index.html) not found. Run bun run build first.', 404);
-      }
-      const ext = path.extname(targetPath).toLowerCase();
-      const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
-      const bytes = fs.readFileSync(targetPath);
-      return new Response(bytes, {
-        status: 200,
-        headers: { 'Content-Type': contentType },
-      });
-    });
+    root.get('*', serveDist(path.resolve(process.cwd(), 'dist')));
   }
 
   return root;
@@ -127,6 +88,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
+  logger.fatal({ err }, 'Failed to start foliover API server');
   console.error('Failed to start foliover API server:', err);
   process.exit(1);
 });

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import path from 'node:path';
+import path from 'pathe';
 import { DatabaseSync } from 'node:sqlite';
 import postgres from 'postgres';
 import {

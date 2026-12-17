@@ -41,6 +41,7 @@ import {
   RUBRIC_SOURCE_LABELS,
   SCORING_METHOD_LABELS,
 } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface ChatMsg {
   role: 'user' | 'assistant';
@@ -125,7 +126,7 @@ export function RubricsView({ currentUser: _currentUser }: { currentUser: any })
       const data = await apiFetch<{ items: RubricModelRow[] }>(`/rubrics?${qs.toString()}`);
       setModels(data.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载评分模型目录失败');
+      setError(errorMessage(err, '加载评分模型目录失败'));
     } finally {
       setLoading(false);
     }
@@ -139,7 +140,7 @@ export function RubricsView({ currentUser: _currentUser }: { currentUser: any })
     try {
       setViewing(await apiFetch<any>(`/rubrics/${rubricId}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : '读取评分模型失败');
+      setError(errorMessage(err, '读取评分模型失败'));
     }
   };
 
@@ -338,7 +339,7 @@ export function CompileExcelModal({
       }>(uploadUrl, fd);
       onCompiled(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Excel AI 编译失败');
+      setError(errorMessage(err, 'Excel AI 编译失败'));
     } finally {
       setCompiling(false);
     }
@@ -548,7 +549,7 @@ export function RubricWorkshop({
       });
       return updated;
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '保存失败') });
       return null;
     } finally {
       setSaving(false);
@@ -573,7 +574,7 @@ export function RubricWorkshop({
         ...(res.formulaErrors ?? []).map((f) => `「${f.title}」公式有错误：${f.message}`),
       ]);
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '规则试算失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '规则试算失败') });
     } finally {
       setSimLoading(false);
     }
@@ -631,7 +632,7 @@ export function RubricWorkshop({
     } catch (err) {
       setChatMessages((prev) => [
         ...prev,
-        { role: 'assistant', content: err instanceof Error ? err.message : '对话请求异常' },
+        { role: 'assistant', content: errorMessage(err, '对话请求异常') },
       ]);
     } finally {
       setAiBusy(false);
@@ -1672,7 +1673,7 @@ function VersionDiffModal({
       if (!id || details[id]) continue;
       apiFetch<any>(`/rubrics/${id}`)
         .then((r) => setDetails((prev) => ({ ...prev, [id]: r })))
-        .catch((err) => setError(err instanceof Error ? err.message : '读取评分模型失败'));
+        .catch((err) => setError(errorMessage(err, '读取评分模型失败')));
     }
   }, [leftId, rightId]);
 

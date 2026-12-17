@@ -7,6 +7,7 @@ import {
   EXECUTION_OUTCOME_META,
 } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * v6 P4.5：单项目结果看板。按研发阶段列出评审结果时间线，意见按轮次汇总（每轮只含本轮）。
@@ -128,7 +129,7 @@ export function ProjectDashboardView({
       try {
         setData(await apiFetch<ProjectDashboard>(`/dashboard/projects/${projectId}`));
       } catch (err) {
-        setError(err instanceof Error ? err.message : '加载项目看板失败');
+        setError(errorMessage(err, '加载项目看板失败'));
       }
     })();
   }, [projectId]);

@@ -23,6 +23,7 @@ import type {
   DashboardAnalysisScope,
 } from '../../../../domain/src/activities/review/dashboard-analysis.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
+import { UpdateBuilder } from '../update-builder.ts';
 import type {
   PlatformRole,
   UserRecord,
@@ -991,24 +992,13 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async updateBatch(batchId, patch) {
-      const sets: string[] = [];
-      const args: any[] = [];
-      if (patch.name !== undefined) {
-        sets.push('name = ?');
-        args.push(patch.name);
-      }
-      if (patch.description !== undefined) {
-        sets.push('description = ?');
-        args.push(patch.description);
-      }
-      if (patch.sortOrder !== undefined) {
-        sets.push('sort_order = ?');
-        args.push(patch.sortOrder);
-      }
-      if (sets.length === 0) return;
-      sets.push(`updated_at = datetime('now')`);
-      args.push(batchId);
-      db.prepare(`UPDATE project_batch SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+      const update = new UpdateBuilder('sqlite', 'project_batch')
+        .set('name', patch.name)
+        .set('description', patch.description)
+        .set('sort_order', patch.sortOrder);
+      if (!update.hasChanges) return;
+      const statement = update.buildById(batchId);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
     async deleteBatch(batchId) {
@@ -1242,32 +1232,15 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async updateProject(projectId, patch) {
-      const sets: string[] = [];
-      const args: any[] = [];
-      if (patch.name !== undefined) {
-        sets.push('name = ?');
-        args.push(patch.name);
-      }
-      if (patch.description !== undefined) {
-        sets.push('description = ?');
-        args.push(patch.description);
-      }
-      if (patch.currentStageCode !== undefined) {
-        sets.push('current_stage_code = ?');
-        args.push(patch.currentStageCode);
-      }
-      if (patch.visibilityScope !== undefined) {
-        sets.push('visibility_scope = ?');
-        args.push(patch.visibilityScope);
-      }
-      if (patch.batchId !== undefined) {
-        sets.push('batch_id = ?');
-        args.push(patch.batchId);
-      }
-      if (sets.length === 0) return;
-      sets.push(`updated_at = datetime('now')`);
-      args.push(projectId);
-      db.prepare(`UPDATE project SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+      const update = new UpdateBuilder('sqlite', 'project')
+        .set('name', patch.name)
+        .set('description', patch.description)
+        .set('current_stage_code', patch.currentStageCode)
+        .set('visibility_scope', patch.visibilityScope)
+        .set('batch_id', patch.batchId);
+      if (!update.hasChanges) return;
+      const statement = update.buildById(projectId);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
     async replaceProjectMembers(projectId, members, primaryOwnerId) {
@@ -1382,52 +1355,29 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async updateReview(reviewId, patch) {
-      const sets: string[] = [];
-      const args: any[] = [];
-      if (patch.title !== undefined) {
-        sets.push('title = ?');
-        args.push(patch.title);
+      const update = new UpdateBuilder('sqlite', 'review')
+        .set('title', patch.title)
+        .setJson('materials_json', patch.materials)
+        .set('rubric_id', patch.rubricId)
+        .setBoolean('rubric_owned', patch.rubricOwned);
+      if (patch.rubricConfirmation) {
+        update
+          .set('rubric_confirmed_by', patch.rubricConfirmation.confirmedBy)
+          .setNow('rubric_confirmed_at');
+      } else if (patch.rubricConfirmation === null) {
+        update.setNull('rubric_confirmed_by').setNull('rubric_confirmed_at');
       }
-      if (patch.materials !== undefined) {
-        sets.push('materials_json = ?');
-        args.push(JSON.stringify(patch.materials));
+      if (patch.rubricLock) {
+        update
+          .set('rubric_lock_user_id', patch.rubricLock.userId)
+          .setTimestamp('rubric_lock_expires_at', patch.rubricLock.expiresAt);
+      } else if (patch.rubricLock === null) {
+        update.setNull('rubric_lock_user_id').setNull('rubric_lock_expires_at');
       }
-      if (patch.rubricId !== undefined) {
-        sets.push('rubric_id = ?');
-        args.push(patch.rubricId);
-      }
-      if (patch.rubricOwned !== undefined) {
-        sets.push('rubric_owned = ?');
-        args.push(patch.rubricOwned ? 1 : 0);
-      }
-      if (patch.rubricConfirmation !== undefined) {
-        if (patch.rubricConfirmation) {
-          sets.push(`rubric_confirmed_by = ?, rubric_confirmed_at = datetime('now')`);
-          args.push(patch.rubricConfirmation.confirmedBy);
-        } else {
-          sets.push('rubric_confirmed_by = NULL, rubric_confirmed_at = NULL');
-        }
-      }
-      if (patch.rubricLock !== undefined) {
-        if (patch.rubricLock) {
-          sets.push('rubric_lock_user_id = ?, rubric_lock_expires_at = ?');
-          args.push(patch.rubricLock.userId, patch.rubricLock.expiresAt);
-        } else {
-          sets.push('rubric_lock_user_id = NULL, rubric_lock_expires_at = NULL');
-        }
-      }
-      if (patch.status !== undefined) {
-        sets.push('status = ?');
-        args.push(patch.status);
-      }
-      if (patch.dispatchParams !== undefined) {
-        sets.push('dispatch_params_json = ?');
-        args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
-      }
-      if (sets.length === 0) return;
-      sets.push(`updated_at = datetime('now')`);
-      args.push(reviewId);
-      db.prepare(`UPDATE review SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+      update.set('status', patch.status).setJson('dispatch_params_json', patch.dispatchParams);
+      if (!update.hasChanges) return;
+      const statement = update.buildById(reviewId);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
     async deleteReview(reviewId) {
@@ -1516,20 +1466,12 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async updateTask(taskId, patch) {
-      const sets: string[] = [];
-      const args: any[] = [];
-      if (patch.title !== undefined) {
-        sets.push('title = ?');
-        args.push(patch.title);
-      }
-      if (patch.status !== undefined) {
-        sets.push('status = ?');
-        args.push(patch.status);
-      }
-      if (sets.length === 0) return;
-      sets.push(`updated_at = datetime('now')`);
-      args.push(taskId);
-      db.prepare(`UPDATE task SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+      const update = new UpdateBuilder('sqlite', 'task')
+        .set('title', patch.title)
+        .set('status', patch.status);
+      if (!update.hasChanges) return;
+      const statement = update.buildById(taskId);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
     async setTaskProjects(taskId, projectIds) {
@@ -1621,44 +1563,18 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async updateActivity(activityId, patch) {
-      const sets: string[] = [];
-      const args: any[] = [];
-      if (patch.title !== undefined) {
-        sets.push('title = ?');
-        args.push(patch.title);
-      }
-      if (patch.description !== undefined) {
-        sets.push('description = ?');
-        args.push(patch.description);
-      }
-      if (patch.stageCode !== undefined) {
-        sets.push('stage_code = ?');
-        args.push(patch.stageCode);
-      }
-      if (patch.stageName !== undefined) {
-        sets.push('stage_name = ?');
-        args.push(patch.stageName);
-      }
-      if (patch.stageOrder !== undefined) {
-        sets.push('stage_order = ?');
-        args.push(patch.stageOrder);
-      }
-      if (patch.sortOrder !== undefined) {
-        sets.push('sort_order = ?');
-        args.push(patch.sortOrder);
-      }
-      if (patch.dependsOnActivityId !== undefined) {
-        sets.push('depends_on_activity_id = ?');
-        args.push(patch.dependsOnActivityId);
-      }
-      if (patch.materials !== undefined) {
-        sets.push('materials_json = ?');
-        args.push(JSON.stringify(patch.materials));
-      }
-      if (sets.length === 0) return;
-      sets.push(`updated_at = datetime('now')`);
-      args.push(activityId);
-      db.prepare(`UPDATE activity SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+      const update = new UpdateBuilder('sqlite', 'activity')
+        .set('title', patch.title)
+        .set('description', patch.description)
+        .set('stage_code', patch.stageCode)
+        .set('stage_name', patch.stageName)
+        .set('stage_order', patch.stageOrder)
+        .set('sort_order', patch.sortOrder)
+        .set('depends_on_activity_id', patch.dependsOnActivityId)
+        .setJson('materials_json', patch.materials);
+      if (!update.hasChanges) return;
+      const statement = update.buildById(activityId);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
     async updateActivityProjection(activityId, status, currentExecutionId) {
@@ -1874,34 +1790,17 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     },
 
     async updatePreparingExecution(executionId, patch) {
-      const sets: string[] = [];
-      const args: any[] = [];
-      if (patch.rubricId !== undefined) {
-        sets.push('rubric_id = ?');
-        args.push(patch.rubricId);
-      }
-      if (patch.rubricSnapshot !== undefined) {
-        sets.push('rubric_snapshot_json = ?');
-        args.push(JSON.stringify(patch.rubricSnapshot));
-      }
-      if (patch.sopSnapshot !== undefined) {
-        sets.push('sop_snapshot = ?');
-        args.push(patch.sopSnapshot);
-      }
-      if (patch.materialsSnapshot !== undefined) {
-        sets.push('materials_snapshot_json = ?');
-        args.push(JSON.stringify(patch.materialsSnapshot));
-      }
-      if (patch.scoreCap !== undefined) {
-        sets.push('score_cap = ?');
-        args.push(patch.scoreCap);
-      }
-      if (sets.length > 0) {
-        sets.push(`updated_at = datetime('now')`);
-        args.push(executionId);
-        db.prepare(
-          `UPDATE review_execution SET ${sets.join(', ')} WHERE id = ? AND lifecycle_status = 'PREPARING'`,
-        ).run(...args);
+      const update = new UpdateBuilder('sqlite', 'review_execution')
+        .set('rubric_id', patch.rubricId)
+        .setJson('rubric_snapshot_json', patch.rubricSnapshot)
+        .set('sop_snapshot', patch.sopSnapshot)
+        .setJson('materials_snapshot_json', patch.materialsSnapshot)
+        .set('score_cap', patch.scoreCap);
+      if (update.hasChanges) {
+        const statement = update.buildById(executionId, {
+          extraWhereSql: "lifecycle_status = 'PREPARING'",
+        });
+        db.prepare(statement.sql).run(...(statement.args as any[]));
       }
 
       if (patch.experts !== undefined) {
@@ -2346,7 +2245,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     storageEngineLabel: 'SQLite (WAL) · v5.3 Single-Node',
     backupFileExtension: '.sqlite',
     async backupDatabaseSnapshot(backupFilePath) {
-      db.exec(`VACUUM INTO '${backupFilePath.replace(/'/g, "''")}'`);
+      // 备份路径走参数绑定，不再手工转义单引号拼进 SQL
+      db.prepare('VACUUM INTO ?').run(backupFilePath);
     },
     async isBackupClientAligned() {
       return true;

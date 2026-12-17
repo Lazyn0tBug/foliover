@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 import postgres from 'postgres';
 import {
   V5_TABLE_TOPOLOGY,

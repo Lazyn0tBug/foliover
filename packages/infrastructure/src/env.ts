@@ -55,6 +55,16 @@ export const EnvSchema = z.object({
   STORAGE_ROOT: text(),
   BACKUP_DIR: text(),
   LOG_DIR: text(),
+  /** 日志文件名前缀；同一目录下有多个进程（如独立 worker）时各用各的前缀，避免同写一个文件。 */
+  LOG_FILE_NAME: z.preprocess(
+    unset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_-]+$/, { error: 'LOG_FILE_NAME 只能包含字母、数字、- 和 _' })
+      .default('foliover'),
+  ),
+  LOG_RETAIN_DAYS: int('LOG_RETAIN_DAYS', 30, 1, 3650),
   LOG_LEVEL: z.preprocess(
     unset,
     z

@@ -8,6 +8,7 @@ import {
   objectiveNotApplicableScore,
   type ObjectiveMethodDTO,
 } from '../../../packages/rubric-core/src/index.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * v7.3 客观项编辑：选一个公式模型得到起始公式，再按评分表改成实际的数字。
@@ -73,7 +74,7 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
       if (r.score !== undefined) return { ok: true, text: `得 ${r.score} 分` };
       return { ok: true, text: r.passed ? '通过' : '不通过' };
     } catch (e) {
-      return { ok: false, text: e instanceof Error ? e.message : String(e) };
+      return { ok: false, text: errorMessage(e) };
     }
   }, [scoring, testTarget, testActual]);
 

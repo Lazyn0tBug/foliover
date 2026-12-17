@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { History, Loader2, Sparkles } from 'lucide-react';
 import { apiFetch, apiSsePost } from '../../lib/api.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * v6 P4.6：看板 AI 增强分析面板（仅业务管理员）。整体视图按当前筛选、单项目视图按该项目生成。
@@ -118,7 +119,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
       setShown(s.latest);
     } catch (err) {
       if (currentQuery.current !== forQuery) return;
-      setError(err instanceof Error ? err.message : '加载分析失败');
+      setError(errorMessage(err, '加载分析失败'));
     }
   };
 
@@ -152,7 +153,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
       await load(forQuery);
     } catch (err) {
       if (currentQuery.current === forQuery) {
-        setError(err instanceof Error ? err.message : '分析未能生成');
+        setError(errorMessage(err, '分析未能生成'));
       }
     } finally {
       setRunning(false);
@@ -164,7 +165,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
     try {
       setShown(await apiFetch<Analysis>(`/dashboard/analyses/${id}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载分析失败');
+      setError(errorMessage(err, '加载分析失败'));
     }
   };
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Lock, Send, Shuffle, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { TASK_STATUS_META } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * v6 分派台（DOC-00 §3.1 任务与分派）：一个评审 + 一批专家 → 生成预案 → 人工调整 → 确认。
@@ -51,8 +52,6 @@ interface PreviewResult {
   replacedTaskIds: string[];
 }
 
-const errText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
-
 export function DispatchDesk({
   reviewId,
   closed,
@@ -87,7 +86,7 @@ export function DispatchDesk({
       );
       setTasks(res.tasks ?? []);
     } catch (err) {
-      setMessage({ type: 'err', text: errText(err, '加载任务失败') });
+      setMessage({ type: 'err', text: errorMessage(err, '加载任务失败') });
     }
   };
 
@@ -135,7 +134,7 @@ export function DispatchDesk({
       if (!candidateUserIds) setRoster(res.candidates);
       setDraft(new Map(res.tasks.map((t) => [t.assigneeUserId, [...t.projectIds]])));
     } catch (err) {
-      setMessage({ type: 'err', text: errText(err, '生成分派预案失败') });
+      setMessage({ type: 'err', text: errorMessage(err, '生成分派预案失败') });
     } finally {
       setBusy(false);
     }
@@ -173,7 +172,7 @@ export function DispatchDesk({
       await loadTasks();
       onChanged();
     } catch (err) {
-      setMessage({ type: 'err', text: errText(err, '确认分派失败') });
+      setMessage({ type: 'err', text: errorMessage(err, '确认分派失败') });
     } finally {
       setBusy(false);
     }
@@ -192,7 +191,7 @@ export function DispatchDesk({
       await loadTasks();
       onChanged();
     } catch (err) {
-      setMessage({ type: 'err', text: errText(err, '取消任务失败') });
+      setMessage({ type: 'err', text: errorMessage(err, '取消任务失败') });
     } finally {
       setBusy(false);
     }

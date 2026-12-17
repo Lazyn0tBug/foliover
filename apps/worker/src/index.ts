@@ -40,6 +40,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
+  logger.fatal({ err }, 'Failed to start foliover worker');
   console.error('Failed to start foliover worker:', err);
   process.exit(1);
 });

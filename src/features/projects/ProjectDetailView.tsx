@@ -21,6 +21,7 @@ import {
   PROJECT_PROGRESS_NOT_STARTED,
   VISIBILITY_LABELS,
 } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -52,7 +53,7 @@ export function ProjectDetailView({
       const res = await apiFetch<any>(`/projects/${projectId}`);
       setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载项目失败');
+      setError(errorMessage(err, '加载项目失败'));
     } finally {
       setLoading(false);
     }
@@ -127,7 +128,7 @@ export function ProjectDetailView({
       });
       await loadProject();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '切换项目阶段失败');
+      setError(errorMessage(err, '切换项目阶段失败'));
     }
   };
 
@@ -596,7 +597,7 @@ function CreateActivityModal({
       });
       onCreated(res.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建活动失败');
+      setError(errorMessage(err, '创建活动失败'));
     } finally {
       setSubmitting(false);
     }
@@ -869,7 +870,7 @@ function EditProjectModal({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败');
+      setError(errorMessage(err, '保存失败'));
     } finally {
       setSaving(false);
     }
@@ -1013,7 +1014,7 @@ function MembersModal({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存成员失败');
+      setError(errorMessage(err, '保存成员失败'));
     }
   };
 

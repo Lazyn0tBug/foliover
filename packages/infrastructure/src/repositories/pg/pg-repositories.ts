@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Sql } from 'postgres';
+import { UpdateBuilder } from '../update-builder.ts';
 import {
   parseJsonSafe,
   parsePgDumpMajorVersion,
@@ -885,27 +886,13 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async updateBatch(batchId, patch) {
-        const sets: string[] = [];
-        const args: any[] = [];
-        if (patch.name !== undefined) {
-          args.push(patch.name);
-          sets.push(`name = $${args.length}`);
-        }
-        if (patch.description !== undefined) {
-          args.push(patch.description);
-          sets.push(`description = $${args.length}`);
-        }
-        if (patch.sortOrder !== undefined) {
-          args.push(patch.sortOrder);
-          sets.push(`sort_order = $${args.length}`);
-        }
-        if (sets.length === 0) return;
-        sets.push('updated_at = NOW()');
-        args.push(batchId);
-        await q.unsafe(
-          `UPDATE project_batch SET ${sets.join(', ')} WHERE id = $${args.length}`,
-          args,
-        );
+        const update = new UpdateBuilder('postgres', 'project_batch')
+          .set('name', patch.name)
+          .set('description', patch.description)
+          .set('sort_order', patch.sortOrder);
+        if (!update.hasChanges) return;
+        const statement = update.buildById(batchId);
+        await q.unsafe(statement.sql, statement.args as any[]);
       },
 
       async deleteBatch(batchId) {
@@ -1101,32 +1088,15 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async updateProject(projectId, patch) {
-        const sets: string[] = [];
-        const args: any[] = [];
-        if (patch.name !== undefined) {
-          args.push(patch.name);
-          sets.push(`name = $${args.length}`);
-        }
-        if (patch.description !== undefined) {
-          args.push(patch.description);
-          sets.push(`description = $${args.length}`);
-        }
-        if (patch.currentStageCode !== undefined) {
-          args.push(patch.currentStageCode);
-          sets.push(`current_stage_code = $${args.length}`);
-        }
-        if (patch.visibilityScope !== undefined) {
-          args.push(patch.visibilityScope);
-          sets.push(`visibility_scope = $${args.length}`);
-        }
-        if (patch.batchId !== undefined) {
-          args.push(patch.batchId);
-          sets.push(`batch_id = $${args.length}`);
-        }
-        if (sets.length === 0) return;
-        sets.push('updated_at = NOW()');
-        args.push(projectId);
-        await q.unsafe(`UPDATE project SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+        const update = new UpdateBuilder('postgres', 'project')
+          .set('name', patch.name)
+          .set('description', patch.description)
+          .set('current_stage_code', patch.currentStageCode)
+          .set('visibility_scope', patch.visibilityScope)
+          .set('batch_id', patch.batchId);
+        if (!update.hasChanges) return;
+        const statement = update.buildById(projectId);
+        await q.unsafe(statement.sql, statement.args as any[]);
       },
 
       async replaceProjectMembers(projectId, members, primaryOwnerId) {
@@ -1230,55 +1200,29 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async updateReview(reviewId, patch) {
-        const sets: string[] = [];
-        const args: any[] = [];
-        if (patch.title !== undefined) {
-          args.push(patch.title);
-          sets.push(`title = $${args.length}`);
+        const update = new UpdateBuilder('postgres', 'review')
+          .set('title', patch.title)
+          .setJson('materials_json', patch.materials)
+          .set('rubric_id', patch.rubricId)
+          .setBoolean('rubric_owned', patch.rubricOwned);
+        if (patch.rubricConfirmation) {
+          update
+            .set('rubric_confirmed_by', patch.rubricConfirmation.confirmedBy)
+            .setNow('rubric_confirmed_at');
+        } else if (patch.rubricConfirmation === null) {
+          update.setNull('rubric_confirmed_by').setNull('rubric_confirmed_at');
         }
-        if (patch.materials !== undefined) {
-          args.push(JSON.stringify(patch.materials));
-          sets.push(`materials_json = $${args.length}::jsonb`);
+        if (patch.rubricLock) {
+          update
+            .set('rubric_lock_user_id', patch.rubricLock.userId)
+            .setTimestamp('rubric_lock_expires_at', patch.rubricLock.expiresAt);
+        } else if (patch.rubricLock === null) {
+          update.setNull('rubric_lock_user_id').setNull('rubric_lock_expires_at');
         }
-        if (patch.rubricId !== undefined) {
-          args.push(patch.rubricId);
-          sets.push(`rubric_id = $${args.length}`);
-        }
-        if (patch.rubricOwned !== undefined) {
-          args.push(patch.rubricOwned);
-          sets.push(`rubric_owned = $${args.length}`);
-        }
-        if (patch.rubricConfirmation !== undefined) {
-          if (patch.rubricConfirmation) {
-            args.push(patch.rubricConfirmation.confirmedBy);
-            sets.push(`rubric_confirmed_by = $${args.length}`);
-            sets.push('rubric_confirmed_at = NOW()');
-          } else {
-            sets.push('rubric_confirmed_by = NULL, rubric_confirmed_at = NULL');
-          }
-        }
-        if (patch.rubricLock !== undefined) {
-          if (patch.rubricLock) {
-            args.push(patch.rubricLock.userId);
-            sets.push(`rubric_lock_user_id = $${args.length}`);
-            args.push(patch.rubricLock.expiresAt);
-            sets.push(`rubric_lock_expires_at = $${args.length}::timestamptz`);
-          } else {
-            sets.push('rubric_lock_user_id = NULL, rubric_lock_expires_at = NULL');
-          }
-        }
-        if (patch.status !== undefined) {
-          args.push(patch.status);
-          sets.push(`status = $${args.length}`);
-        }
-        if (patch.dispatchParams !== undefined) {
-          args.push(patch.dispatchParams ? JSON.stringify(patch.dispatchParams) : null);
-          sets.push(`dispatch_params_json = $${args.length}::jsonb`);
-        }
-        if (sets.length === 0) return;
-        sets.push('updated_at = NOW()');
-        args.push(reviewId);
-        await q.unsafe(`UPDATE review SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+        update.set('status', patch.status).setJson('dispatch_params_json', patch.dispatchParams);
+        if (!update.hasChanges) return;
+        const statement = update.buildById(reviewId);
+        await q.unsafe(statement.sql, statement.args as any[]);
       },
 
       async deleteReview(reviewId) {
@@ -1353,20 +1297,12 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async updateTask(taskId, patch) {
-        const sets: string[] = [];
-        const args: any[] = [];
-        if (patch.title !== undefined) {
-          args.push(patch.title);
-          sets.push(`title = $${args.length}`);
-        }
-        if (patch.status !== undefined) {
-          args.push(patch.status);
-          sets.push(`status = $${args.length}`);
-        }
-        if (sets.length === 0) return;
-        sets.push('updated_at = NOW()');
-        args.push(taskId);
-        await q.unsafe(`UPDATE task SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+        const update = new UpdateBuilder('postgres', 'task')
+          .set('title', patch.title)
+          .set('status', patch.status);
+        if (!update.hasChanges) return;
+        const statement = update.buildById(taskId);
+        await q.unsafe(statement.sql, statement.args as any[]);
       },
 
       async setTaskProjects(taskId, projectIds) {
@@ -1445,44 +1381,18 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async updateActivity(activityId, patch) {
-        const sets: string[] = [];
-        const args: any[] = [];
-        if (patch.title !== undefined) {
-          args.push(patch.title);
-          sets.push(`title = $${args.length}`);
-        }
-        if (patch.description !== undefined) {
-          args.push(patch.description);
-          sets.push(`description = $${args.length}`);
-        }
-        if (patch.stageCode !== undefined) {
-          args.push(patch.stageCode);
-          sets.push(`stage_code = $${args.length}`);
-        }
-        if (patch.stageName !== undefined) {
-          args.push(patch.stageName);
-          sets.push(`stage_name = $${args.length}`);
-        }
-        if (patch.stageOrder !== undefined) {
-          args.push(patch.stageOrder);
-          sets.push(`stage_order = $${args.length}`);
-        }
-        if (patch.sortOrder !== undefined) {
-          args.push(patch.sortOrder);
-          sets.push(`sort_order = $${args.length}`);
-        }
-        if (patch.dependsOnActivityId !== undefined) {
-          args.push(patch.dependsOnActivityId);
-          sets.push(`depends_on_activity_id = $${args.length}`);
-        }
-        if (patch.materials !== undefined) {
-          args.push(JSON.stringify(patch.materials));
-          sets.push(`materials_json = $${args.length}::jsonb`);
-        }
-        if (sets.length === 0) return;
-        sets.push('updated_at = NOW()');
-        args.push(activityId);
-        await q.unsafe(`UPDATE activity SET ${sets.join(', ')} WHERE id = $${args.length}`, args);
+        const update = new UpdateBuilder('postgres', 'activity')
+          .set('title', patch.title)
+          .set('description', patch.description)
+          .set('stage_code', patch.stageCode)
+          .set('stage_name', patch.stageName)
+          .set('stage_order', patch.stageOrder)
+          .set('sort_order', patch.sortOrder)
+          .set('depends_on_activity_id', patch.dependsOnActivityId)
+          .setJson('materials_json', patch.materials);
+        if (!update.hasChanges) return;
+        const statement = update.buildById(activityId);
+        await q.unsafe(statement.sql, statement.args as any[]);
       },
 
       async updateActivityProjection(activityId, status, currentExecutionId) {
@@ -1672,35 +1582,17 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       },
 
       async updatePreparingExecution(executionId, patch) {
-        const sets: string[] = [];
-        const args: any[] = [];
-        if (patch.rubricId !== undefined) {
-          args.push(patch.rubricId);
-          sets.push(`rubric_id = $${args.length}`);
-        }
-        if (patch.rubricSnapshot !== undefined) {
-          args.push(JSON.stringify(patch.rubricSnapshot));
-          sets.push(`rubric_snapshot_json = $${args.length}::jsonb`);
-        }
-        if (patch.sopSnapshot !== undefined) {
-          args.push(patch.sopSnapshot);
-          sets.push(`sop_snapshot = $${args.length}`);
-        }
-        if (patch.materialsSnapshot !== undefined) {
-          args.push(JSON.stringify(patch.materialsSnapshot));
-          sets.push(`materials_snapshot_json = $${args.length}::jsonb`);
-        }
-        if (patch.scoreCap !== undefined) {
-          args.push(patch.scoreCap);
-          sets.push(`score_cap = $${args.length}`);
-        }
-        if (sets.length > 0) {
-          sets.push('updated_at = NOW()');
-          args.push(executionId);
-          await q.unsafe(
-            `UPDATE review_execution SET ${sets.join(', ')} WHERE id = $${args.length} AND lifecycle_status = 'PREPARING'`,
-            args,
-          );
+        const update = new UpdateBuilder('postgres', 'review_execution')
+          .set('rubric_id', patch.rubricId)
+          .setJson('rubric_snapshot_json', patch.rubricSnapshot)
+          .set('sop_snapshot', patch.sopSnapshot)
+          .setJson('materials_snapshot_json', patch.materialsSnapshot)
+          .set('score_cap', patch.scoreCap);
+        if (update.hasChanges) {
+          const statement = update.buildById(executionId, {
+            extraWhereSql: "lifecycle_status = 'PREPARING'",
+          });
+          await q.unsafe(statement.sql, statement.args as any[]);
         }
 
         if (patch.experts !== undefined) {

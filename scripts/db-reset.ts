@@ -1,6 +1,6 @@
 import 'dotenv/config';
-import fs from 'node:fs';
-import path from 'node:path';
+import { ensureDir, removeIfExists } from '../packages/infrastructure/src/paths.ts';
+import path from 'pathe';
 import postgres from 'postgres';
 import { runPgMigrations } from '../packages/db/src/pg/migrate.ts';
 import { seedPgDatabase } from '../packages/db/src/pg/seed.ts';
@@ -61,10 +61,11 @@ function redactUrl(url: string): string {
 }
 
 async function resetSqlite(sqlitePath: string): Promise<void> {
+  // 主库文件及 SQLite 的 WAL / 共享内存 / 回滚日志旁文件
   for (const suffix of ['', '-wal', '-shm', '-journal']) {
-    fs.rmSync(`${sqlitePath}${suffix}`, { force: true });
+    removeIfExists(sqlitePath + suffix);
   }
-  fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
+  ensureDir(path.dirname(sqlitePath));
   const db = openDatabase(sqlitePath);
   try {
     runMigrations(db);

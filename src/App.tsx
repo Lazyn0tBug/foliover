@@ -31,6 +31,7 @@ import { ReviewDetailView, ReviewsView } from './features/reviews/ReviewsView.ts
 import { apiFetch, setMemorySessionToken } from './lib/api.ts';
 import { PLATFORM_ROLE_LABELS } from './lib/labels.ts';
 import { confirmNavigation } from './lib/unsaved.ts';
+import { errorMessage } from '../packages/domain/src/common/errors.ts';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -419,7 +420,7 @@ function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
       setOkMsg('密码修改成功');
       window.setTimeout(onClose, 900);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '修改密码失败');
+      setError(errorMessage(err, '修改密码失败'));
     } finally {
       setLoading(false);
     }

@@ -8,6 +8,7 @@ import type {
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface ExecutionScoringViewProps {
   execId: string;
@@ -41,7 +42,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         setOverallComment(res.submission?.overallComment ?? '');
         setObjectiveItems(Array.isArray(res.objectiveItems) ? res.objectiveItems : []);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : '加载评分表失败'))
+      .catch((err) => setError(errorMessage(err, '加载评分表失败')))
       .finally(() => setLoading(false));
   }, [execId]);
 
@@ -62,7 +63,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
           : '评分已提交。出分前如需修改，可改完后重新提交。',
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : '提交评分失败');
+      setError(errorMessage(err, '提交评分失败'));
     } finally {
       setSubmitting(false);
     }

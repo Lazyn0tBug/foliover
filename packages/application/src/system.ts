@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import path from 'node:path';
+import path from 'pathe';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { maskScoresRecursively } from './admin-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';

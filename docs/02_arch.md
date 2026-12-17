@@ -194,6 +194,14 @@ function projectReviewActivityState(
    - 原型期 `MaterialRef` 存储于 `activity.materials_json` 并在进入 `SCORING` 时深拷贝至 `review_execution.materials_snapshot_json`；
    - 当未来开启线上附件上传与文档预览时，仅需将 `isOnline = true` 条目的 `artifactId` / `previewUrl` 接入对象存储与 `pdf.js` 预览插槽，无需改动 `Activity` 或 `ReviewExecution` 主模型。
 4. **双轨可观测性**：`X-Trace-Id` 贯穿结构化运行日志（`pino`）；关键状态变更同事务写入只追加防篡改 `AuditRecord`（`business_audit_log`）。
+   - 运行日志写入 `LOG_DIR`，由 `pino-roll` 按本地日期切分为 `<LOG_FILE_NAME>.YYYY-MM-DD.<序号>.log`，只保留最近 `LOG_RETAIN_DAYS` 天；与 API 共用日志目录的独立 Worker 用不同的 `LOG_FILE_NAME`。日志目录不可写时退回标准输出并在启动时提示，运行中写盘失败只提示、不中断服务。
+   - 记录异常时把异常对象交给日志（`logger.error({ err }, …)`）以保留堆栈；需要一句话的消息（界面提示、接口响应、日志摘要）统一用 `errorMessage(err, 默认文案)`（`packages/domain/src/common/errors.ts`）。
+5. **跨平台与语义函数**：开发在 Windows、部署在 Linux 容器，同一份数据库可在两边迁移，因此基础操作不手写字符串拼接：
+   - 路径一律用 `pathe`（任何系统都输出 `/`），不直接引入 `node:path`；判断路径是否在某目录内、把请求路径或相对路径接到某目录下，用 `packages/infrastructure/src/paths.ts` 的 `isInside` / `resolveInside`（按相对路径判断，正确处理反斜杠、盘符与同名前缀目录），不用字符串前缀比较。这两条由一致性门禁检查。
+   - 写进数据库的附件路径 `storageUri` 一律用 `/` 分隔（`toStorageUri`）；读取时兼容早先在 Windows 上写入的反斜杠路径。
+   - 生产模式的静态文件服务（`apps/api/src/static-files.ts`）用 `resolveInside` 定位 `dist/` 内文件，越界回 `403`，找不到回落 `index.html`。
+   - 仓储的「按补丁更新一行」用 `UpdateBuilder`（`packages/infrastructure/src/repositories/update-builder.ts`）生成 SQL：SQLite 与 PostgreSQL 的占位符、JSON、布尔与时间写法差异收在一处，列名只接受小写标识符，值一律走参数；SQLite 备份 `VACUUM INTO ?` 同样走参数。
+   - 日期键与可放进文件名的时间戳用 `packages/infrastructure/src/time.ts` 的 `localDateKey` / `fileSafeTimestamp`。
 
 ---
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { apiFetch, setMemorySessionToken } from '../../lib/api.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface LoginViewProps {
   onSuccess: (payload: { user: any; mustChangePwd: boolean }) => void;
@@ -35,7 +36,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
       setMemorySessionToken(data.sessionToken);
       onSuccess({ user: data.user, mustChangePwd: data.mustChangePwd });
     } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败');
+      setError(errorMessage(err, '登录失败'));
     } finally {
       setLoading(false);
     }
@@ -178,7 +179,7 @@ export function ForceChangePasswordView({
       });
       onCompleted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '修改密码失败');
+      setError(errorMessage(err, '修改密码失败'));
     } finally {
       setLoading(false);
     }

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 import { DatabaseSync } from 'node:sqlite';
 import { readEnv } from '../../infrastructure/src/env.ts';
 

@@ -24,6 +24,7 @@ import {
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
 } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface ActivityBranchViewProps {
   activityId: string;
@@ -60,7 +61,7 @@ export function ActivityBranchView({
         setRubrics(await loadRubricVersions());
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载活动详情失败');
+      setError(errorMessage(err, '加载活动详情失败'));
     } finally {
       setLoading(false);
     }
@@ -119,7 +120,7 @@ export function ActivityBranchView({
       );
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建执行节点失败');
+      setError(errorMessage(err, '创建执行节点失败'));
     } finally {
       setCreatingExec(false);
     }
@@ -642,7 +643,7 @@ function PreparingExecutionEditor({
           : '筹备节点配置已保存（尚未向专家派发待办）。',
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : '保存筹备配置失败');
+      onError(errorMessage(err, '保存筹备配置失败'));
     } finally {
       setSaving(false);
     }
@@ -661,7 +662,7 @@ function PreparingExecutionEditor({
         `第 ${execution.depth} 次评审已正式启动，已向 ${taskExperts.length} 位任务专家发送待办。`,
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : '启动评审失败');
+      onError(errorMessage(err, '启动评审失败'));
     } finally {
       setStarting(false);
     }
@@ -861,7 +862,7 @@ function EditActivityModal({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新失败');
+      setError(errorMessage(err, '更新失败'));
     } finally {
       setSaving(false);
     }
@@ -1062,7 +1063,7 @@ function RevokeModal({
     try {
       await onConfirm(reason.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : '操作失败');
+      setError(errorMessage(err, '操作失败'));
       setSubmitting(false);
     }
   };

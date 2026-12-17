@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Info, Plus, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 interface StageItem {
   stageCode: string;
@@ -32,7 +33,7 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
       setRevision(flowData.revision);
       setStages(flowData.stages);
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '加载阶段目录失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '加载阶段目录失败') });
     } finally {
       setLoading(false);
     }
@@ -95,7 +96,7 @@ export function StageCatalogView({ currentUser }: { currentUser: any }) {
       setBanner({ type: 'ok', text: `有序阶段目录已保存（修订号 r${res.revision}）。` });
       await loadData();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '保存阶段目录失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '保存阶段目录失败') });
     } finally {
       setSaving(false);
     }

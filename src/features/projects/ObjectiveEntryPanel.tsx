@@ -4,6 +4,7 @@ import type {
   ObjectiveEntryViewDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import { ApiError, apiFetch, formatDateTime } from '../../lib/api.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * v7.2 客观数据录入（业务管理员，执行节点筹备期）：
@@ -62,7 +63,7 @@ function rowErrorMessage(err: unknown, itemId: string): string {
     );
     if (hit?.message) return hit.message;
   }
-  return err instanceof Error ? err.message : '保存失败';
+  return errorMessage(err, '保存失败');
 }
 
 export function ObjectiveEntryPanel({
@@ -106,7 +107,7 @@ export function ObjectiveEntryPanel({
         applyView(res);
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : '读取客观数据失败');
+        if (!cancelled) setLoadError(errorMessage(err, '读取客观数据失败'));
       });
     return () => {
       cancelled = true;

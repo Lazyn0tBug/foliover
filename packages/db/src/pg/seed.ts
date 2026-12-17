@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import path from 'node:path';
+import path from 'pathe';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
 import { hashPassword } from '../../../infrastructure/src/security.ts';

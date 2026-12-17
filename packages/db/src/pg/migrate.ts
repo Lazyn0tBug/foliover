@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs';
-import path from 'node:path';
+import path from 'pathe';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
 import { readEnv } from '../../../infrastructure/src/env.ts';

@@ -9,6 +9,7 @@ import type {
   ResolvedModelEndpoint,
 } from './contracts.ts';
 import { invokeOpenAiCompatibleChat, resolveModelChain } from './model-router.ts';
+import { errorMessage } from '../../domain/src/common/errors.ts';
 
 export type MockModelResponder = (
   messages: CoreMessage[],
@@ -116,7 +117,7 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
             event: 'FALLBACK_SWITCH',
             fromModelId: activeEndpoint.id,
             toModelId: next.id,
-            reason: err instanceof Error ? err.message : String(err),
+            reason: errorMessage(err),
           });
           spec.onStageProgress?.(
             'ANALYZING',
@@ -231,7 +232,7 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     }
   } catch (err) {
     status = 'FAILED';
-    finalErrors = [err instanceof Error ? err.message : '智能体执行异常'];
+    finalErrors = [errorMessage(err, '智能体执行异常')];
     stepsLog.push({ event: 'FATAL_ERROR', message: finalErrors[0] });
   } finally {
     const latencyMs = Date.now() - startTime;

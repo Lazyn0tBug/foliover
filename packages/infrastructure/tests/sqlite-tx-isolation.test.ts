@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path from 'pathe';
 import { SEED_USERS } from '../../db/src/seed-data.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../src/repositories/factory.ts';

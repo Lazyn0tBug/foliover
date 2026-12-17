@@ -23,6 +23,7 @@ import {
   sendOk,
   useCaseContext,
 } from './middleware.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /**
  * v6：结果看板（只读）。整体视图仅业务管理员可看；单项目视图对业务管理员与项目成员开放：
@@ -103,7 +104,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, repos: RepositoryCont
           });
           await stream.writeSSE({ event: 'done', data: JSON.stringify({ analysis }) });
         } catch (err) {
-          const msg = err instanceof Error ? err.message : '分析未能生成';
+          const msg = errorMessage(err, '分析未能生成');
           await stream.writeSSE({ event: 'error', data: JSON.stringify({ message: msg }) });
         }
       });

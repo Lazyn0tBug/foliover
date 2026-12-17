@@ -80,3 +80,14 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 502;
   }
 }
+
+/**
+ * 取异常的可读消息，用于界面提示、接口响应或日志摘要。
+ * - Error 且消息非空：返回其消息；
+ * - 其余情况（抛出的是字符串、对象，或消息为空）：返回 fallback；没给 fallback 时返回 String(err)。
+ * 记录日志时优先把异常对象本身交给 logger（`logger.error({ err }, …)`），它会保留堆栈；这里只取一句话。
+ */
+export function errorMessage(err: unknown, fallback?: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  return fallback ?? String(err);
+}

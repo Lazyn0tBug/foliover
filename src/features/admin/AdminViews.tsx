@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, apiUpload, formatDateTime } from '../../lib/api.ts';
 import { AUDIT_ACTION_LABELS, CAPABILITY_LABELS, PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
   const [experts, setExperts] = useState<any[]>([]);
@@ -316,7 +317,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
       setImportResult(res);
       await loadData();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '导入失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '导入失败') });
     }
   };
 
@@ -329,7 +330,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
       });
       await loadData();
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '状态修改失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '状态修改失败') });
     }
   };
 
@@ -347,7 +348,7 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
       });
       setResetTarget(null);
     } catch (err) {
-      setBanner({ type: 'err', text: err instanceof Error ? err.message : '重置密码失败' });
+      setBanner({ type: 'err', text: errorMessage(err, '重置密码失败') });
     }
   };
 
@@ -621,7 +622,7 @@ function EditUserModal({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新失败');
+      setError(errorMessage(err, '更新失败'));
     }
   };
 
@@ -774,7 +775,7 @@ function CreateUserModal({
       });
       onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建用户失败');
+      setError(errorMessage(err, '创建用户失败'));
     }
   };
 
@@ -964,7 +965,7 @@ function ModelsTab() {
       if (message) setBanner({ tone: 'info', text: message });
       await loadData();
     } catch (err) {
-      setBanner({ tone: 'error', text: err instanceof Error ? err.message : '操作失败' });
+      setBanner({ tone: 'error', text: errorMessage(err, '操作失败') });
     } finally {
       setBusyId(null);
     }
@@ -1546,7 +1547,7 @@ function HealthBackupTab() {
       setBackupMsg(`备份完成：${res.backupFile}（${formatDateTime(res.createdAt)}）`);
       await loadHealth();
     } catch (err) {
-      setBackupMsg(`备份失败：${err instanceof Error ? err.message : '未知错误'}`);
+      setBackupMsg(`备份失败：${errorMessage(err, '未知错误')}`);
     } finally {
       setBackingUp(false);
     }

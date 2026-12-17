@@ -25,6 +25,7 @@ import {
   SUBMISSION_PROGRESS_LABELS,
   formatObjectiveCounts,
 } from '../../lib/labels.ts';
+import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
 
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {
@@ -100,7 +101,7 @@ export function ExecutionResultView({
         setProgress(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载评审执行数据失败');
+      setError(errorMessage(err, '加载评审执行数据失败'));
     } finally {
       setLoading(false);
     }
@@ -120,7 +121,7 @@ export function ExecutionResultView({
       });
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '执行汇总出分失败');
+      setError(errorMessage(err, '执行汇总出分失败'));
     } finally {
       setCompleting(false);
     }
@@ -677,7 +678,7 @@ function ReasonModal({
     try {
       await onConfirm(reason.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : '操作失败');
+      setError(errorMessage(err, '操作失败'));
       setSubmitting(false);
     }
   };
@@ -772,7 +773,7 @@ function ReplaceExpertModal({
       });
       onReplaced();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更换专家失败');
+      setError(errorMessage(err, '更换专家失败'));
     } finally {
       setSubmitting(false);
     }

@@ -27,7 +27,9 @@ cp .env.example .env
 | `DATABASE_URL`              | （空）                   | `DB_DRIVER=postgres` 时的 PostgreSQL 17 连接串                                    |
 | `STORAGE_ROOT`              | `./data/artifacts`       | 附件与导出的本地存储目录                                                          |
 | `BACKUP_DIR`                | `./data/backups`         | 自动定时与手工冷备份输出目录                                                      |
-| `LOG_DIR`                   | `./data/logs`            | Pino 结构化运行日志目录                                                           |
+| `LOG_DIR`                   | `./data/logs`            | Pino 结构化运行日志目录，按本地日期切分文件                                       |
+| `LOG_FILE_NAME`             | `foliover`               | 日志文件名前缀，文件为 `<前缀>.YYYY-MM-DD.<序号>.log`；多个进程共用目录时各用各的 |
+| `LOG_RETAIN_DAYS`           | `30`                     | 日志保留天数（1~3650），更早的日志文件自动删除                                    |
 | `COOKIE_SECURE`             | `false`                  | 内网纯 HTTP 保持 `false`；HTTPS 反向代理下设为 `true`                             |
 | `DAILY_MAINTENANCE_ENABLED` | `true`                   | 是否开启 Worker 每日定时冷备份维护                                                |
 | `MAINTENANCE_CRON_HOUR`     | `2`                      | 每日定时维护触发小时（0~23，默认凌晨 2 点）                                       |
