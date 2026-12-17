@@ -31,35 +31,31 @@
     "db:export:pg-to-sqlite": "bun run scripts/export-pg-to-sqlite.ts"
   },
   "dependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
     "argon2": "^0.45.2",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "hono": "^4.13.23",
     "lucide-react": "^0.546.0",
-    "mammoth": "^1.13.0",
-    "motion": "^12.23.24",
     "pathe": "^2.0.3",
     "pino": "^10.4.0",
     "pino-roll": "^4.0.0",
     "postgres": "^4.1.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
     "@types/bun": "^1.4.5",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "oxfmt": "0.77.0",
     "oxlint": "1.89.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
   }
 }

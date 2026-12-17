@@ -30,17 +30,6 @@ export function resolveInside(root: string, ...segments: string[]): string | nul
   return isInside(base, target) ? target : null;
 }
 
-/** 同 resolveInside，越界时抛出调用方给定的错误。 */
-export function resolveInsideOrThrow(
-  root: string,
-  segments: string[],
-  onEscape: () => Error,
-): string {
-  const resolved = resolveInside(root, ...segments);
-  if (resolved === null) throw onEscape();
-  return resolved;
-}
-
 /** 目录不存在时创建（含父目录），返回该目录。 */
 export function ensureDir(dir: string): string {
   fs.mkdirSync(dir, { recursive: true });

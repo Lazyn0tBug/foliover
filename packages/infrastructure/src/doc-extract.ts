@@ -1,5 +1,4 @@
 import ExcelJS from 'exceljs';
-import mammoth from 'mammoth';
 import { loadXlsxWorkbook } from './xlsx-guard.ts';
 import type {
   ExpertScoreDTO,
@@ -507,11 +506,6 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
   };
 }
 
-export async function extractExcelToMarkdown(buffer: Buffer): Promise<string> {
-  const extracted = await extractExcelForRubricCompile(buffer);
-  return extracted.markdownSummary;
-}
-
 function cellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
@@ -554,11 +548,6 @@ function extractCellNote(note: string | ExcelJS.Comment | undefined): string {
       .trim();
   }
   return '';
-}
-
-export async function extractWordToMarkdown(buffer: Buffer): Promise<string> {
-  const result = await mammoth.extractRawText({ buffer });
-  return result.value.trim();
 }
 
 export interface ImportedUserRow {

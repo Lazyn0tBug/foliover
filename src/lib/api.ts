@@ -227,12 +227,6 @@ export async function apiSsePost(
   }
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 /**
  * 解析服务端返回的时间。服务端统一回 ISO 8601 UTC；为兼容旧数据，不带时区的
  * `YYYY-MM-DD HH:MM:SS`（SQLite 写法，实际是 UTC）也按 UTC 解析，而不是按浏览器本地时区。

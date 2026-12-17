@@ -570,9 +570,6 @@ export function buildHybridSubmissionValidator(schema: HybridRubricSchemaDTO) {
   };
 }
 
-/** 文档中的名称 */
-export const buildSubmissionValidator = buildHybridSubmissionValidator;
-
 /** 把专家评分规整为只含主观项、按评分模型顺序、去掉多余字段的形式（存库前用） */
 export function normalizeExpertScore(
   schema: HybridRubricSchemaDTO,
