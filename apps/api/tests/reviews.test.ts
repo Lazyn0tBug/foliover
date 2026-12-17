@@ -19,7 +19,7 @@ const ZHANG_ID = '11111111-1111-4111-8111-111111111103';
 const LI_ID = '11111111-1111-4111-8111-111111111104';
 const CHEN_ID = '11111111-1111-4111-8111-111111111107';
 
-describe('v6 step 3: cross-project reviews', () => {
+describe('cross-project reviews', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -48,8 +48,8 @@ describe('v6 step 3: cross-project reviews', () => {
   };
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-review-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-reviews-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'reviews.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     chen = await login('chen_dev');

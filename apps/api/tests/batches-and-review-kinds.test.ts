@@ -12,7 +12,7 @@ const SEED_BATCH1_ID = '66666666-6666-4666-8666-666666666601';
 const SEED_PROJ1_ID = '44444444-4444-4444-8444-444444444401';
 const SEED_PROJ2_ID = '44444444-4444-4444-8444-444444444402';
 
-describe('v6 step 2: project batches and review kinds', () => {
+describe('project batches and review kinds', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -41,8 +41,8 @@ describe('v6 step 2: project batches and review kinds', () => {
   };
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-batch-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-batches-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'batches.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     chen = await login('chen_dev');

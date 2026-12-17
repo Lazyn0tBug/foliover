@@ -34,7 +34,7 @@ const coverage = (tasks: Array<{ assigneeUserId: string; projectIds: string[] }>
   return m;
 };
 
-describe('v6 P4.4 dispatch rules', () => {
+describe('dispatch rules', () => {
   test('normalizeDispatchParams bounds the per-project count and accepts an empty cap', () => {
     expect(normalizeDispatchParams({ expertsPerProject: 3 })).toEqual({
       expertsPerProject: 3,

@@ -18,7 +18,7 @@ const SEED_REVIEW_PRE_ACCEPT_ID = '77777777-7777-4777-8777-777777777703'; // 筹
 /**
  * v7.4：评审派生、评分模型的修改锁、再评规则跟评分模型版本、废弃评审、评审编号计数。
  */
-describe('v7.4 review derive, rubric edit lock and discard', () => {
+describe('review derive, rubric edit lock and discard', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -112,8 +112,8 @@ describe('v7.4 review derive, rubric edit lock and discard', () => {
   };
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v74-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v74.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-derive-lock-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'derive-lock.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     pmoTab2 = await login('pmo');

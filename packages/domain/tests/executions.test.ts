@@ -184,7 +184,7 @@ function makeExec(overrides: Partial<ReviewExecution>): ReviewExecution {
   };
 }
 
-describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => {
+describe('skeleton and branching review executions', () => {
   test('skeleton enforces ordered stages, non-blocking advisory activities, explicit dependsOn, and isOnline materials', () => {
     const stages = validateOrderedStages(
       [
@@ -592,7 +592,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
     });
   });
 
-  test('v7 submit: resubmit before finalize is allowed, 409 after finalize or revoke', () => {
+  test('submit: resubmit before finalize is allowed, 409 after finalize or revoke', () => {
     const scoring = makeExec({ id: 'e_s', lifecycleStatus: 'SCORING', outcome: null });
     const assignment = makeAssignment('e_s', 'exp1');
     const score = makeSubmission('e_s', 'exp1', 90, true).score;
@@ -643,7 +643,7 @@ describe('@foliover/domain v5.3 skeleton & branching linked-list REVIEW', () => 
     ).toThrow(DomainError);
   });
 
-  test('v7 finalize: subjective mean, failed pass item fails the review, missing submissions and objective data', () => {
+  test('finalize: subjective mean, failed pass item fails the review, missing submissions and objective data', () => {
     const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3 };
     const scoring = makeExec({
       id: 'e_f',

@@ -106,7 +106,7 @@ function validationDetails(fn: () => unknown): Array<{ itemId: string; message: 
   throw new Error('should have thrown');
 }
 
-describe('@foliover/domain v7.2 objective data entry', () => {
+describe('objective data entry', () => {
   test('save computes results, keeps half-filled rows without result, deletes empty rows', () => {
     const exec = makeExec();
     const plan = planObjectiveSave({

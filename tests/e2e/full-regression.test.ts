@@ -391,7 +391,7 @@ async function buildSampleHybridExcelBuffer(): Promise<Buffer> {
   return Buffer.from(raw);
 }
 
-describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () => {
+describe('full-chain regression and security', () => {
   let tmpDir: string;
   let prevStorage: string | undefined;
   let prevBackup: string | undefined;
@@ -457,7 +457,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
   }
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v5-e2e-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-e2e-'));
     prevStorage = process.env.STORAGE_ROOT;
     prevBackup = process.env.BACKUP_DIR;
     process.env.STORAGE_ROOT = path.join(tmpDir, 'artifacts');

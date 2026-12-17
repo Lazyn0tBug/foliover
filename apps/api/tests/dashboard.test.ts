@@ -31,7 +31,7 @@ const LOW_SCORES = [
   { itemId: 'init_bonus_01', score: 0, comment: '' },
 ];
 
-describe('v6 step 5: results dashboard', () => {
+describe('results dashboard', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -73,8 +73,8 @@ describe('v6 step 5: results dashboard', () => {
   const tokenOf = (userId: string) => tokens.get(USERNAME_BY_ID.get(userId)!)!;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-dashboard-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6-dashboard.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-dashboard-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'dashboard.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     for (const name of [...Object.keys(EXPERTS), 'chen_dev', 'admin']) {

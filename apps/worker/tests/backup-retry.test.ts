@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'pathe';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { BACKUP_RETRY_DELAY_MS, maybeEnqueueDailyMaintenance } from '../../worker/src/worker.ts';
+import { BACKUP_RETRY_DELAY_MS, maybeEnqueueDailyMaintenance } from '../src/worker.ts';
 
 describe('自动备份失败后的重试与日志', () => {
   let tmpDir: string;

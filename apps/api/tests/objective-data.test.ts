@@ -21,7 +21,7 @@ const USERNAME_BY_ID = new Map<string, string>(
   Object.entries(EXPERTS).map(([name, id]) => [id, name]),
 );
 
-describe('v7.2 objective data entry', () => {
+describe('objective data entry', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -133,8 +133,8 @@ describe('v7.2 objective data entry', () => {
     (view.items as any[]).find((i) => i.itemId === itemId);
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v72-objective-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v72-objective.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-objective-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'objective.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     for (const name of [...Object.keys(EXPERTS), 'chen_dev']) tokens.set(name, await login(name));

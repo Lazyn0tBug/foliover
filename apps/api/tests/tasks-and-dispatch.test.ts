@@ -22,7 +22,7 @@ const USERNAME_BY_ID = new Map<string, string>(
   Object.entries(EXPERTS).map(([name, id]) => [id, name]),
 );
 
-describe('v6 step 4: tasks and dispatch', () => {
+describe('tasks and dispatch', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -95,8 +95,8 @@ describe('v6 step 4: tasks and dispatch', () => {
   });
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-tasks-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6-tasks.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-tasks-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'tasks.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     for (const name of [...Object.keys(EXPERTS), 'chen_dev']) tokens.set(name, await login(name));

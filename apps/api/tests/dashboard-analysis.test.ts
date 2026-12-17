@@ -54,7 +54,7 @@ function parseSse(text: string): { event: string; data: any }[] {
     });
 }
 
-describe('v6 step 6: dashboard AI analysis', () => {
+describe('dashboard AI analysis', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -112,8 +112,8 @@ describe('v6 step 6: dashboard AI analysis', () => {
   });
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-analysis-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6-analysis.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-analysis-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'analysis.sqlite'));
     app = createApiApp(repos);
     for (const name of ['pmo', 'chen_dev', 'admin', ...Object.keys(EXPERTS)]) {
       tokens.set(name, await login(name));

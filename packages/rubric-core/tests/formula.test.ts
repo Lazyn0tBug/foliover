@@ -69,7 +69,7 @@ describe('公式引擎：解析、类型检查与求值', () => {
   });
 });
 
-describe('v7.3：Excel 写法、IFS 与出错位置', () => {
+describe('Excel 写法、IFS 与出错位置', () => {
   test('开头可以带 =，前后空白不影响', () => {
     expect(run('=1 + 2', {})).toBe(3);
     expect(run('  = MIN(3, 4)', {})).toBe(3);
@@ -110,7 +110,7 @@ describe('v7.3：Excel 写法、IFS 与出错位置', () => {
   });
 });
 
-describe('checkFormula 与公式模型（v7.3）', () => {
+describe('checkFormula 与公式模型', () => {
   test('检查结果类型并给出位置', () => {
     expect(checkFormula('已完成 >= 应完成', 'PASS_FAIL')).toEqual({ ok: true, usesCounts: true });
     expect(checkFormula('满分', 'SCORE')).toEqual({ ok: true, usesCounts: false });
@@ -158,7 +158,7 @@ describe('checkFormula 与公式模型（v7.3）', () => {
   });
 });
 
-describe('确认时的自动样例（v7.4）', () => {
+describe('确认时的自动样例', () => {
   const schemaWith = (formula: string, method: 'PASS' | 'SCORE' = 'PASS') =>
     ({
       schemaVersion: '3.0',

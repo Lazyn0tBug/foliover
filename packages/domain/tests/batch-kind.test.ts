@@ -14,7 +14,7 @@ const ctx = {
 };
 
 describe('review kinds', () => {
-  test('normalizes code and defaults sort order (v7.4: no default rubric or retry policy)', () => {
+  test('normalizes code and defaults sort order (no default rubric or retry policy)', () => {
     const [k] = validateReviewKinds(
       [{ kindCode: 'init_review', name: ' 立项评审 ', stageCode: 'INITIATION' }],
       ctx,

@@ -427,11 +427,37 @@ for (const [fromApp, toApp, allowed] of [
   }
 }
 
+// 19. 测试按功能命名（DOC-02 §3 第 8 条）：测试文件名与 describe / test 标题写测的是什么功能，不带版本或阶段标签
+//     （如 v6-、v7.3、P3.3、w3-）；版本号会随迭代失效，按功能命名才能从名字找到测试。
+//     packages/db/tests 的迁移测试暂时例外（第四批改为按迁移编号命名后再纳入）
+const versionLabel = /\b(?:[vVwW]\d+(?:\.\d+)?|P\d+(?:\.\d+)?)\b/;
+for (const scanDir of ['apps', 'packages', 'src', 'tests']) {
+  for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+    if (!/\.test\.tsx?$/.test(file)) continue;
+    const relative = rel(file);
+    if (relative.startsWith('packages/db/tests/')) continue;
+    if (/^[vVwW]\d/.test(path.basename(file))) {
+      failures.push(
+        `Test file ${relative} is named after a version; name it after the feature it covers`,
+      );
+    }
+    for (const m of fs
+      .readFileSync(file, 'utf8')
+      .matchAll(/\b(?:describe|test|it)\(\s*(['"`])((?:(?!\1).)*)\1/g)) {
+      if (versionLabel.test(m[2])) {
+        failures.push(
+          `Test title "${m[2]}" in ${relative} carries a version label; describe the behaviour instead`,
+        );
+      }
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming).',
 );

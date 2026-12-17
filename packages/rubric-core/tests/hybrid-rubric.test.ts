@@ -185,7 +185,7 @@ describe('评分模型 3.0 结构校验', () => {
     ).toContain('没有计分项');
   });
 
-  test('v7.3：保存时允许有错误的公式，错误带评估项与位置；缺省仍校验失败', () => {
+  test('保存时允许有错误的公式，错误带评估项与位置；缺省仍校验失败', () => {
     const bad = structuredClone(schema);
     (bad.dimensions[1].items[3].scoring as { formula: string }).formula = '=已完成 >= 论文数';
     const strict = HybridRubricSchema.safeParse(bad);

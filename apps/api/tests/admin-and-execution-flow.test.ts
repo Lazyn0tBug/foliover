@@ -180,18 +180,18 @@ async function buildHybridRubricWorkbook(): Promise<Buffer> {
   return Buffer.from(out);
 }
 
-describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile + Branching Execution)', () => {
+describe('admin and execution flow (users, roles, experts, models, Excel compile, branching executions)', () => {
   let tmpDir: string;
   let prevBackup: string | undefined;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v5-int-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-admin-flow-'));
     prevBackup = process.env.BACKUP_DIR;
     process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
 
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v5.sqlite'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'admin-flow.sqlite'));
     app = createApiApp(repos);
   });
 

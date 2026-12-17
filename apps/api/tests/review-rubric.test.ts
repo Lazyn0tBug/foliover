@@ -20,7 +20,7 @@ const CHEN_ID = '11111111-1111-4111-8111-111111111107';
  * 完成的版本可被其他评审选用或派生、改选时删除没用过的修改版本、
  * 并发修改时版本号不重复、删除接口与权限。
  */
-describe('v7.3 review rubric', () => {
+describe('review rubric', () => {
   let tmpDir: string;
   let repos: RepositoryContext;
   let app: ReturnType<typeof createApiApp>;
@@ -86,8 +86,8 @@ describe('v7.3 review rubric', () => {
   };
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v73-rubric-'));
-    repos = await createTestRepositoryContext(path.join(tmpDir, 'v73-rubric.sqlite'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-review-rubric-'));
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'review-rubric.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     expert = await login('zhang_arch');
