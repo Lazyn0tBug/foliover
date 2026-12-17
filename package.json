@@ -14,7 +14,7 @@
     "worker:bun": "bun run apps/worker/src/index.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit && oxlint --deny-warnings",
+    "lint": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit && oxlint --deny-warnings",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "bun test packages/ apps/ src/",
@@ -51,6 +51,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

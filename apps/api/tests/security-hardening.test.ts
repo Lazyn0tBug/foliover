@@ -43,7 +43,7 @@ describe('security hardening', () => {
   }
 
   test('session cookie is SameSite=Lax over both HTTP and HTTPS', async () => {
-    for (const headers of [{}, { 'X-Forwarded-Proto': 'https' }]) {
+    for (const headers of [{}, { 'X-Forwarded-Proto': 'https' }] as Record<string, string>[]) {
       const res = await login('pmo', PASSWORD, headers);
       expect(res.status).toBe(200);
       const cookie = (res.headers.get('set-cookie') ?? '').toLowerCase();

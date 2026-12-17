@@ -94,7 +94,10 @@ export function serveDist(distDir: string) {
       'Cache-Control': cacheControlFor(distDir, found.filePath),
     };
     if (c.req.method === 'HEAD') return new Response(null, { status: 200, headers });
-    const body = Readable.toWeb(fs.createReadStream(found.filePath)) as ReadableStream<Uint8Array>;
+    // node:stream/web 的 ReadableStream 与 DOM/Bun 声明的 ReadableStream 是两套类型，运行时是同一个对象
+    const body = Readable.toWeb(
+      fs.createReadStream(found.filePath),
+    ) as unknown as ReadableStream<Uint8Array>;
     return new Response(body, { status: 200, headers });
   };
 }

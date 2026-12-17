@@ -28,6 +28,7 @@ const review = (over: Partial<Review> = {}): Review => ({
   rubricLockUserId: null,
   rubricLockExpiresAt: null,
   materials: [],
+  dispatchParams: null,
   status: 'PLANNING',
   createdBy: 'u1',
   createdAt: '2026-01-01T00:00:00Z',

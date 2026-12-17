@@ -96,7 +96,6 @@ const schema: HybridRubricSchemaDTO = {
             unit: '份',
             allowNotApplicable: true,
             formula: '已完成 >= 应完成',
-            template: { kind: 'COUNT_PASS', params: {} },
           },
         },
         {

@@ -89,7 +89,7 @@ async function importReviewExcel(
   await takeRubricLock(app, token, reviewId);
   const form = new FormData();
   form.set('name', name);
-  form.set('file', new File([file], fileName));
+  form.set('file', new File([new Uint8Array(file)], fileName));
   return app.request(`http://localhost:3000/api/v1/reviews/${reviewId}/rubric/import-excel`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
@@ -929,9 +929,8 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     );
     expect(exportHttp.status).toBe(200);
     expect(exportHttp.headers.get('content-type')).toContain('spreadsheetml');
-    const xlsxBytes = Buffer.from(await exportHttp.arrayBuffer());
     const parsedWb = new ExcelJS.Workbook();
-    await parsedWb.xlsx.load(xlsxBytes);
+    await parsedWb.xlsx.load(await exportHttp.arrayBuffer());
     expect(parsedWb.worksheets.length).toBeGreaterThanOrEqual(1);
 
     // Dependency satisfied: now Activity B can start!

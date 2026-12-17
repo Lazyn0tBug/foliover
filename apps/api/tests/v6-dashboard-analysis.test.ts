@@ -22,7 +22,9 @@ const EXPERTS = {
   zhao_mfg: '11111111-1111-4111-8111-111111111106',
 } as const;
 const EXPERT_IDS: string[] = Object.values(EXPERTS);
-const USERNAME_BY_ID = new Map(Object.entries(EXPERTS).map(([name, id]) => [id, name]));
+const USERNAME_BY_ID = new Map<string, string>(
+  Object.entries(EXPERTS).map(([name, id]) => [id, name]),
+);
 const SCORES = [
   { itemId: 'init_val_01', score: 10, comment: '论证不足' },
   { itemId: 'init_val_02', score: 5, comment: '边界不清' },

@@ -95,7 +95,7 @@ describe('仓储批量查询', () => {
           (c) => c.name,
         );
       const snapshots = ['rubric_snapshot_json', 'sop_snapshot', 'materials_snapshot_json'];
-      expect([...EXECUTION_SUMMARY_COLUMNS].sort()).toEqual(
+      expect([...EXECUTION_SUMMARY_COLUMNS].sort() as string[]).toEqual(
         columnsOf('review_execution')
           .filter((c) => !snapshots.includes(c))
           .sort(),

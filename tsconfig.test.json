@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "bun"]
+  },
+  "include": ["packages/**/tests/**/*", "apps/**/tests/**/*", "src/**/tests/**/*", "tests/**/*"],
+  "exclude": ["dist", "node_modules"]
+}

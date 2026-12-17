@@ -50,7 +50,9 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
     expect(await failingTx).toBe('boom');
     expect(await repos.admin.getConfigValue('test.inside_tx', null)).toBeNull();
-    expect(await repos.admin.getConfigValue('test.outside_tx', null)).toBe('outside-value');
+    expect(await repos.admin.getConfigValue<string | null>('test.outside_tx', null)).toBe(
+      'outside-value',
+    );
   });
 
   test('another request cannot read uncommitted rows of an open transaction', async () => {
@@ -85,6 +87,6 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
       new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 2000)),
     ]);
     expect(result).toBe('done');
-    expect(await repos.admin.getConfigValue('test.nested', null)).toBe('ok');
+    expect(await repos.admin.getConfigValue<string | null>('test.nested', null)).toBe('ok');
   });
 });

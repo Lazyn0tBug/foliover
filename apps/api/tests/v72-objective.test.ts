@@ -17,7 +17,9 @@ const EXPERTS = {
   wang_qa: '11111111-1111-4111-8111-111111111105',
   zhao_mfg: '11111111-1111-4111-8111-111111111106',
 } as const;
-const USERNAME_BY_ID = new Map(Object.entries(EXPERTS).map(([name, id]) => [id, name]));
+const USERNAME_BY_ID = new Map<string, string>(
+  Object.entries(EXPERTS).map(([name, id]) => [id, name]),
+);
 
 describe('v7.2 objective data entry', () => {
   let tmpDir: string;

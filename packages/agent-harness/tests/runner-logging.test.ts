@@ -34,7 +34,7 @@ function fakeRepos(opts: { failTraceWrite?: boolean } = {}) {
   } as any;
 }
 
-const noteTool: RegisteredTool<{ text: string }> = {
+const noteTool: RegisteredTool<{ text?: string }> = {
   name: 'set_note',
   description: '写一条备注',
   permissionLevel: 'DRAFT_WRITE',

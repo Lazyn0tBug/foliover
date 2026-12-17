@@ -38,15 +38,6 @@ const rubric: HybridRubricSchemaDTO = {
             unit: '个',
             allowNotApplicable: true,
             formula: 'IF(完成率 >= 100, 8, IF(完成率 >= 60, 5, 0))',
-            template: {
-              kind: 'RATE_TIERS',
-              params: {
-                tiers: [
-                  { minRate: 100, score: 8 },
-                  { minRate: 60, score: 5 },
-                ],
-              },
-            },
           },
         },
         {
@@ -58,7 +49,6 @@ const rubric: HybridRubricSchemaDTO = {
             kind: 'PASS_FAIL',
             unit: '篇',
             formula: '已完成 >= 应完成',
-            template: { kind: 'COUNT_PASS', params: {} },
           },
         },
         {
@@ -271,7 +261,6 @@ describe('@foliover/domain v7.2 objective data entry', () => {
       method: 'OBJECTIVE',
       kind: 'PASS_FAIL',
       formula: '完成率 >= 70',
-      template: { kind: 'RATE_PASS', params: { minRate: 70 } },
     };
     const { kept, clearedItemIds } = recomputeObjectiveRows(next, stored);
     expect(clearedItemIds).toEqual(['patents']);

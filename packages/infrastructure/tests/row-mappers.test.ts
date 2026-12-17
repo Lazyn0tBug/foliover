@@ -26,7 +26,7 @@ describe('两种数据库共用的行转换', () => {
       status: 'DRAFT',
       created_by: 'u1',
     };
-    const materials = [{ name: '方案.pdf', fileId: 'f1' }];
+    const materials = [{ id: 'm1', title: '方案.pdf', isOnline: false, artifactId: 'f1' }];
     const params = { expertsPerProject: 2 };
     const fromSqlite = sqlite.mapReviewRow({
       ...base,

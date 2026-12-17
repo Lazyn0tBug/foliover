@@ -19,7 +19,9 @@ const EXPERTS = {
   wang_qa: '11111111-1111-4111-8111-111111111105',
   zhao_mfg: '11111111-1111-4111-8111-111111111106',
 } as const;
-const USERNAME_BY_ID = new Map(Object.entries(EXPERTS).map(([name, id]) => [id, name]));
+const USERNAME_BY_ID = new Map<string, string>(
+  Object.entries(EXPERTS).map(([name, id]) => [id, name]),
+);
 
 const LOW_SCORES = [
   { itemId: 'init_val_01', score: 10, comment: '论证不足' },
