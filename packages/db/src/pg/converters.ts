@@ -55,18 +55,28 @@ export function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   return raw as T;
 }
 
-export function sqliteTextToPgTimestamp(raw: string | null | undefined): string | null {
+/** SQLite 自带的时间写法：`datetime('now')` / `CURRENT_TIMESTAMP` 产生的 UTC 时间，不带时区标记。 */
+const SQLITE_UTC_TEXT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/;
+
+/**
+ * 把 SQLite 里存的时间文本统一成 ISO 8601 UTC（`2026-12-17T03:00:00.000Z`），与 PostgreSQL 仓储的输出一致。
+ *
+ * SQLite 的 `datetime('now')` 与列默认值 `CURRENT_TIMESTAMP` 写的是 `YYYY-MM-DD HH:MM:SS`（UTC，但不带 Z），
+ * 应用层写入的过期时间等是 `toISOString()`。不带时区的文本交给 `new Date()` 会按本机时区解析，
+ * 在东京时区差 9 小时，所以读出时一律在这里补上 UTC 再转成 ISO；不是时间的文本原样返回。
+ */
+export function sqliteTimeToIso(raw: string): string;
+export function sqliteTimeToIso(raw: string | null | undefined): string | null;
+export function sqliteTimeToIso(raw: string | null | undefined): string | null {
   if (raw === null || raw === undefined) return null;
-  const trimmed = raw.trim();
+  const trimmed = String(raw).trim();
   if (!trimmed) return null;
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed)) {
-    return trimmed.replace(' ', 'T') + 'Z';
-  }
-  const d = new Date(trimmed);
-  if (!Number.isNaN(d.getTime())) {
-    return d.toISOString();
-  }
-  return trimmed;
+  const d = new Date(SQLITE_UTC_TEXT.test(trimmed) ? `${trimmed.replace(' ', 'T')}Z` : trimmed);
+  return Number.isNaN(d.getTime()) ? trimmed : d.toISOString();
+}
+
+export function sqliteTextToPgTimestamp(raw: string | null | undefined): string | null {
+  return sqliteTimeToIso(raw);
 }
 
 export function pgTimestampToSqliteUtc(val: Date | string | null | undefined): string | null {

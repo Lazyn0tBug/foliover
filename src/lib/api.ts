@@ -233,15 +233,39 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function formatDateTime(iso?: string | null): string {
+/**
+ * 解析服务端返回的时间。服务端统一回 ISO 8601 UTC；为兼容旧数据，不带时区的
+ * `YYYY-MM-DD HH:MM:SS`（SQLite 写法，实际是 UTC）也按 UTC 解析，而不是按浏览器本地时区。
+ * 解析不了时返回 null。
+ */
+export function parseServerTime(value?: string | null): Date | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const noZone = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed);
+  const d = new Date(noZone ? `${trimmed.replace(' ', 'T')}Z` : trimmed);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** 本地时区的「年-月-日 时:分」；空值显示「—」，解析不了原样显示。 */
+export function formatDateTime(iso?: string | null, options?: { seconds?: boolean }): string {
   if (!iso) return '—';
-  const d = new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`);
-  if (Number.isNaN(d.getTime())) return iso;
+  const d = parseServerTime(iso);
+  if (!d) return iso;
   return d.toLocaleString('zh-CN', {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    ...(options?.seconds ? { second: '2-digit' } : {}),
+    hour12: false,
   });
+}
+
+/** 本地时区的日期（年-月-日）。不要用 `iso.slice(0, 10)`：那是 UTC 日期，东京 0~9 点会差一天。 */
+export function formatDate(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = parseServerTime(iso);
+  if (!d) return iso;
+  return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }

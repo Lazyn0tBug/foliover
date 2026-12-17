@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { apiFetch, formatDate } from '../../lib/api.ts';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -77,7 +77,7 @@ function RoundCard({ round }: { round: Round }) {
           </span>
         )}
         {round.completedAt && (
-          <span className="text-slate-400">{round.completedAt.slice(0, 10)}</span>
+          <span className="text-slate-400">{formatDate(round.completedAt)}</span>
         )}
         {round.progress && (
           <span className="tabular-nums text-slate-600">

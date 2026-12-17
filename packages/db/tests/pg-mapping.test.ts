@@ -68,7 +68,7 @@ describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & convert
   });
 
   it('bidirectional converters preserve timestamps, booleans, JSON payloads, and pg_dump major versions', () => {
-    expect(sqliteTextToPgTimestamp('2026-11-27 09:52:17')).toBe('2026-11-27T09:52:17Z');
+    expect(sqliteTextToPgTimestamp('2026-11-27 09:52:17')).toBe('2026-11-27T09:52:17.000Z');
     expect(sqliteTextToPgTimestamp(null)).toBeNull();
     expect(pgTimestampToSqliteUtc(new Date('2026-11-27T09:52:17.123Z'))).toBe(
       '2026-11-27 09:52:17',

@@ -340,11 +340,35 @@ for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
   }
 }
 
+// 16. 时间统一（DOC-02 §3 第 7 点）：接口里的时间一律是 ISO 8601 UTC。
+//     SQLite 仓储读出时间列必须经 sqliteTimeToIso（SQLite 存的 UTC 文本不带时区，直接交给 new Date 会差一个时区）；
+//     前端解析与显示服务端时间只在 src/lib/api.ts（parseServerTime / formatDateTime / formatDate）。
+const sqliteRepo = 'packages/infrastructure/src/repositories/sqlite/sqlite-repositories.ts';
+{
+  const content = fs.readFileSync(path.join(ROOT, sqliteRepo), 'utf8');
+  for (const m of content.matchAll(/^\s+\w+(?:At|Until):\s*\w+\.\w+_(?:at|until)\b.*$/gm)) {
+    if (!m[0].includes('sqliteTimeToIso(')) {
+      failures.push(`${sqliteRepo} maps a time column without sqliteTimeToIso: ${m[0].trim()}`);
+    }
+  }
+}
+const frontendTimeModule = 'src/lib/api.ts';
+for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
+  const relative = rel(file);
+  if (relative === frontendTimeModule || relative.includes('/tests/')) continue;
+  const content = fs.readFileSync(file, 'utf8');
+  if (/new Date\(\s*[^)\s]/.test(content) || /\.toLocale(?:Date|Time)String\(/.test(content)) {
+    failures.push(
+      `Frontend ${relative} parses or formats dates itself; use parseServerTime / formatDateTime / formatDate from ${frontendTimeModule}`,
+    );
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps).',
 );

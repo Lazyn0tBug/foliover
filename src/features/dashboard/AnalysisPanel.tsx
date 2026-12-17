@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { History, Loader2, Sparkles } from 'lucide-react';
-import { apiFetch, apiSsePost } from '../../lib/api.ts';
+import { apiFetch, apiSsePost, formatDateTime } from '../../lib/api.ts';
 import { errorMessage, withTraceId } from '../../lib/errors.ts';
 
 /**
@@ -51,11 +51,6 @@ function stageText(d: { stage: string; detail?: string }): string {
   }
   if (d.stage === 'VERIFYING') return '正在核对引用与格式';
   return d.detail ?? '分析中';
-}
-
-function formatTime(iso: string): string {
-  const d = new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false });
 }
 
 function queryOf(scope: AnalysisScope): string {
@@ -226,7 +221,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
                   onClick={() => void openHistory(h.id)}
                   className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 ${shown?.id === h.id ? 'text-violet-700' : 'text-slate-700'}`}
                 >
-                  {formatTime(h.createdAt)} · {h.modelName}
+                  {formatDateTime(h.createdAt, { seconds: true })} · {h.modelName}
                 </button>
               </li>
             ))}
@@ -236,7 +231,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
         {shown ? (
           <div className="space-y-4">
             <div className="text-[11px] text-slate-500">
-              基于 {formatTime(shown.createdAt)} 的数据 · {shown.modelName}
+              基于 {formatDateTime(shown.createdAt, { seconds: true })} 的数据 · {shown.modelName}
             </div>
             {isLatest && state?.stale && (
               <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">

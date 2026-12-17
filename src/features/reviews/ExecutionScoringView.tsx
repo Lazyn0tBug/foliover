@@ -6,7 +6,7 @@ import type {
   ObjectiveEntryItemDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
-import { apiFetch } from '../../lib/api.ts';
+import { apiFetch, formatDateTime } from '../../lib/api.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
@@ -93,7 +93,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
   // v7：出分前可重新提交覆盖；出分或撤回后只读
   const isReadOnly = execution.isRevoked || execution.lifecycleStatus !== 'SCORING';
   const submittedAtText = submission?.submittedAt
-    ? new Date(submission.submittedAt).toLocaleString('zh-CN', { hour12: false })
+    ? formatDateTime(submission.submittedAt, { seconds: true })
     : null;
   const materials: MaterialRef[] = Array.isArray(execution.materialsSnapshot)
     ? execution.materialsSnapshot

@@ -33,6 +33,9 @@ describe('公式引擎：解析、类型检查与求值', () => {
     expect(run('IF(覆盖率 >= 95, 10, IF(覆盖率 >= 90, 8, 0))', { 覆盖率: 92 })).toBe(8);
     expect(run('AND(a > 1, NOT(b))', { a: 2, b: false })).toBe(true);
     expect(run('ROUND(2.345, 2)', {})).toBe(2.35);
+    expect(run('ROUND(1234567.005, 2)', {})).toBe(1234567.01);
+    expect(run('ROUND(-2.5)', {})).toBe(-3);
+    expect(run('ROUND(a / 3, 2)', { a: 250.005 })).toBe(83.34);
     expect(run('INT(-1.5)', {})).toBe(-2);
     expect(run('ABS(-3)', {})).toBe(3);
     expect(run('x == 1', { x: 1 })).toBe(true);

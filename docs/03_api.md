@@ -17,6 +17,7 @@
 - **基础前缀**：`/api/v1`（前后端同域）；靠 Cookie 鉴权的状态变更请求必须带同源 `Origin` 或 `Referer`（两者都缺返回 `403`），带 Bearer 的请求不受此限；未知路径返回 `404 NOT_FOUND`。
 - **会话鉴权**：`HttpOnly; SameSite=Lax` Cookie（`foliover_session`）与 `Authorization: Bearer <token>`（仅内存态）双通道兼容。
 - **统一响应信封**：`{ "code": "OK" | "<ERR_CODE>", "message": string, "data": T, "traceId": string }`（文件流导出与 SSE 流除外）。
+- **时间字段**：一律为 ISO 8601 UTC 字符串（如 `2026-12-17T03:00:00.000Z`），SQLite 与 PostgreSQL 一致；界面按浏览器本地时区显示。
 
 ### 标准 HTTP 状态码与业务错误码
 

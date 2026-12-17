@@ -22,6 +22,7 @@ import type {
   DashboardAnalysisRecord,
   DashboardAnalysisScope,
 } from '../../../../domain/src/activities/review/dashboard-analysis.ts';
+import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import type {
@@ -102,10 +103,10 @@ function mapUserRow(r: Record<string, any>): UserRecord {
     platformRole: r.platform_role as PlatformRole,
     status: r.status as UserStatus,
     failedLoginAttempts: Number(r.failed_login_attempts ?? 0),
-    lockedUntil: r.locked_until ?? null,
+    lockedUntil: sqliteTimeToIso(r.locked_until),
     mustChangePwd: Boolean(r.must_change_pwd),
-    lastLoginAt: r.last_login_at ?? null,
-    createdAt: r.created_at,
+    lastLoginAt: sqliteTimeToIso(r.last_login_at),
+    createdAt: sqliteTimeToIso(r.created_at),
   };
 }
 
@@ -126,13 +127,13 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     ),
     timeoutMs: Number(m.timeout_ms),
     isActive: Boolean(m.is_active),
-    lastTestedAt: m.last_tested_at ?? null,
+    lastTestedAt: sqliteTimeToIso(m.last_tested_at),
     lastTestStatus: m.last_test_status ?? null,
     lastTestLatencyMs:
       m.last_test_latency_ms === null || m.last_test_latency_ms === undefined
         ? null
         : Number(m.last_test_latency_ms),
-    createdAt: m.created_at,
+    createdAt: sqliteTimeToIso(m.created_at),
   };
 }
 
@@ -159,8 +160,8 @@ function mapProjectRow(r: Record<string, any>): SkeletonProject {
     currentStageCode: r.current_stage_code ?? null,
     visibilityScope: r.visibility_scope as VisibilityScope,
     batchId: r.batch_id ?? null,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
   };
 }
 
@@ -171,8 +172,8 @@ function mapBatchRow(r: Record<string, any>): ProjectBatch {
     name: r.name,
     description: r.description ?? null,
     sortOrder: Number(r.sort_order ?? 1),
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
   };
 }
 
@@ -204,8 +205,8 @@ function mapActivityRow(r: Record<string, any>): Activity {
     status: r.status as ActivityStatus,
     currentExecutionId: r.current_execution_id ?? null,
     createdBy: r.created_by,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
     reviewId: r.review_id ?? null,
   };
 }
@@ -220,10 +221,10 @@ function mapReviewRow(r: Record<string, any>): Review {
     rubricId: r.rubric_id ?? null,
     rubricOwned: Boolean(r.rubric_owned),
     rubricConfirmedBy: r.rubric_confirmed_by ?? null,
-    rubricConfirmedAt: r.rubric_confirmed_at ?? null,
+    rubricConfirmedAt: sqliteTimeToIso(r.rubric_confirmed_at),
     derivedFromReviewId: r.derived_from_review_id ?? null,
     rubricLockUserId: r.rubric_lock_user_id ?? null,
-    rubricLockExpiresAt: r.rubric_lock_expires_at ?? null,
+    rubricLockExpiresAt: sqliteTimeToIso(r.rubric_lock_expires_at),
     materials: parseJsonColumn<MaterialRef[]>('materials_json', r.materials_json, []),
     status: r.status as ReviewStatus,
     dispatchParams: parseJsonColumn<DispatchParams | null>(
@@ -232,8 +233,8 @@ function mapReviewRow(r: Record<string, any>): Review {
       null,
     ),
     createdBy: r.created_by,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
   };
 }
 
@@ -249,8 +250,8 @@ function mapTaskRow(r: Record<string, any>, projectIds: string[]): Task {
     status: r.status as TaskStatus,
     projectIds,
     createdBy: r.created_by,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
   };
 }
 
@@ -260,7 +261,7 @@ function mapRubricRow(r: Record<string, any>): RubricRecord {
     code: r.code,
     name: r.name,
     version: Number(r.version),
-    completedAt: r.completed_at ?? null,
+    completedAt: sqliteTimeToIso(r.completed_at),
     sourceType: r.source_type as RubricSourceType,
     sourceMetaJson: parseJsonColumn<Record<string, unknown>>(
       'source_meta_json',
@@ -274,8 +275,8 @@ function mapRubricRow(r: Record<string, any>): RubricRecord {
     ),
     sopMarkdown: r.sop_markdown ?? '',
     createdBy: r.created_by,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
   };
 }
 
@@ -286,10 +287,10 @@ function mapRubricVersionRow(r: Record<string, any>): RubricVersionSummary {
     name: r.name,
     version: Number(r.version),
     completed: !!r.completed_at,
-    completedAt: r.completed_at ?? null,
+    completedAt: sqliteTimeToIso(r.completed_at),
     ownerReviewId: r.completed_at ? null : (r.owner_review_id ?? null),
     sourceType: r.source_type as RubricSourceType,
-    updatedAt: r.updated_at,
+    updatedAt: sqliteTimeToIso(r.updated_at),
     usedByReviewCount: Number(r.used_by_review_count ?? 0),
   };
 }
@@ -306,7 +307,7 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     isRevoked: Boolean(r.is_revoked),
     revokeReason: r.revoke_reason ?? null,
     revokedBy: r.revoked_by ?? null,
-    revokedAt: r.revoked_at ?? null,
+    revokedAt: sqliteTimeToIso(r.revoked_at),
     rubricId: r.rubric_id ?? null,
     rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
       'rubric_snapshot_json',
@@ -337,10 +338,10 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
       : null,
     summaryComment: r.summary_comment ?? null,
     completedBy: r.completed_by ?? null,
-    completedAt: r.completed_at ?? null,
+    completedAt: sqliteTimeToIso(r.completed_at),
     createdBy: r.created_by,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    createdAt: sqliteTimeToIso(r.created_at),
+    updatedAt: sqliteTimeToIso(r.updated_at),
   };
 }
 
@@ -354,7 +355,7 @@ function mapAssignmentRow(r: Record<string, any>): ExecutionExpertAssignment {
     replacedByUserId: r.replaced_by_user_id ?? null,
     replaceReason: r.replace_reason ?? null,
     assignedBy: r.assigned_by,
-    assignedAt: r.assigned_at,
+    assignedAt: sqliteTimeToIso(r.assigned_at),
   };
 }
 
@@ -368,7 +369,7 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
       overallComment: '',
     }),
     overallComment: r.overall_comment ?? '',
-    submittedAt: r.submitted_at,
+    submittedAt: sqliteTimeToIso(r.submitted_at),
   };
 }
 
@@ -386,7 +387,7 @@ function mapObjectiveRow(r: Record<string, any>): ExecutionObjectiveValue {
     comment: r.comment ?? '',
     enteredBy: r.entered_by,
     enteredByName: r.entered_by_name ?? undefined,
-    enteredAt: r.entered_at,
+    enteredAt: sqliteTimeToIso(r.entered_at),
   };
 }
 
@@ -463,8 +464,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       if (!row) return undefined;
       return {
         sessionId: row.session_id,
-        expiresAt: row.expires_at,
-        revokedAt: row.revoked_at,
+        expiresAt: sqliteTimeToIso(row.expires_at),
+        revokedAt: sqliteTimeToIso(row.revoked_at),
         user: mapUserRow(row),
       };
     },
@@ -571,7 +572,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         configKey: r.config_key,
         value: parseJsonColumn('config_value', r.config_value, r.config_value),
         description: r.description ?? null,
-        updatedAt: r.updated_at,
+        updatedAt: sqliteTimeToIso(r.updated_at),
       }));
     },
 
@@ -834,7 +835,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
             {},
           ),
           clientIp: r.client_ip ?? null,
-          createdAt: r.created_at,
+          createdAt: sqliteTimeToIso(r.created_at),
         })),
         total,
       };
@@ -1730,7 +1731,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
             [],
           ),
         },
-        updatedAt: row.updated_at,
+        updatedAt: sqliteTimeToIso(row.updated_at),
       } satisfies ReviewActivitySpec;
     },
 
@@ -2095,7 +2096,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         depth: Number(r.depth),
         scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
         submitted: !!r.submitted_at,
-        submittedAt: r.submitted_at ?? null,
+        submittedAt: sqliteTimeToIso(r.submitted_at),
       }));
     },
 
@@ -2176,7 +2177,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
           targetUrl: n.target_url ?? null,
           refEntityId: n.ref_entity_id ?? null,
           isRead: Boolean(n.is_read),
-          createdAt: n.created_at,
+          createdAt: sqliteTimeToIso(n.created_at),
         })),
         total,
       };
@@ -2352,7 +2353,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     modelName: String(r.model_name),
     traceRecordId: r.trace_record_id ? String(r.trace_record_id) : null,
     createdBy: String(r.created_by),
-    createdAt: r.created_at,
+    createdAt: sqliteTimeToIso(r.created_at),
   });
 
   const dashboardAnalyses: DashboardAnalysisRepository = {

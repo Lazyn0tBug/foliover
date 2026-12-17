@@ -8,6 +8,8 @@
  * 没有循环、没有字符串、不能访问任何外部对象；长度与嵌套深度都有上限。
  */
 
+import { roundHalfUp } from './numeric.ts';
+
 export type FormulaValueType = 'number' | 'boolean';
 export type FormulaValue = number | boolean;
 
@@ -451,9 +453,7 @@ export function evaluateFormula(
         case 'ROUND': {
           const digits = args.length > 1 ? Math.trunc(num(args[1])) : 0;
           if (digits < 0 || digits > 6) throw new FormulaError('ROUND 的位数必须在 0~6 之间');
-          const f = 10 ** digits;
-          const v = num(args[0]);
-          return Math.sign(v) * (Math.round(Math.abs(v) * f + 1e-9) / f);
+          return roundHalfUp(num(args[0]), digits);
         }
       }
     }
