@@ -8,8 +8,10 @@ import type { PlatformServices } from '../../../packages/domain/src/ports/servic
 import {
   decryptSecret,
   encryptSecret,
+  generateSessionToken,
   hashPassword,
   maskApiKey,
+  passwordNeedsRehash,
   verifyPassword,
 } from '../../../packages/infrastructure/src/security.ts';
 import { getBackupRoot, getStorageRoot } from '../../../packages/infrastructure/src/storage.ts';
@@ -52,6 +54,8 @@ export function createPlatformServices(repos: RepositoryContext): PlatformServic
   return {
     hashPassword,
     verifyPassword,
+    passwordNeedsRehash,
+    generateSessionToken,
     encryptSecret,
     decryptSecret,
     maskApiKey,

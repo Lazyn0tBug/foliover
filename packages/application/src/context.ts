@@ -7,14 +7,20 @@ import type { z } from 'zod';
 import type { Query, Req } from '../../contracts/src/requests.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
-import type { PlatformServices } from '../../domain/src/ports/services.ts';
+import type { PlatformServices, UseCaseLog } from '../../domain/src/ports/services.ts';
 
-export interface UseCaseContext {
+/** 不需要登录的用例（如登录本身）使用的上下文：没有当前用户。 */
+export interface AnonymousUseCaseContext {
   repos: RepositoryContext;
   services: PlatformServices;
-  actor: UserRecord;
   traceId: string;
   clientIp: string | null;
+  /** 结构化日志（接口层传入带 traceId 的请求日志器）。 */
+  log: UseCaseLog;
+}
+
+export interface UseCaseContext extends AnonymousUseCaseContext {
+  actor: UserRecord;
   /** 当前登录会话（改密码时保留它、吊销其他会话）。 */
   sessionId?: string;
 }

@@ -67,9 +67,22 @@ export interface DashboardAnalysisRunResult {
   toolsUsed: string[];
 }
 
+/**
+ * 用例层写结构化日志的端口（只用到 info / warn 两级）。
+ * 接口层传入带 traceId 的请求日志器；事件名规则见 DOC-02 日志约定。
+ */
+export interface UseCaseLog {
+  info(event: string, fields?: Record<string, unknown>): void;
+  warn(event: string, fields?: Record<string, unknown>): void;
+}
+
 export interface PlatformServices {
   hashPassword(plainPassword: string): Promise<string>;
   verifyPassword(plainPassword: string, storedHash: string): Promise<boolean>;
+  /** 存储的密码哈希不是当前算法时返回 true（登录成功后顺带升级）。 */
+  passwordNeedsRehash(storedHash: string): boolean;
+  /** 生成新的会话令牌：原文只交给客户端，库里只存它的哈希。 */
+  generateSessionToken(): { rawToken: string; tokenHash: string };
   encryptSecret(plaintext: string): string;
   decryptSecret(ciphertext: string): string;
   maskApiKey(apiKey: string): string;

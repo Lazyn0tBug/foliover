@@ -11,6 +11,7 @@ function ctxWith(notifications: Record<string, unknown>, actorId = 'u1'): UseCas
     actor: { id: actorId, platformRole: 'USER' } as UseCaseContext['actor'],
     traceId: 't-1',
     clientIp: null,
+    log: { info: () => {}, warn: () => {} },
   };
 }
 

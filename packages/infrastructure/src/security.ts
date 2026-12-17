@@ -87,6 +87,11 @@ export async function hashPassword(plainPassword: string): Promise<string> {
   });
 }
 
+/** 存储的哈希不是当前算法（argon2id）时返回 true：登录成功后应以新算法重算并保存。 */
+export function passwordNeedsRehash(storedHash: string): boolean {
+  return !String(storedHash).startsWith('$argon2id$');
+}
+
 export async function verifyPassword(plainPassword: string, storedHash: string): Promise<boolean> {
   if (storedHash.startsWith('$argon2')) {
     try {

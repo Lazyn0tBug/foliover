@@ -108,6 +108,7 @@ describe('v6 step 6: dashboard AI analysis', () => {
     actor: (await repos.admin.findUserById(PMO_ID))!,
     traceId: 'test-trace',
     clientIp: null,
+    log: { info: () => {}, warn: () => {} },
   });
 
   beforeAll(async () => {

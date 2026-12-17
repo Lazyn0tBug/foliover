@@ -1,19 +1,13 @@
-import crypto from 'node:crypto';
 import type { Hono } from 'hono';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { parseUserImportFile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
-  generateSessionToken,
-  hashPassword,
-  verifyPassword,
-} from '../../../packages/infrastructure/src/security.ts';
-import {
   type AppEnv,
+  anonymousUseCaseContext,
   authSessionMiddleware,
   clearSessionCookie,
-  getSysConfigValue,
   parseJsonBody,
   parseQuery,
   pathId,
@@ -24,9 +18,9 @@ import {
   sendOk,
   setSessionCookie,
   useCaseContext,
-  requestLog,
 } from './middleware.ts';
 import { uploadFileMaxBytes } from './body-limits.ts';
+import { login, logout } from '../../../packages/application/src/auth.ts';
 import {
   changePassword,
   getCurrentUser,
@@ -58,14 +52,6 @@ import {
   updateUser,
 } from '../../../packages/application/src/users.ts';
 
-let dummyHashPromise: Promise<string> | null = null;
-
-/** 账号不存在时用来做一次“陪跑”校验的哈希（进程内只算一次）。 */
-function dummyPasswordHash(): Promise<string> {
-  dummyHashPromise ??= hashPassword(crypto.randomUUID());
-  return dummyHashPromise;
-}
-
 export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
   const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
@@ -73,116 +59,13 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   // ==================== 3.1 Auth ====================
   app.post('/auth/login', async (c) => {
     try {
-      const { username, password } = await parseJsonBody(c, Req.login);
-      if (
-        typeof username !== 'string' ||
-        typeof password !== 'string' ||
-        !username.trim() ||
-        !password
-      ) {
-        throw new DomainError('VALIDATION_ERROR', '请输入账号和密码');
-      }
-
-      // 登录相关的安全事件都记 warn（不记录输入的账号文本，避免把误输入的密码写进日志）
-      const authLog = requestLog(c);
-      const ip = c.get('clientIp');
-      const authRecord = await repos.auth.findUserAuthByUsername(username.trim());
-      if (!authRecord) {
-        // 账号不存在时也做一次同等耗时的密码校验，避免按响应快慢判断账号是否存在。
-        await verifyPassword(password, await dummyPasswordHash());
-        authLog.warn('auth.login_failed', { reason: 'unknown_account', ip });
-        throw new DomainError('UNAUTHORIZED', '账号或密码错误');
-      }
-      const { user, passwordHash } = authRecord;
-
-      if (user.status !== 'ACTIVE') {
-        authLog.warn('auth.login_failed', { reason: 'account_disabled', userId: user.id, ip });
-        throw new DomainError('UNAUTHORIZED', '该账号已被禁用，请联系系统管理员');
-      }
-      const lockedRemainingMs = user.lockedUntil
-        ? new Date(user.lockedUntil).getTime() - Date.now()
-        : 0;
-      if (lockedRemainingMs > 0) {
-        authLog.warn('auth.login_failed', {
-          reason: 'account_locked',
-          userId: user.id,
-          ip,
-          lockedRemainingMs,
-        });
-        throw new DomainError(
-          'ACCOUNT_LOCKED',
-          `连续输错密码次数过多，账号已临时锁定，请 ${Math.ceil(lockedRemainingMs / 60000)} 分钟后再试`,
-        );
-      }
-
-      const maxAttempts = await getSysConfigValue<number>(repos, 'auth.maxFailedAttempts', 5);
-      const lockMinutes = await getSysConfigValue<number>(repos, 'auth.lockMinutes', 15);
-
-      if (!(await verifyPassword(password, passwordHash))) {
-        const lockedUntil = new Date(Date.now() + lockMinutes * 60 * 1000).toISOString();
-        const { attempts, locked } = await repos.auth.recordFailedLogin(
-          user.id,
-          maxAttempts,
-          lockedUntil,
-        );
-        if (locked) {
-          authLog.warn('auth.account_locked', {
-            userId: user.id,
-            ip,
-            attempts,
-            maxAttempts,
-            lockMinutes,
-          });
-          throw new DomainError(
-            'ACCOUNT_LOCKED',
-            `连续登录失败 ${maxAttempts} 次，账号已锁定 ${lockMinutes} 分钟`,
-          );
-        }
-        authLog.warn('auth.login_failed', {
-          reason: 'wrong_password',
-          userId: user.id,
-          ip,
-          attempts,
-          maxAttempts,
-        });
-        throw new DomainError(
-          'UNAUTHORIZED',
-          `账号或密码错误（连续失败 ${attempts}/${maxAttempts} 次将锁定）`,
-        );
-      }
-
-      const upgradedHash = !String(passwordHash).startsWith('$argon2id$')
-        ? await hashPassword(password)
-        : null;
-      const { rawToken, tokenHash } = generateSessionToken();
-      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-      const sessionId = crypto.randomUUID();
-
-      await repos.runInTx(async (tx) => {
-        if (upgradedHash) {
-          await tx.auth.upgradePasswordHash(user.id, upgradedHash);
-        }
-        await tx.auth.recordLoginSuccessAndCreateSession(user.id, {
-          id: sessionId,
-          tokenHash,
-          ipAddress: c.get('clientIp'),
-          userAgent: (c.req.header('user-agent') ?? '').slice(0, 250),
-          expiresAt,
-        });
-      });
-
-      authLog.info('auth.login_succeeded', {
-        userId: user.id,
-        ip,
-        sessionId,
-        passwordHashUpgraded: Boolean(upgradedHash),
+      const body = await parseJsonBody(c, Req.login);
+      const { rawToken, user, mustChangePwd } = await login(anonymousUseCaseContext(c, repos), {
+        ...body,
+        userAgent: c.req.header('user-agent') ?? null,
       });
       setSessionCookie(c, rawToken);
-      return sendOk(c, {
-        sessionToken: rawToken,
-        user,
-        mustChangePwd: user.mustChangePwd,
-      });
+      return sendOk(c, { sessionToken: rawToken, user, mustChangePwd });
     } catch (err) {
       return sendError(c, err);
     }
@@ -190,13 +73,9 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/auth/logout', requireAuthAllowPwdChange, async (c) => {
     try {
-      const sessionId = c.get('sessionId');
-      if (sessionId) {
-        await repos.auth.revokeSessionById(sessionId);
-      }
-      requestLog(c).info('auth.logout', { userId: c.get('currentUser')?.id ?? null, sessionId });
+      const result = await logout(useCaseContext(c, repos));
       clearSessionCookie(c);
-      return sendOk(c, { loggedOut: true });
+      return sendOk(c, result);
     } catch (err) {
       return sendError(c, err);
     }
