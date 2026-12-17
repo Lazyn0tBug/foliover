@@ -3,6 +3,7 @@ import { Activity, DatabaseBackup } from 'lucide-react';
 import * as admin from '../../../api/admin.ts';
 import { formatDateTime } from '../../../lib/api.ts';
 import { errorMessage } from '../../../lib/errors.ts';
+import { Notice } from '../../../components/Notice.tsx';
 
 export function HealthBackupTab() {
   const [health, setHealth] = useState<admin.SystemHealth | null>(null);
@@ -37,11 +38,7 @@ export function HealthBackupTab() {
 
   return (
     <div className="space-y-6">
-      {backupMsg && (
-        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-800">
-          {backupMsg}
-        </div>
-      )}
+      {backupMsg && <Notice tone="info">{backupMsg}</Notice>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-4">

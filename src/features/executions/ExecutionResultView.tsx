@@ -22,6 +22,7 @@ import { errorMessage } from '../../lib/errors.ts';
 import { ReasonModal, ReplaceExpertModal } from './ExecutionResultModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {
@@ -218,11 +219,7 @@ export function ExecutionResultView({
         </div>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <Notice>{error}</Notice>}
 
       {exec?.lifecycleStatus === 'PREPARING' && activity && (
         <div className="bg-white border border-slate-200 rounded-lg p-6 text-xs text-slate-700 flex items-center justify-between">

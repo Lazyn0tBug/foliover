@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type DictItem, type DictType, listDictItems } from '../../../api/account.ts';
 import { type ConfigItem, listConfigs, setConfig, upsertDictItem } from '../../../api/admin.ts';
+import { Notice } from '../../../components/Notice.tsx';
 
 export function ConfigsDictsTab() {
   const [configs, setConfigs] = useState<ConfigItem[]>([]);
@@ -49,11 +50,7 @@ export function ConfigsDictsTab() {
 
   return (
     <div className="space-y-6">
-      {banner && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">
-          {banner}
-        </div>
-      )}
+      {banner && <Notice tone="success">{banner}</Notice>}
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200">

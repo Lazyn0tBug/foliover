@@ -9,6 +9,7 @@ import {
   type DashboardAnalysisList,
 } from '../../api/dashboard.ts';
 import { errorMessage, withTraceId } from '../../lib/errors.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 /**
  * 看板 AI 增强分析面板（仅业务管理员）。整体视图按当前筛选、单项目视图按该项目生成。
@@ -199,11 +200,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
           <p className="text-xs text-slate-500">请系统管理员启用模型后再生成分析。</p>
         )}
         {running && stage && <p className="text-xs text-violet-700">{stage}…</p>}
-        {error && (
-          <div className="p-2.5 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <Notice>{error}</Notice>}
 
         {showHistory && state && (
           <ul className="border border-slate-100 rounded-lg divide-y divide-slate-100">
@@ -227,9 +224,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
               基于 {formatDateTime(shown.createdAt, { seconds: true })} 的数据 · {shown.modelName}
             </div>
             {isLatest && state?.stale && (
-              <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
-                这份分析之后评审数据有变动，建议重新生成。
-              </div>
+              <Notice tone="warning">这份分析之后评审数据有变动，建议重新生成。</Notice>
             )}
             {!isLatest && (
               <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-600">

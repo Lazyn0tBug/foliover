@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Cpu, Plus } from 'lucide-react';
 import * as admin from '../../../api/admin.ts';
 import { errorMessage } from '../../../lib/errors.ts';
+import { FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
+import { useConfirm } from '../../../components/ConfirmDialog.tsx';
 
 type ModelRow = admin.ModelConfig;
 
@@ -27,7 +29,8 @@ export function ModelsTab() {
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState<ModelForm>(EMPTY_MODEL_FORM);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
 
   const loadData = async () => {
     setModels(await admin.listModels());
@@ -41,10 +44,10 @@ export function ModelsTab() {
     setBusyId(id);
     try {
       const message = await action();
-      if (message) setBanner({ tone: 'info', text: message });
+      if (message) setBanner({ type: 'info', text: message });
       await loadData();
     } catch (err) {
-      setBanner({ tone: 'error', text: errorMessage(err, '操作失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '操作失败') });
     } finally {
       setBusyId(null);
     }
@@ -118,8 +121,14 @@ export function ModelsTab() {
       return `「${m.displayName}」连通性 ${res.status}（${res.latencyMs} ms）：${res.diagnosticMessage}`;
     });
 
-  const deleteModel = (m: ModelRow) => {
-    if (!window.confirm(`确定删除模型「${m.displayName}」？删除后无法恢复。`)) return;
+  const deleteModel = async (m: ModelRow) => {
+    const ok = await confirm({
+      title: '删除模型',
+      message: `确定删除模型「${m.displayName}」？删除后无法恢复。`,
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!ok) return;
     void run(m.id, async () => {
       await admin.deleteModel(m.id);
       return `已删除模型「${m.displayName}」。`;
@@ -190,13 +199,7 @@ export function ModelsTab() {
 
   return (
     <div className="space-y-4">
-      {banner && (
-        <div
-          className={`p-3 rounded-lg border text-xs ${banner.tone === 'error' ? 'border-red-200 bg-red-50 text-red-700' : 'border-blue-200 bg-blue-50 text-blue-800'}`}
-        >
-          {banner.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={banner} />
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
@@ -299,7 +302,7 @@ export function ModelsTab() {
                   <button
                     type="button"
                     disabled={busyId === m.id}
-                    onClick={() => deleteModel(m)}
+                    onClick={() => void deleteModel(m)}
                     className="px-2.5 py-1.5 rounded border border-red-200 text-red-600 hover:bg-red-50 whitespace-nowrap disabled:opacity-40"
                   >
                     删除
@@ -310,6 +313,7 @@ export function ModelsTab() {
           })}
         </div>
       </section>
+      {confirmDialog}
     </div>
   );
 }

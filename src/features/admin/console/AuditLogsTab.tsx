@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { type AuditLogEntry, listAuditLogs } from '../../../api/admin.ts';
 import { formatDateTime } from '../../../lib/api.ts';
 import { useLatestQuery } from '../../../lib/latest-query.ts';
 import { AUDIT_ACTION_LABELS } from '../../../lib/labels.ts';
+import { Modal } from '../../../components/Modal.tsx';
+import { Notice } from '../../../components/Notice.tsx';
 
 /** scoreBlind：当前登录者受分数盲视隔离，服务端已把评分字段遮盖，这里给出提示 */
 export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
@@ -54,11 +56,7 @@ export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
         )}
       </div>
 
-      {logList.error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {logList.error}
-        </div>
-      )}
+      {logList.error && <Notice>{logList.error}</Notice>}
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
@@ -104,25 +102,21 @@ export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
       </section>
 
       {selectedLog && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">
-                审计快照 #{selectedLog.id} ·{' '}
-                {AUDIT_ACTION_LABELS[selectedLog.action] ?? selectedLog.action}
-              </h3>
-              <button type="button" onClick={() => setSelectedLog(null)} className="text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-[11px] font-mono text-slate-500">
-              traceId: {selectedLog.traceId}
-            </div>
-            <pre className="bg-slate-900 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto max-h-96">
-              {JSON.stringify(selectedLog.diffSnapshot, null, 2)}
-            </pre>
-          </div>
-        </div>
+        <Modal
+          title={
+            <>
+              审计快照 #{selectedLog.id} ·{' '}
+              {AUDIT_ACTION_LABELS[selectedLog.action] ?? selectedLog.action}
+            </>
+          }
+          size="xl"
+          onClose={() => setSelectedLog(null)}
+        >
+          <div className="text-[11px] font-mono text-slate-500">traceId: {selectedLog.traceId}</div>
+          <pre className="bg-slate-900 text-slate-100 rounded-lg p-4 text-xs font-mono overflow-x-auto max-h-96">
+            {JSON.stringify(selectedLog.diffSnapshot, null, 2)}
+          </pre>
+        </Modal>
       )}
     </div>
   );

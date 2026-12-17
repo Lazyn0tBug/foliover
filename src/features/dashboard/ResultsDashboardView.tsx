@@ -7,6 +7,7 @@ import { useLatestQuery } from '../../lib/latest-query.ts';
 import { ACTIVITY_STATUS_META, REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 /**
  * 结果看板（规则统计）。只读，以整体视图为主：按项目批次、研发阶段、评审查看评审项的
@@ -218,11 +219,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
         </button>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <Notice>{error}</Notice>}
 
       {totals && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">

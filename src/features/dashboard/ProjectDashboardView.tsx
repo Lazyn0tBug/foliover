@@ -9,6 +9,7 @@ import {
 } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 /**
  * 单项目结果看板。按研发阶段列出评审结果时间线，意见按轮次汇总（每轮只含本轮）。
@@ -110,11 +111,7 @@ export function ProjectDashboardView({
       >
         <ArrowLeft className="w-3.5 h-3.5" /> 返回
       </button>
-      {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <Notice>{error}</Notice>}
       {data && (
         <>
           <div className="space-y-1">

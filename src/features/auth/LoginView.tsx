@@ -4,6 +4,7 @@ import * as account from '../../api/account.ts';
 import type { CurrentUser } from '../../app/permissions.ts';
 import { setMemorySessionToken } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 interface LoginViewProps {
   onSuccess: (payload: { user: CurrentUser; mustChangePwd: boolean }) => void;
@@ -92,11 +93,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               <p className="text-xs text-slate-500 mt-1">连续输错 5 次将自动锁定账号 15 分钟</p>
             </div>
 
-            {error && (
-              <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 leading-relaxed">
-                {error}
-              </div>
-            )}
+            {error && <Notice>{error}</Notice>}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -194,11 +191,7 @@ export function ForceChangePasswordView({
           </div>
         </div>
 
-        {error && (
-          <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <Notice>{error}</Notice>}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

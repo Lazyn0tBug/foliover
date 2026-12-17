@@ -5,6 +5,7 @@ import { listDictItems, type DictItem } from '../../api/account.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 export function ExpertsPoolView() {
   const currentUser = useCurrentUser();
@@ -49,11 +50,7 @@ export function ExpertsPoolView() {
         </p>
       </div>
 
-      {banner && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">
-          {banner}
-        </div>
-      )}
+      {banner && <Notice tone="success">{banner}</Notice>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-52">

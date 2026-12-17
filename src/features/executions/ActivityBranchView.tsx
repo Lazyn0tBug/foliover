@@ -16,6 +16,7 @@ import { PreparingExecutionEditor } from './PreparingExecutionEditor.tsx';
 import { EditActivityModal, RevokeModal } from './ActivityModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 interface ActivityBranchViewProps {
   activityId: string;
@@ -128,9 +129,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
         >
           <ArrowLeft className="w-4 h-4" /> 返回项目列表
         </button>
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error ?? '活动不存在'}
-        </div>
+        <Notice>{error ?? '活动不存在'}</Notice>
       </div>
     );
   }
@@ -235,16 +234,8 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
         </div>
       )}
 
-      {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error}
-        </div>
-      )}
-      {banner && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800">
-          {banner}
-        </div>
-      )}
+      {error && <Notice>{error}</Notice>}
+      {banner && <Notice tone="success">{banner}</Notice>}
 
       {/* Activity Configuration & Materials */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

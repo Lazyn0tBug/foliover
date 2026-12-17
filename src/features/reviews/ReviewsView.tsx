@@ -11,8 +11,8 @@ import {
 import { REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
-import { Banner } from './ReviewFormParts.tsx';
 import { CreateReviewModal } from './CreateReviewModal.tsx';
+import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 
 /** 跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -24,7 +24,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
   const [statusFilter, setStatusFilter] = useState('');
   const [batchFilter, setBatchFilter] = useState('');
   const [showCreate, setShowCreate] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
 
   // 筛选连续切换时只认最后一次请求
   const list = useLatestQuery(
@@ -75,7 +75,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
         </button>
       </div>
 
-      <Banner banner={banner} />
+      <FeedbackNotice feedback={banner} />
 
       <div className="flex flex-wrap items-center gap-2">
         <select

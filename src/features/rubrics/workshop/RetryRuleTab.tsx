@@ -4,6 +4,7 @@ import type {
   HybridSimulationCaseResult,
 } from '../../../../packages/rubric-core/src/index.ts';
 import { EXECUTION_OUTCOME_META } from '../../../lib/labels.ts';
+import { Notice } from '../../../components/Notice.tsx';
 
 /** 「再评规则与确定性试算」页：再评规则、各次满分封顶，以及按当前草稿试算典型情形。 */
 export function RetryRuleTab({
@@ -105,11 +106,7 @@ export function RetryRuleTab({
         </div>
       </div>
 
-      {simWarnings.length > 0 && (
-        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
-          校验提示：{simWarnings.join('；')}
-        </div>
-      )}
+      {simWarnings.length > 0 && <Notice tone="warning">校验提示：{simWarnings.join('；')}</Notice>}
 
       {simResults.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">

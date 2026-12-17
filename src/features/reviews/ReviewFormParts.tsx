@@ -3,21 +3,6 @@ import { Lock, Plus, Trash2 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import type { BatchOption, ProjectOption } from './review-types.ts';
 
-export function Banner({ banner }: { banner: { type: 'ok' | 'err'; text: string } | null }) {
-  if (!banner) return null;
-  return (
-    <div
-      className={`p-3 rounded-lg border text-xs ${
-        banner.type === 'ok'
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          : 'border-red-200 bg-red-50 text-red-700'
-      }`}
-    >
-      {banner.text}
-    </div>
-  );
-}
-
 /** 按批次筛选、勾选项目。批次只是项目的一个属性，这里只是筛选。 */
 export function ProjectPicker({
   projects,

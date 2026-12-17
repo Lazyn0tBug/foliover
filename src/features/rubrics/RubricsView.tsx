@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GitCompare, X } from 'lucide-react';
+import { GitCompare } from 'lucide-react';
 import {
   describeItemRule,
   type HybridRubricDimensionDTO,
@@ -11,6 +11,8 @@ import { RUBRIC_SOURCE_LABELS } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { summarizeVerdictRule } from './workshop/rubric-draft.ts';
 import { RubricWorkshop } from './workshop/RubricWorkshop.tsx';
+import { Modal } from '../../components/Modal.tsx';
+import { Notice } from '../../components/Notice.tsx';
 
 function versionStatus(v: { completed: boolean }) {
   return v.completed
@@ -78,16 +80,19 @@ export function RubricsView() {
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 flex items-center justify-between">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-red-600 hover:text-red-800"
-          >
-            关闭
-          </button>
-        </div>
+        <Notice
+          action={
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="text-red-600 hover:text-red-800 shrink-0"
+            >
+              关闭
+            </button>
+          }
+        >
+          {error}
+        </Notice>
       )}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
@@ -220,84 +225,75 @@ function VersionDiffModal({
   const right = details[rightId];
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">评分模型版本对比</h3>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {error && <div className="text-red-600">{error}</div>}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[[leftId, setLeftId] as const, [rightId, setRightId] as const].map(
-              ([value, setter], idx) => (
-                <select
-                  key={idx}
-                  value={value}
-                  onChange={(e) => setter(e.target.value)}
-                  className="rounded-md border border-slate-300 px-3 py-2 bg-white"
-                >
-                  {options.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              ),
-            )}
-          </div>
-
-          {left && right && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {[left, right].map((s, idx) => (
-                <div
-                  key={s.id + idx}
-                  className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-900">
-                      {s.name} (v{s.version})
-                    </span>
-                    <span className="font-mono text-slate-500">{s.code}</span>
-                  </div>
-                  <div className="text-slate-600 tabular-nums">
-                    {summarizeVerdictRule(s.schemaJson)}
-                  </div>
-                  <div className="space-y-2">
-                    {(s.schemaJson?.dimensions ?? []).map((d: HybridRubricDimensionDTO) => (
-                      <div
-                        key={d.dimensionId}
-                        className="bg-white border border-slate-200 rounded p-2.5"
-                      >
-                        <div className="font-medium text-slate-900 flex justify-between">
-                          <span>{d.title}</span>
-                          {d.maxScore !== undefined && (
-                            <span className="font-mono">{d.maxScore}分</span>
-                          )}
-                        </div>
-                        <ul className="mt-1.5 space-y-1 text-slate-600">
-                          {d.items.map((it) => (
-                            <li key={it.itemId} className="flex justify-between gap-2">
-                              <span className="truncate">
-                                {it.title}
-                                {it.bonus ? ' [加分]' : ''}
-                              </span>
-                              <span className="tabular-nums shrink-0">{describeItemRule(it)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+    <Modal title="评分模型版本对比" size="4xl" onClose={onClose}>
+      <div className="space-y-4">
+        {error && <Notice>{error}</Notice>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {[[leftId, setLeftId] as const, [rightId, setRightId] as const].map(
+            ([value, setter], idx) => (
+              <select
+                key={idx}
+                value={value}
+                onChange={(e) => setter(e.target.value)}
+                className="rounded-md border border-slate-300 px-3 py-2 bg-white"
+              >
+                {options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ),
           )}
         </div>
+
+        {left && right && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[left, right].map((s, idx) => (
+              <div
+                key={s.id + idx}
+                className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-900">
+                    {s.name} (v{s.version})
+                  </span>
+                  <span className="font-mono text-slate-500">{s.code}</span>
+                </div>
+                <div className="text-slate-600 tabular-nums">
+                  {summarizeVerdictRule(s.schemaJson)}
+                </div>
+                <div className="space-y-2">
+                  {(s.schemaJson?.dimensions ?? []).map((d: HybridRubricDimensionDTO) => (
+                    <div
+                      key={d.dimensionId}
+                      className="bg-white border border-slate-200 rounded p-2.5"
+                    >
+                      <div className="font-medium text-slate-900 flex justify-between">
+                        <span>{d.title}</span>
+                        {d.maxScore !== undefined && (
+                          <span className="font-mono">{d.maxScore}分</span>
+                        )}
+                      </div>
+                      <ul className="mt-1.5 space-y-1 text-slate-600">
+                        {d.items.map((it) => (
+                          <li key={it.itemId} className="flex justify-between gap-2">
+                            <span className="truncate">
+                              {it.title}
+                              {it.bonus ? ' [加分]' : ''}
+                            </span>
+                            <span className="tabular-nums shrink-0">{describeItemRule(it)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

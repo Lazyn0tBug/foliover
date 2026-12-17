@@ -5,6 +5,7 @@ import type {
 } from '../../../../packages/rubric-core/src/index.ts';
 import { summarizeRubricItems, summarizeVerdictRule } from './rubric-draft.ts';
 import type { WorkshopRubric } from './RubricWorkshop.tsx';
+import { FeedbackNotice, type Feedback, Notice } from '../../../components/Notice.tsx';
 
 /** 工作台顶栏：返回、名称与版本、规则摘要、保存按钮与所在页面附加的操作。 */
 export function WorkshopHeader({
@@ -84,11 +85,6 @@ export function WorkshopHeader({
   );
 }
 
-export interface WorkshopBanner {
-  type: 'ok' | 'err';
-  text: string;
-}
-
 /** 顶栏下的提示：Excel 导入的 AI 推断说明、操作结果、结构与公式错误。 */
 export function WorkshopNotices({
   rubric,
@@ -96,7 +92,7 @@ export function WorkshopNotices({
   schemaCheck,
 }: {
   rubric: WorkshopRubric;
-  banner: WorkshopBanner | null;
+  banner: Feedback | null;
   schemaCheck: HybridRubricValidationResult;
 }) {
   const meta = rubric.sourceMetaJson;
@@ -133,37 +129,27 @@ export function WorkshopNotices({
         </div>
       )}
 
-      {banner && (
-        <div
-          className={`p-3 rounded-lg border text-xs ${
-            banner.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={banner} />
 
       {!schemaCheck.valid && (
-        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900">
-          结构有错误，改正后才能保存：{schemaCheck.errors.join('；')}
-        </div>
+        <Notice tone="warning">结构有错误，改正后才能保存：{schemaCheck.errors.join('；')}</Notice>
       )}
       {schemaCheck.formulaErrors.length > 0 && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 space-y-1">
-          <div className="font-medium">
-            有 {schemaCheck.formulaErrors.length} 个公式有错误（可以先保存，确认前须改正）：
+        <Notice>
+          <div className="space-y-1">
+            <div className="font-medium">
+              有 {schemaCheck.formulaErrors.length} 个公式有错误（可以先保存，确认前须改正）：
+            </div>
+            <ul className="list-disc pl-5">
+              {schemaCheck.formulaErrors.map((f) => (
+                <li key={f.itemId}>
+                  「{f.title}」{f.message}
+                  {f.position !== undefined ? `（第 ${f.position + 1} 个字符）` : ''}
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="list-disc pl-5">
-            {schemaCheck.formulaErrors.map((f) => (
-              <li key={f.itemId}>
-                「{f.title}」{f.message}
-                {f.position !== undefined ? `（第 ${f.position + 1} 个字符）` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
+        </Notice>
       )}
     </>
   );

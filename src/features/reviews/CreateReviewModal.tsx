@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Modal } from '../../components/Modal.tsx';
 import { createReview, listReviews } from '../../api/reviews.ts';
 import { rubricVersionLabel, type RubricVersionOption } from '../../lib/rubric-options.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { ProjectPicker } from './ReviewFormParts.tsx';
+import { Notice } from '../../components/Notice.tsx';
 
 export function CreateReviewModal({
   kinds,
@@ -89,17 +90,8 @@ export function CreateReviewModal({
   );
 
   return (
-    <div className="fixed inset-0 z-40 bg-slate-900/40 flex items-center justify-center p-4">
-      <form
-        onSubmit={submit}
-        className="bg-white rounded-xl shadow-xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">新建评审</h2>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Modal title="新建评审" size="2xl" onClose={onClose} closeDisabled={busy}>
+      <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
             <label className="block text-[11px] font-medium text-slate-600 mb-1">评审名称</label>
@@ -184,7 +176,7 @@ export function CreateReviewModal({
             onChange={setSelected}
           />
         </div>
-        {error && <div className="text-xs text-red-600">{error}</div>}
+        {error && <Notice>{error}</Notice>}
         <div className="flex justify-end gap-2">
           <button
             type="button"
@@ -202,6 +194,6 @@ export function CreateReviewModal({
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

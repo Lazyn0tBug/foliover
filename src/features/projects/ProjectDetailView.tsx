@@ -29,6 +29,7 @@ import { CreateActivityModal } from './CreateActivityModal.tsx';
 import { EditProjectModal, MembersModal } from './ProjectModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -109,9 +110,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         >
           <ArrowLeft className="w-4 h-4" /> 返回项目目录
         </button>
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error ?? '项目不存在'}
-        </div>
+        <Notice>{error ?? '项目不存在'}</Notice>
       </div>
     );
   }
@@ -223,11 +222,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         </div>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <Notice>{error}</Notice>}
 
       {/* Ordered Stages & Grouped Activities Board */}
       <section className="space-y-4">

@@ -18,7 +18,8 @@ import { RubricBasicsBar } from './RubricBasicsBar.tsx';
 import * as draftOps from './rubric-draft.ts';
 import type { RubricDraft } from './rubric-draft.ts';
 import { useRubricCopilot, type RubricSnapshot } from './useRubricCopilot.ts';
-import { WorkshopHeader, WorkshopNotices, type WorkshopBanner } from './WorkshopHeader.tsx';
+import { WorkshopHeader, WorkshopNotices } from './WorkshopHeader.tsx';
+import type { Feedback } from '../../../components/Notice.tsx';
 
 export interface RubricSavePayload {
   name: string;
@@ -74,7 +75,7 @@ export function RubricWorkshop({
   const [rightTab, setRightTab] = useState<RightTab>('editor');
 
   const [saving, setSaving] = useState(false);
-  const [banner, setBanner] = useState<WorkshopBanner | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
 
   // 评分表预览里的临时填写，不保存
   const [previewItems, setPreviewItems] = useState<ItemScoreDTO[]>([]);

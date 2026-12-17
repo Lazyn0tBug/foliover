@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, Lock, Pencil, RefreshCw, X } from 'lucide-react';
+import { CheckCircle2, FileSpreadsheet, Lock, Pencil, RefreshCw } from 'lucide-react';
 import { describeItemRule } from '../../../packages/rubric-core/src/index.ts';
 import { ApiError, formatDateTime } from '../../lib/api.ts';
 import * as reviews from '../../api/reviews.ts';
@@ -12,6 +12,9 @@ import {
 import { CompileExcelModal } from '../rubrics/CompileExcelModal.tsx';
 import { RubricWorkshop, type RubricSavePayload } from '../rubrics/workshop/RubricWorkshop.tsx';
 import { errorMessage } from '../../lib/errors.ts';
+import { Modal } from '../../components/Modal.tsx';
+import { Notice, FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
+import { useConfirm } from '../../components/ConfirmDialog.tsx';
 
 /**
  * 评审里的评分模型。开评前业务管理员可以：改选一个完成的版本、从 Excel 导入、
@@ -52,7 +55,8 @@ export function ReviewRubricPanel({
   const [options, setOptions] = useState<RubricVersionOption[]>([]);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -133,11 +137,16 @@ export function ReviewRubricPanel({
     }
   };
 
-  const reselect = () => {
+  const reselect = async () => {
     if (!pick) return;
     if (
       view.owned &&
-      !window.confirm('改选后，本评审修改中的版本如果没有别处在用会被删除。确认改选？')
+      !(await confirm({
+        title: '改选评分模型',
+        message: '改选后，本评审修改中的版本如果没有别处在用会被删除。确认改选？',
+        confirmLabel: '改选',
+        danger: true,
+      }))
     ) {
       return;
     }
@@ -212,17 +221,7 @@ export function ReviewRubricPanel({
         </div>
       )}
 
-      {banner && (
-        <div
-          className={`p-2.5 rounded border text-xs ${
-            banner.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={banner} />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {rubric ? (
@@ -387,6 +386,7 @@ export function ReviewRubricPanel({
           }}
         />
       )}
+      {confirmDialog}
     </section>
   );
 }
@@ -418,48 +418,16 @@ function ConfirmRubricModal({
     });
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900">
-            确认评分模型：{rubric.name} v{rubric.version}
-          </h3>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-5 overflow-y-auto text-xs space-y-2">
-          <p className="text-slate-500">
-            请逐项核对评分规则（尤其是 AI 写出的客观项公式），全部勾选或点「全部确认」后提交。
-          </p>
-          <table className="w-full">
-            <tbody className="divide-y divide-slate-100">
-              {items.map(({ dimension, item }) => (
-                <tr key={item.itemId}>
-                  <td className="py-1.5 pr-2 align-top">
-                    <input
-                      type="checkbox"
-                      checked={ticked.has(item.itemId)}
-                      onChange={() => toggle(item.itemId)}
-                    />
-                  </td>
-                  <td className="py-1.5 pr-3 align-top text-slate-500">{dimension}</td>
-                  <td className="py-1.5 pr-3 align-top text-slate-900">{item.title}</td>
-                  <td className="py-1.5 align-top text-slate-600">
-                    {describeItemRule(item)}
-                    {item.scoring.method === 'OBJECTIVE' && (
-                      <div className="font-mono text-[11px] text-slate-500">
-                        {item.scoring.formula}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {error && <div className="text-red-600">{error}</div>}
-        </div>
-        <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+    <Modal
+      title={
+        <>
+          确认评分模型：{rubric.name} v{rubric.version}
+        </>
+      }
+      size="3xl"
+      onClose={onClose}
+      footer={
+        <>
           <button
             type="button"
             onClick={() => setTicked(new Set(items.map((x) => x.item.itemId)))}
@@ -485,8 +453,41 @@ function ConfirmRubricModal({
           >
             提交确认
           </button>
-        </div>
+        </>
+      }
+      closeDisabled={busy}
+    >
+      <div className="space-y-2">
+        <p className="text-slate-500">
+          请逐项核对评分规则（尤其是 AI 写出的客观项公式），全部勾选或点「全部确认」后提交。
+        </p>
+        <table className="w-full">
+          <tbody className="divide-y divide-slate-100">
+            {items.map(({ dimension, item }) => (
+              <tr key={item.itemId}>
+                <td className="py-1.5 pr-2 align-top">
+                  <input
+                    type="checkbox"
+                    checked={ticked.has(item.itemId)}
+                    onChange={() => toggle(item.itemId)}
+                  />
+                </td>
+                <td className="py-1.5 pr-3 align-top text-slate-500">{dimension}</td>
+                <td className="py-1.5 pr-3 align-top text-slate-900">{item.title}</td>
+                <td className="py-1.5 align-top text-slate-600">
+                  {describeItemRule(item)}
+                  {item.scoring.method === 'OBJECTIVE' && (
+                    <div className="font-mono text-[11px] text-slate-500">
+                      {item.scoring.formula}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {error && <Notice>{error}</Notice>}
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -10,6 +10,7 @@ import {
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
+import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 /** 页面上编辑的种类；isNew 标记本次新加、尚未保存的行。 */
 type KindItem = Omit<ReviewKind, 'revision'> & { isNew?: boolean };
 
@@ -27,7 +28,7 @@ export function ReviewKindsView() {
   const [saving, setSaving] = useState(false);
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
 
   const canManageKinds = can(useCurrentUser(), 'REVIEW_MANAGE');
 
@@ -135,17 +136,7 @@ export function ReviewKindsView() {
         </div>
       </div>
 
-      {banner && (
-        <div
-          className={`p-3 rounded-lg border text-xs ${
-            banner.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={banner} />
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
         {loading ? (

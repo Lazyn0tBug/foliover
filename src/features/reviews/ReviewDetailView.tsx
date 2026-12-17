@@ -14,7 +14,9 @@ import {
 } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import type { BatchOption, ProjectOption, ReviewDetail } from './review-types.ts';
-import { Banner, ProjectPicker, MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
+import { ProjectPicker, MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
+import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
+import { useConfirm } from '../../components/ConfirmDialog.tsx';
 
 /** 评审详情：评审项（每个项目一项）、加减项目、改名称与规则、关闭评审。 */
 export function ReviewDetailView({
@@ -33,7 +35,8 @@ export function ReviewDetailView({
   const [editingProjects, setEditingProjects] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
+  const { confirm, confirmWithReason, confirmDialog } = useConfirm();
 
   const apply = (d: ReviewDetail) => {
     setDetail(d);
@@ -75,7 +78,7 @@ export function ReviewDetailView({
   if (!detail) {
     return (
       <div className="space-y-4">
-        <Banner banner={banner} />
+        <FeedbackNotice feedback={banner} />
         <div className="p-8 text-center text-xs text-slate-400">正在加载评审...</div>
       </div>
     );
@@ -136,14 +139,13 @@ export function ReviewDetailView({
 
   /** 废弃未开评的评审，即删除评审及其评审项、任务与自己产生的未完成版本，只留审计。 */
   const discardReview = async () => {
-    if (
-      !window.confirm(
-        `确认废弃评审「${review.title}」？评审、评审项、分派任务与本评审修改中的评分模型版本都会被删除，不能恢复。`,
-      )
-    ) {
-      return;
-    }
-    const reason = window.prompt('请填写废弃原因（记入审计）')?.trim();
+    const reason = await confirmWithReason({
+      title: '废弃评审',
+      message: `确认废弃评审「${review.title}」？评审、评审项、分派任务与本评审修改中的评分模型版本都会被删除，不能恢复。`,
+      reasonLabel: '废弃原因（记入审计）',
+      confirmLabel: '废弃',
+      danger: true,
+    });
     if (!reason) return;
     setBusy(true);
     setBanner(null);
@@ -157,8 +159,13 @@ export function ReviewDetailView({
     }
   };
 
-  const closeReview = () => {
-    if (!window.confirm(`确认关闭评审「${review.title}」？关闭后不能再调整。`)) return;
+  const closeReview = async () => {
+    const ok = await confirm({
+      title: '关闭评审',
+      message: `确认关闭评审「${review.title}」？关闭后不能再调整。`,
+      confirmLabel: '关闭评审',
+    });
+    if (!ok) return;
     void run(() => reviews.closeReview(reviewId), '评审已关闭。', '关闭评审失败');
   };
 
@@ -211,7 +218,7 @@ export function ReviewDetailView({
             <button
               type="button"
               disabled={busy}
-              onClick={closeReview}
+              onClick={() => void closeReview()}
               className="px-4 py-2 rounded-lg border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60"
             >
               关闭评审
@@ -220,7 +227,7 @@ export function ReviewDetailView({
         </div>
       </div>
 
-      <Banner banner={banner} />
+      <FeedbackNotice feedback={banner} />
 
       <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
         <h2 className="text-sm font-semibold text-slate-900">评审信息</h2>
@@ -398,6 +405,7 @@ export function ReviewDetailView({
         needsDispatchCount={detail.dispatch.needsDispatchCount}
         onChanged={() => void load()}
       />
+      {confirmDialog}
     </div>
   );
 }

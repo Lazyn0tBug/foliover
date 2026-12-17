@@ -3,6 +3,8 @@ import { Lock, Send, Shuffle, X } from 'lucide-react';
 import * as tasksApi from '../../api/tasks.ts';
 import { TASK_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
+import { useConfirm } from '../../components/ConfirmDialog.tsx';
 
 /**
  * 分派台（DOC-00 §3.1 任务与分派）：一个评审 + 一批专家 → 生成预案 → 人工调整 → 确认。
@@ -39,7 +41,8 @@ export function DispatchDesk({
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [draft, setDraft] = useState<Map<string, string[]>>(new Map());
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [message, setMessage] = useState<Feedback | null>(null);
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
 
   const loadTasks = async () => {
     try {
@@ -135,7 +138,13 @@ export function DispatchDesk({
 
   const cancelTask = async (row: TaskViewRow) => {
     const who = row.assignee?.displayName ?? '该专家';
-    if (!window.confirm(`取消「${who}」的任务？其中的项目需要重新分派。`)) return;
+    const ok = await askConfirm({
+      title: '取消任务',
+      message: `取消「${who}」的任务？其中的项目需要重新分派。`,
+      confirmLabel: '取消任务',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -219,17 +228,7 @@ export function DispatchDesk({
         )}
       </div>
 
-      {message && (
-        <div
-          className={`mx-4 mt-3 p-2.5 rounded border text-xs ${
-            message.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={message} />
 
       {activeTasks.length === 0 ? (
         <div className="p-4 text-xs text-slate-400">还没有任务，先生成分派预案。</div>
@@ -447,6 +446,7 @@ export function DispatchDesk({
           )}
         </div>
       )}
+      {confirmDialog}
     </section>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from '../../lib/labels.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 interface TodosDashboardProps {
   onNavigate: (route: string) => void;
@@ -99,11 +100,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
         </button>
       </div>
 
-      {summaryError && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {summaryError}
-        </div>
-      )}
+      {summaryError && <Notice>{summaryError}</Notice>}
 
       {myTasks.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">

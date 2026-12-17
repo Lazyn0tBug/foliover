@@ -6,6 +6,7 @@ import type {
 import { ApiError, formatDateTime } from '../../lib/api.ts';
 import { getExecutionObjective, saveExecutionObjective } from '../../api/executions.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 /**
  * 客观数据录入（业务管理员，执行节点筹备期）：
@@ -175,11 +176,7 @@ export function ObjectiveEntryPanel({
   };
 
   if (loadError) {
-    return (
-      <div className="p-2.5 rounded border border-red-200 bg-red-50 text-xs text-red-700">
-        {loadError}
-      </div>
-    );
+    return <Notice>{loadError}</Notice>;
   }
   if (!view) return <div className="text-xs text-slate-400">正在读取客观数据...</div>;
   if (view.items.length === 0) return null;

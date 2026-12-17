@@ -10,6 +10,7 @@ import { formatDateTime } from '../../lib/api.ts';
 import { getMySubmission, submitMySubmission, type MySubmission } from '../../api/executions.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
+import { Notice } from '../../components/Notice.tsx';
 
 interface ExecutionScoringViewProps {
   execId: string;
@@ -81,9 +82,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         >
           <ArrowLeft className="w-4 h-4" /> 返回
         </button>
-        <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error ?? '无权访问'}
-        </div>
+        <Notice>{error ?? '无权访问'}</Notice>
       </div>
     );
   }
@@ -171,16 +170,8 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         </div>
       )}
 
-      {error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {error}
-        </div>
-      )}
-      {successMsg && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">
-          {successMsg}
-        </div>
-      )}
+      {error && <Notice>{error}</Notice>}
+      {successMsg && <Notice tone="success">{successMsg}</Notice>}
 
       {/* Frozen Materials Snapshot */}
       <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">

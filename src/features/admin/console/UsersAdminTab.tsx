@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Edit3, KeyRound, Plus, Upload, X } from 'lucide-react';
+import { Edit3, KeyRound, Plus, Upload } from 'lucide-react';
 import { formatDateTime } from '../../../lib/api.ts';
 import * as admin from '../../../api/admin.ts';
 import { listDictItems, type DictItem } from '../../../api/account.ts';
@@ -8,6 +8,8 @@ import { PLATFORM_ROLE_LABELS } from '../../../lib/labels.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { EditUserModal, CreateUserModal } from './UserModals.tsx';
 import { useCurrentUser } from '../../../app/session.tsx';
+import { Modal } from '../../../components/Modal.tsx';
+import { Notice, FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
 
 export function UsersAdminTab() {
   const currentUser = useCurrentUser();
@@ -19,7 +21,7 @@ export function UsersAdminTab() {
   const [importResult, setImportResult] = useState<admin.UserImportResult | null>(null);
   const [resetTarget, setResetTarget] = useState<admin.AdminUser | null>(null);
   const [resetPwd, setResetPwd] = useState('Foliover@2026');
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
 
   // 部门与行业字典只取一次；人员列表在回车搜索、导入与增改后重新加载，只认最后一次请求
   useEffect(() => {
@@ -83,17 +85,7 @@ export function UsersAdminTab() {
 
   return (
     <div className="space-y-4">
-      {banner && (
-        <div
-          className={`p-3 rounded-lg border text-xs ${
-            banner.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={banner} />
 
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -149,11 +141,7 @@ export function UsersAdminTab() {
         </div>
       )}
 
-      {userList.error && (
-        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
-          {userList.error}
-        </div>
-      )}
+      {userList.error && <Notice>{userList.error}</Notice>}
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
@@ -273,45 +261,39 @@ export function UsersAdminTab() {
       )}
 
       {resetTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-sm p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">
-                重置 {resetTarget.displayName} 密码
-              </h3>
-              <button type="button" onClick={() => setResetTarget(null)} className="text-slate-400">
-                <X className="w-4 h-4" />
+        <Modal
+          title={<>重置 {resetTarget.displayName} 密码</>}
+          size="sm"
+          onClose={() => setResetTarget(null)}
+        >
+          <form onSubmit={handleResetPwd} className="space-y-3">
+            <div>
+              <label className="block text-xs text-slate-600 mb-1">临时密码（至少 8 位）</label>
+              <input
+                type="text"
+                required
+                value={resetPwd}
+                onChange={(e) => setResetPwd(e.target.value)}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-mono"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="px-3 py-1.5 text-xs text-slate-600"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white"
+              >
+                确认重置
               </button>
             </div>
-            <form onSubmit={handleResetPwd} className="space-y-3">
-              <div>
-                <label className="block text-xs text-slate-600 mb-1">临时密码（至少 8 位）</label>
-                <input
-                  type="text"
-                  required
-                  value={resetPwd}
-                  onChange={(e) => setResetPwd(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-mono"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResetTarget(null)}
-                  className="px-3 py-1.5 text-xs text-slate-600"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 rounded bg-blue-600 text-xs font-medium text-white"
-                >
-                  确认重置
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

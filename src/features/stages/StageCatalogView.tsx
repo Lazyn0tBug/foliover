@@ -4,6 +4,7 @@ import { listStages, replaceStages, type Stage } from '../../api/catalog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
+import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 
 /** 页面上编辑的阶段；projectStatusLabel 为空表示该阶段评审通过后不改变项目状态。 */
 type StageItem = Omit<Stage, 'revision'>;
@@ -15,7 +16,7 @@ export function StageCatalogView() {
   const [saving, setSaving] = useState(false);
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Feedback | null>(null);
 
   const canManageStages = can(useCurrentUser(), 'STAGE_MANAGE');
 
@@ -123,17 +124,7 @@ export function StageCatalogView() {
         </div>
       </div>
 
-      {banner && (
-        <div
-          className={`p-3 rounded-lg border text-xs ${
-            banner.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
+      <FeedbackNotice feedback={banner} />
 
       <section className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden">
         {loading ? (
