@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, FolderPlus, Layers, Search, X } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { useLatestQuery } from '../../lib/latest-query.ts';
 import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
 import { errorMessage } from '../../lib/errors.ts';
@@ -11,8 +12,6 @@ interface ProjectsViewProps {
 }
 
 export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps) {
-  const [projects, setProjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
   const [progressFilter, setProgressFilter] = useState('');
   const [industryFilter, setIndustryFilter] = useState('');
@@ -30,31 +29,27 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
   const [stages, setStages] = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
 
-  const loadList = async () => {
-    setLoading(true);
-    try {
+  // 关键字回车或点「查询」才生效，下拉筛选一变就加载；只认最后一次请求
+  const list = useLatestQuery(
+    async (signal) => {
       const qs = new URLSearchParams();
       if (keyword.trim()) qs.set('keyword', keyword.trim());
       if (progressFilter) qs.set('progress', progressFilter);
       if (industryFilter) qs.set('industryCode', industryFilter);
       if (batchFilter) qs.set('batchId', batchFilter);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      const data = await apiFetch<any[]>(`/projects${suffix}`);
-      setProjects(Array.isArray(data) ? data : []);
-      setSelected(new Set());
-    } finally {
-      setLoading(false);
-    }
-  };
+      const data = await apiFetch<any[]>(`/projects${suffix}`, { signal });
+      return Array.isArray(data) ? data : [];
+    },
+    [progressFilter, industryFilter, batchFilter],
+    { initial: [], errorText: '加载项目列表失败', onData: () => setSelected(new Set()) },
+  );
+  const { data: projects, loading, reload: loadList } = list;
 
   const loadBatches = async () => {
     const d = await apiFetch<{ batches: BatchItem[] }>('/batches');
     setBatches(d.batches ?? []);
   };
-
-  useEffect(() => {
-    void loadList();
-  }, [progressFilter, industryFilter, batchFilter]);
 
   useEffect(() => {
     void Promise.all([
@@ -267,6 +262,15 @@ export function ProjectsView({ currentUser, onSelectProject }: ProjectsViewProps
                     className="py-8 text-center text-xs text-slate-400"
                   >
                     正在加载项目列表...
+                  </td>
+                </tr>
+              ) : list.error ? (
+                <tr>
+                  <td
+                    colSpan={isBizAdmin ? 9 : 8}
+                    className="py-8 text-center text-xs text-red-700"
+                  >
+                    {list.error}
                   </td>
                 </tr>
               ) : projects.length === 0 ? (

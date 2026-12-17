@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CheckCheck, ClipboardCheck, Inbox } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { errorMessage } from '../../lib/errors.ts';
+import { useLatestQuery } from '../../lib/latest-query.ts';
 import {
   ACTIVITY_STATUS_META,
   SUBMISSION_PROGRESS_LABELS,
@@ -20,36 +22,47 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
     waitingOrPreparing: any[];
     scoringInFlight: any[];
   }>({ myScoringExecutions: [], waitingOrPreparing: [], scoringInFlight: [] });
-  const [notifications, setNotifications] = useState<any[]>([]);
   /** v6：分派给我的评审任务（一个任务 = 若干项目），按任务看要评哪些项目、评到哪里。 */
   const [myTasks, setMyTasks] = useState<any[]>([]);
   const [filterUnread, setFilterUnread] = useState(false);
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [todoData, notifData, taskData] = await Promise.all([
-        apiFetch<any>('/todos/summary'),
-        apiFetch<{ items: any[] }>(
-          `/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`,
-        ),
-        apiFetch<{ tasks: any[] }>('/tasks?mine=true&status=OPEN').catch(() => ({ tasks: [] })),
-      ]);
-      setMyTasks(taskData.tasks ?? []);
-      setTodos({
-        myScoringExecutions: todoData.myScoringExecutions ?? [],
-        waitingOrPreparing: todoData.waitingOrPreparing ?? [],
-        scoringInFlight: todoData.scoringInFlight ?? [],
-      });
-      setNotifications(notifData.items ?? []);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
+  // 待办与任务进入页面时取一次；切换「未读」只重新取通知，且只认最后一次请求
   useEffect(() => {
-    void loadData();
-  }, [filterUnread]);
+    let active = true;
+    void Promise.all([
+      apiFetch<any>('/todos/summary'),
+      apiFetch<{ tasks: any[] }>('/tasks?mine=true&status=OPEN').catch(() => ({ tasks: [] })),
+    ])
+      .then(([todoData, taskData]) => {
+        if (!active) return;
+        setMyTasks(taskData.tasks ?? []);
+        setTodos({
+          myScoringExecutions: todoData.myScoringExecutions ?? [],
+          waitingOrPreparing: todoData.waitingOrPreparing ?? [],
+          scoringInFlight: todoData.scoringInFlight ?? [],
+        });
+      })
+      .catch((err) => active && setSummaryError(errorMessage(err, '加载待办失败')))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const notificationList = useLatestQuery(
+    async (signal) => {
+      const data = await apiFetch<{ items: any[] }>(
+        `/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`,
+        { signal },
+      );
+      return data.items ?? [];
+    },
+    [filterUnread],
+    { initial: [] as any[], errorText: '加载通知失败' },
+  );
+  const { data: notifications, setData: setNotifications } = notificationList;
 
   const markRead = async (id: string) => {
     await apiFetch(`/notifications/${id}/read`, { method: 'POST' });
@@ -80,6 +93,12 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
           进入项目治理台
         </button>
       </div>
+
+      {summaryError && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {summaryError}
+        </div>
+      )}
 
       {myTasks.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -325,7 +344,9 @@ export function TodosDashboard({ currentUser, onNavigate, onUnreadChanged }: Tod
           </button>
         </div>
 
-        {notifications.length === 0 ? (
+        {notificationList.error ? (
+          <div className="p-10 text-center text-xs text-red-700">{notificationList.error}</div>
+        ) : notifications.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <Inbox className="w-6 h-6 text-slate-300 mx-auto" />
             <div className="text-xs text-slate-500">暂无站内通知</div>

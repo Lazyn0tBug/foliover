@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
+import { useLatestQuery } from '../../lib/latest-query.ts';
 import { ACTIVITY_STATUS_META, REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
@@ -167,9 +168,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
   const [reviews, setReviews] = useState<Array<{ id: string; reviewCode: string; title: string }>>(
     [],
   );
-  const [data, setData] = useState<Overview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [filterError, setFilterError] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -187,31 +186,26 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
         setStages(s.stages);
         setReviews(r.reviews);
       } catch (err) {
-        setError(errorMessage(err, '加载筛选项失败'));
+        setFilterError(errorMessage(err, '加载筛选项失败'));
       }
     })();
   }, []);
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  // 三个筛选连续切换时只认最后一次请求，旧筛选的结果不会盖到新筛选上
+  const overview = useLatestQuery<Overview | null>(
+    (signal) => {
       const params = new URLSearchParams();
       if (batchId) params.set('batchId', batchId);
       if (stageCode) params.set('stageCode', stageCode);
       if (reviewId) params.set('reviewId', reviewId);
       const qs = params.toString();
-      setData(await apiFetch<Overview>(`/dashboard/overview${qs ? `?${qs}` : ''}`));
-    } catch (err) {
-      setError(errorMessage(err, '加载看板失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, [batchId, stageCode, reviewId]);
+      return apiFetch<Overview>(`/dashboard/overview${qs ? `?${qs}` : ''}`, { signal });
+    },
+    [batchId, stageCode, reviewId],
+    { initial: null, errorText: '加载看板失败' },
+  );
+  const { data, loading, reload: load } = overview;
+  const error = overview.error ?? filterError;
 
   const totals = data?.totals;
   const select =

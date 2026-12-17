@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Ban, Info, Lock, Plus, Save, Trash2, X } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import { apiFetch } from '../../lib/api.ts';
+import { useLatestQuery } from '../../lib/latest-query.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import {
   loadSelectableRubricVersions,
@@ -486,7 +487,6 @@ export function ReviewsView({
   currentUser: any;
   onNavigate: (path: string) => void;
 }) {
-  const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [kinds, setKinds] = useState<KindOption[]>([]);
   const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
@@ -494,30 +494,24 @@ export function ReviewsView({
   const [kindFilter, setKindFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [batchFilter, setBatchFilter] = useState('');
-  const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const loadList = async () => {
-    setLoading(true);
-    try {
+  // 筛选连续切换时只认最后一次请求
+  const list = useLatestQuery(
+    async (signal) => {
       const qs = new URLSearchParams();
       if (kindFilter) qs.set('kindCode', kindFilter);
       if (statusFilter) qs.set('status', statusFilter);
       if (batchFilter) qs.set('batchId', batchFilter);
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      const data = await apiFetch<{ reviews: ReviewRow[] }>(`/reviews${suffix}`);
-      setReviews(data.reviews ?? []);
-    } catch (err) {
-      setBanner({ type: 'err', text: errorMessage(err, '加载评审失败') });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadList();
-  }, [kindFilter, statusFilter, batchFilter]);
+      const data = await apiFetch<{ reviews: ReviewRow[] }>(`/reviews${suffix}`, { signal });
+      return data.reviews ?? [];
+    },
+    [kindFilter, statusFilter, batchFilter],
+    { initial: [] as ReviewRow[], errorText: '加载评审失败' },
+  );
+  const { data: reviews, loading } = list;
 
   useEffect(() => {
     void Promise.all([
@@ -598,6 +592,8 @@ export function ReviewsView({
       <section className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">正在加载评审...</div>
+        ) : list.error ? (
+          <div className="p-8 text-center text-xs text-red-700">{list.error}</div>
         ) : reviews.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-400">没有符合条件的评审</div>
         ) : (

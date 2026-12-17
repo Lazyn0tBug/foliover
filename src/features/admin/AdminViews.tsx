@@ -15,37 +15,34 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, apiUpload, formatDateTime } from '../../lib/api.ts';
+import { useLatestQuery } from '../../lib/latest-query.ts';
 import { AUDIT_ACTION_LABELS, CAPABILITY_LABELS, PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
-  const [experts, setExperts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [industryFilter, setIndustryFilter] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
+  // 行业字典只取一次；人员列表在行业变化或回车搜索时加载，只认最后一次请求
+  useEffect(() => {
+    apiFetch<any[]>('/dicts/INDUSTRY')
+      .then(setIndustries)
+      .catch(() => setIndustries([]));
+  }, []);
+  const expertList = useLatestQuery(
+    async (signal) => {
       const qs = new URLSearchParams({ includeNonExperts: 'true' });
       if (industryFilter) qs.set('industryCode', industryFilter);
       if (keyword.trim()) qs.set('keyword', keyword.trim());
-      const [expData, indData] = await Promise.all([
-        apiFetch<any[]>(`/experts?${qs.toString()}`),
-        apiFetch<any[]>('/dicts/INDUSTRY'),
-      ]);
-      setExperts(Array.isArray(expData) ? expData : []);
-      setIndustries(indData);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadData();
-  }, [industryFilter]);
+      const expData = await apiFetch<any[]>(`/experts?${qs.toString()}`, { signal });
+      return Array.isArray(expData) ? expData : [];
+    },
+    [industryFilter],
+    { initial: [] as any[], errorText: '加载人员列表失败' },
+  );
+  const { data: experts, setData: setExperts, loading, reload: loadData } = expertList;
 
   const toggleExpert = async (userId: string, nextVal: boolean) => {
     setBanner(null);
@@ -109,6 +106,8 @@ export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">加载中...</div>
+        ) : expertList.error ? (
+          <div className="p-8 text-center text-xs text-red-700">{expertList.error}</div>
         ) : (
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -277,7 +276,6 @@ function RolesMatrixTab() {
 }
 
 function UsersAdminTab({ currentUser }: { currentUser: any }) {
-  const [users, setUsers] = useState<any[]>([]);
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [keyword, setKeyword] = useState('');
@@ -288,22 +286,26 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
   const [resetPwd, setResetPwd] = useState('Foliover@2026');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const loadData = async () => {
-    const qs = new URLSearchParams({ pageSize: '100' });
-    if (keyword.trim()) qs.set('keyword', keyword.trim());
-    const [uData, dData, iData] = await Promise.all([
-      apiFetch<{ items: any[] }>(`/admin/users?${qs.toString()}`),
-      apiFetch<any[]>('/dicts/DEPT'),
-      apiFetch<any[]>('/dicts/INDUSTRY'),
-    ]);
-    setUsers(uData.items);
-    setDepts(dData);
-    setIndustries(iData);
-  };
-
+  // 部门与行业字典只取一次；人员列表在回车搜索、导入与增改后重新加载，只认最后一次请求
   useEffect(() => {
-    void loadData();
+    void Promise.all([apiFetch<any[]>('/dicts/DEPT'), apiFetch<any[]>('/dicts/INDUSTRY')])
+      .then(([dData, iData]) => {
+        setDepts(dData);
+        setIndustries(iData);
+      })
+      .catch((err) => setBanner({ type: 'err', text: errorMessage(err, '加载部门与行业失败') }));
   }, []);
+  const userList = useLatestQuery(
+    async (signal) => {
+      const qs = new URLSearchParams({ pageSize: '100' });
+      if (keyword.trim()) qs.set('keyword', keyword.trim());
+      const uData = await apiFetch<{ items: any[] }>(`/admin/users?${qs.toString()}`, { signal });
+      return uData.items;
+    },
+    [],
+    { initial: [] as any[], errorText: '加载人员列表失败' },
+  );
+  const { data: users, reload: loadData } = userList;
 
   const handleBulkImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -417,6 +419,12 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {userList.error && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {userList.error}
         </div>
       )}
 
@@ -1403,20 +1411,23 @@ function ConfigRow({ config, onSave }: { config: any; onSave: (val: string) => v
 }
 
 function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
-  const [logs, setLogs] = useState<any[]>([]);
   const [actionFilter, setActionFilter] = useState('');
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
 
-  const loadLogs = async () => {
-    const qs = new URLSearchParams({ pageSize: '50' });
-    if (actionFilter) qs.set('action', actionFilter);
-    const data = await apiFetch<{ items: any[] }>(`/admin/audit-logs?${qs.toString()}`);
-    setLogs(data.items);
-  };
-
-  useEffect(() => {
-    void loadLogs();
-  }, [actionFilter]);
+  // 切换操作类型时只认最后一次请求
+  const logList = useLatestQuery(
+    async (signal) => {
+      const qs = new URLSearchParams({ pageSize: '50' });
+      if (actionFilter) qs.set('action', actionFilter);
+      const data = await apiFetch<{ items: any[] }>(`/admin/audit-logs?${qs.toString()}`, {
+        signal,
+      });
+      return data.items;
+    },
+    [actionFilter],
+    { initial: [] as any[], errorText: '加载审计日志失败' },
+  );
+  const { data: logs, reload: loadLogs } = logList;
 
   return (
     <div className="space-y-4">
@@ -1450,6 +1461,12 @@ function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
           </div>
         )}
       </div>
+
+      {logList.error && (
+        <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+          {logList.error}
+        </div>
+      )}
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="overflow-x-auto">

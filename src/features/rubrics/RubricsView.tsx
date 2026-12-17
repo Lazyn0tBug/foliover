@@ -5,6 +5,7 @@ import {
   type HybridRubricDimensionDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { useLatestQuery } from '../../lib/latest-query.ts';
 import { RUBRIC_SOURCE_LABELS } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { summarizeVerdictRule } from './workshop/rubric-draft.ts';
@@ -20,30 +21,25 @@ function versionStatus(v: { completed: boolean }) {
  * v7.3：评分模型目录（只看）。每个评分模型列出全部版本；修改、导入与确认都在评审页里进行。
  */
 export function RubricsView({ currentUser: _currentUser }: { currentUser: any }) {
-  const [models, setModels] = useState<RubricModelRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filterKeyword, setFilterKeyword] = useState('');
   const [viewing, setViewing] = useState<any | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadRubrics = async () => {
-    setLoading(true);
-    try {
+  // 关键字回车或点「查询」才加载；连续查询只认最后一次
+  const list = useLatestQuery(
+    async (signal) => {
       const qs = new URLSearchParams({ pageSize: '50' });
       if (filterKeyword.trim()) qs.set('keyword', filterKeyword.trim());
-      const data = await apiFetch<{ items: RubricModelRow[] }>(`/rubrics?${qs.toString()}`);
-      setModels(data.items);
-    } catch (err) {
-      setError(errorMessage(err, '加载评分模型目录失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadRubrics();
-  }, []);
+      const data = await apiFetch<{ items: RubricModelRow[] }>(`/rubrics?${qs.toString()}`, {
+        signal,
+      });
+      return data.items;
+    },
+    [],
+    { initial: [] as RubricModelRow[], errorText: '加载评分模型目录失败' },
+  );
+  const { data: models, loading, reload: loadRubrics } = list;
 
   const openViewer = async (rubricId: string) => {
     try {
@@ -127,6 +123,8 @@ export function RubricsView({ currentUser: _currentUser }: { currentUser: any })
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">正在加载评分模型目录...</div>
+        ) : list.error ? (
+          <div className="p-8 text-center text-xs text-red-700">{list.error}</div>
         ) : models.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-500">暂无符合条件的评分模型。</div>
         ) : (
