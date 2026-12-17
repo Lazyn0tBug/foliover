@@ -1,0 +1,50 @@
+# 本机在 PostgreSQL 17 上跑 API 与端到端测试，只用于测试，不要拿来部署（部署见根目录 docker-compose.yml）。
+# 一般用法：bun run test:pg:docker（脚本 scripts/test-pg-docker.ts 起库、跑测试、收容器）。
+# 只起数据库、在本机直接连：bun run db:test-pg:up，连接串 postgres://postgres:foliover_test@127.0.0.1:55432/postgres；
+# 用完 bun run db:test-pg:down。
+name: foliover-test-pg
+
+services:
+  pg17:
+    # 与生产 docker-compose.yml 的数据库同一镜像，扩展与版本一致
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: foliover_test
+      POSTGRES_DB: postgres
+    # 数据放内存，容器删掉就没了；测试每个文件自己建库删库
+    tmpfs:
+      - /var/lib/postgresql/data
+    # 只绑本机回环地址；55432 避开本机可能已有的 5432
+    ports:
+      - '127.0.0.1:55432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d postgres']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    # 沿用部署镜像的 deps 阶段：已装 Bun、postgresql-client-17（pg_dump 17）与依赖
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: deps
+    image: foliover-test-pg:local
+    working_dir: /app
+    depends_on:
+      pg17:
+        condition: service_healthy
+    environment:
+      # 由 scripts/test-pg-docker.ts 每次随机生成；这里不写成必填，免得只起数据库时也要设置
+      APP_MASTER_KEY: ${APP_MASTER_KEY:-}
+      TEST_DB_DRIVER: postgres
+      TEST_PG_URL: postgres://postgres:foliover_test@pg17:5432/postgres
+      # 日志写容器里的临时目录，不落到挂载进来的源码目录
+      LOG_DIR: /tmp/foliover-test-logs
+    volumes:
+      # 源码从本机挂进来，改完代码不用重建镜像
+      - ..:/app
+      # node_modules 用镜像里装好的（Linux 版），不用本机的
+      - /app/node_modules
+    command: ['bun', 'run', 'test:pg']

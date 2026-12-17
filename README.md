@@ -44,6 +44,8 @@ bun run format             # oxfmt 统一格式（CI 用 bun run format:check �
 bun run check:consistency
 bun run test
 bun run test:e2e
+# API 与端到端测试在 PostgreSQL 17 上再跑一遍（需 Docker；数据库与测试都在容器里，跑完自动清掉）
+bun run test:pg:docker
 
 # 3. 本地开发启动：Vite 前端开发服务器（端口 3000）+ Bun 原生 Hono API（端口 3001，含嵌入式 Worker）
 #    浏览器只开 http://localhost:3000，/api 由 Vite 转发给 API
