@@ -391,6 +391,27 @@ function mapObjectiveRow(r: Record<string, any>): ExecutionObjectiveValue {
   };
 }
 
+/**
+ * SQLite 单条语句的绑定参数有上限（编译选项 SQLITE_MAX_VARIABLE_NUMBER），
+ * 批量 IN 查询按块执行再合并，块大小远低于常见上限。
+ */
+const IN_CHUNK_SIZE = 500;
+
+function selectByIds(
+  db: DbClient,
+  ids: readonly string[],
+  buildSql: (placeholders: string) => string,
+): Array<Record<string, any>> {
+  const unique = [...new Set(ids)];
+  const rows: Array<Record<string, any>> = [];
+  for (let i = 0; i < unique.length; i += IN_CHUNK_SIZE) {
+    const chunk = unique.slice(i, i + IN_CHUNK_SIZE);
+    const sql = buildSql(chunk.map(() => '?').join(', '));
+    rows.push(...(db.prepare(sql).all(...chunk) as Array<Record<string, any>>));
+  }
+  return rows;
+}
+
 export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   // A single DatabaseSync handle is shared by every request. While an explicit transaction is open
   // (and awaiting inside its callback), any other request's statement on the same handle would run
@@ -733,6 +754,12 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         | Record<string, any>
         | undefined;
       return row ? mapUserRow(row) : undefined;
+    },
+
+    async findUsersByIds(userIds) {
+      return selectByIds(db, userIds, (ph) => `SELECT * FROM sys_user WHERE id IN (${ph})`).map(
+        mapUserRow,
+      );
     },
 
     async findUserIdByUsername(username) {
@@ -1153,6 +1180,12 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         | Record<string, any>
         | undefined;
       return row ? mapProjectRow(row) : undefined;
+    },
+
+    async findProjectsByIds(projectIds) {
+      return selectByIds(db, projectIds, (ph) => `SELECT * FROM project WHERE id IN (${ph})`).map(
+        mapProjectRow,
+      );
     },
 
     async findProjectByCode(projectCode) {
@@ -1765,6 +1798,17 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return rows.map(mapExecutionRow);
     },
 
+    async listExecutionsByActivityIds(activityIds) {
+      return selectByIds(
+        db,
+        activityIds,
+        (ph) =>
+          `SELECT * FROM review_execution
+           WHERE activity_id IN (${ph})
+           ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
+      ).map(mapExecutionRow);
+    },
+
     async findExecutionById(executionId) {
       const row = db.prepare(`SELECT * FROM review_execution WHERE id = ?`).get(executionId) as
         | Record<string, any>
@@ -1890,6 +1934,16 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return row ? mapAssignmentRow(row) : undefined;
     },
 
+    async listActiveAssignmentsByExecutionIds(executionIds) {
+      return selectByIds(
+        db,
+        executionIds,
+        (ph) =>
+          `SELECT * FROM review_execution_expert
+           WHERE execution_id IN (${ph}) AND status = 'ASSIGNED'`,
+      ).map(mapAssignmentRow);
+    },
+
     async replaceExecutionExpert(params) {
       db.prepare(
         `UPDATE review_execution_expert
@@ -1943,6 +1997,14 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         .prepare(`SELECT * FROM review_submission WHERE execution_id = ? AND expert_id = ?`)
         .get(executionId, expertId) as Record<string, any> | undefined;
       return row ? mapSubmissionRow(row) : undefined;
+    },
+
+    async listSubmissionsByExecutionIds(executionIds) {
+      return selectByIds(
+        db,
+        executionIds,
+        (ph) => `SELECT * FROM review_submission WHERE execution_id IN (${ph})`,
+      ).map(mapSubmissionRow);
     },
 
     async upsertExecutionSubmission(input) {

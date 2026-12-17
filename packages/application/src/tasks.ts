@@ -88,48 +88,52 @@ export interface TaskView {
   finishedCount: number;
 }
 
+/**
+ * 组装任务视图。B 组：查询次数按“评审数 + 固定几次批量查询”计，不随任务、项目数量增长；
+ * 此前每个任务、每个项目各查一次，80 个项目的任务列表要 300 多次查询。
+ */
 async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Promise<TaskView[]> {
-  const statesByReview = new Map<string, Map<string, ReviewItemState>>();
-  const reviews = new Map<string, Review | undefined>();
-  const users = new Map<string, UserRecord | undefined>();
-  const projects = new Map<string, { projectCode: string; name: string } | undefined>();
+  if (tasks.length === 0) return [];
+  const reviewIds = [...new Set(tasks.map((t) => t.sourceId))];
+  const allProjectIds = [...new Set(tasks.flatMap((t) => t.projectIds))];
 
-  const views: TaskView[] = [];
-  for (const task of tasks) {
-    if (!reviews.has(task.sourceId)) {
-      reviews.set(task.sourceId, await repos.reviews.findReviewById(task.sourceId));
-      statesByReview.set(task.sourceId, await loadReviewItemStates(repos, task.sourceId));
-    }
+  const [reviewList, stateList, userList, projectList] = await Promise.all([
+    Promise.all(reviewIds.map((id) => repos.reviews.findReviewById(id))),
+    Promise.all(reviewIds.map((id) => loadReviewItemStates(repos, id))),
+    repos.admin.findUsersByIds([...new Set(tasks.map((t) => t.assigneeId))]),
+    repos.projects.findProjectsByIds(allProjectIds),
+  ]);
+  const reviews = new Map(reviewIds.map((id, i) => [id, reviewList[i]]));
+  const statesByReview = new Map(reviewIds.map((id, i) => [id, stateList[i]!]));
+  const users = new Map(userList.map((u) => [u.id, u]));
+  const projects = new Map(projectList.map((p) => [p.id, p]));
+
+  // 各评审项的当前执行节点，批量取指派与评分，按“执行节点:专家”索引。
+  const currentExecutionIds = [...statesByReview.values()].flatMap((states) =>
+    [...states.values()]
+      .map((s) => s.activity.currentExecutionId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const [assignments, submissions] = await Promise.all([
+    repos.executions.listActiveAssignmentsByExecutionIds(currentExecutionIds),
+    repos.executions.listSubmissionsByExecutionIds(currentExecutionIds),
+  ]);
+  const pairKey = (executionId: string, userId: string) => `${executionId}:${userId}`;
+  const activeAssignments = new Set(assignments.map((a) => pairKey(a.executionId, a.userId)));
+  const submitted = new Set(submissions.map((s) => pairKey(s.executionId, s.expertId)));
+
+  return tasks.map((task): TaskView => {
     const review = reviews.get(task.sourceId);
     const states = statesByReview.get(task.sourceId)!;
-    if (!users.has(task.assigneeId)) {
-      users.set(task.assigneeId, await repos.admin.findUserById(task.assigneeId));
-    }
     const user = users.get(task.assigneeId);
 
-    const projectViews: TaskProjectView[] = [];
-    for (const projectId of task.projectIds) {
-      if (!projects.has(projectId)) {
-        const p = await repos.projects.findProjectById(projectId);
-        projects.set(projectId, p ? { projectCode: p.projectCode, name: p.name } : undefined);
-      }
+    const projectViews = task.projectIds.map((projectId): TaskProjectView => {
       const p = projects.get(projectId);
       const state = states.get(projectId);
       const current = state?.executions.find((e) => e.id === state.activity.currentExecutionId);
-      let inCurrent = false;
-      let submissionStatus: string | null = null;
-      if (current) {
-        const assignment = await repos.executions.findActiveExecutionAssignment(
-          current.id,
-          task.assigneeId,
-        );
-        inCurrent = Boolean(assignment);
-        if (inCurrent) {
-          const sub = await repos.executions.findExecutionSubmission(current.id, task.assigneeId);
-          submissionStatus = sub ? 'SUBMITTED' : null;
-        }
-      }
-      projectViews.push({
+      const key = current ? pairKey(current.id, task.assigneeId) : null;
+      const inCurrent = key ? activeAssignments.has(key) : false;
+      return {
         projectId,
         projectCode: p?.projectCode ?? null,
         name: p?.name ?? null,
@@ -146,11 +150,12 @@ async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Promise<T
             }
           : null,
         assigneeInCurrentExecution: inCurrent,
-        assigneeSubmissionStatus: submissionStatus,
-      });
-    }
+        // 与此前一致：只有仍在当前执行中的承办人才报告评分状态。
+        assigneeSubmissionStatus: inCurrent && submitted.has(key!) ? 'SUBMITTED' : null,
+      };
+    });
 
-    views.push({
+    return {
       task,
       locked: task.status !== 'CANCELLED' && isTaskLocked(task, startedProjectIds(states)),
       assignee: user
@@ -172,9 +177,8 @@ async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Promise<T
         : null,
       projects: projectViews,
       finishedCount: projectViews.filter((p) => p.finished).length,
-    });
-  }
-  return views;
+    };
+  });
 }
 
 async function loadVisibleTask(ctx: UseCaseContext, taskId: string): Promise<Task> {
@@ -508,17 +512,17 @@ export async function previewDispatch(
       industryCode: u.industryCode,
       lockedProjectCount: base.keptLoads.get(u.id) ?? 0,
     })),
-    projects: await Promise.all(
-      projects.map(async (p) => {
-        const project = await repos.projects.findProjectById(p.id);
-        return {
-          projectId: p.id,
-          projectCode: project?.projectCode ?? null,
-          name: project?.name ?? null,
-          lockedAssigneeIds: p.lockedAssigneeIds,
-        };
-      }),
-    ),
+    projects: await (async () => {
+      const byId = new Map(
+        (await repos.projects.findProjectsByIds(projects.map((p) => p.id))).map((x) => [x.id, x]),
+      );
+      return projects.map((p) => ({
+        projectId: p.id,
+        projectCode: byId.get(p.id)?.projectCode ?? null,
+        name: byId.get(p.id)?.name ?? null,
+        lockedAssigneeIds: p.lockedAssigneeIds,
+      }));
+    })(),
     lockedTaskIds: base.lockedTasks.map((t) => t.id),
     /** 确认后会被调整的未锁定任务（拿掉范围内项目，空了就取消）。 */
     replacedTaskIds: base.affectedTasks.map((t) => t.id),

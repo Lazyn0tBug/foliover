@@ -188,6 +188,8 @@ export interface SkeletonProjectRepository {
   listMemberProjectIds(userId: string): Promise<string[]>;
   listExpertAssignedProjectIds(userId: string): Promise<string[]>;
   findProjectById(projectId: string): Promise<SkeletonProject | undefined>;
+  /** 批量按 id 取项目（列表视图用，避免逐个查询）；不存在的 id 直接略过，顺序不保证。 */
+  findProjectsByIds(projectIds: readonly string[]): Promise<SkeletonProject[]>;
   findProjectByCode(projectCode: string): Promise<SkeletonProject | undefined>;
   listProjectMembersWithUsers(projectId: string): Promise<ProjectMemberDetail[]>;
   getProjectMemberRole(projectId: string, userId: string): Promise<string | undefined>;
@@ -358,6 +360,8 @@ export interface ReviewExecutionRepository {
     retryPolicy: RetryPolicyDTO;
   }): Promise<void>;
   listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
+  /** 批量取多个活动的执行节点；同一活动内的顺序与 listExecutionsByActivity 一致。 */
+  listExecutionsByActivityIds(activityIds: readonly string[]): Promise<ReviewExecution[]>;
   findExecutionById(executionId: string): Promise<ReviewExecution | undefined>;
   findExecutionByIdForUpdate(executionId: string): Promise<ReviewExecution | undefined>;
   createExecutionWithExperts(input: {
@@ -399,6 +403,10 @@ export interface ReviewExecutionRepository {
     executionId: string,
     userId: string,
   ): Promise<ExecutionExpertAssignment | undefined>;
+  /** 批量取多个执行节点上仍有效（ASSIGNED）的专家指派。 */
+  listActiveAssignmentsByExecutionIds(
+    executionIds: readonly string[],
+  ): Promise<ExecutionExpertAssignment[]>;
   replaceExecutionExpert(params: {
     oldAssignmentId: string;
     executionId: string;
@@ -414,6 +422,8 @@ export interface ReviewExecutionRepository {
     executionId: string,
     expertId: string,
   ): Promise<ExecutionSubmission | undefined>;
+  /** 批量取多个执行节点上的专家评分。 */
+  listSubmissionsByExecutionIds(executionIds: readonly string[]): Promise<ExecutionSubmission[]>;
   /** v7：提交专家评分；同一专家已提交过则整份覆盖并更新提交时间（id 保持不变）。 */
   upsertExecutionSubmission(input: {
     id: string;

@@ -32,9 +32,14 @@ export async function loadReviewItemStates(
   reviewId: string,
 ): Promise<Map<string, ReviewItemState>> {
   const items = await repos.activities.listActivitiesByReview(reviewId);
+  // 一次取回全部评审项的执行节点，查询次数不随评审项数量增长。
+  const executionsByActivity = groupBy(
+    await repos.executions.listExecutionsByActivityIds(items.map((a) => a.id)),
+    (e) => e.activityId,
+  );
   const states = new Map<string, ReviewItemState>();
   for (const activity of items) {
-    const executions = await repos.executions.listExecutionsByActivity(activity.id);
+    const executions = executionsByActivity.get(activity.id) ?? [];
     states.set(activity.projectId, {
       projectId: activity.projectId,
       activity,
@@ -44,6 +49,18 @@ export async function loadReviewItemStates(
     });
   }
   return states;
+}
+
+/** 按键分组，保持组内原有顺序。 */
+export function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = groups.get(k);
+    if (list) list.push(row);
+    else groups.set(k, [row]);
+  }
+  return groups;
 }
 
 export function startedProjectIds(states: ReadonlyMap<string, ReviewItemState>): Set<string> {

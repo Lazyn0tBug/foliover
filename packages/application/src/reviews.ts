@@ -38,7 +38,7 @@ import {
   renewedRubricLock,
   syncReviewRubricToItems,
 } from './review-rubric.ts';
-import { detachProjectsFromReviewTasks, listActiveReviewTasks } from './review-tasks.ts';
+import { detachProjectsFromReviewTasks, groupBy, listActiveReviewTasks } from './review-tasks.ts';
 
 /**
  * v6 第 3 步：跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
@@ -166,52 +166,52 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
     }
   }
   const assigneeIds = [...new Set(tasks.map((t) => t.assigneeId))];
-  const assigneeNames = new Map(
-    (await Promise.all(assigneeIds.map((id) => repos.admin.findUserById(id))))
-      .filter((u): u is NonNullable<typeof u> => !!u)
-      .map((u) => [u.id, u.displayName]),
-  );
+  // B 组：用户、项目、执行节点各一次批量查询，不随评审项数量增长。
+  const [assigneeUsers, projectList, executionList] = await Promise.all([
+    repos.admin.findUsersByIds(assigneeIds),
+    repos.projects.findProjectsByIds(items.map((a) => a.projectId)),
+    repos.executions.listExecutionsByActivityIds(items.map((a) => a.id)),
+  ]);
+  const assigneeNames = new Map(assigneeUsers.map((u) => [u.id, u.displayName]));
+  const projectsById = new Map(projectList.map((p) => [p.id, p]));
+  const executionsByActivity = groupBy(executionList, (e) => e.activityId);
   const expectedPerProject = review.dispatchParams?.expertsPerProject ?? 1;
 
-  const itemViews = await Promise.all(
-    items.map(async (activity) => {
-      const [project, executions] = await Promise.all([
-        repos.projects.findProjectById(activity.projectId),
-        repos.executions.listExecutionsByActivity(activity.id),
-      ]);
-      const current = executions.find((e) => e.id === activity.currentExecutionId);
-      const started = hasReviewItemStarted(executions);
-      const assignees = (assigneesByProject.get(activity.projectId) ?? []).map((userId) => ({
-        userId,
-        displayName: assigneeNames.get(userId) ?? userId,
-      }));
-      return {
-        activity,
-        project: project
-          ? {
-              id: project.id,
-              projectCode: project.projectCode,
-              name: project.name,
-              batchName: project.batchId ? (batchNames.get(project.batchId) ?? null) : null,
-            }
-          : null,
-        executionCount: executions.filter((e) => !e.isRevoked).length,
-        started,
-        // v6：评审项的专家来自评审任务；未开评且人数不足的需要（重新）分派。
-        assignees,
-        needsDispatch: !started && assignees.length < expectedPerProject,
-        currentExecution: current
-          ? {
-              id: current.id,
-              depth: current.depth,
-              lifecycleStatus: current.lifecycleStatus,
-              outcome: current.outcome ?? null,
-              finalScore: current.finalScore ?? null,
-            }
-          : null,
-      };
-    }),
-  );
+  const itemViews = items.map((activity) => {
+    const project = projectsById.get(activity.projectId);
+    const executions = executionsByActivity.get(activity.id) ?? [];
+    const current = executions.find((e) => e.id === activity.currentExecutionId);
+    const started = hasReviewItemStarted(executions);
+    const assignees = (assigneesByProject.get(activity.projectId) ?? []).map((userId) => ({
+      userId,
+      displayName: assigneeNames.get(userId) ?? userId,
+    }));
+    return {
+      activity,
+      project: project
+        ? {
+            id: project.id,
+            projectCode: project.projectCode,
+            name: project.name,
+            batchName: project.batchId ? (batchNames.get(project.batchId) ?? null) : null,
+          }
+        : null,
+      executionCount: executions.filter((e) => !e.isRevoked).length,
+      started,
+      // v6：评审项的专家来自评审任务；未开评且人数不足的需要（重新）分派。
+      assignees,
+      needsDispatch: !started && assignees.length < expectedPerProject,
+      currentExecution: current
+        ? {
+            id: current.id,
+            depth: current.depth,
+            lifecycleStatus: current.lifecycleStatus,
+            outcome: current.outcome ?? null,
+            finalScore: current.finalScore ?? null,
+          }
+        : null,
+    };
+  });
 
   return {
     review,

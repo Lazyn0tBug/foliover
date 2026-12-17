@@ -168,6 +168,8 @@ export interface AdminRepository {
   }) => Promise<ExpertListItem[]>;
   updateExpertStatus?: (userId: string, isExpert: boolean) => Promise<void>;
   findUserById(userId: string): Promise<UserRecord | undefined>;
+  /** 批量按 id 取用户；不存在的 id 直接略过，顺序不保证。 */
+  findUsersByIds(userIds: readonly string[]): Promise<UserRecord[]>;
   findUserIdByUsername(username: string): Promise<string | undefined>;
   createUser(input: {
     id: string;

@@ -679,6 +679,14 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0] ? mapUserRow(rows[0]) : undefined;
       },
 
+      async findUsersByIds(userIds) {
+        if (userIds.length === 0) return [];
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM sys_user WHERE id = ANY(${[...new Set(userIds)]}::uuid[])
+        `;
+        return rows.map(mapUserRow);
+      },
+
       async findUserIdByUsername(username) {
         const rows = await q<
           { id: string }[]
@@ -1039,6 +1047,14 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       async findProjectById(projectId) {
         const rows = await q<Record<string, any>[]>`SELECT * FROM project WHERE id = ${projectId}`;
         return rows[0] ? mapProjectRow(rows[0]) : undefined;
+      },
+
+      async findProjectsByIds(projectIds) {
+        if (projectIds.length === 0) return [];
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM project WHERE id = ANY(${[...new Set(projectIds)]}::uuid[])
+        `;
+        return rows.map(mapProjectRow);
       },
 
       async findProjectByCode(projectCode) {
@@ -1588,6 +1604,16 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows.map(mapExecutionRow);
       },
 
+      async listExecutionsByActivityIds(activityIds) {
+        if (activityIds.length === 0) return [];
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM review_execution
+          WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
+          ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC
+        `;
+        return rows.map(mapExecutionRow);
+      },
+
       async findExecutionById(executionId) {
         const rows = await q<
           Record<string, any>[]
@@ -1687,6 +1713,15 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows[0] ? mapAssignmentRow(rows[0]) : undefined;
       },
 
+      async listActiveAssignmentsByExecutionIds(executionIds) {
+        if (executionIds.length === 0) return [];
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM review_execution_expert
+          WHERE execution_id = ANY(${[...new Set(executionIds)]}::uuid[]) AND status = 'ASSIGNED'
+        `;
+        return rows.map(mapAssignmentRow);
+      },
+
       async replaceExecutionExpert(params) {
         await q`
           UPDATE review_execution_expert
@@ -1737,6 +1772,15 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           WHERE execution_id = ${executionId} AND expert_id = ${expertId}
         `;
         return rows[0] ? mapSubmissionRow(rows[0]) : undefined;
+      },
+
+      async listSubmissionsByExecutionIds(executionIds) {
+        if (executionIds.length === 0) return [];
+        const rows = await q<Record<string, any>[]>`
+          SELECT * FROM review_submission
+          WHERE execution_id = ANY(${[...new Set(executionIds)]}::uuid[])
+        `;
+        return rows.map(mapSubmissionRow);
       },
 
       async upsertExecutionSubmission(input) {
