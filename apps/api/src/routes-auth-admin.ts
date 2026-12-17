@@ -1,8 +1,6 @@
 import type { Hono } from 'hono';
-import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { parseUserImportFile } from '../../../packages/infrastructure/src/doc-extract.ts';
 import {
   type AppEnv,
   anonymousUseCaseContext,
@@ -45,7 +43,7 @@ import {
 } from '../../../packages/application/src/system.ts';
 import {
   createUser,
-  importUsers,
+  importUsersFromExcel,
   listRoles,
   listUsers,
   resetUserPassword,
@@ -148,15 +146,14 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/users/import', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
+      const ctx = useCaseContext(c, repos);
       const { file, buffer } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
-      if (!file || !buffer) {
-        throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 文件');
-      }
-      if (!file.name.toLowerCase().endsWith('.xlsx')) {
-        throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 格式的人员导入表');
-      }
-      const rows = await parseUserImportFile(buffer);
-      return sendOk(c, await importUsers(useCaseContext(c, repos), { rows }));
+      return sendOk(
+        c,
+        await importUsersFromExcel(ctx, {
+          file: file && buffer ? { name: file.name, content: buffer } : null,
+        }),
+      );
     } catch (err) {
       return sendError(c, err);
     }

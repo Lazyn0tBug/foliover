@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { PlatformRole } from '../../domain/src/common/types.ts';
+import type { ImportUserRow } from '../../domain/src/ports/services.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
 
 export async function listRoles(ctx: UseCaseContext) {
   const { repos } = ctx;
@@ -277,17 +279,19 @@ export async function resetUserPassword(
   return { reset: true };
 }
 
-/** 用户批量导入的一行（由接口层从上传的 .xlsx 解析而来）。 */
-export interface ImportUserRow {
-  rowNo: number;
-  username: string;
-  displayName: string;
-  empNo?: string;
-  deptCode: string;
-  industryCode: string;
-  platformRole: 'SYS_ADMIN' | 'BIZ_ADMIN' | 'USER';
-  isExpert: boolean;
-  initPassword: string;
+export type { ImportUserRow };
+
+/** 从上传的人员导入表（.xlsx）批量导入用户。 */
+export async function importUsersFromExcel(
+  ctx: UseCaseContext,
+  input: { file: UploadedFile | null },
+) {
+  const file = assertXlsxUpload(input.file, {
+    missing: '请上传 .xlsx 文件',
+    wrongType: '仅支持 .xlsx 格式的人员导入表',
+  });
+  const rows = await ctx.services.parseUserImportWorkbook(file.content);
+  return importUsers(ctx, { rows });
 }
 
 export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUserRow[] }) {

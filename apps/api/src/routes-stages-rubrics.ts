@@ -1,15 +1,7 @@
-import crypto from 'node:crypto';
 import type { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import {
-  compileExcelToRubric,
-  runHybridRubricCopilot,
-} from '../../../packages/agent-harness/src/rubric-copilot.ts';
-import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { Query, Req, UploadFields } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { extractExcelForRubricCompile } from '../../../packages/infrastructure/src/doc-extract.ts';
-import type { HybridRubricSchemaDTO } from '../../../packages/rubric-core/src/index.ts';
 import {
   type AppEnv,
   authSessionMiddleware,
@@ -35,10 +27,10 @@ import {
   assertReviewRubricImportable,
   confirmReviewRubric,
   getReviewRubric,
-  importReviewRubric,
-  loadWritableReviewRubric,
+  importReviewRubricFromExcel,
+  prepareReviewRubricCopilot,
   releaseRubricEditLock,
-  reviewRubricFormulaErrors,
+  runReviewRubricCopilot,
   takeRubricEditLock,
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';
@@ -204,60 +196,19 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
       try {
         const ctx = useCaseContext(c, repos);
         const reviewId = pathId(c, 'reviewId');
-        // 先检查评审可改，避免白白调用 AI。
+        // 读取上传内容之前先确认评审可改，免得白读文件。
         await assertReviewRubricImportable(ctx, { reviewId });
 
-        const {
-          file,
-          buffer,
-          fields: rawFields,
-        } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
-        const fields = parseFormFields(rawFields, UploadFields.importReviewRubricExcel);
-        if (!file || !buffer) {
-          throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 评分表文件');
-        }
-        if (!file.name.toLowerCase().endsWith('.xlsx')) {
-          throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 格式的 Excel 评分表文件');
-        }
-
-        const extracted = await extractExcelForRubricCompile(buffer);
-        const rubricId = crypto.randomUUID();
-        const name = fields.name?.trim() || file.name.replace(/\.xlsx$/i, '');
-        const compiled = await compileExcelToRubric({
-          repos,
-          rubricId,
-          traceId: ctx.traceId,
-          actorId: ctx.actor.id,
-          fileName: file.name,
-          extracted,
-          rubricName: name,
-        });
-
-        const imported = await importReviewRubric(ctx, {
-          reviewId,
-          rubricId,
-          name,
-          schemaJson: compiled.schemaJson,
-          sopMarkdown: compiled.sopMarkdown,
-          sourceMetaJson: {
-            fileName: file.name,
-            sheetNames: extracted.sheetNames,
-            hasMergedCells: extracted.hasMergedCells,
-            totalNotesCount: extracted.totalNotesCount,
-            degraded: compiled.degraded,
-            traceRecordId: compiled.traceRecordId,
-            aiInferences: compiled.aiInferences,
-            warnings: compiled.warnings,
-          },
-        });
-        return sendOk(c, {
-          rubric: imported.rubric,
-          aiInferences: compiled.aiInferences,
-          warnings: [...compiled.warnings, ...imported.warnings],
-          degraded: compiled.degraded,
-          traceRecordId: compiled.traceRecordId,
-          formulaErrors: imported.formulaErrors,
-        });
+        const { file, buffer, fields } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
+        const { name } = parseFormFields(fields, UploadFields.importReviewRubricExcel);
+        return sendOk(
+          c,
+          await importReviewRubricFromExcel(ctx, {
+            reviewId,
+            file: file && buffer ? { name: file.name, content: buffer } : null,
+            name,
+          }),
+        );
       } catch (err) {
         return sendError(c, err);
       }
@@ -272,29 +223,11 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     async (c) => {
       try {
         const ctx = useCaseContext(c, repos);
-        const { rubric } = await loadWritableReviewRubric(ctx, {
+        // 权限、锁与指令的错误在开始推送之前按普通响应返回。
+        const request = await prepareReviewRubricCopilot(ctx, {
           reviewId: pathId(c, 'reviewId'),
+          readBody: () => parseJsonBody(c, Req.rubricCopilotChat),
         });
-
-        const body = await parseJsonBody(c, Req.rubricCopilotChat);
-        const message = String(body.message ?? '').trim();
-        if (!message) {
-          throw new DomainError('VALIDATION_ERROR', '对话指令不能为空');
-        }
-
-        const currentSchemaJson: HybridRubricSchemaDTO =
-          body.currentSchemaJson ?? rubric.schemaJson;
-        const currentSopMarkdown: string =
-          typeof body.currentSopMarkdown === 'string'
-            ? body.currentSopMarkdown
-            : rubric.sopMarkdown;
-        const historyMessages = Array.isArray(body.historyMessages)
-          ? body.historyMessages.slice(-12)
-          : [];
-        const preSnapshot = {
-          schemaJson: structuredClone(currentSchemaJson),
-          sopMarkdown: currentSopMarkdown,
-        };
 
         return streamSSE(c, async (stream) => {
           try {
@@ -302,39 +235,13 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
               event: 'progress',
               data: JSON.stringify({ stage: 'ANALYZING', detail: '正在解析评分模型调整指令' }),
             });
-
-            const res = await runHybridRubricCopilot({
-              repos,
-              rubricId: rubric.id,
-              traceId: ctx.traceId,
-              actorId: ctx.actor.id,
-              message,
-              historyMessages,
-              currentSchemaJson,
-              currentSopMarkdown,
-              onStageProgress(stage, detail) {
-                void stream.writeSSE({
-                  event: 'progress',
-                  data: JSON.stringify({ stage, detail }),
-                });
-              },
+            const result = await runReviewRubricCopilot(ctx, request, (stage, detail) => {
+              void stream.writeSSE({
+                event: 'progress',
+                data: JSON.stringify({ stage, detail }),
+              });
             });
-
-            const schemaJson = res.output?.schemaJson ?? currentSchemaJson;
-            await stream.writeSSE({
-              event: 'done',
-              data: JSON.stringify({
-                status: res.status,
-                traceRecordId: res.traceRecordId,
-                assistantMessage: res.assistantMessage,
-                schemaJson,
-                sopMarkdown: res.output?.sopMarkdown ?? currentSopMarkdown,
-                formulaErrors: reviewRubricFormulaErrors(schemaJson),
-                preSnapshot,
-                appliedTools: res.appliedTools,
-                errors: res.errors,
-              }),
-            });
+            await stream.writeSSE({ event: 'done', data: JSON.stringify(result) });
           } catch (err) {
             const msg = reportStreamError(c, err, '智能体执行失败');
             await stream.writeSSE({

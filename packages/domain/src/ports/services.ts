@@ -1,12 +1,14 @@
 /**
  * 平台服务端口（DOC-02 依赖倒置）。
- * 用例层只依赖这些接口；具体实现（密码哈希、密钥加解密、模型连通性探测、备份、存储状态）
+ * 用例层只依赖这些接口；具体实现（密码哈希、会话令牌、密钥加解密、模型连通性探测、
+ * Excel 解析与 AI 编译、备份、存储状态）
  * 由 apps/api 在启动时用 packages/infrastructure 等实现注入。
  */
 import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
   OverallScoreDTO,
+  ScoringMethodType,
 } from '../../../rubric-core/src/index.ts';
 import type {
   DashboardAnalysisDataSource,
@@ -67,6 +69,71 @@ export interface DashboardAnalysisRunResult {
   toolsUsed: string[];
 }
 
+/** 用户批量导入的一行（由平台服务从上传的 .xlsx 解析而来）。 */
+export interface ImportUserRow {
+  rowNo: number;
+  username: string;
+  displayName: string;
+  empNo?: string;
+  deptCode: string;
+  industryCode: string;
+  platformRole: 'SYS_ADMIN' | 'BIZ_ADMIN' | 'USER';
+  isExpert: boolean;
+  initPassword: string;
+}
+
+/** Excel 评分表编译时 AI 对一项的推断（供页面提示人工复核）。 */
+export interface RubricAiInference {
+  itemId: string;
+  title: string;
+  inferredType: ScoringMethodType;
+  inferredRule: string;
+  reason: string;
+}
+
+export interface RubricExcelCompileInput {
+  rubricId: string;
+  traceId: string;
+  actorId: string;
+  fileName: string;
+  /** 上传的 .xlsx 文件内容。 */
+  content: Uint8Array;
+  rubricName: string;
+}
+
+export interface RubricExcelCompileResult {
+  schemaJson: HybridRubricSchemaDTO;
+  sopMarkdown: string;
+  aiInferences: RubricAiInference[];
+  warnings: string[];
+  /** 没有可用模型、退回确定性解析时为 true。 */
+  degraded: boolean;
+  traceRecordId: string | null;
+  /** 原表信息（写进评分模型的来源记录）。 */
+  source: { sheetNames: string[]; hasMergedCells: boolean; totalNotesCount: number };
+}
+
+export interface RubricCopilotInput {
+  rubricId: string;
+  traceId: string;
+  actorId: string;
+  message: string;
+  historyMessages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  currentSchemaJson: HybridRubricSchemaDTO;
+  currentSopMarkdown: string;
+  onStageProgress?: (stage: string, detail?: string) => void;
+}
+
+export interface RubricCopilotResult {
+  status: 'SUCCEEDED' | 'DEGRADED' | 'FAILED';
+  traceRecordId: string;
+  assistantMessage: string;
+  /** AI 给出的新草稿；失败时没有。 */
+  output?: { schemaJson: HybridRubricSchemaDTO; sopMarkdown: string };
+  appliedTools: string[];
+  errors: string[];
+}
+
 /**
  * 用例层写结构化日志的端口（只用到 info / warn 两级）。
  * 接口层传入带 traceId 的请求日志器；事件名规则见 DOC-02 日志约定。
@@ -90,6 +157,12 @@ export interface PlatformServices {
   performBackup(): Promise<{ backupFile: string; createdAt: string }>;
   buildExecutionExportWorkbook(input: ExecutionExportInput): Promise<Uint8Array<ArrayBuffer>>;
   runDashboardAnalysis(input: DashboardAnalysisRunInput): Promise<DashboardAnalysisRunResult>;
+  /** 解析人员批量导入表（.xlsx 第一个工作表）。 */
+  parseUserImportWorkbook(content: Uint8Array): Promise<ImportUserRow[]>;
+  /** 把上传的 Excel 评分表编译成评分模型草稿（有可用模型时调用 AI，否则确定性解析）。 */
+  compileRubricFromExcel(input: RubricExcelCompileInput): Promise<RubricExcelCompileResult>;
+  /** AI 调整评分模型：只返回建议，不写入。 */
+  runRubricCopilot(input: RubricCopilotInput): Promise<RubricCopilotResult>;
   readStorageStatus(backupFileExtension: string): {
     lastBackupAt: string | null;
     diskFreePct: number;

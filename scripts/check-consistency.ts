@@ -239,7 +239,8 @@ for (const entry of fs.readdirSync(domainSrc, { withFileTypes: true })) {
 }
 
 // 12. 用例层边界（DOC-02 §2）：packages/application 只编排领域规则，依赖 domain / contracts / rubric-core 与端口，
-//     不碰 HTTP、数据库驱动与 infrastructure；API 路由不直接调用骨架或活动插件的规则，而是调用用例
+//     不碰 HTTP、数据库驱动与 infrastructure；API 路由不直接调用骨架或活动插件的规则，而是调用用例；
+//     路由也不直接引用 agent-harness 与 infrastructure（日志工具除外），这些能力经平台服务端口交给用例
 const allowedApplicationImport = (spec: string): boolean =>
   spec.startsWith('./') ||
   spec.startsWith('../../domain/src/') ||
@@ -267,6 +268,15 @@ for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
     if (/packages\/domain\/src\/(skeleton|activities|tasks)\//.test(m[1])) {
       failures.push(
         `Route ${rel(file)} imports domain rules "${m[1]}" directly; move the flow into packages/application`,
+      );
+    }
+    // 解析文件、调用 AI 等能力经平台服务端口交给用例；路由只可引用 infrastructure 的日志工具
+    if (
+      /packages\/agent-harness\//.test(m[1]) ||
+      (/packages\/infrastructure\//.test(m[1]) && !m[1].endsWith('infrastructure/src/logger.ts'))
+    ) {
+      failures.push(
+        `Route ${rel(file)} imports "${m[1]}" directly; expose it through PlatformServices and call a use case`,
       );
     }
   }
