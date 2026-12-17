@@ -1,73 +1,15 @@
 /**
  * 评分表抽取用到的判断：表头行定位、工作表角色判定（评分定义、已评分实例、专家名单、其他）、
- * 公式引用的工作表、候选评估项标题与两表标题重合度，以及从文字里识别比较符与阈值、一票否决用语。
+ * 公式引用的工作表、候选评估项标题与两表标题重合度（识别比较符、阈值与否决用语在 rule-text.ts）。
  */
 import type ExcelJS from 'exceljs';
-import type { CompareOperator, ExcelExtractedRow } from './rubric-types.ts';
+import type { ExcelExtractedRow } from './rubric-types.ts';
 
 const HEADER_KEYWORD_RE =
   /(序号|维度|评审类别|类别|模块|分类|大类|评估项|评审项|评分项|评价内容|指标|条款|考核项|评审内容|评分标准|评审标准|标准|分值|总分值|满分|权重|占比|评审结果|备注|数据来源|题型|专家|单位|邮箱)/;
 
 export const RUBRIC_HEADER_SIGNAL_RE =
   /(评估项|评审项|评分项|评价内容|指标|评审类别|维度|评分标准|评审标准|分值|总分值|满分|评审结果|评审内容|权重|占比)/;
-
-export const VETO_PHRASE_RE =
-  /(一票否决|红线|零容忍|必过|强否决|否决项|终验结果为[“"「]?不通过|评审结果为[“"「]?不通过|结果为[“"「]?不通过|直接不通过|不予通过|直接否决)/;
-
-/**
- * 一行文字里有没有比较说法（符号或中文比较词）。后补的几个中文词（不少于、至少、不小于、
- * 不多于、不大于、达到）要紧跟数字才算，免得“达到要求”“至少由两名专家”这类话被当成阈值；
- * 写法与下面识别阈值的函数保持一致。“以上”“以内”是否含本数有歧义，不算。
- */
-export const COMPARISON_TEXT_RE =
-  /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于|(?:不少于|至少|不小于|不多于|不大于|达到)\s*\d)/;
-
-export function detectOperatorAndTarget(text: string): {
-  operator?: CompareOperator;
-  targetValue?: number;
-  unit?: string;
-} {
-  // Match expressions like ">= 80%", "≤200ms", "不低于90分", "大于等于 85%", "<= 150 ms", "不高于 200ms"
-  const symMatch = text.match(/(>=|<=|==|>|<|≥|≤)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i);
-  if (symMatch) {
-    const rawOp = symMatch[1];
-    const op: CompareOperator =
-      rawOp === '≥' ? '>=' : rawOp === '≤' ? '<=' : (rawOp as CompareOperator);
-    return {
-      operator: op,
-      targetValue: Number(symMatch[2]),
-      unit: symMatch[3] || undefined,
-    };
-  }
-  const cnMatch = text.match(
-    /(不低于|不少于|不小于|至少|大于等于|达到|不高于|不超过|不多于|不大于|小于等于)\s*(\d+(?:\.\d+)?)\s*(%|ms|s|秒|次|个|分)?/i,
-  );
-  if (cnMatch) {
-    const phrase = cnMatch[1];
-    const op: CompareOperator =
-      phrase === '不高于' ||
-      phrase === '不超过' ||
-      phrase === '不多于' ||
-      phrase === '不大于' ||
-      phrase === '小于等于'
-        ? '<='
-        : '>=';
-    return {
-      operator: op,
-      targetValue: Number(cnMatch[2]),
-      unit: cnMatch[3] || undefined,
-    };
-  }
-  const pctMatch = text.match(/(\d+(?:\.\d+)?)\s*%/);
-  if (pctMatch) {
-    return {
-      operator: '>=',
-      targetValue: Number(pctMatch[1]),
-      unit: '%',
-    };
-  }
-  return {};
-}
 
 export interface RawSheetRow {
   rowNo: number;

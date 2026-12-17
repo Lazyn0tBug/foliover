@@ -7,7 +7,7 @@ import {
   type PassVoteRule,
   type ScoringMethodDTO,
 } from '../../../rubric-core/src/index.ts';
-import type { CompareOperator } from './rule-text.ts';
+import type { CompareOperator } from '../../../infrastructure/src/excel/rubric-types.ts';
 
 // 构造评估项计分方式的小工具：Excel 启发式编译、AI 工具与离线示范回复共用。
 

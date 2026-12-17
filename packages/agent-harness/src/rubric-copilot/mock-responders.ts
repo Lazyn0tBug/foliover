@@ -6,7 +6,7 @@ import type {
 import type { MockModelResponder } from '../runner.ts';
 import { getDraft, type HybridCopilotDraftPayload } from './draft.ts';
 import type { HeuristicCompileResult } from './excel-heuristic.ts';
-import { detectThresholdFromText } from './rule-text.ts';
+import { detectThresholdFromText } from '../../../infrastructure/src/excel/rule-text.ts';
 import { objectiveThresholdMethod, roundToHalf } from './scoring-methods.ts';
 
 // 离线示范用的模型回复（模型配置为 mock:// 时由 runner 调用）：

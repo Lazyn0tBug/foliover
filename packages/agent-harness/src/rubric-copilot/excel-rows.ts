@@ -1,5 +1,5 @@
 import type { ExcelExtractedRow } from '../../../infrastructure/src/excel/rubric-types.ts';
-import { COMPARISON_TEXT_RE, VETO_CLAUSE_RE } from './rule-text.ts';
+import { COMPARISON_TEXT_RE, VETO_CLAUSE_RE } from '../../../infrastructure/src/excel/rule-text.ts';
 
 // Excel 启发式编译的第一步：按表头找列，跳过合计、签字等非评估行，读出每行的文字并归类。
 

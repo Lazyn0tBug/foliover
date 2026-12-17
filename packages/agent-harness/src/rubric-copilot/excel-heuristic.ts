@@ -10,7 +10,11 @@ import {
 } from '../../../rubric-core/src/index.ts';
 import type { AiInferenceEntry } from './draft.ts';
 import { readRow, shouldSkipRow, type ImportKind, type RowFacts } from './excel-rows.ts';
-import { VETO_CLAUSE_RE, detectThresholdFromText, type CompareOperator } from './rule-text.ts';
+import type { CompareOperator } from '../../../infrastructure/src/excel/rubric-types.ts';
+import {
+  VETO_CLAUSE_RE,
+  detectThresholdFromText,
+} from '../../../infrastructure/src/excel/rule-text.ts';
 import {
   compareText,
   dimensionScoreSum,

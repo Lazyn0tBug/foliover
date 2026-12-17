@@ -1,7 +1,8 @@
-// 从表格文字里识别阈值与否决条款：Excel 启发式编译与离线示范回复共用。
-
-/** 从表格文字里识别出的比较符 */
-export type CompareOperator = '>=' | '>' | '<=' | '<' | '==';
+/**
+ * 从评分表文字里识别阈值与否决条款：Excel 抽取（rubric-extract.ts 给每行打提示）、
+ * AI 编译助手的离线规则编译与离线示范回复共用这一份，加词只改这里。
+ */
+import type { CompareOperator } from './rubric-types.ts';
 
 export const VETO_CLAUSE_RE =
   /(一票否决|红线|零容忍|必过|强否决|否决项|终验结果为[“"「]?不通过|评审结果为[“"「]?不通过|结果为[“"「]?不通过|直接不通过|不予通过|直接否决)/;

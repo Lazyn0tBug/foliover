@@ -20,12 +20,12 @@ import { executeHarnessTask } from './runner.ts';
 // 评分模型 AI 编译助手的两个入口：Excel 导入编译与工坊对话。
 // 规则、工具与离线示范回复在 rubric-copilot/ 下：
 // - draft.ts：草稿形状；
-// - rule-text.ts：从文字识别阈值与否决条款；
 // - scoring-methods.ts：构造计分方式；
 // - excel-rows.ts：按表头找列、跳过非评估行、读出每行文字并归类；
 // - excel-heuristic.ts：不用模型的 Excel 启发式编译（也是 AI 的起点与失败兜底）；
 // - tools.ts：AI 调用的原子工具；
 // - mock-responders.ts：离线示范用的模型回复。
+// 从文字识别阈值与否决条款与 Excel 抽取共用 packages/infrastructure/src/excel/rule-text.ts。
 
 export async function compileExcelToRubric(params: {
   repos: Pick<RepositoryContext, 'models' | 'traces'>;

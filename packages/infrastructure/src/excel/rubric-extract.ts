@@ -5,17 +5,15 @@
 import { loadXlsxWorkbook } from './xlsx-guard.ts';
 import { cellText, extractCellNote } from './cell-text.ts';
 import {
-  COMPARISON_TEXT_RE,
   RUBRIC_HEADER_SIGNAL_RE,
-  VETO_PHRASE_RE,
   type RawSheetRow,
   classifySheetRole,
   detectHeaderRowIndex,
-  detectOperatorAndTarget,
   extractCandidateItemTitles,
   extractFormulaSheetRefs,
   titleOverlapRatio,
 } from './rubric-sheets.ts';
+import { COMPARISON_TEXT_RE, VETO_CLAUSE_RE, detectThresholdFromText } from './rule-text.ts';
 import type { ExcelExtractedMatrix, ExcelExtractedRow, ExcelSheetSummary } from './rubric-types.ts';
 
 export async function extractExcelForRubricCompile(buffer: Buffer): Promise<ExcelExtractedMatrix> {
@@ -126,7 +124,7 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
     for (let i = headerIdx + 1; i < rawRows.length; i++) {
       const rr = rawRows[i];
       const joinedText = [...rr.cols, ...rr.notes].filter(Boolean).join(' | ');
-      const opTarget = detectOperatorAndTarget(joinedText);
+      const opTarget = detectThresholdFromText(joinedText);
       const nums = Array.from(joinedText.matchAll(/(?<!\d)(\d+(?:\.\d+)?)(?!\d)/g))
         .map((m) => Number(m[1]))
         .filter((n) => Number.isFinite(n));
@@ -140,7 +138,7 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
         signals: {
           hasPercent: /%|百分比/.test(joinedText),
           hasOperator: COMPARISON_TEXT_RE.test(joinedText),
-          hasVetoKeyword: VETO_PHRASE_RE.test(joinedText),
+          hasVetoKeyword: VETO_CLAUSE_RE.test(joinedText),
           hasPassFailKeyword:
             /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(joinedText),
           hasWeightKeyword: /(权重|占比)/.test(joinedText),

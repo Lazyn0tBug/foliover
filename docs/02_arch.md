@@ -24,7 +24,7 @@
    - **维护动作也是用例**：数据库备份与 AI 执行记录清理在 `packages/application/src/maintenance.ts`，接收只含仓储、备份存放端口（`BackupStorage`）、追踪号与日志的 `MaintenanceContext`，审计记 `actorRole = SYSTEM`。手动备份（系统管理员）与每日自动备份走同一份流程；`apps/worker` 只负责调度（何时做、失败后 30 分钟再试、错误日志限流），从环境变量读出开关与钟点后传给用例。两个应用之间不互相引用，只有 `apps/api/src/index.ts` 内嵌 worker 时可以启动它的调度循环（一致性检查第 18 条）。
    - **接口层路由只做三件事**：鉴权与角色守卫、用 zod 解析请求（请求体、查询参数与路径参数；系统里的编号都是 UUID，入口先检查格式：路径上的不对回 `404`，请求体与查询里的不对回 `400`）、调用用例并返回统一响应。仅与协议强相关的端点（登录/登出的会话 Cookie、Copilot SSE 流式对话、Excel 上传编译）保留在路由中。以上边界同样由一致性门禁守卫。
    - **接口层的公共部分在 `apps/api/src/http/`**：`context.ts`（每个请求挂在上下文上的变量类型）、`responses.ts`（统一成功与错误响应、错误日志、流式推送中的错误）、`request.ts`（请求体、查询、路径参数与上传文件的 zod 校验，一致性检查第 10 条只允许这里直接读请求）、`trace.ts`（客户端 IP 与追踪号、每请求一条访问日志）、`security.ts`（来源校验与安全响应头）、`session.ts`（会话令牌、登录校验、按能力放行、会话 Cookie）、`use-case.ts`（为用例组装调用上下文）。路由文件按需从这几个文件引入。
-   - **Excel 读写在 `packages/infrastructure/src/excel/`**：`xlsx-guard.ts`（载入前后的大小与行列限制）、`cell-text.ts`（单元格与批注转文字）、`rubric-extract.ts` 加 `rubric-sheets.ts`、`rubric-types.ts`（评分表抽取成给 AI 编译的矩阵，及其中的表头、工作表角色与阈值判断）、`user-import.ts`（人员批量导入）、`execution-export.ts`（评审结果导出工作簿）。
+   - **Excel 读写在 `packages/infrastructure/src/excel/`**：`xlsx-guard.ts`（载入前后的大小与行列限制）、`cell-text.ts`（单元格与批注转文字）、`rubric-extract.ts` 加 `rubric-sheets.ts`、`rubric-types.ts`（评分表抽取成给 AI 编译的矩阵，及其中的表头与工作表角色判断）、`rule-text.ts`（从文字识别比较符、阈值与否决条款，AI 编译助手的离线规则编译也用这一份）、`user-import.ts`（人员批量导入）、`execution-export.ts`（评审结果导出工作簿）。
 2. **极简骨架与多态活动隔离（Skeleton vs Activity Plugin）**：
    - 领域层严格拆分为两个内聚子域：
      - **`packages/domain/src/skeleton/`**：只认识 `Project`、`StageDefinition`（有序坐标轴）、`Activity`（通用槽位）与 `MaterialRef`（含 `isOnline` 属性）。骨架层**禁止引用**任何评审细节（评分表、专家、分数、撤回逻辑），仅通过 `ActivityPlugin` 抽象端口向具体活动委派业务。

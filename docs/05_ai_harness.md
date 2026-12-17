@@ -91,7 +91,7 @@
     修改与确认；导入须持有该评审的评分模型修改锁。
 ```
 
-代码位置：入口 `packages/agent-harness/src/rubric-copilot.ts`（Excel 编译与工坊对话两个入口），其余在同名目录 `rubric-copilot/` 下：`excel-rows.ts`（按表头找列、跳过合计与签字行、逐行归类）与 `excel-heuristic.ts`（按类编成评估项，汇总及格线、提示与 SOP）是 Step 2A，单测在 `packages/agent-harness/tests/excel-heuristic.test.ts`；`tools.ts` 是第 4 节的原子工具；`mock-responders.ts` 是种子 `mock://` 模型的离线示范回复（Excel 编译直接交回 Step 2A 的结果，工坊对话按关键词识别几类常见要求）。
+代码位置：入口 `packages/agent-harness/src/rubric-copilot.ts`（Excel 编译与工坊对话两个入口），其余在同名目录 `rubric-copilot/` 下：`excel-rows.ts`（按表头找列、跳过合计与签字行、逐行归类）与 `excel-heuristic.ts`（按类编成评估项，汇总及格线、提示与 SOP）是 Step 2A（从文字识别阈值与否决条款与 Step 1 共用 `packages/infrastructure/src/excel/rule-text.ts`），单测在 `packages/agent-harness/tests/excel-heuristic.test.ts`；`tools.ts` 是第 4 节的原子工具；`mock-responders.ts` 是种子 `mock://` 模型的离线示范回复（Excel 编译直接交回 Step 2A 的结果，工坊对话按关键词识别几类常见要求）。
 
 ---
 

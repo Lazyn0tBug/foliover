@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { COMPARISON_TEXT_RE, detectOperatorAndTarget } from '../src/excel/rubric-sheets.ts';
+import { COMPARISON_TEXT_RE, detectThresholdFromText } from '../src/excel/rule-text.ts';
 import type { CompareOperator } from '../src/excel/rubric-types.ts';
 
 // 读取评分表时，每行先看有没有比较说法（signals.hasOperator），再取比较符与阈值；
@@ -18,7 +18,7 @@ describe('Excel rubric reading: comparison wordings', () => {
     ['不大于 1.5 秒', '<=', 1.5, '秒'],
   ])('%s is a comparison with its threshold', (text, operator, targetValue, unit) => {
     expect(COMPARISON_TEXT_RE.test(text)).toBe(true);
-    expect(detectOperatorAndTarget(text)).toEqual({ operator, targetValue, unit });
+    expect(detectThresholdFromText(text)).toEqual({ operator, targetValue, unit });
   });
 
   test.each(['达到要求', '至少由两名专家确认', '不少于两篇', '3 篇以上'])(
