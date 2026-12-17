@@ -1,26 +1,23 @@
 import { useState } from 'react';
 import { RefreshCw, ShieldAlert, X } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../../../lib/api.ts';
+import { type AuditLogEntry, listAuditLogs } from '../../../api/admin.ts';
+import { formatDateTime } from '../../../lib/api.ts';
 import { useLatestQuery } from '../../../lib/latest-query.ts';
 import { AUDIT_ACTION_LABELS } from '../../../lib/labels.ts';
 
 /** scoreBlind：当前登录者受分数盲视隔离，服务端已把评分字段遮盖，这里给出提示 */
 export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
   const [actionFilter, setActionFilter] = useState('');
-  const [selectedLog, setSelectedLog] = useState<any | null>(null);
+  const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
 
   // 切换操作类型时只认最后一次请求
   const logList = useLatestQuery(
     async (signal) => {
-      const qs = new URLSearchParams({ pageSize: '50' });
-      if (actionFilter) qs.set('action', actionFilter);
-      const data = await apiFetch<{ items: any[] }>(`/admin/audit-logs?${qs.toString()}`, {
-        signal,
-      });
+      const data = await listAuditLogs({ pageSize: 50, action: actionFilter }, { signal });
       return data.items;
     },
     [actionFilter],
-    { initial: [] as any[], errorText: '加载审计日志失败' },
+    { initial: [] as AuditLogEntry[], errorText: '加载审计日志失败' },
   );
   const { data: logs, reload: loadLogs } = logList;
 

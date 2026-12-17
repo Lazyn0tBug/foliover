@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FileSpreadsheet, Lock, Pencil, RefreshCw, X } from 'lucide-react';
-import {
-  describeItemRule,
-  type FormulaIssueDTO,
-  type HybridRubricSchemaDTO,
-} from '../../../packages/rubric-core/src/index.ts';
-import { ApiError, apiFetch, formatDateTime } from '../../lib/api.ts';
+import { describeItemRule } from '../../../packages/rubric-core/src/index.ts';
+import { ApiError, formatDateTime } from '../../lib/api.ts';
+import * as reviews from '../../api/reviews.ts';
+import { getRubric } from '../../api/rubrics.ts';
 import {
   loadSelectableRubricVersions,
   rubricVersionLabel,
@@ -23,34 +21,8 @@ import { errorMessage } from '../../lib/errors.ts';
  * 他人持锁时只读并显示谁在修改。锁失效时操作被拒绝（409），页面重新载入。
  */
 
-interface RubricContent {
-  id: string;
-  code: string;
-  name: string;
-  version: number;
-  completedAt: string | null;
-  schemaJson: HybridRubricSchemaDTO;
-  sopMarkdown: string;
-  sourceMetaJson?: Record<string, unknown>;
-}
-
-interface ReviewRubricView {
-  reviewId: string;
-  rubric: RubricContent | null;
-  owned: boolean;
-  locked: boolean;
-  confirmation: {
-    confirmedBy: string | null;
-    confirmedAt: string | null;
-    current: boolean;
-  };
-  editLock: {
-    heldByMe: boolean;
-    holder?: { userId: string; name: string };
-    expiresAt?: string | null;
-  };
-  formulaErrors: FormulaIssueDTO[];
-}
+type ReviewRubricView = reviews.ReviewRubricView;
+type RubricContent = NonNullable<ReviewRubricView['rubric']>;
 
 const isLockLost = (err: unknown) =>
   err instanceof ApiError && err.code === 'RUBRIC_EDIT_LOCK_REQUIRED';
@@ -91,10 +63,9 @@ export function ReviewRubricPanel({
   /** 载入最新内容；筹备中时同时取锁（他人持锁则只读）。 */
   const load = async (): Promise<ReviewRubricView | null> => {
     try {
-      const next = await apiFetch<ReviewRubricView>(
-        `/reviews/${reviewId}/rubric${wantLock ? '/lock' : ''}`,
-        { method: wantLock ? 'POST' : 'GET' },
-      );
+      const next = wantLock
+        ? await reviews.takeRubricEditLock(reviewId)
+        : await reviews.getReviewRubric(reviewId);
       setView(next);
       return next;
     } catch (err) {
@@ -111,10 +82,7 @@ export function ReviewRubricPanel({
     if (!wantLock) return;
     // 离开页面释放锁；不持锁时服务端什么也不做。keepalive 保证关闭页面时也能发出。
     const release = () => {
-      void apiFetch(`/reviews/${reviewId}/rubric/lock`, {
-        method: 'DELETE',
-        keepalive: true,
-      }).catch(() => undefined);
+      void reviews.releaseRubricEditLock(reviewId, { keepalive: true }).catch(() => undefined);
     };
     window.addEventListener('pagehide', release);
     return () => {
@@ -174,10 +142,7 @@ export function ReviewRubricPanel({
       return;
     }
     void guarded(async () => {
-      await apiFetch(`/reviews/${reviewId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ rubricId: pick }),
-      });
+      await reviews.updateReview(reviewId, { rubricId: pick });
       setPick('');
       await afterChange('已改选评分模型，请检查后确认。');
     }, '改选失败');
@@ -189,11 +154,8 @@ export function ReviewRubricPanel({
    */
   const saveFromWorkshop = async (payload: RubricSavePayload) => {
     const put = async () => {
-      const res = await apiFetch<{ rubricId: string }>(`/reviews/${reviewId}/rubric`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-      const saved = await apiFetch<RubricContent>(`/rubrics/${res.rubricId}`);
+      const res = await reviews.updateReviewRubric(reviewId, payload);
+      const saved = await getRubric(res.rubricId);
       workshopBase.current = saved;
       return saved;
     };
@@ -374,7 +336,7 @@ export function ReviewRubricPanel({
               onChanged();
             }}
             onSave={editable ? saveFromWorkshop : undefined}
-            copilotUrl={editable ? `/reviews/${reviewId}/rubric/copilot/chat` : undefined}
+            copilotReviewId={editable ? reviewId : undefined}
             headerSlot={
               editable ? (
                 <span className="text-[11px] text-slate-500">保存后回到评审页确认</span>
@@ -390,7 +352,7 @@ export function ReviewRubricPanel({
 
       {importOpen && (
         <CompileExcelModal
-          uploadUrl={`/reviews/${reviewId}/rubric/import-excel`}
+          reviewId={reviewId}
           onClose={() => {
             setImportOpen(false);
             void load();
@@ -413,7 +375,7 @@ export function ReviewRubricPanel({
           onClose={() => setConfirmOpen(false)}
           onConfirm={async () => {
             try {
-              await apiFetch(`/reviews/${reviewId}/rubric/confirm`, { method: 'POST' });
+              await reviews.confirmReviewRubric(reviewId);
             } catch (err) {
               if (!isLockLost(err)) throw err;
               setConfirmOpen(false);

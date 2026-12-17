@@ -1,42 +1,39 @@
 import { useEffect, useState } from 'react';
 import { Search, UserCheck } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { listExperts, setExpertProfile, type ExpertListItem } from '../../api/experts.ts';
+import { listDictItems, type DictItem } from '../../api/account.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
 
 export function ExpertsPoolView() {
   const currentUser = useCurrentUser();
-  const [industries, setIndustries] = useState<any[]>([]);
+  const [industries, setIndustries] = useState<DictItem[]>([]);
   const [industryFilter, setIndustryFilter] = useState('');
   const [keyword, setKeyword] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
 
   // 行业字典只取一次；人员列表在行业变化或回车搜索时加载，只认最后一次请求
   useEffect(() => {
-    apiFetch<any[]>('/dicts/INDUSTRY')
+    listDictItems('INDUSTRY')
       .then(setIndustries)
       .catch(() => setIndustries([]));
   }, []);
   const expertList = useLatestQuery(
     async (signal) => {
-      const qs = new URLSearchParams({ includeNonExperts: 'true' });
-      if (industryFilter) qs.set('industryCode', industryFilter);
-      if (keyword.trim()) qs.set('keyword', keyword.trim());
-      const expData = await apiFetch<any[]>(`/experts?${qs.toString()}`, { signal });
-      return Array.isArray(expData) ? expData : [];
+      return listExperts(
+        { includeNonExperts: true, industryCode: industryFilter, keyword: keyword.trim() },
+        { signal },
+      );
     },
     [industryFilter],
-    { initial: [] as any[], errorText: '加载人员列表失败' },
+    { initial: [] as ExpertListItem[], errorText: '加载人员列表失败' },
   );
   const { data: experts, setData: setExperts, loading, reload: loadData } = expertList;
 
   const toggleExpert = async (userId: string, nextVal: boolean) => {
     setBanner(null);
-    await apiFetch(`/experts/${userId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ isExpert: nextVal }),
-    });
+    await setExpertProfile(userId, { isExpert: nextVal });
     setExperts((prev) => prev.map((u) => (u.userId === userId ? { ...u, isExpert: nextVal } : u)));
     setBanner('专家资格已更新并写入审计日志。');
   };

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import { apiFetch } from '../../lib/api.ts';
+import { updateActivity, type ActivityDetail } from '../../api/executions.ts';
+import { getProject, type ProjectActivity } from '../../api/projects.ts';
+import type { RubricVersionOption } from '../../lib/rubric-options.ts';
 import { rubricVersionLabel } from '../../lib/rubric-options.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
@@ -13,9 +15,9 @@ export function EditActivityModal({
   onClose,
   onSaved,
 }: {
-  activity: any;
-  reviewSpec: any;
-  rubrics: any[];
+  activity: ActivityDetail['activity'];
+  reviewSpec: ActivityDetail['reviewSpec'];
+  rubrics: RubricVersionOption[];
   projectId: string;
   onClose: () => void;
   onSaved: () => void;
@@ -29,15 +31,13 @@ export function EditActivityModal({
   const [materials, setMaterials] = useState<MaterialRef[]>(
     Array.isArray(activity.materials) ? activity.materials : [],
   );
-  const [projectActivities, setProjectActivities] = useState<any[]>([]);
+  const [projectActivities, setProjectActivities] = useState<ProjectActivity[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void apiFetch<any>(`/projects/${projectId}`)
-      .then((res) =>
-        setProjectActivities((res.activities ?? []).filter((a: any) => a.id !== activity.id)),
-      )
+    void getProject(projectId)
+      .then((res) => setProjectActivities(res.activities.filter((a) => a.id !== activity.id)))
       .catch(() => {});
   }, [projectId, activity.id]);
 
@@ -46,22 +46,19 @@ export function EditActivityModal({
     setSaving(true);
     setError(null);
     try {
-      await apiFetch(`/activities/${activity.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim() || null,
-          dependsOnActivityId: dependsOnActivityId || null,
-          ...(activity.reviewId ? {} : { rubricId: rubricId || null }),
-          materials: materials
-            .filter((m) => m.title.trim())
-            .map((m, i) => ({
-              ...m,
-              id: m.id.trim() || `mat_${i + 1}`,
-              title: m.title.trim(),
-              onlineUrl: m.isOnline ? m.onlineUrl?.trim() || undefined : undefined,
-            })),
-        }),
+      await updateActivity(activity.id, {
+        title: title.trim(),
+        description: description.trim() || null,
+        dependsOnActivityId: dependsOnActivityId || null,
+        ...(activity.reviewId ? {} : { rubricId: rubricId || null }),
+        materials: materials
+          .filter((m) => m.title.trim())
+          .map((m, i) => ({
+            ...m,
+            id: m.id.trim() || `mat_${i + 1}`,
+            title: m.title.trim(),
+            onlineUrl: m.isOnline ? m.onlineUrl?.trim() || undefined : undefined,
+          })),
       });
       onSaved();
     } catch (err) {
@@ -246,7 +243,7 @@ export function RevokeModal({
   onClose,
   onConfirm,
 }: {
-  exec: any;
+  exec: { depth: number; sequenceNo: number };
   isAbort: boolean;
   onClose: () => void;
   onConfirm: (reason: string) => Promise<void>;

@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { AlertTriangle, Play, Save } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import {
+  startExecution,
+  updateExecution,
+  type ActivityDetail,
+  type ActivityExecution,
+} from '../../api/executions.ts';
+import type { RubricVersionOption } from '../../lib/rubric-options.ts';
 import { rubricVersionLabel } from '../../lib/rubric-options.ts';
 import { ObjectiveEntryPanel } from './ObjectiveEntryPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
@@ -16,13 +22,13 @@ export function PreparingExecutionEditor({
   onUpdated,
   onError,
 }: {
-  execution: any;
+  execution: ActivityExecution;
   /** 评审项的评分模型在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
   dependencyPassed: boolean;
-  rubrics: any[];
+  rubrics: RubricVersionOption[];
   /** 评审项的专家来自评审任务（含此项目的未取消任务的承办人），开评时以任务为准。 */
-  taskExperts: any[];
+  taskExperts: ActivityDetail['taskExperts'];
   reviewId: string | null;
   onNavigate: (route: string) => void;
   onUpdated: (msg: string) => void;
@@ -37,23 +43,15 @@ export function PreparingExecutionEditor({
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
   const [objectiveReloadKey, setObjectiveReloadKey] = useState(0);
-  const [objectiveProgress, setObjectiveProgress] = useState<{
-    total: number;
-    entered: number;
-  }>(execution.objectiveProgress ?? { total: 0, entered: 0 });
+  // 活动详情里不带客观数据进度，由下方客观数据面板载入后报告
+  const [objectiveProgress, setObjectiveProgress] = useState({ total: 0, entered: 0 });
   const objectiveIncomplete = objectiveProgress.entered < objectiveProgress.total;
 
   const savePrep = async () => {
-    const res = await apiFetch<{ clearedObjectiveItemIds?: string[] }>(
-      `/executions/${execution.id}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          rubricId: rubricId || null,
-          scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
-        }),
-      },
-    );
+    const res = await updateExecution(execution.id, {
+      rubricId: rubricId || null,
+      scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
+    });
     // 换评分模型时后端按新快照重算客观数据，不再适用的项会被清除
     setObjectiveReloadKey((k) => k + 1);
     return res.clearedObjectiveItemIds ?? [];
@@ -81,10 +79,7 @@ export function PreparingExecutionEditor({
     onError('');
     try {
       await savePrep();
-      await apiFetch(`/executions/${execution.id}/start`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
+      await startExecution(execution.id);
       onUpdated(
         `第 ${execution.depth} 次评审已正式启动，已向 ${taskExperts.length} 位任务专家发送待办。`,
       );

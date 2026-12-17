@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { apiFetch } from '../../../lib/api.ts';
+import { listRoles, type RoleSummary } from '../../../api/admin.ts';
 import { CAPABILITY_LABELS } from '../../../lib/labels.ts';
 
 export function RolesMatrixTab() {
-  const [roles, setRoles] = useState<any[]>([]);
+  const [roles, setRoles] = useState<RoleSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    void apiFetch<any[]>('/admin/roles')
+    void listRoles()
       .then((d) => setRoles(Array.isArray(d) ? d : []))
       .finally(() => setLoading(false));
   }, []);

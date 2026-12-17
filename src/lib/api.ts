@@ -157,12 +157,13 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
   });
 }
 
-export async function apiSsePost(
+/** 流式请求（Server-Sent Events）：progress / stage 事件报进度，done 事件带结果（类型由调用处给出）。 */
+export async function apiSsePost<TDone>(
   path: string,
   body: unknown,
   handlers: {
     onStage?: (data: { stage: string; detail?: string; traceId?: string }) => void;
-    onDone?: (data: any) => void;
+    onDone?: (data: TDone) => void;
     /** 流中途出错：message 是服务端给的提示，traceId 用于对日志（界面上用 withTraceId 附在提示后）。 */
     onError?: (message: string, traceId?: string) => void;
   },
@@ -187,7 +188,7 @@ export async function apiSsePost(
   }
 
   if (!res.ok || !res.body) {
-    const errJson = await res.json().catch(() => null);
+    const errJson = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
     throw new ApiError(
       errJson?.code ?? 'SSE_ERROR',
       errJson?.message ?? '流式请求失败',
@@ -217,11 +218,13 @@ export async function apiSsePost(
         if (line.startsWith('data:')) dataStr += line.slice(5).trim();
       }
       if (!dataStr) continue;
-      const parsed = JSON.parse(dataStr);
-      if (eventName === 'stage' || eventName === 'progress') handlers.onStage?.(parsed);
-      else if (eventName === 'done') handlers.onDone?.(parsed);
+      const parsed: unknown = JSON.parse(dataStr);
+      if (eventName === 'stage' || eventName === 'progress') {
+        handlers.onStage?.(parsed as { stage: string; detail?: string; traceId?: string });
+      } else if (eventName === 'done') handlers.onDone?.(parsed as TDone);
       else if (eventName === 'error') {
-        handlers.onError?.(parsed.message ?? '执行失败', parsed.traceId ?? traceId);
+        const e = parsed as { message?: string; traceId?: string };
+        handlers.onError?.(e.message ?? '执行失败', e.traceId ?? traceId);
       }
     }
   }

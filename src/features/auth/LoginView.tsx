@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
-import { apiFetch, setMemorySessionToken } from '../../lib/api.ts';
+import * as account from '../../api/account.ts';
+import type { CurrentUser } from '../../app/permissions.ts';
+import { setMemorySessionToken } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 interface LoginViewProps {
-  onSuccess: (payload: { user: any; mustChangePwd: boolean }) => void;
+  onSuccess: (payload: { user: CurrentUser; mustChangePwd: boolean }) => void;
 }
 
 const DEMO_ACCOUNTS = [
@@ -26,13 +28,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
     setError(null);
     setLoading(true);
     try {
-      const data = await apiFetch<{ sessionToken: string; user: any; mustChangePwd: boolean }>(
-        '/auth/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({ username, password }),
-        },
-      );
+      const data = await account.login({ username, password });
       setMemorySessionToken(data.sessionToken);
       onSuccess({ user: data.user, mustChangePwd: data.mustChangePwd });
     } catch (err) {
@@ -173,10 +169,7 @@ export function ForceChangePasswordView({
     }
     setLoading(true);
     try {
-      await apiFetch('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ oldPassword, newPassword }),
-      });
+      await account.changePassword({ oldPassword, newPassword });
       onCompleted();
     } catch (err) {
       setError(errorMessage(err, '修改密码失败'));

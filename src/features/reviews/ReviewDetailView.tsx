@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Ban, Info, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import { apiFetch } from '../../lib/api.ts';
+import { listBatches } from '../../api/catalog.ts';
+import { listProjects } from '../../api/projects.ts';
+import * as reviews from '../../api/reviews.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import { DispatchDesk } from '../tasks/DispatchDesk.tsx';
 import { ReviewRubricPanel } from './ReviewRubricPanel.tsx';
@@ -11,7 +13,7 @@ import {
   REVIEW_STATUS_META,
 } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { BatchOption, ReviewDetail } from './review-types.ts';
+import type { BatchOption, ProjectOption, ReviewDetail } from './review-types.ts';
 import { Banner, ProjectPicker, MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
 
 /** 评审详情：评审项（每个项目一项）、加减项目、改名称与规则、关闭评审。 */
@@ -24,7 +26,7 @@ export function ReviewDetailView({
 }) {
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [batches, setBatches] = useState<BatchOption[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [title, setTitle] = useState('');
   const [materials, setMaterials] = useState<MaterialRef[]>([]);
   const [discarded, setDiscarded] = useState(false);
@@ -37,12 +39,12 @@ export function ReviewDetailView({
     setDetail(d);
     setTitle(d.review.title);
     setMaterials(d.review.materials ?? []);
-    setSelected(new Set(d.items.map((i) => i.project.id)));
+    setSelected(new Set(d.items.map((i) => i.activity.projectId)));
   };
 
   const load = async () => {
     try {
-      apply(await apiFetch<ReviewDetail>(`/reviews/${reviewId}`));
+      apply(await reviews.getReview(reviewId));
     } catch (err) {
       setBanner({ type: 'err', text: errorMessage(err, '加载评审失败') });
     }
@@ -50,17 +52,14 @@ export function ReviewDetailView({
 
   useEffect(() => {
     void load();
-    void Promise.all([
-      apiFetch<{ batches: BatchOption[] }>('/batches'),
-      apiFetch<any[]>('/projects'),
-    ]).then(([b, p]) => {
-      setBatches(b.batches ?? []);
-      setProjects(Array.isArray(p) ? p : []);
+    void Promise.all([listBatches(), listProjects()]).then(([b, p]) => {
+      setBatches(b.batches);
+      setProjects(p);
     });
   }, [reviewId]);
 
   const startedProjects = useMemo(
-    () => new Set((detail?.items ?? []).filter((i) => i.started).map((i) => i.project.id)),
+    () => new Set((detail?.items ?? []).filter((i) => i.started).map((i) => i.activity.projectId)),
     [detail],
   );
 
@@ -85,7 +84,7 @@ export function ReviewDetailView({
   const { review, kind } = detail;
   const closed = review.status === 'CLOSED';
   const planning = review.status === 'PLANNING';
-  const canAddProjects = !closed && (planning || kind.allowLateJoin);
+  const canAddProjects = !closed && (planning || (kind?.allowLateJoin ?? false));
   const statusMeta = REVIEW_STATUS_META[review.status];
 
   const run = async (
@@ -110,9 +109,9 @@ export function ReviewDetailView({
   const saveInfo = () =>
     run(
       () =>
-        apiFetch<ReviewDetail>(`/reviews/${reviewId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ title: title.trim(), materials: cleanMaterials(materials) }),
+        reviews.updateReview(reviewId, {
+          title: title.trim(),
+          materials: cleanMaterials(materials),
         }),
       '评审信息已保存。',
       '保存评审失败',
@@ -122,10 +121,7 @@ export function ReviewDetailView({
     let added = 0;
     return run(
       async () => {
-        const res = await apiFetch<ReviewDetail & { added: number; removed: number }>(
-          `/reviews/${reviewId}/projects`,
-          { method: 'PUT', body: JSON.stringify({ projectIds: [...selected] }) },
-        );
+        const res = await reviews.setReviewProjects(reviewId, { projectIds: [...selected] });
         setEditingProjects(false);
         added = res.added;
         return res;
@@ -152,10 +148,7 @@ export function ReviewDetailView({
     setBusy(true);
     setBanner(null);
     try {
-      await apiFetch(`/reviews/${reviewId}/discard`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
+      await reviews.discardReview(reviewId, { reason });
       setDiscarded(true);
       setTimeout(() => onNavigate('/reviews'), 0);
     } catch (err) {
@@ -166,11 +159,7 @@ export function ReviewDetailView({
 
   const closeReview = () => {
     if (!window.confirm(`确认关闭评审「${review.title}」？关闭后不能再调整。`)) return;
-    void run(
-      () => apiFetch<ReviewDetail>(`/reviews/${reviewId}/close`, { method: 'POST' }),
-      '评审已关闭。',
-      '关闭评审失败',
-    );
+    void run(() => reviews.closeReview(reviewId), '评审已关闭。', '关闭评审失败');
   };
 
   return (
@@ -187,8 +176,8 @@ export function ReviewDetailView({
           </button>
           <h1 className="text-xl font-semibold text-slate-900">{review.title}</h1>
           <p className="text-xs text-slate-500 mt-1">
-            <span className="font-mono">{review.reviewCode}</span> · {kind.name} ·{' '}
-            {detail.stageName ?? review.stageName} ·{' '}
+            <span className="font-mono">{review.reviewCode}</span> · {kind?.name ?? review.kindCode}{' '}
+            · {detail.stageName ?? '—'} ·{' '}
             <span className={statusMeta?.tone}>{statusMeta?.label ?? review.status}</span>
             {detail.derivedFrom && (
               <>
@@ -298,13 +287,15 @@ export function ReviewDetailView({
           <div className="p-4 space-y-3">
             <p className="text-[11px] text-slate-500">
               已开评的项目不能移出（带锁）。
-              {canAddProjects ? '' : `评审已开评，「${kind.name}」不允许中途加入新项目。`}
+              {canAddProjects
+                ? ''
+                : `评审已开评，「${kind?.name ?? review.kindCode}」不允许中途加入新项目。`}
             </p>
             <ProjectPicker
               projects={
                 canAddProjects
                   ? projects
-                  : projects.filter((p) => detail.items.some((i) => i.project.id === p.id))
+                  : projects.filter((p) => detail.items.some((i) => i.activity.projectId === p.id))
               }
               batches={batches}
               selected={selected}
@@ -324,7 +315,7 @@ export function ReviewDetailView({
                 type="button"
                 onClick={() => {
                   setEditingProjects(false);
-                  setSelected(new Set(detail.items.map((i) => i.project.id)));
+                  setSelected(new Set(detail.items.map((i) => i.activity.projectId)));
                 }}
                 className="px-3.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700"
               >
@@ -359,10 +350,12 @@ export function ReviewDetailView({
                     className="cursor-pointer hover:bg-slate-50"
                   >
                     <td className="px-4 py-2">
-                      <span className="font-mono text-slate-500 mr-2">{i.project.projectCode}</span>
-                      <span className="text-slate-900">{i.project.name}</span>
+                      <span className="font-mono text-slate-500 mr-2">
+                        {i.project?.projectCode ?? '—'}
+                      </span>
+                      <span className="text-slate-900">{i.project?.name ?? '项目已不存在'}</span>
                     </td>
-                    <td className="px-3 py-2 text-slate-600">{i.project.batchName ?? '—'}</td>
+                    <td className="px-3 py-2 text-slate-600">{i.project?.batchName ?? '—'}</td>
                     <td className="px-3 py-2 text-slate-600 tabular-nums">
                       {(i.activity.materials ?? []).length} 份
                     </td>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import * as account from '../../api/account.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 /** 登录后右上角「修改密码」的弹窗（首次登录强制改密码在 LoginView 的 ForceChangePasswordView） */
@@ -25,10 +25,7 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
     }
     setLoading(true);
     try {
-      await apiFetch('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ oldPassword, newPassword }),
-      });
+      await account.changePassword({ oldPassword, newPassword });
       setOkMsg('密码修改成功');
       window.setTimeout(onClose, 900);
     } catch (err) {

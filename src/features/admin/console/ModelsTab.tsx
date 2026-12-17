@@ -1,20 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Cpu, Plus } from 'lucide-react';
-import { apiFetch } from '../../../lib/api.ts';
+import * as admin from '../../../api/admin.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 
-type ModelRow = {
-  id: string;
-  displayName: string;
-  priority: number;
-  baseUrl: string;
-  apiKeyMask: string;
-  modelName: string;
-  timeoutMs: number;
-  isActive: boolean;
-  lastTestStatus: 'OK' | 'FAILED' | null;
-  lastTestLatencyMs: number | null;
-};
+type ModelRow = admin.ModelConfig;
 
 type ModelForm = {
   displayName: string;
@@ -41,7 +30,7 @@ export function ModelsTab() {
   const [banner, setBanner] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
 
   const loadData = async () => {
-    setModels(await apiFetch<ModelRow[]>('/admin/models'));
+    setModels(await admin.listModels());
   };
 
   useEffect(() => {
@@ -97,14 +86,11 @@ export function ModelsTab() {
     };
     void run(editingId, async () => {
       if (editingId === 'new') {
-        await apiFetch('/admin/models', { method: 'POST', body: JSON.stringify(payload) });
+        await admin.createModel({ ...payload, apiKey: form.apiKey });
         setEditingId(null);
         return `已添加模型「${form.displayName}」，排在最后。`;
       }
-      await apiFetch(`/admin/models/${editingId}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
+      if (editingId) await admin.updateModel(editingId, payload);
       setEditingId(null);
       return `已保存模型「${form.displayName}」。`;
     });
@@ -116,35 +102,26 @@ export function ModelsTab() {
     if (target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target]!, ids[index]!];
     void run(null, async () => {
-      await apiFetch('/admin/models/order', {
-        method: 'PUT',
-        body: JSON.stringify({ orderedIds: ids }),
-      });
+      await admin.reorderModels({ orderedIds: ids });
     });
   };
 
   const toggleActive = (m: ModelRow) =>
     run(m.id, async () => {
-      await apiFetch(`/admin/models/${m.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isActive: !m.isActive }),
-      });
+      await admin.updateModel(m.id, { isActive: !m.isActive });
       return `模型「${m.displayName}」已${m.isActive ? '停用' : '启用'}。`;
     });
 
   const testModel = (m: ModelRow) =>
     run(m.id, async () => {
-      const res = await apiFetch<{ status: string; latencyMs: number; diagnosticMessage: string }>(
-        `/admin/models/${m.id}/test`,
-        { method: 'POST', body: JSON.stringify({}) },
-      );
+      const res = await admin.testModel(m.id);
       return `「${m.displayName}」连通性 ${res.status}（${res.latencyMs} ms）：${res.diagnosticMessage}`;
     });
 
   const deleteModel = (m: ModelRow) => {
     if (!window.confirm(`确定删除模型「${m.displayName}」？删除后无法恢复。`)) return;
     void run(m.id, async () => {
-      await apiFetch(`/admin/models/${m.id}`, { method: 'DELETE' });
+      await admin.deleteModel(m.id);
       return `已删除模型「${m.displayName}」。`;
     });
   };

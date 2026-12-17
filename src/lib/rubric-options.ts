@@ -1,4 +1,4 @@
-import { apiFetch } from './api.ts';
+import { listRubrics } from '../api/rubrics.ts';
 
 /** 评分模型目录里的一个版本 */
 export interface RubricVersionOption {
@@ -9,20 +9,11 @@ export interface RubricVersionOption {
   completed: boolean;
 }
 
-interface RubricModelPage {
-  items: Array<{
-    code: string;
-    name: string;
-    versions: Array<{ id: string; version: number; completed: boolean }>;
-  }>;
-  total: number;
-}
-
 /** 读出全部评分模型版本（按模型分页读取，新版本在前） */
 export async function loadRubricVersions(): Promise<RubricVersionOption[]> {
   const out: RubricVersionOption[] = [];
   for (let page = 1; page <= 20; page += 1) {
-    const data = await apiFetch<RubricModelPage>(`/rubrics?page=${page}&pageSize=50`);
+    const data = await listRubrics({ page, pageSize: 50 });
     for (const m of data.items) {
       for (const v of m.versions) {
         out.push({

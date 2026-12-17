@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Edit3, KeyRound, Plus, Upload, X } from 'lucide-react';
-import { apiFetch, apiUpload, formatDateTime } from '../../../lib/api.ts';
+import { formatDateTime } from '../../../lib/api.ts';
+import * as admin from '../../../api/admin.ts';
+import { listDictItems, type DictItem } from '../../../api/account.ts';
 import { useLatestQuery } from '../../../lib/latest-query.ts';
 import { PLATFORM_ROLE_LABELS } from '../../../lib/labels.ts';
 import { errorMessage } from '../../../lib/errors.ts';
@@ -9,19 +11,19 @@ import { useCurrentUser } from '../../../app/session.tsx';
 
 export function UsersAdminTab() {
   const currentUser = useCurrentUser();
-  const [depts, setDepts] = useState<any[]>([]);
-  const [industries, setIndustries] = useState<any[]>([]);
+  const [depts, setDepts] = useState<DictItem[]>([]);
+  const [industries, setIndustries] = useState<DictItem[]>([]);
   const [keyword, setKeyword] = useState('');
   const [showCreate, setShowCreate] = useState(false);
-  const [editTarget, setEditTarget] = useState<any | null>(null);
-  const [importResult, setImportResult] = useState<any | null>(null);
-  const [resetTarget, setResetTarget] = useState<any | null>(null);
+  const [editTarget, setEditTarget] = useState<admin.AdminUser | null>(null);
+  const [importResult, setImportResult] = useState<admin.UserImportResult | null>(null);
+  const [resetTarget, setResetTarget] = useState<admin.AdminUser | null>(null);
   const [resetPwd, setResetPwd] = useState('Foliover@2026');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // 部门与行业字典只取一次；人员列表在回车搜索、导入与增改后重新加载，只认最后一次请求
   useEffect(() => {
-    void Promise.all([apiFetch<any[]>('/dicts/DEPT'), apiFetch<any[]>('/dicts/INDUSTRY')])
+    void Promise.all([listDictItems('DEPT'), listDictItems('INDUSTRY')])
       .then(([dData, iData]) => {
         setDepts(dData);
         setIndustries(iData);
@@ -30,13 +32,11 @@ export function UsersAdminTab() {
   }, []);
   const userList = useLatestQuery(
     async (signal) => {
-      const qs = new URLSearchParams({ pageSize: '100' });
-      if (keyword.trim()) qs.set('keyword', keyword.trim());
-      const uData = await apiFetch<{ items: any[] }>(`/admin/users?${qs.toString()}`, { signal });
+      const uData = await admin.listUsers({ pageSize: 100, keyword: keyword.trim() }, { signal });
       return uData.items;
     },
     [],
-    { initial: [] as any[], errorText: '加载人员列表失败' },
+    { initial: [] as admin.AdminUser[], errorText: '加载人员列表失败' },
   );
   const { data: users, reload: loadData } = userList;
 
@@ -48,7 +48,7 @@ export function UsersAdminTab() {
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await apiUpload<any>('/admin/users/import', fd);
+      const res = await admin.importUsers(fd);
       setImportResult(res);
       await loadData();
     } catch (err) {
@@ -56,13 +56,10 @@ export function UsersAdminTab() {
     }
   };
 
-  const toggleStatus = async (u: any) => {
+  const toggleStatus = async (u: admin.AdminUser) => {
     setBanner(null);
     try {
-      await apiFetch(`/admin/users/${u.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' }),
-      });
+      await admin.updateUser(u.id, { status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' });
       await loadData();
     } catch (err) {
       setBanner({ type: 'err', text: errorMessage(err, '状态修改失败') });
@@ -73,10 +70,7 @@ export function UsersAdminTab() {
     e.preventDefault();
     if (!resetTarget) return;
     try {
-      await apiFetch(`/admin/users/${resetTarget.id}/reset-password`, {
-        method: 'POST',
-        body: JSON.stringify({ newPassword: resetPwd }),
-      });
+      await admin.resetUserPassword(resetTarget.id, { newPassword: resetPwd });
       setBanner({
         type: 'ok',
         text: `已重置 ${resetTarget.username} 密码，并强制其下次登录改密。`,
@@ -145,7 +139,7 @@ export function UsersAdminTab() {
           </div>
           {importResult.failedRows.length > 0 && (
             <div className="text-red-700 space-y-1">
-              {importResult.failedRows.map((f: any, idx: number) => (
+              {importResult.failedRows.map((f, idx) => (
                 <div key={idx}>
                   第 {f.rowNo} 行（{f.username || '空'}）：{f.reason}
                 </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lock, Send, Shuffle, X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import * as tasksApi from '../../api/tasks.ts';
 import { TASK_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
@@ -10,47 +10,9 @@ import { errorMessage } from '../../lib/errors.ts';
  * 重新分派只动未开评的项目：锁定任务里的专家计入每个项目的人数，也计入专家自己的项目数上限。
  */
 
-interface DispatchParams {
-  expertsPerProject: number;
-  maxProjectsPerExpert: number | null;
-}
-
-interface TaskViewRow {
-  task: { id: string; status: string; assigneeId: string; projectIds: string[] };
-  locked: boolean;
-  assignee: { id: string; displayName: string; deptCode: string; industryCode: string } | null;
-  projects: Array<{
-    projectId: string;
-    projectCode: string | null;
-    name: string | null;
-    started: boolean;
-    finished: boolean;
-  }>;
-  finishedCount: number;
-}
-
-interface PreviewResult {
-  params: DispatchParams;
-  projectIds: string[];
-  tasks: Array<{ title: string; assigneeUserId: string; projectIds: string[] }>;
-  conflicts: Array<{ projectId: string; userId: string; reasons: string[] }>;
-  unfilledProjectIds: string[];
-  candidates: Array<{
-    userId: string;
-    displayName: string;
-    deptCode: string;
-    industryCode: string;
-    lockedProjectCount: number;
-  }>;
-  projects: Array<{
-    projectId: string;
-    projectCode: string | null;
-    name: string | null;
-    lockedAssigneeIds: string[];
-  }>;
-  lockedTaskIds: string[];
-  replacedTaskIds: string[];
-}
+type PreviewResult = tasksApi.DispatchPreview;
+type DispatchParams = PreviewResult['params'];
+type TaskViewRow = tasksApi.TaskList['tasks'][number];
 
 export function DispatchDesk({
   reviewId,
@@ -81,10 +43,12 @@ export function DispatchDesk({
 
   const loadTasks = async () => {
     try {
-      const res = await apiFetch<{ tasks: TaskViewRow[] }>(
-        `/tasks?sourceType=REVIEW&sourceId=${reviewId}&status=OPEN,DONE`,
-      );
-      setTasks(res.tasks ?? []);
+      const res = await tasksApi.listTasks({
+        sourceType: 'REVIEW',
+        sourceId: reviewId,
+        status: 'OPEN,DONE',
+      });
+      setTasks(res.tasks);
     } catch (err) {
       setMessage({ type: 'err', text: errorMessage(err, '加载任务失败') });
     }
@@ -122,13 +86,10 @@ export function DispatchDesk({
         roster.length > 0 && excluded.size > 0
           ? roster.map((c) => c.userId).filter((id) => !excluded.has(id))
           : undefined;
-      const res = await apiFetch<PreviewResult>('/tasks/dispatch/preview', {
-        method: 'POST',
-        body: JSON.stringify({
-          sourceRef: { type: 'REVIEW', id: reviewId },
-          params: p,
-          candidateUserIds,
-        }),
+      const res = await tasksApi.previewDispatch({
+        sourceRef: { type: 'REVIEW', id: reviewId },
+        params: p,
+        candidateUserIds,
       });
       setPreview(res);
       if (!candidateUserIds) setRoster(res.candidates);
@@ -145,22 +106,16 @@ export function DispatchDesk({
     setBusy(true);
     setMessage(null);
     try {
-      const res = await apiFetch<{ taskIds: string[]; cancelledTaskCount: number }>(
-        '/tasks/dispatch/confirm',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            plan: {
-              sourceRef: { type: 'REVIEW', id: reviewId },
-              params: preview.params,
-              projectIds: preview.projectIds,
-              tasks: [...draft.entries()]
-                .filter(([, ids]) => ids.length > 0)
-                .map(([assigneeUserId, projectIds]) => ({ assigneeUserId, projectIds })),
-            },
-          }),
+      const res = await tasksApi.confirmDispatch({
+        plan: {
+          sourceRef: { type: 'REVIEW', id: reviewId },
+          params: preview.params,
+          projectIds: preview.projectIds,
+          tasks: [...draft.entries()]
+            .filter(([, ids]) => ids.length > 0)
+            .map(([assigneeUserId, projectIds]) => ({ assigneeUserId, projectIds })),
         },
-      );
+      });
       setPreview(null);
       setDraft(new Map());
       setMessage({
@@ -184,10 +139,7 @@ export function DispatchDesk({
     setBusy(true);
     setMessage(null);
     try {
-      await apiFetch(`/tasks/${row.task.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'CANCELLED' }),
-      });
+      await tasksApi.updateTask(row.task.id, { status: 'CANCELLED' });
       await loadTasks();
       onChanged();
     } catch (err) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
-import { apiFetch, setMemorySessionToken } from './lib/api.ts';
+import * as account from './api/account.ts';
+import { setMemorySessionToken } from './lib/api.ts';
 import { AppShell } from './app/AppShell.tsx';
 import { useLocationPath } from './app/navigation.ts';
 import type { CurrentUser } from './app/permissions.ts';
@@ -18,7 +19,7 @@ export default function App() {
 
   const refreshMe = async () => {
     try {
-      const me = await apiFetch<{ user: CurrentUser; unreadCount: number }>('/auth/me');
+      const me = await account.getMe();
       setCurrentUser(me.user);
       setUnreadCount(me.unreadCount);
     } catch {
@@ -35,7 +36,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      await apiFetch('/auth/logout', { method: 'POST' });
+      await account.logout();
     } catch {
       // Ignore logout network error
     }

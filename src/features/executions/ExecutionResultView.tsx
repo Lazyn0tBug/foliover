@@ -8,7 +8,8 @@ import {
   type OverallItemScoreDTO,
   type OverallScoreDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import * as executionsApi from '../../api/executions.ts';
 import {
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
@@ -46,6 +47,8 @@ function expertCell(itemType: string, entry: ItemScoreDTO | undefined): string {
   return '';
 }
 
+type ProgressExpert = executionsApi.ExecutionProgress['experts'][number];
+
 export function ExecutionResultView({
   execId,
   mode,
@@ -57,13 +60,13 @@ export function ExecutionResultView({
   onBack: () => void;
   onNavigate: (r: string) => void;
 }) {
-  const [execInfo, setExecInfo] = useState<any | null>(null);
-  const [progress, setProgress] = useState<any | null>(null);
-  const [resultData, setResultData] = useState<any | null>(null);
+  const [execInfo, setExecInfo] = useState<executionsApi.ExecutionDetail | null>(null);
+  const [progress, setProgress] = useState<executionsApi.ExecutionProgress | null>(null);
+  const [resultData, setResultData] = useState<executionsApi.ExecutionResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [replaceTarget, setReplaceTarget] = useState<any | null>(null);
+  const [replaceTarget, setReplaceTarget] = useState<ProgressExpert | null>(null);
   const [showRevokeModal, setShowRevokeModal] = useState<'ABORT' | 'LEAF' | null>(null);
   const [summaryComment, setSummaryComment] = useState('');
   const [completing, setCompleting] = useState(false);
@@ -74,7 +77,7 @@ export function ExecutionResultView({
     setLoading(true);
     setError(null);
     try {
-      const info = await apiFetch<any>(`/executions/${execId}`);
+      const info = await executionsApi.getExecution(execId);
       setExecInfo(info);
       const exec = info.execution;
 
@@ -82,14 +85,14 @@ export function ExecutionResultView({
         if (!canOrchestrate) {
           throw new Error('评审仍在进行中，出分前禁止查看他人评分或汇总结果');
         }
-        const prog = await apiFetch<any>(`/executions/${execId}/progress`);
+        const prog = await executionsApi.getExecutionProgress(execId);
         setProgress(prog);
         setResultData(null);
       } else if (exec.lifecycleStatus === 'PREPARING') {
         setProgress(null);
         setResultData(null);
       } else {
-        const resData = await apiFetch<any>(`/executions/${execId}/result`);
+        const resData = await executionsApi.getExecutionResult(execId);
         setResultData(resData);
         setProgress(null);
       }
@@ -108,10 +111,7 @@ export function ExecutionResultView({
     setCompleting(true);
     setError(null);
     try {
-      await apiFetch(`/executions/${execId}/complete`, {
-        method: 'POST',
-        body: JSON.stringify({ summaryComment }),
-      });
+      await executionsApi.completeExecution(execId, { summaryComment });
       await loadData();
     } catch (err) {
       setError(errorMessage(err, '执行汇总出分失败'));
@@ -130,10 +130,8 @@ export function ExecutionResultView({
   const lifeMeta = exec ? EXECUTION_LIFECYCLE_META[exec.lifecycleStatus] : null;
   const outMeta = exec?.outcome ? EXECUTION_OUTCOME_META[exec.outcome] : null;
 
-  const activeAssigned = (progress?.experts ?? []).filter(
-    (e: any) => e.assignStatus === 'ASSIGNED',
-  );
-  const submittedCount = activeAssigned.filter((e: any) => e.submitted).length;
+  const activeAssigned = (progress?.experts ?? []).filter((e) => e.assignStatus === 'ASSIGNED');
+  const submittedCount = activeAssigned.filter((e) => e.submitted).length;
   const allSubmitted = activeAssigned.length > 0 && submittedCount === activeAssigned.length;
 
   const overall: OverallScoreDTO | null = resultData?.overallScore ?? null;
@@ -198,7 +196,7 @@ export function ExecutionResultView({
           )}
           {resultData && !resultData.abortedBeforeCompletion && (
             <DownloadButton
-              path={`/executions/${execId}/export`}
+              path={executionsApi.executionExportPath(execId)}
               fallbackName="评审结果.xlsx"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
@@ -277,7 +275,7 @@ export function ExecutionResultView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {progress.experts.map((exp: any) => {
+                  {progress.experts.map((exp) => {
                     const pKey = exp.submitted ? 'SUBMITTED' : 'NOT_SUBMITTED';
                     const pMeta = SUBMISSION_PROGRESS_LABELS[pKey] ?? {
                       label: pKey,
@@ -441,7 +439,7 @@ export function ExecutionResultView({
                         <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                           <th className="py-3 px-4">维度 / 评估项</th>
                           <th className="py-3 px-4">来源 · 种类 · 规则</th>
-                          {resultData.experts.map((e: any) => (
+                          {resultData.experts.map((e) => (
                             <th key={e.userId} className="py-3 px-4 text-right">
                               {e.displayName}
                             </th>
@@ -486,7 +484,7 @@ export function ExecutionResultView({
                                       {describeItemRule(item)}
                                     </div>
                                   </td>
-                                  {resultData.experts.map((e: any) => {
+                                  {resultData.experts.map((e) => {
                                     const entry: ItemScoreDTO | undefined = (
                                       e.score?.items ?? []
                                     ).find((r: ItemScoreDTO) => r.itemId === item.itemId);
@@ -553,7 +551,7 @@ export function ExecutionResultView({
                           <td className="py-3 px-4 text-slate-500 font-normal">
                             专家列为个人主观打分（含加分项）
                           </td>
-                          {resultData.experts.map((e: any) => (
+                          {resultData.experts.map((e) => (
                             <td
                               key={e.userId}
                               className="py-3 px-4 text-right font-mono tabular-nums"
@@ -576,7 +574,7 @@ export function ExecutionResultView({
                 <div className="px-5 py-3.5">
                   <h2 className="text-sm font-semibold text-slate-900">专家总体评语</h2>
                 </div>
-                {resultData.experts.map((e: any) => (
+                {resultData.experts.map((e) => (
                   <div key={e.userId} className="p-5 space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-900">
@@ -603,9 +601,9 @@ export function ExecutionResultView({
           execId={execId}
           activityId={activity.id}
           oldExpert={replaceTarget}
-          existingUserIds={progress.experts
-            .filter((e: any) => e.assignStatus === 'ASSIGNED')
-            .map((e: any) => e.userId)}
+          existingUserIds={(progress?.experts ?? [])
+            .filter((e) => e.assignStatus === 'ASSIGNED')
+            .map((e) => e.userId)}
           onClose={() => setReplaceTarget(null)}
           onReplaced={async () => {
             setReplaceTarget(null);
@@ -622,10 +620,7 @@ export function ExecutionResultView({
           danger
           onClose={() => setShowRevokeModal(null)}
           onConfirm={async (reason) => {
-            await apiFetch(`/executions/${execId}/revoke`, {
-              method: 'POST',
-              body: JSON.stringify({ reason }),
-            });
+            await executionsApi.revokeExecution(execId, { reason });
             setShowRevokeModal(null);
             if (activity) onNavigate(`/activities/${activity.id}`);
             else await loadData();

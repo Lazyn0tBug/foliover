@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, FolderPlus, Layers, Search } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import { listDictItems, type DictItem } from '../../api/account.ts';
+import { listUsers, type AdminUser } from '../../api/admin.ts';
+import { listBatches, listStages, setProjectsBatch, type Stage } from '../../api/catalog.ts';
+import { listProjects, type ProjectListItem } from '../../api/projects.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
@@ -25,43 +29,47 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [showBatches, setShowBatches] = useState(false);
   const canManageProjects = can(useCurrentUser(), 'PROJECT_MANAGE');
-  const [depts, setDepts] = useState<any[]>([]);
-  const [industries, setIndustries] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  const [stages, setStages] = useState<any[]>([]);
+  const [depts, setDepts] = useState<DictItem[]>([]);
+  const [industries, setIndustries] = useState<DictItem[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [stages, setStages] = useState<Stage[]>([]);
   const [showCreate, setShowCreate] = useState(false);
 
   // 关键字回车或点「查询」才生效，下拉筛选一变就加载；只认最后一次请求
   const list = useLatestQuery(
     async (signal) => {
-      const qs = new URLSearchParams();
-      if (keyword.trim()) qs.set('keyword', keyword.trim());
-      if (progressFilter) qs.set('progress', progressFilter);
-      if (industryFilter) qs.set('industryCode', industryFilter);
-      if (batchFilter) qs.set('batchId', batchFilter);
-      const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      const data = await apiFetch<any[]>(`/projects${suffix}`, { signal });
-      return Array.isArray(data) ? data : [];
+      return listProjects(
+        {
+          keyword: keyword.trim(),
+          progress: progressFilter,
+          industryCode: industryFilter,
+          batchId: batchFilter,
+        },
+        { signal },
+      );
     },
     [progressFilter, industryFilter, batchFilter],
-    { initial: [], errorText: '加载项目列表失败', onData: () => setSelected(new Set()) },
+    {
+      initial: [] as ProjectListItem[],
+      errorText: '加载项目列表失败',
+      onData: () => setSelected(new Set()),
+    },
   );
   const { data: projects, loading, reload: loadList } = list;
 
   const loadBatches = async () => {
-    const d = await apiFetch<{ batches: BatchItem[] }>('/batches');
-    setBatches(d.batches ?? []);
+    setBatches((await listBatches()).batches);
   };
 
   useEffect(() => {
     void Promise.all([
-      apiFetch<any[]>('/dicts/DEPT'),
-      apiFetch<any[]>('/dicts/INDUSTRY'),
-      apiFetch<{ stages: any[] }>('/stages?includeInactive=false').then((d) => d.stages ?? []),
+      listDictItems('DEPT'),
+      listDictItems('INDUSTRY'),
+      listStages({ includeInactive: false }).then((d) => d.stages),
       canManageProjects
-        ? apiFetch<{ items: any[] }>('/admin/users?pageSize=100').then((d) => d.items)
-        : Promise.resolve([]),
-      apiFetch<{ batches: BatchItem[] }>('/batches').then((d) => d.batches ?? []),
+        ? listUsers({ pageSize: 100 }).then((d) => d.items)
+        : Promise.resolve([] as AdminUser[]),
+      listBatches().then((d) => d.batches),
     ]).then(([d, i, s, u, b]) => {
       setDepts(d);
       setIndustries(i);
@@ -89,10 +97,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
     setBulkBusy(true);
     setBulkError(null);
     try {
-      await apiFetch('/projects/batch', {
-        method: 'PUT',
-        body: JSON.stringify({ projectIds: [...selected], batchId: bulkBatchId || null }),
-      });
+      await setProjectsBatch({ projectIds: [...selected], batchId: bulkBatchId || null });
       await Promise.all([loadList(), loadBatches()]);
     } catch (err) {
       setBulkError(errorMessage(err, '设置批次失败'));

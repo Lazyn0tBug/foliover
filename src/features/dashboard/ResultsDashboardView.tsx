@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { listBatches, listStages } from '../../api/catalog.ts';
+import { getDashboardOverview, type DashboardOverview } from '../../api/dashboard.ts';
+import { listReviews } from '../../api/reviews.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { ACTIVITY_STATUS_META, REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
@@ -23,44 +25,8 @@ const BUCKETS: Array<{ key: Bucket; label: string; bar: string }> = [
   { key: 'CLOSED', label: '已关闭', bar: 'bg-slate-500' },
 ];
 
-interface GroupStats {
-  itemCount: number;
-  projectCount: number;
-  distribution: Record<Bucket, number>;
-  retriedItemCount: number;
-  retryCount: number;
-  scoringItemCount: number;
-  scoringAssigned: number;
-  scoringSubmitted: number;
-}
-
-interface Overview {
-  filters: { batchId: string | null; stageCode: string | null; reviewId: string | null };
-  totals: GroupStats;
-  byBatch: Array<GroupStats & { batchId: string | null; batchName: string }>;
-  byStage: Array<GroupStats & { stageCode: string; stageName: string }>;
-  byReview: Array<
-    GroupStats & {
-      reviewId: string;
-      reviewCode: string | null;
-      title: string;
-      status: string | null;
-      kindName: string | null;
-      stageName: string | null;
-    }
-  >;
-  items: Array<{
-    activityId: string;
-    projectId: string;
-    projectCode: string;
-    projectName: string;
-    batchName: string | null;
-    status: string;
-    roundCount: number;
-    scoringAssigned: number;
-    scoringSubmitted: number;
-  }> | null;
-}
+type Overview = DashboardOverview;
+type GroupStats = Overview['totals'];
 
 function DistributionBar({ stats }: { stats: GroupStats }) {
   if (stats.itemCount === 0) return <div className="h-2 rounded bg-slate-100" />;
@@ -174,13 +140,9 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
     void (async () => {
       try {
         const [b, s, r] = await Promise.all([
-          apiFetch<{ batches: Array<{ id: string; name: string }> }>('/batches'),
-          apiFetch<{ stages: Array<{ stageCode: string; name: string }> }>(
-            '/stages?includeInactive=true',
-          ),
-          apiFetch<{ reviews: Array<{ id: string; reviewCode: string; title: string }> }>(
-            '/reviews',
-          ),
+          listBatches(),
+          listStages({ includeInactive: true }),
+          listReviews(),
         ]);
         setBatches(b.batches);
         setStages(s.stages);
@@ -194,12 +156,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
   // 三个筛选连续切换时只认最后一次请求，旧筛选的结果不会盖到新筛选上
   const overview = useLatestQuery<Overview | null>(
     (signal) => {
-      const params = new URLSearchParams();
-      if (batchId) params.set('batchId', batchId);
-      if (stageCode) params.set('stageCode', stageCode);
-      if (reviewId) params.set('reviewId', reviewId);
-      const qs = params.toString();
-      return apiFetch<Overview>(`/dashboard/overview${qs ? `?${qs}` : ''}`, { signal });
+      return getDashboardOverview({ batchId, stageCode, reviewId }, { signal });
     },
     [batchId, stageCode, reviewId],
     { initial: null, errorText: '加载看板失败' },

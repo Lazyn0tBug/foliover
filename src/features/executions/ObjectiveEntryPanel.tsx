@@ -3,7 +3,8 @@ import type {
   ObjectiveEntryItemDTO,
   ObjectiveEntryViewDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-import { ApiError, apiFetch, formatDateTime } from '../../lib/api.ts';
+import { ApiError, formatDateTime } from '../../lib/api.ts';
+import { getExecutionObjective, saveExecutionObjective } from '../../api/executions.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 /**
@@ -100,7 +101,7 @@ export function ObjectiveEntryPanel({
   useEffect(() => {
     let cancelled = false;
     setLoadError(null);
-    apiFetch<ObjectiveEntryViewDTO>(`/executions/${execId}/objective`)
+    getExecutionObjective(execId)
       .then((res) => {
         if (cancelled) return;
         setStatus({});
@@ -128,20 +129,17 @@ export function ObjectiveEntryPanel({
     if (!d) return;
     setStatus((s) => ({ ...s, [itemId]: { kind: 'saving' } }));
     try {
-      const res = await apiFetch<ObjectiveEntryViewDTO>(`/executions/${execId}/objective`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          values: [
-            d.notApplicable
-              ? { itemId, notApplicable: true, comment: d.comment }
-              : {
-                  itemId,
-                  target: toCount(d.target),
-                  actual: toCount(d.actual),
-                  comment: d.comment,
-                },
-          ],
-        }),
+      const res = await saveExecutionObjective(execId, {
+        values: [
+          d.notApplicable
+            ? { itemId, notApplicable: true, comment: d.comment }
+            : {
+                itemId,
+                target: toCount(d.target),
+                actual: toCount(d.actual),
+                comment: d.comment,
+              },
+        ],
       });
       // 只更新结果与进度，不覆盖输入框：别的行可能正在输入
       setView(res);

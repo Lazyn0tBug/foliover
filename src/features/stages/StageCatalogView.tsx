@@ -1,19 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Info, Plus, Save, Trash2 } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { listStages, replaceStages, type Stage } from '../../api/catalog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
 
-interface StageItem {
-  stageCode: string;
-  name: string;
-  sortOrder: number;
-  isActive: boolean;
-  isUsed: boolean;
-  /** 该阶段评审通过后项目显示的状态；空表示该阶段不改变项目状态。 */
-  projectStatusLabel?: string | null;
-}
+/** 页面上编辑的阶段；projectStatusLabel 为空表示该阶段评审通过后不改变项目状态。 */
+type StageItem = Omit<Stage, 'revision'>;
 
 export function StageCatalogView() {
   const [revision, setRevision] = useState(1);
@@ -29,9 +22,7 @@ export function StageCatalogView() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const flowData = await apiFetch<{ revision: number; stages: StageItem[] }>(
-        '/stages?includeInactive=true',
-      );
+      const flowData = await listStages({ includeInactive: true });
       setRevision(flowData.revision);
       setStages(flowData.stages);
     } catch (err) {
@@ -90,10 +81,7 @@ export function StageCatalogView() {
           projectStatusLabel: s.projectStatusLabel?.trim() || null,
         })),
       };
-      const res = await apiFetch<{ revision: number }>('/stages', {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
+      const res = await replaceStages(payload);
       setRevision(res.revision);
       setBanner({ type: 'ok', text: `有序阶段目录已保存（修订号 r${res.revision}）。` });
       await loadData();

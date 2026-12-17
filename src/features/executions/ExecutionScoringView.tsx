@@ -6,7 +6,8 @@ import type {
   ObjectiveEntryItemDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import { getMySubmission, submitMySubmission, type MySubmission } from '../../api/executions.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
@@ -17,10 +18,10 @@ interface ExecutionScoringViewProps {
 }
 
 export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionScoringViewProps) {
-  const [execution, setExecution] = useState<any | null>(null);
-  const [activity, setActivity] = useState<any | null>(null);
-  const [project, setProject] = useState<any | null>(null);
-  const [submission, setSubmission] = useState<any | null>(null);
+  const [execution, setExecution] = useState<MySubmission['execution'] | null>(null);
+  const [activity, setActivity] = useState<MySubmission['activity'] | null>(null);
+  const [project, setProject] = useState<MySubmission['project'] | null>(null);
+  const [submission, setSubmission] = useState<MySubmission['submission'] | null>(null);
   const [scoreItems, setScoreItems] = useState<ItemScoreDTO[]>([]);
   const [objectiveItems, setObjectiveItems] = useState<ObjectiveEntryItemDTO[]>([]);
   const [overallComment, setOverallComment] = useState('');
@@ -32,7 +33,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
   useEffect(() => {
     setLoading(true);
     setError(null);
-    apiFetch<any>(`/executions/${execId}/submissions/me`)
+    getMySubmission(execId)
       .then((res) => {
         setExecution(res.execution);
         setActivity(res.activity);
@@ -40,7 +41,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         setSubmission(res.submission);
         setScoreItems(res.submission?.score?.items ?? []);
         setOverallComment(res.submission?.overallComment ?? '');
-        setObjectiveItems(Array.isArray(res.objectiveItems) ? res.objectiveItems : []);
+        setObjectiveItems(res.objectiveItems);
       })
       .catch((err) => setError(errorMessage(err, '加载评分表失败')))
       .finally(() => setLoading(false));
@@ -52,10 +53,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
     setSubmitting(true);
     try {
       const resubmit = Boolean(submission);
-      const submitted = await apiFetch<any>(`/executions/${execId}/submissions/me/submit`, {
-        method: 'POST',
-        body: JSON.stringify({ items: scoreItems, overallComment }),
-      });
+      const submitted = await submitMySubmission(execId, { items: scoreItems, overallComment });
       setSubmission(submitted);
       setSuccessMsg(
         resubmit

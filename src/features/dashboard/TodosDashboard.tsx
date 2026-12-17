@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CheckCheck, ClipboardCheck, Inbox } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import * as inbox from '../../api/inbox.ts';
+import { listTasks, type TaskList } from '../../api/tasks.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import {
@@ -22,13 +24,11 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
   const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
   const scoreBlind = isScoreBlind(currentUser);
   const [loading, setLoading] = useState(true);
-  const [todos, setTodos] = useState<{
-    myScoringExecutions: any[];
-    waitingOrPreparing: any[];
-    scoringInFlight: any[];
-  }>({ myScoringExecutions: [], waitingOrPreparing: [], scoringInFlight: [] });
+  const [todos, setTodos] = useState<
+    Pick<inbox.TodoSummary, 'myScoringExecutions' | 'waitingOrPreparing' | 'scoringInFlight'>
+  >({ myScoringExecutions: [], waitingOrPreparing: [], scoringInFlight: [] });
   /** 分派给我的评审任务（一个任务 = 若干项目），按任务看要评哪些项目、评到哪里。 */
-  const [myTasks, setMyTasks] = useState<any[]>([]);
+  const [myTasks, setMyTasks] = useState<TaskList['tasks']>([]);
   const [filterUnread, setFilterUnread] = useState(false);
 
   const [summaryError, setSummaryError] = useState<string | null>(null);
@@ -37,16 +37,16 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
   useEffect(() => {
     let active = true;
     void Promise.all([
-      apiFetch<any>('/todos/summary'),
-      apiFetch<{ tasks: any[] }>('/tasks?mine=true&status=OPEN').catch(() => ({ tasks: [] })),
+      inbox.getTodoSummary(),
+      listTasks({ mine: true, status: 'OPEN' }).catch(() => ({ tasks: [] as TaskList['tasks'] })),
     ])
       .then(([todoData, taskData]) => {
         if (!active) return;
-        setMyTasks(taskData.tasks ?? []);
+        setMyTasks(taskData.tasks);
         setTodos({
-          myScoringExecutions: todoData.myScoringExecutions ?? [],
-          waitingOrPreparing: todoData.waitingOrPreparing ?? [],
-          scoringInFlight: todoData.scoringInFlight ?? [],
+          myScoringExecutions: todoData.myScoringExecutions,
+          waitingOrPreparing: todoData.waitingOrPreparing,
+          scoringInFlight: todoData.scoringInFlight,
         });
       })
       .catch((err) => active && setSummaryError(errorMessage(err, '加载待办失败')))
@@ -58,25 +58,25 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
 
   const notificationList = useLatestQuery(
     async (signal) => {
-      const data = await apiFetch<{ items: any[] }>(
-        `/notifications?${filterUnread ? 'isRead=false&' : ''}pageSize=30`,
+      const data = await inbox.listNotifications(
+        { isRead: filterUnread ? false : undefined, pageSize: 30 },
         { signal },
       );
-      return data.items ?? [];
+      return data.items;
     },
     [filterUnread],
-    { initial: [] as any[], errorText: '加载通知失败' },
+    { initial: [] as inbox.NotificationPage['items'], errorText: '加载通知失败' },
   );
   const { data: notifications, setData: setNotifications } = notificationList;
 
   const markRead = async (id: string) => {
-    await apiFetch(`/notifications/${id}/read`, { method: 'POST' });
+    await inbox.markNotificationRead(id);
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     onUnreadChanged();
   };
 
   const markAllRead = async () => {
-    await apiFetch('/notifications/read-all', { method: 'POST' });
+    await inbox.markAllNotificationsRead();
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     onUnreadChanged();
   };
@@ -129,11 +129,14 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
                     </span>
                   </div>
                   <ul className="space-y-1">
-                    {t.projects.map((p: any) => {
+                    {t.projects.map((p) => {
                       const item = p.itemStatus ? ACTIVITY_STATUS_META[p.itemStatus] : null;
-                      const canScore =
+                      // 本人在打分中的那一轮里才能去打分
+                      const scoringExecutionId =
                         p.currentExecution?.lifecycleStatus === 'SCORING' &&
-                        p.assigneeInCurrentExecution;
+                        p.assigneeInCurrentExecution
+                          ? p.currentExecution.id
+                          : null;
                       return (
                         <li
                           key={p.projectId}
@@ -146,12 +149,10 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
                               {p.started ? (item?.label ?? p.itemStatus) : '未开评'}
                             </span>
                           </span>
-                          {canScore && (
+                          {scoringExecutionId && (
                             <button
                               type="button"
-                              onClick={() =>
-                                onNavigate(`/executions/${p.currentExecution.id}/score`)
-                              }
+                              onClick={() => onNavigate(`/executions/${scoringExecutionId}/score`)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 font-medium text-blue-700 hover:bg-blue-100"
                             >
                               {p.assigneeSubmissionStatus === 'SUBMITTED' ? '已提交' : '去打分'}
@@ -394,7 +395,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
                       type="button"
                       onClick={() => {
                         if (!n.isRead) void markRead(n.id);
-                        onNavigate(n.targetUrl);
+                        if (n.targetUrl) onNavigate(n.targetUrl);
                       }}
                       className="px-2.5 py-1 rounded border border-slate-200 text-xs text-blue-700 hover:bg-blue-50 whitespace-nowrap"
                     >

@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { listUsers, type AdminUser } from '../../api/admin.ts';
+import { listBatches, type Batch, type StageOption } from '../../api/catalog.ts';
+import {
+  setProjectMembers,
+  updateProject,
+  type ProjectMember,
+  type ProjectRecord,
+  type VisibilityScope,
+} from '../../api/projects.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 export function EditProjectModal({
@@ -10,17 +18,17 @@ export function EditProjectModal({
   onClose,
   onSaved,
 }: {
-  project: any;
-  stages: any[];
+  project: ProjectRecord;
+  stages: StageOption[];
   canEditBatch: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [batches, setBatches] = useState<any[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
   const [batchId, setBatchId] = useState<string>(project.batchId ?? '');
   useEffect(() => {
     if (!canEditBatch) return;
-    void apiFetch<{ batches: any[] }>('/batches').then((d) => setBatches(d.batches ?? []));
+    void listBatches().then((d) => setBatches(d.batches));
   }, [canEditBatch]);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
@@ -34,15 +42,12 @@ export function EditProjectModal({
     setSaving(true);
     setError(null);
     try {
-      await apiFetch(`/projects/${project.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: name.trim(),
-          description: description.trim() || null,
-          currentStageCode: currentStageCode || null,
-          visibilityScope,
-          ...(canEditBatch ? { batchId: batchId || null } : {}),
-        }),
+      await updateProject(project.id, {
+        name: name.trim(),
+        description: description.trim() || null,
+        currentStageCode: currentStageCode || null,
+        visibilityScope,
+        ...(canEditBatch ? { batchId: batchId || null } : {}),
       });
       onSaved();
     } catch (err) {
@@ -99,7 +104,7 @@ export function EditProjectModal({
             <label className="block text-slate-700 mb-1">可见范围</label>
             <select
               value={visibilityScope}
-              onChange={(e) => setVisibilityScope(e.target.value)}
+              onChange={(e) => setVisibilityScope(e.target.value as VisibilityScope)}
               className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
             >
               <option value="PUBLIC_INTERNAL">全员可见</option>
@@ -165,18 +170,18 @@ export function MembersModal({
   onSaved,
 }: {
   projectId: string;
-  currentMembers: any[];
+  currentMembers: ProjectMember[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [selected, setSelected] = useState<Array<{ userId: string; role: 'OWNER' | 'MEMBER' }>>(
     currentMembers.map((m) => ({ userId: m.userId, role: m.role })),
   );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void apiFetch<{ items: any[] }>('/admin/users?pageSize=100')
+    void listUsers({ pageSize: 100 })
       .then((d) => setUsers(d.items))
       .catch(() => {});
   }, []);
@@ -184,10 +189,7 @@ export function MembersModal({
   const handleSave = async () => {
     setError(null);
     try {
-      await apiFetch(`/projects/${projectId}/members`, {
-        method: 'PUT',
-        body: JSON.stringify({ members: selected }),
-      });
+      await setProjectMembers(projectId, { members: selected });
       onSaved();
     } catch (err) {
       setError(errorMessage(err, '保存成员失败'));

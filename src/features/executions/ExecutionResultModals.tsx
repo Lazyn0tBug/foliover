@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { UserCheck, X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { replaceExecutionExpert } from '../../api/executions.ts';
+import { listReplacementCandidates, type ReplacementCandidates } from '../../api/tasks.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 export function ReasonModal({
@@ -96,24 +97,22 @@ export function ReplaceExpertModal({
 }: {
   execId: string;
   activityId: string;
-  oldExpert: any;
+  oldExpert: { userId: string; displayName: string };
   existingUserIds: string[];
   onClose: () => void;
   onReplaced: () => void;
 }) {
-  const [candidates, setCandidates] = useState<any[]>([]);
+  const [candidates, setCandidates] = useState<ReplacementCandidates>([]);
   const [newUserId, setNewUserId] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    void apiFetch<any[]>(`/activities/${activityId}/expert-candidates`).then((list) => {
-      const avail = (Array.isArray(list) ? list : []).filter(
-        (c) => !existingUserIds.includes(c.userId),
-      );
+    void listReplacementCandidates(activityId).then((list) => {
+      const avail = list.filter((c) => !existingUserIds.includes(c.userId));
       setCandidates(avail);
-      if (avail.length > 0) setNewUserId(avail[0].userId);
+      if (avail[0]) setNewUserId(avail[0].userId);
     });
   }, [activityId]);
 
@@ -122,10 +121,7 @@ export function ReplaceExpertModal({
     setError(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/executions/${execId}/experts/${oldExpert.userId}/replace`, {
-        method: 'POST',
-        body: JSON.stringify({ newUserId, reason }),
-      });
+      await replaceExecutionExpert(execId, oldExpert.userId, { newUserId, reason });
       onReplaced();
     } catch (err) {
       setError(errorMessage(err, '更换专家失败'));

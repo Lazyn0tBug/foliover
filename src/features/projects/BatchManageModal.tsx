@@ -1,16 +1,9 @@
 import { useState } from 'react';
 import { Plus, Save, Trash2, X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { createBatch, deleteBatch, updateBatch, type Batch } from '../../api/catalog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
-export interface BatchItem {
-  id: string;
-  batchCode: string;
-  name: string;
-  description: string | null;
-  sortOrder: number;
-  projectCount: number;
-}
+export type BatchItem = Batch;
 
 /**
  * 在项目列表里维护批次（业务管理员）。
@@ -51,9 +44,9 @@ export function BatchManageModal({
     void run(
       'new',
       async () => {
-        const created = await apiFetch<BatchItem>('/batches', {
-          method: 'POST',
-          body: JSON.stringify({ batchCode: form.batchCode.trim(), name: form.name.trim() }),
+        const created = await createBatch({
+          batchCode: form.batchCode.trim(),
+          name: form.name.trim(),
         });
         setNames((prev) => ({ ...prev, [created.id]: created.name }));
         setForm({ batchCode: '', name: '' });
@@ -112,11 +105,7 @@ export function BatchManageModal({
                 onClick={() =>
                   void run(
                     b.id,
-                    () =>
-                      apiFetch(`/batches/${b.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ name: (names[b.id] ?? b.name).trim() }),
-                      }),
+                    () => updateBatch(b.id, { name: (names[b.id] ?? b.name).trim() }),
                     '批次名称已保存。',
                   )
                 }
@@ -128,13 +117,7 @@ export function BatchManageModal({
                 type="button"
                 title={b.projectCount > 0 ? '批次下还有项目，不能删除' : '删除批次'}
                 disabled={busyId !== null || b.projectCount > 0}
-                onClick={() =>
-                  void run(
-                    b.id,
-                    () => apiFetch(`/batches/${b.id}`, { method: 'DELETE' }),
-                    '批次已删除。',
-                  )
-                }
+                onClick={() => void run(b.id, () => deleteBatch(b.id), '批次已删除。')}
                 className="p-1.5 rounded text-slate-500 hover:text-red-600 disabled:opacity-40"
               >
                 <Trash2 className="w-4 h-4" />

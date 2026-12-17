@@ -11,7 +11,12 @@ import {
   Users,
 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import { apiFetch } from '../../lib/api.ts';
+import {
+  getProject,
+  updateProject,
+  type ProjectActivity,
+  type ProjectDetail,
+} from '../../api/projects.ts';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -32,7 +37,7 @@ interface ProjectDetailViewProps {
 }
 
 export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDetailViewProps) {
-  const [data, setData] = useState<any | null>(null);
+  const [data, setData] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreateActivity, setShowCreateActivity] = useState<string | null>(null);
@@ -51,7 +56,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<any>(`/projects/${projectId}`);
+      const res = await getProject(projectId);
       setData(res);
     } catch (err) {
       setError(errorMessage(err, '加载项目失败'));
@@ -65,7 +70,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
   }, [projectId]);
 
   const activityById = useMemo(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, ProjectActivity>();
     for (const act of data?.activities ?? []) {
       map.set(act.id, act);
     }
@@ -74,8 +79,8 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
 
   const stageGroups = useMemo(() => {
     if (!data) return [];
-    const stages: any[] = [...(data.stages ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
-    const acts: any[] = data.activities ?? [];
+    const stages = [...data.stages].sort((a, b) => a.sortOrder - b.sortOrder);
+    const acts = data.activities;
     const activeStages = stages.filter(
       (s) =>
         s.isActive ||
@@ -114,19 +119,16 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
   const { project, progress, currentStage, stages, members, activities } = data;
   // 项目状态由研发阶段评审通过推出，不能手工修改。
   const projMeta = progress?.stageCode
-    ? { label: progress.label as string, tone: 'text-blue-700' }
+    ? { label: progress.label, tone: 'text-blue-700' }
     : { label: PROJECT_PROGRESS_NOT_STARTED, tone: 'text-slate-500' };
-  const myMember = members.find((m: any) => m.userId === currentUser.id);
+  const myMember = members.find((m) => m.userId === currentUser.id);
   const canEditProject =
     canManageProjects || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
 
   const handleQuickStageSwitch = async (nextStageCode: string) => {
     setError(null);
     try {
-      await apiFetch(`/projects/${projectId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ currentStageCode: nextStageCode }),
-      });
+      await updateProject(projectId, { currentStageCode: nextStageCode });
       await loadProject();
     } catch (err) {
       setError(errorMessage(err, '切换项目阶段失败'));
@@ -289,7 +291,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
                   <div className="px-5 py-4 text-xs text-slate-400">本阶段暂无活动。</div>
                 ) : (
                   <div className="divide-y divide-slate-100">
-                    {stageActs.map((act: any) => {
+                    {stageActs.map((act) => {
                       const aMeta = ACTIVITY_STATUS_META[act.status] ?? {
                         label: act.status,
                         tone: 'text-slate-600',
@@ -425,11 +427,11 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
               支持登记「线下交付材料说明（isOnline=false）」或「线上链接材料（isOnline=true）」，随执行节点冻结快照
             </p>
           </div>
-          {activities.every((a: any) => !a.materials || a.materials.length === 0) ? (
+          {activities.every((a) => !a.materials || a.materials.length === 0) ? (
             <div className="p-6 text-center text-xs text-slate-500">当前各活动尚未登记评审材料</div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {activities.flatMap((act: any) =>
+              {activities.flatMap((act) =>
                 (act.materials ?? []).map((mat: MaterialRef) => (
                   <div
                     key={`${act.id}_${mat.id}`}
@@ -474,7 +476,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
             <h2 className="text-sm font-semibold text-slate-900">项目成员列表</h2>
           </div>
           <div className="divide-y divide-slate-100">
-            {members.map((m: any) => (
+            {members.map((m) => (
               <div
                 key={m.userId}
                 className="px-5 py-3 flex items-center justify-between gap-2 text-xs"
@@ -500,7 +502,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         <CreateActivityModal
           projectId={projectId}
           defaultStageCode={showCreateActivity}
-          stages={stages.filter((s: any) => s.isActive)}
+          stages={stages.filter((s) => s.isActive)}
           existingActivities={activities}
           onClose={() => setShowCreateActivity(null)}
           onCreated={async (actId) => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { apiFetch, formatDate } from '../../lib/api.ts';
+import { formatDate } from '../../lib/api.ts';
+import * as dashboard from '../../api/dashboard.ts';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -15,42 +16,8 @@ import { errorMessage } from '../../lib/errors.ts';
  * 业务管理员可在此生成本项目的 AI 分析。
  */
 
-interface Round {
-  executionId: string;
-  depth: number;
-  lifecycleStatus: string;
-  isRevoked: boolean;
-  revokeReason: string | null;
-  outcome: string | null;
-  finalScore: number | null;
-  passScore: number | null;
-  completedAt: string | null;
-  summaryComment: string | null;
-  progress: { assigned: number; submitted: number } | null;
-  details: Array<{
-    no: number;
-    totalScore: number | null;
-    comment: string;
-    submittedAt: string | null;
-  }>;
-  opinions: string[];
-}
-
-interface ProjectDashboard {
-  project: { id: string; projectCode: string; name: string; batchName: string | null };
-  progress: { stageCode: string | null; label: string };
-  stages: Array<{
-    stageCode: string;
-    stageName: string;
-    items: Array<{
-      activityId: string;
-      title: string;
-      status: string;
-      review: { id: string; reviewCode: string; title: string } | null;
-      rounds: Round[];
-    }>;
-  }>;
-}
+type ProjectDashboard = dashboard.ProjectDashboard;
+type Round = ProjectDashboard['stages'][number]['items'][number]['rounds'][number];
 
 function RoundCard({ round }: { round: Round }) {
   let label: string;
@@ -127,7 +94,7 @@ export function ProjectDashboardView({
   useEffect(() => {
     void (async () => {
       try {
-        setData(await apiFetch<ProjectDashboard>(`/dashboard/projects/${projectId}`));
+        setData(await dashboard.getProjectDashboard(projectId));
       } catch (err) {
         setError(errorMessage(err, '加载项目看板失败'));
       }

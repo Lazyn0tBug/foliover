@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import type { DictItem } from '../../api/account.ts';
+import type { AdminUser } from '../../api/admin.ts';
+import type { Batch, StageOption } from '../../api/catalog.ts';
+import { createProject, type VisibilityScope } from '../../api/projects.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 export function CreateProjectModal({
@@ -12,11 +15,11 @@ export function CreateProjectModal({
   onClose,
   onCreated,
 }: {
-  depts: any[];
-  industries: any[];
-  users: any[];
-  stages: any[];
-  batches: any[];
+  depts: DictItem[];
+  industries: DictItem[];
+  users: AdminUser[];
+  stages: StageOption[];
+  batches: Batch[];
   onClose: () => void;
   onCreated: (projectId: string) => void;
 }) {
@@ -31,7 +34,7 @@ export function CreateProjectModal({
     users.find((u) => u.username === 'chen_dev')?.id ?? users[0]?.id ?? '',
   );
   const [currentStageCode, setCurrentStageCode] = useState(stages[0]?.stageCode ?? 'INITIATION');
-  const [visibilityScope, setVisibilityScope] = useState('PUBLIC_INTERNAL');
+  const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>('PUBLIC_INTERNAL');
   const [batchId, setBatchId] = useState('');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -42,20 +45,17 @@ export function CreateProjectModal({
     setError(null);
     setSubmitting(true);
     try {
-      const res = await apiFetch<{ id: string }>('/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          projectCode,
-          name,
-          description,
-          deptCode,
-          industryCode,
-          ownerId,
-          currentStageCode,
-          visibilityScope,
-          memberIds,
-          batchId: batchId || null,
-        }),
+      const res = await createProject({
+        projectCode,
+        name,
+        description,
+        deptCode,
+        industryCode,
+        ownerId,
+        currentStageCode,
+        visibilityScope,
+        memberIds,
+        batchId: batchId || null,
       });
       onCreated(res.id);
     } catch (err) {
@@ -189,7 +189,7 @@ export function CreateProjectModal({
               <label className="block text-xs font-medium text-slate-700 mb-1">可见范围</label>
               <select
                 value={visibilityScope}
-                onChange={(e) => setVisibilityScope(e.target.value)}
+                onChange={(e) => setVisibilityScope(e.target.value as VisibilityScope)}
                 className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
               >
                 <option value="PUBLIC_INTERNAL">全员可见</option>

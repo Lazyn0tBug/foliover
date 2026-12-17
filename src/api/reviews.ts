@@ -1,0 +1,113 @@
+// 评审：列表、详情、新建与修改、纳入项目、关闭与废弃，以及评审内的评分模型（修改锁、保存、确认、Excel 导入、助手）。
+import type * as rubric from '../../packages/application/src/review-rubric.ts';
+import type * as uc from '../../packages/application/src/reviews.ts';
+import {
+  type Body,
+  type CallOptions,
+  type QueryParams,
+  type UseCaseResult,
+  apiSsePost,
+  getJson,
+  seg,
+  sendForm,
+  sendJson,
+  withQuery,
+} from './http.ts';
+
+export type ReviewList = UseCaseResult<typeof uc.listReviews>;
+export type ReviewDetail = UseCaseResult<typeof uc.getReview>;
+export type ReviewRubricView = UseCaseResult<typeof rubric.getReviewRubric>;
+export type RubricCopilotResult = UseCaseResult<typeof rubric.runReviewRubricCopilot>;
+export type RubricImportResult = UseCaseResult<typeof rubric.importReviewRubricFromExcel>;
+
+export const listReviews = (query: QueryParams<'listReviews'> = {}, opts?: CallOptions) =>
+  getJson<ReviewList>(withQuery('/reviews', query), opts);
+
+export const getReview = (reviewId: string, opts?: CallOptions) =>
+  getJson<ReviewDetail>(`/reviews/${seg(reviewId)}`, opts);
+
+export const createReview = (body: Body<'createReview'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof uc.createReview>>('POST', '/reviews', body, opts);
+
+export const updateReview = (reviewId: string, body: Body<'updateReview'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof uc.updateReview>>('PATCH', `/reviews/${seg(reviewId)}`, body, opts);
+
+export const setReviewProjects = (
+  reviewId: string,
+  body: Body<'setReviewProjects'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof uc.setReviewProjects>>(
+    'PUT',
+    `/reviews/${seg(reviewId)}/projects`,
+    body,
+    opts,
+  );
+
+export const closeReview = (reviewId: string, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof uc.closeReview>>(
+    'POST',
+    `/reviews/${seg(reviewId)}/close`,
+    {},
+    opts,
+  );
+
+export const discardReview = (reviewId: string, body: Body<'discardReview'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof uc.discardReview>>(
+    'POST',
+    `/reviews/${seg(reviewId)}/discard`,
+    body,
+    opts,
+  );
+
+// ---- 评审内的评分模型 ----
+export const getReviewRubric = (reviewId: string, opts?: CallOptions) =>
+  getJson<ReviewRubricView>(`/reviews/${seg(reviewId)}/rubric`, opts);
+
+export const updateReviewRubric = (
+  reviewId: string,
+  body: Body<'updateReviewRubric'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof rubric.updateReviewRubric>>(
+    'PUT',
+    `/reviews/${seg(reviewId)}/rubric`,
+    body,
+    opts,
+  );
+
+export const confirmReviewRubric = (reviewId: string, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof rubric.confirmReviewRubric>>(
+    'POST',
+    `/reviews/${seg(reviewId)}/rubric/confirm`,
+    {},
+    opts,
+  );
+
+export const takeRubricEditLock = (reviewId: string, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof rubric.takeRubricEditLock>>(
+    'POST',
+    `/reviews/${seg(reviewId)}/rubric/lock`,
+    {},
+    opts,
+  );
+
+export const releaseRubricEditLock = (reviewId: string, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof rubric.releaseRubricEditLock>>(
+    'DELETE',
+    `/reviews/${seg(reviewId)}/rubric/lock`,
+    undefined,
+    opts,
+  );
+
+/** 从 Excel 导入评分模型（表单里带 file，可带 name）。 */
+export const importReviewRubricExcel = (reviewId: string, form: FormData) =>
+  sendForm<RubricImportResult>(`/reviews/${seg(reviewId)}/rubric/import-excel`, form);
+
+/** 评分模型助手：流式返回进度，结束时给出修改后的模型。 */
+export const runRubricCopilot = (
+  reviewId: string,
+  body: Body<'rubricCopilotChat'>,
+  handlers: Parameters<typeof apiSsePost<RubricCopilotResult>>[2],
+) =>
+  apiSsePost<RubricCopilotResult>(`/reviews/${seg(reviewId)}/rubric/copilot/chat`, body, handlers);

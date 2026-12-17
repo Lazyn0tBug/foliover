@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import { apiFetch } from '../../lib/api.ts';
+import type { StageOption } from '../../api/catalog.ts';
+import { createActivity, type ProjectActivity } from '../../api/projects.ts';
 import { ACTIVITY_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
@@ -15,8 +16,8 @@ export function CreateActivityModal({
 }: {
   projectId: string;
   defaultStageCode: string;
-  stages: any[];
-  existingActivities: any[];
+  stages: StageOption[];
+  existingActivities: ProjectActivity[];
   onClose: () => void;
   onCreated: (activityId: string) => void;
 }) {
@@ -51,16 +52,13 @@ export function CreateActivityModal({
           onlineUrl: m.isOnline ? m.onlineUrl?.trim() || undefined : undefined,
         }));
 
-      const res = await apiFetch<{ id: string }>(`/projects/${projectId}/activities`, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          stageCode,
-          activityType,
-          description: description.trim() || undefined,
-          dependsOnActivityId: dependsOnActivityId || null,
-          materials: cleanMaterials,
-        }),
+      const res = await createActivity(projectId, {
+        title: title.trim(),
+        stageCode,
+        activityType,
+        description: description.trim() || undefined,
+        dependsOnActivityId: dependsOnActivityId || null,
+        materials: cleanMaterials,
       });
       onCreated(res.id);
     } catch (err) {

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { createReview, listReviews } from '../../api/reviews.ts';
 import { rubricVersionLabel, type RubricVersionOption } from '../../lib/rubric-options.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { KindOption, BatchOption, ReviewRow, ReviewDetail } from './review-types.ts';
+import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { ProjectPicker } from './ReviewFormParts.tsx';
 
 export function CreateReviewModal({
@@ -16,7 +16,7 @@ export function CreateReviewModal({
 }: {
   kinds: KindOption[];
   rubrics: RubricVersionOption[];
-  projects: any[];
+  projects: ProjectOption[];
   batches: BatchOption[];
   onClose: () => void;
   onCreated: (reviewId: string) => void;
@@ -34,8 +34,8 @@ export function CreateReviewModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<{ reviews: ReviewRow[] }>('/reviews')
-      .then((d) => setPastReviews((d.reviews ?? []).filter((r) => r.status !== 'PLANNING')))
+    listReviews()
+      .then((d) => setPastReviews(d.reviews.filter((r) => r.status !== 'PLANNING')))
       .catch(() => setPastReviews([]));
   }, []);
 
@@ -61,15 +61,12 @@ export function CreateReviewModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch<ReviewDetail>('/reviews', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          kindCode,
-          ...(source === 'derive' ? { derivedFromReviewId: derivedId } : {}),
-          ...(source === 'version' ? { rubricId } : {}),
-          projectIds: [...selected],
-        }),
+      const res = await createReview({
+        title: title.trim(),
+        kindCode,
+        ...(source === 'derive' ? { derivedFromReviewId: derivedId } : {}),
+        ...(source === 'version' ? { rubricId } : {}),
+        projectIds: [...selected],
       });
       onCreated(res.review.id);
     } catch (err) {

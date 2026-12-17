@@ -4,7 +4,8 @@ import {
   describeItemRule,
   type HybridRubricDimensionDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import { getRubric, listRubrics, type RubricDetail, type RubricModel } from '../../api/rubrics.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { RUBRIC_SOURCE_LABELS } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
@@ -22,18 +23,14 @@ function versionStatus(v: { completed: boolean }) {
  */
 export function RubricsView() {
   const [filterKeyword, setFilterKeyword] = useState('');
-  const [viewing, setViewing] = useState<any | null>(null);
+  const [viewing, setViewing] = useState<RubricDetail | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // 关键字回车或点「查询」才加载；连续查询只认最后一次
   const list = useLatestQuery(
     async (signal) => {
-      const qs = new URLSearchParams({ pageSize: '50' });
-      if (filterKeyword.trim()) qs.set('keyword', filterKeyword.trim());
-      const data = await apiFetch<{ items: RubricModelRow[] }>(`/rubrics?${qs.toString()}`, {
-        signal,
-      });
+      const data = await listRubrics({ pageSize: 50, keyword: filterKeyword.trim() }, { signal });
       return data.items;
     },
     [],
@@ -43,7 +40,7 @@ export function RubricsView() {
 
   const openViewer = async (rubricId: string) => {
     try {
-      setViewing(await apiFetch<any>(`/rubrics/${rubricId}`));
+      setViewing(await getRubric(rubricId));
     } catch (err) {
       setError(errorMessage(err, '读取评分模型失败'));
     }
@@ -196,20 +193,7 @@ export function RubricsView() {
   );
 }
 
-export interface RubricModelRow {
-  code: string;
-  name: string;
-  versions: Array<{
-    id: string;
-    version: number;
-    completed: boolean;
-    completedAt: string | null;
-    ownerReviewId: string | null;
-    sourceType: string;
-    updatedAt: string;
-    usedByReviewCount: number;
-  }>;
-}
+type RubricModelRow = RubricModel;
 
 function VersionDiffModal({
   options,
@@ -220,13 +204,13 @@ function VersionDiffModal({
 }) {
   const [leftId, setLeftId] = useState(options[0]?.id ?? '');
   const [rightId, setRightId] = useState(options[1]?.id ?? options[0]?.id ?? '');
-  const [details, setDetails] = useState<Record<string, any>>({});
+  const [details, setDetails] = useState<Record<string, RubricDetail>>({});
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     for (const id of [leftId, rightId]) {
       if (!id || details[id]) continue;
-      apiFetch<any>(`/rubrics/${id}`)
+      getRubric(id)
         .then((r) => setDetails((prev) => ({ ...prev, [id]: r })))
         .catch((err) => setError(errorMessage(err, '读取评分模型失败')));
     }

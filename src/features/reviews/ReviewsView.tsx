@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import { listBatches, listReviewKinds } from '../../api/catalog.ts';
+import { listProjects } from '../../api/projects.ts';
+import { listReviews } from '../../api/reviews.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import {
   loadSelectableRubricVersions,
@@ -8,7 +10,7 @@ import {
 } from '../../lib/rubric-options.ts';
 import { REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { KindOption, BatchOption, ReviewRow } from './review-types.ts';
+import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { Banner } from './ReviewFormParts.tsx';
 import { CreateReviewModal } from './CreateReviewModal.tsx';
 
@@ -17,7 +19,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
   const [kinds, setKinds] = useState<KindOption[]>([]);
   const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [kindFilter, setKindFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [batchFilter, setBatchFilter] = useState('');
@@ -27,13 +29,11 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
   // 筛选连续切换时只认最后一次请求
   const list = useLatestQuery(
     async (signal) => {
-      const qs = new URLSearchParams();
-      if (kindFilter) qs.set('kindCode', kindFilter);
-      if (statusFilter) qs.set('status', statusFilter);
-      if (batchFilter) qs.set('batchId', batchFilter);
-      const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      const data = await apiFetch<{ reviews: ReviewRow[] }>(`/reviews${suffix}`, { signal });
-      return data.reviews ?? [];
+      const data = await listReviews(
+        { kindCode: kindFilter, status: statusFilter, batchId: batchFilter },
+        { signal },
+      );
+      return data.reviews;
     },
     [kindFilter, statusFilter, batchFilter],
     { initial: [] as ReviewRow[], errorText: '加载评审失败' },
@@ -42,16 +42,16 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
 
   useEffect(() => {
     void Promise.all([
-      apiFetch<{ kinds: KindOption[] }>('/review-kinds?includeInactive=true'),
+      listReviewKinds({ includeInactive: true }),
       loadSelectableRubricVersions(),
-      apiFetch<{ batches: BatchOption[] }>('/batches'),
-      apiFetch<any[]>('/projects'),
+      listBatches(),
+      listProjects(),
     ])
       .then(([k, r, b, p]) => {
-        setKinds(k.kinds ?? []);
+        setKinds(k.kinds);
         setRubrics(r);
-        setBatches(b.batches ?? []);
-        setProjects(Array.isArray(p) ? p : []);
+        setBatches(b.batches);
+        setProjects(p);
       })
       .catch((err) => setBanner({ type: 'err', text: errorMessage(err, '加载基础数据失败') }));
   }, []);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { apiFetch } from '../../../lib/api.ts';
+import * as admin from '../../../api/admin.ts';
+import type { DictItem } from '../../../api/account.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 
 export function EditUserModal({
@@ -11,10 +12,10 @@ export function EditUserModal({
   onClose,
   onSaved,
 }: {
-  user: any;
+  user: admin.AdminUser;
   isSelf: boolean;
-  depts: any[];
-  industries: any[];
+  depts: DictItem[];
+  industries: DictItem[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -30,16 +31,13 @@ export function EditUserModal({
     e.preventDefault();
     setError(null);
     try {
-      await apiFetch(`/admin/users/${user.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          displayName,
-          deptCode,
-          industryCode,
-          jobGrade: jobGrade.trim() || null,
-          ...(isSelf ? {} : { platformRole }),
-          isExpert,
-        }),
+      await admin.updateUser(user.id, {
+        displayName,
+        deptCode,
+        industryCode,
+        jobGrade: jobGrade.trim() || null,
+        ...(isSelf ? {} : { platformRole }),
+        isExpert,
       });
       onSaved();
     } catch (err) {
@@ -78,7 +76,7 @@ export function EditUserModal({
             <select
               disabled={isSelf}
               value={platformRole}
-              onChange={(e) => setPlatformRole(e.target.value)}
+              onChange={(e) => setPlatformRole(e.target.value as admin.AdminUser['platformRole'])}
               className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white disabled:bg-slate-100"
             >
               <option value="USER">普通员工 / 专家</option>
@@ -160,8 +158,8 @@ export function CreateUserModal({
   onClose,
   onCreated,
 }: {
-  depts: any[];
-  industries: any[];
+  depts: DictItem[];
+  industries: DictItem[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -171,7 +169,7 @@ export function CreateUserModal({
   const [deptCode, setDeptCode] = useState(depts[0]?.code ?? 'DEPT_ARCH');
   const [industryCode, setIndustryCode] = useState(industries[0]?.code ?? 'IND_FIN');
   const [jobGrade, setJobGrade] = useState('');
-  const [platformRole, setPlatformRole] = useState('USER');
+  const [platformRole, setPlatformRole] = useState<admin.AdminUser['platformRole']>('USER');
   const [isExpert, setIsExpert] = useState(false);
   const [initPassword, setInitPassword] = useState('Foliover@2026');
   const [error, setError] = useState<string | null>(null);
@@ -180,19 +178,16 @@ export function CreateUserModal({
     e.preventDefault();
     setError(null);
     try {
-      await apiFetch('/admin/users', {
-        method: 'POST',
-        body: JSON.stringify({
-          username,
-          displayName,
-          empNo,
-          deptCode,
-          industryCode,
-          jobGrade: jobGrade.trim() || null,
-          platformRole,
-          isExpert,
-          initPassword,
-        }),
+      await admin.createUser({
+        username,
+        displayName,
+        empNo,
+        deptCode,
+        industryCode,
+        jobGrade: jobGrade.trim() || null,
+        platformRole,
+        isExpert,
+        initPassword,
       });
       onCreated();
     } catch (err) {
@@ -248,7 +243,7 @@ export function CreateUserModal({
               <label className="block text-slate-600 mb-1">平台角色 *</label>
               <select
                 value={platformRole}
-                onChange={(e) => setPlatformRole(e.target.value)}
+                onChange={(e) => setPlatformRole(e.target.value as admin.AdminUser['platformRole'])}
                 className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
               >
                 <option value="USER">普通员工 / 专家</option>

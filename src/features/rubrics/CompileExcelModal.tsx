@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { Sparkles, Upload, X } from 'lucide-react';
-import { apiUpload } from '../../lib/api.ts';
+import { importReviewRubricExcel, type RubricImportResult } from '../../api/reviews.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 /** 上传 Excel 评审表，由 AI 编译为评分模型草稿（只在评审页里使用）。 */
 export function CompileExcelModal({
-  uploadUrl,
+  reviewId,
   onClose,
   onCompiled,
 }: {
-  uploadUrl: string;
+  reviewId: string;
   onClose: () => void;
-  onCompiled: (result: { rubric: any; formulaErrors?: unknown[] }) => void;
+  onCompiled: (result: RubricImportResult) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
@@ -30,13 +30,7 @@ export function CompileExcelModal({
       const fd = new FormData();
       fd.append('file', file);
       if (name.trim()) fd.append('name', name.trim());
-      const res = await apiUpload<{
-        rubric: any;
-        aiInferences: string[];
-        warnings: string[];
-        degraded: boolean;
-        formulaErrors?: unknown[];
-      }>(uploadUrl, fd);
+      const res = await importReviewRubricExcel(reviewId, fd);
       onCompiled(res);
     } catch (err) {
       setError(errorMessage(err, 'Excel AI 编译失败'));

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Lock, Plus, Trash2 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
-import type { BatchOption } from './review-types.ts';
+import type { BatchOption, ProjectOption } from './review-types.ts';
 
 export function Banner({ banner }: { banner: { type: 'ok' | 'err'; text: string } | null }) {
   if (!banner) return null;
@@ -26,7 +26,7 @@ export function ProjectPicker({
   locked,
   onChange,
 }: {
-  projects: any[];
+  projects: ProjectOption[];
   batches: BatchOption[];
   selected: Set<string>;
   locked: Set<string>;

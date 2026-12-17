@@ -1,68 +1,21 @@
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+// 评审页面共用的类型：都取自 src/api 里的接口类型，不另外手写。
+import type { Batch, ReviewKind } from '../../api/catalog.ts';
+import type { ProjectListItem } from '../../api/projects.ts';
+import type { ReviewDetail, ReviewList } from '../../api/reviews.ts';
 
-export interface KindOption {
-  kindCode: string;
-  name: string;
-  stageCode: string;
-  allowLateJoin: boolean;
-  isActive: boolean;
-}
+/** 评审种类下拉框用到的字段。 */
+export type KindOption = Pick<
+  ReviewKind,
+  'kindCode' | 'name' | 'stageCode' | 'allowLateJoin' | 'isActive'
+>;
 
-export interface BatchOption {
-  id: string;
-  name: string;
-}
+/** 批次下拉框用到的字段。 */
+export type BatchOption = Pick<Batch, 'id' | 'name'>;
 
-export interface ReviewRow {
-  id: string;
-  reviewCode: string;
-  title: string;
-  kindCode: string;
-  kindName: string;
-  stageName: string;
-  status: string;
-  itemCount: number;
-  passedCount: number;
-  failedCount: number;
-  inProgressCount: number;
-  createdAt: string;
-}
+/** 评审列表的一行。 */
+export type ReviewRow = ReviewList['reviews'][number];
 
-export interface ReviewDetail {
-  review: ReviewRow & {
-    rubricId: string | null;
-    derivedFromReviewId: string | null;
-    materials: MaterialRef[];
-  };
-  derivedFrom: { id: string; reviewCode: string; title: string } | null;
-  kind: { kindCode: string; name: string; allowLateJoin: boolean };
-  stageName: string | null;
-  rubricMeta: {
-    id: string;
-    name: string;
-    version: number;
-    completed: boolean;
-    owned: boolean;
-    confirmed: boolean;
-  } | null;
-  items: Array<{
-    activity: { id: string; title: string; status: string; materials?: MaterialRef[] };
-    project: { id: string; projectCode: string; name: string; batchName: string | null };
-    executionCount: number;
-    started: boolean;
-    assignees: Array<{ userId: string; displayName: string }>;
-    needsDispatch: boolean;
-    currentExecution: {
-      id: string;
-      depth: number;
-      lifecycleStatus: string;
-      outcome: string | null;
-      finalScore: number | null;
-    } | null;
-  }>;
-  dispatch: {
-    params: { expertsPerProject: number; maxProjectsPerExpert: number | null } | null;
-    taskCount: number;
-    needsDispatchCount: number;
-  };
-}
+/** 选择评审项目时列出的项目。 */
+export type ProjectOption = ProjectListItem;
+
+export type { ReviewDetail };

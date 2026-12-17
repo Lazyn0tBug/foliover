@@ -501,11 +501,33 @@ for (const file of fs.readdirSync(path.join(ROOT, 'docs'))) {
   });
 }
 
+// 22. 前端接口类型（DOC-02 §3 第 9 点）：前端从 packages/application 只取用例函数的返回类型，
+//     只许 src/api/ 下的接口模块以 `import type` / `export type` 引用，打包时不会把服务端代码带进浏览器；
+//     页面一律经 src/api/ 的函数和类型，不直接碰用例层。
+const applicationImport =
+  /\b(import|export)\s+(type\s+)?(?:[^;'"]*?\s+from\s+)?['"]([^'"]*packages\/application\/[^'"]*)['"]|\bimport\(\s*['"]([^'"]*packages\/application\/[^'"]*)['"]/g;
+for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
+  const relative = rel(file);
+  const text = fs.readFileSync(file, 'utf8');
+  for (const m of text.matchAll(applicationImport)) {
+    const line = text.slice(0, m.index).split('\n').length;
+    if (m[4] !== undefined || m[2] === undefined) {
+      failures.push(
+        `${relative}:${line} loads "${m[3] ?? m[4]}" at runtime; the frontend may only use \`import type\` from packages/application`,
+      );
+    } else if (!relative.startsWith('src/api/')) {
+      failures.push(
+        `${relative}:${line} imports types from "${m[3]}"; pages take API types from src/api/ instead`,
+      );
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels, frontend API types).',
 );

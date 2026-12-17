@@ -8,15 +8,15 @@ import { HealthBackupTab } from './console/HealthBackupTab.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
 
+type ConsoleTab = 'users' | 'roles' | 'models' | 'configs' | 'audit' | 'health';
+
 export function AdminConsoleView() {
   const currentUser = useCurrentUser();
   // 能管账号的就是系统管理台（全部标签页）；否则只是业务审计台。每个标签页另按各自的能力显示。
   const isSystemConsole = can(currentUser, 'USER_MANAGE');
-  const [tab, setTab] = useState<'users' | 'roles' | 'models' | 'configs' | 'audit' | 'health'>(
-    isSystemConsole ? 'users' : 'audit',
-  );
+  const [tab, setTab] = useState<ConsoleTab>(isSystemConsole ? 'users' : 'audit');
 
-  const tabs = isSystemConsole
+  const tabs: Array<{ id: ConsoleTab; label: string }> = isSystemConsole
     ? [
         { id: 'users', label: '人员与账号' },
         { id: 'roles', label: '角色与权限矩阵' },
@@ -48,7 +48,7 @@ export function AdminConsoleView() {
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id as any)}
+            onClick={() => setTab(t.id)}
             className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}

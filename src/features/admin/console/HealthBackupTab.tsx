@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Activity, DatabaseBackup } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../../../lib/api.ts';
+import * as admin from '../../../api/admin.ts';
+import { formatDateTime } from '../../../lib/api.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 
 export function HealthBackupTab() {
-  const [health, setHealth] = useState<any | null>(null);
+  const [health, setHealth] = useState<admin.SystemHealth | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState(false);
 
   const loadHealth = async () => {
-    const data = await apiFetch<any>('/admin/health');
-    setHealth(data);
+    setHealth(await admin.getSystemHealth());
   };
 
   useEffect(() => {
@@ -21,13 +21,7 @@ export function HealthBackupTab() {
     setBackingUp(true);
     setBackupMsg('正在执行数据库冷备份...');
     try {
-      const res = await apiFetch<{ backupFile: string; createdAt: string }>(
-        '/admin/backups/trigger',
-        {
-          method: 'POST',
-          body: JSON.stringify({}),
-        },
-      );
+      const res = await admin.triggerBackup();
       setBackupMsg(`备份完成：${res.backupFile}（${formatDateTime(res.createdAt)}）`);
       await loadHealth();
     } catch (err) {
@@ -65,7 +59,7 @@ export function HealthBackupTab() {
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs text-slate-500">已配置模型端点</div>
           <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
-            {(health.modelEndpoints ?? []).filter((m: any) => m.isActive).length} /{' '}
+            {(health.modelEndpoints ?? []).filter((m) => m.isActive).length} /{' '}
             {(health.modelEndpoints ?? []).length}
           </div>
         </div>

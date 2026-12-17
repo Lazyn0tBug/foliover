@@ -66,7 +66,10 @@ const modelBaseUrl = required('接口地址').refine((v) => /^(https?|mock):\/\/
 /** 由 domain 層逐項檢查的物件（材料、階段、評分體系等），入口只確認它是物件。 */
 const looseObject = (label: string) => z.looseObject({}, { error: `${label}必须为对象` });
 /** 同上，但交給 domain 時標成它預期的型別；欄位內容仍由 domain 驗證器檢查。 */
-const domainChecked = <T>(label: string) => looseObject(label).transform((v) => v as unknown as T);
+// 运行时只查「是对象」，细节交给 domain 校验；类型上输入与输出都记为 T，
+// 这样前端按 Body<K> 送 DTO（接口类型，没有索引签名）也能通过 tsc。
+const domainChecked = <T>(label: string) =>
+  looseObject(label).transform((v) => v as unknown as T) as unknown as z.ZodType<T, T>;
 /** 前端可能送 null 表示「未填」，domain DTO 只認 undefined，這裡統一轉換。 */
 const nullToUndefined = <T extends z.ZodType>(schema: T) =>
   schema.nullish().transform((v) => (v ?? undefined) as Exclude<z.output<T>, null> | undefined);

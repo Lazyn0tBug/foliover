@@ -3,13 +3,12 @@ import {
   HybridRubricSchema,
   parseSopAnchors,
   upsertSopAnchor,
-  type FormulaIssueDTO,
   type HybridRubricSchemaDTO,
   type HybridSimulationCaseResult,
   type ItemScoreDTO,
 } from '../../../../packages/rubric-core/src/index.ts';
 import { RubricFormRenderer } from '../../../components/sdui/RubricFormRenderer.tsx';
-import { apiFetch } from '../../../lib/api.ts';
+import { simulateRubric, type RubricDetail } from '../../../api/rubrics.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { confirmLeave, useUnsavedGuard } from '../../../lib/unsaved.ts';
 import { CopilotPanel } from './CopilotPanel.tsx';
@@ -42,26 +41,33 @@ const RIGHT_TABS: Array<{ id: RightTab; label: string }> = [
  * 本组件只管状态与保存、试算；结构修改的规则在 rubric-draft.ts（纯函数，有单测），
  * 助手对话在 useRubricCopilot.ts，各块界面在同目录的组件里。
  */
+/** 工作台用到的评分模型字段（目录里的版本与评审里的版本都满足）。 */
+export type WorkshopRubric = Pick<
+  RubricDetail,
+  'id' | 'code' | 'name' | 'version' | 'completedAt' | 'schemaJson' | 'sopMarkdown'
+> & { sourceMetaJson?: RubricDetail['sourceMetaJson'] };
+
 export function RubricWorkshop({
   initialRubric,
   editable,
   onClose,
   closeLabel = '返回',
   onSave,
-  copilotUrl,
+  copilotReviewId,
   headerSlot,
 }: {
-  initialRubric: any;
+  initialRubric: WorkshopRubric;
   editable: boolean;
   onClose: () => void;
   closeLabel?: string;
   /** 保存：返回保存后的评分模型（第一次修改时是新版本） */
-  onSave?: (payload: RubricSavePayload) => Promise<any>;
-  copilotUrl?: string;
+  onSave?: (payload: RubricSavePayload) => Promise<WorkshopRubric>;
+  /** 评审编号：给了才启用评分模型助手。 */
+  copilotReviewId?: string;
   /** 头部右侧附加内容（如评审的确认按钮） */
   headerSlot?: React.ReactNode;
 }) {
-  const [rubric, setRubric] = useState<any>(initialRubric);
+  const [rubric, setRubric] = useState<WorkshopRubric>(initialRubric);
   const [name, setName] = useState<string>(initialRubric.name);
   const [schemaJson, setSchemaJson] = useState<HybridRubricSchemaDTO>(initialRubric.schemaJson);
   const [sopMarkdown, setSopMarkdown] = useState<string>(initialRubric.sopMarkdown ?? '');
@@ -102,7 +108,7 @@ export function RubricWorkshop({
     if (next.sopMarkdown !== undefined) setSopMarkdown(next.sopMarkdown);
   };
   const copilot = useRubricCopilot({
-    copilotUrl,
+    copilotReviewId,
     current: { name, schemaJson, sopMarkdown },
     apply: applySnapshot,
   });
@@ -112,7 +118,7 @@ export function RubricWorkshop({
     }
   };
 
-  const saveDraft = async (): Promise<any | null> => {
+  const saveDraft = async (): Promise<WorkshopRubric | null> => {
     if (!onSave) return null;
     setSaving(true);
     setBanner(null);
@@ -140,14 +146,7 @@ export function RubricWorkshop({
     setSimLoading(true);
     setBanner(null);
     try {
-      const res = await apiFetch<{
-        warnings: string[];
-        formulaErrors: FormulaIssueDTO[];
-        results: HybridSimulationCaseResult[];
-      }>(`/rubrics/${rubric.id}/simulate`, {
-        method: 'POST',
-        body: JSON.stringify({ schemaJson }),
-      });
+      const res = await simulateRubric(rubric.id, { schemaJson });
       setSimResults(res.results);
       setSimWarnings([
         ...(res.warnings ?? []),
@@ -211,7 +210,7 @@ export function RubricWorkshop({
           copilot={copilot}
           isDraft={isDraft}
           editable={editable}
-          available={isDraft && !!copilotUrl}
+          available={isDraft && !!copilotReviewId}
           onUndo={undoLastAi}
         />
 

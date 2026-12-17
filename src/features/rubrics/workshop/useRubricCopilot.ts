@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { HybridRubricSchemaDTO } from '../../../../packages/rubric-core/src/index.ts';
-import { apiSsePost } from '../../../lib/api.ts';
+import { runRubricCopilot } from '../../../api/reviews.ts';
 import { errorMessage, withTraceId } from '../../../lib/errors.ts';
 
 export interface CopilotChatMessage {
@@ -28,11 +28,12 @@ const GREETING: CopilotChatMessage = {
  * 助手的修改只改页面上的草稿，保存才写入；每次应用前把当前内容压入撤销栈。
  */
 export function useRubricCopilot(params: {
-  copilotUrl?: string;
+  /** 评审编号；不给时助手不可用（只读或非草稿）。 */
+  copilotReviewId?: string;
   current: RubricSnapshot;
   apply: (next: Partial<RubricSnapshot>) => void;
 }) {
-  const { copilotUrl, current, apply } = params;
+  const { copilotReviewId, current, apply } = params;
   const [undoStack, setUndoStack] = useState<RubricSnapshot[]>([]);
   const [messages, setMessages] = useState<CopilotChatMessage[]>([GREETING]);
   const [input, setInput] = useState('');
@@ -43,7 +44,7 @@ export function useRubricCopilot(params: {
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     const prompt = input.trim();
-    if (!prompt || busy || !copilotUrl) return;
+    if (!prompt || busy || !copilotReviewId) return;
     setInput('');
     setBusy(true);
     setStageText('正在调度规则校准助手...');
@@ -53,8 +54,8 @@ export function useRubricCopilot(params: {
     const before = current;
 
     try {
-      await apiSsePost(
-        copilotUrl,
+      await runRubricCopilot(
+        copilotReviewId,
         {
           message: prompt,
           historyMessages: history,

@@ -3,8 +3,9 @@ import { ArrowLeft, Edit3, ExternalLink, FileText, Link2, Plus, RotateCcw } from
 import { DownloadButton } from '../../components/DownloadButton.tsx';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import type { RetryPolicyDTO } from '../../../packages/rubric-core/src/index.ts';
-import { apiFetch, formatDateTime } from '../../lib/api.ts';
-import { loadRubricVersions } from '../../lib/rubric-options.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import * as executionsApi from '../../api/executions.ts';
+import { loadRubricVersions, type RubricVersionOption } from '../../lib/rubric-options.ts';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -22,14 +23,17 @@ interface ActivityBranchViewProps {
 }
 
 export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchViewProps) {
-  const [data, setData] = useState<any | null>(null);
+  const [data, setData] = useState<executionsApi.ActivityDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
-  const [rubrics, setRubrics] = useState<any[]>([]);
+  const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<{
+    exec: executionsApi.ActivityExecution;
+    isAbort: boolean;
+  } | null>(null);
   const [creatingExec, setCreatingExec] = useState(false);
 
   const currentUser = useCurrentUser();
@@ -41,7 +45,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     setLoading(true);
     setError(null);
     try {
-      const detail = await apiFetch<any>(`/activities/${activityId}`);
+      const detail = await executionsApi.getActivity(activityId);
       setData(detail);
       if (canOrchestrate) {
         // 只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
@@ -58,7 +62,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     void loadData();
   }, [activityId, canOrchestrate]);
 
-  const executions: any[] = data?.executions ?? [];
+  const executions = data?.executions ?? [];
 
   // Identify active leaf for Leaf-Only Revoke, and identify in-flight PREPARING/SCORING nodes
   const nonRevokedIds = useMemo(
@@ -93,12 +97,9 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     setBanner(null);
     try {
       // 专家来自评审任务分派，这里不再选人。
-      const res = await apiFetch<any>(`/activities/${activityId}/executions`, {
-        method: 'POST',
-        body: JSON.stringify({
-          startImmediately,
-          rubricId: data?.reviewSpec?.rubricId ?? undefined,
-        }),
+      const res = await executionsApi.createExecution(activityId, {
+        startImmediately,
+        rubricId: data?.reviewSpec?.rubricId ?? undefined,
       });
       setBanner(
         startImmediately
@@ -383,7 +384,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                 !exec.isRevoked &&
                 exec.lifecycleStatus === 'SCORING' &&
                 (exec.experts ?? []).some(
-                  (ex: any) => ex.userId === currentUser.id && ex.status === 'ASSIGNED',
+                  (ex) => ex.userId === currentUser.id && ex.status === 'ASSIGNED',
                 );
 
               return (
@@ -423,9 +424,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
                       <span>
                         评分条目数：
-                        {exec.rubricSnapshot?.dimensions?.flatMap((d: any) => d.items).length ??
-                          0}{' '}
-                        项
+                        {exec.rubricSnapshot?.dimensions?.flatMap((d) => d.items).length ?? 0} 项
                       </span>
                       <span>本轮上限：{exec.scoreCap ?? '不设上限'}</span>
                       {!scoreBlind && exec.finalScore !== null && exec.finalScore !== undefined && (
@@ -441,13 +440,12 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
 
                     <div className="text-xs text-slate-600">
                       分配专家（
-                      {(exec.experts ?? []).filter((x: any) => x.status === 'ASSIGNED').length}{' '}
-                      位）：
+                      {(exec.experts ?? []).filter((x) => x.status === 'ASSIGNED').length} 位）：
                       {(exec.experts ?? []).length === 0
                         ? '暂未指定专家'
                         : exec.experts
                             .map(
-                              (ex: any) =>
+                              (ex) =>
                                 `${ex.displayName}(${ex.industryCode}${ex.status === 'REPLACED' ? '·已替换' : ''})`,
                             )
                             .join('，')}
@@ -495,7 +493,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                         </button>
                         {!exec.isRevoked && (
                           <DownloadButton
-                            path={`/executions/${exec.id}/export`}
+                            path={executionsApi.executionExportPath(exec.id)}
                             fallbackName="评审结果.xlsx"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                           >
@@ -553,10 +551,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           isAbort={revokeTarget.isAbort}
           onClose={() => setRevokeTarget(null)}
           onConfirm={async (reason) => {
-            await apiFetch(`/executions/${revokeTarget.exec.id}/revoke`, {
-              method: 'POST',
-              body: JSON.stringify({ reason }),
-            });
+            await executionsApi.revokeExecution(revokeTarget.exec.id, { reason });
             setRevokeTarget(null);
             setBanner('已生成撤回旁枝记录，未消耗有效重评次数。');
             await loadData();

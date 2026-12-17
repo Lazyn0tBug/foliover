@@ -4,6 +4,7 @@ import type {
   HybridRubricValidationResult,
 } from '../../../../packages/rubric-core/src/index.ts';
 import { summarizeRubricItems, summarizeVerdictRule } from './rubric-draft.ts';
+import type { WorkshopRubric } from './RubricWorkshop.tsx';
 
 /** 工作台顶栏：返回、名称与版本、规则摘要、保存按钮与所在页面附加的操作。 */
 export function WorkshopHeader({
@@ -19,7 +20,7 @@ export function WorkshopHeader({
   onSave,
   headerSlot,
 }: {
-  rubric: any;
+  rubric: WorkshopRubric;
   name: string;
   schemaJson: HybridRubricSchemaDTO;
   maxScoreSum: number;
@@ -94,14 +95,15 @@ export function WorkshopNotices({
   banner,
   schemaCheck,
 }: {
-  rubric: any;
+  rubric: WorkshopRubric;
   banner: WorkshopBanner | null;
   schemaCheck: HybridRubricValidationResult;
 }) {
-  const aiInferences: string[] = Array.isArray(rubric.sourceMetaJson?.aiInferences)
-    ? rubric.sourceMetaJson.aiInferences
+  const meta = rubric.sourceMetaJson;
+  const aiInferences: string[] = Array.isArray(meta?.aiInferences)
+    ? meta.aiInferences.map(String)
     : [];
-  const compileDegraded = Boolean(rubric.sourceMetaJson?.degraded);
+  const compileDegraded = Boolean(meta?.degraded);
 
   return (
     <>
@@ -112,9 +114,7 @@ export function WorkshopNotices({
             <div className="font-semibold text-slate-900 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-blue-600" />
               Excel AI 编译推断说明
-              {rubric.sourceMetaJson?.fileName
-                ? `（来源：${String(rubric.sourceMetaJson.fileName)}）`
-                : ''}
+              {meta?.fileName ? `（来源：${String(meta.fileName)}）` : ''}
             </div>
             {compileDegraded && (
               <span className="text-amber-700 font-medium inline-flex items-center gap-1">

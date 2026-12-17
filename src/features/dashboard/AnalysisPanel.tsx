@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { History, Loader2, Sparkles } from 'lucide-react';
-import { apiFetch, apiSsePost, formatDateTime } from '../../lib/api.ts';
+import { formatDateTime } from '../../lib/api.ts';
+import {
+  getDashboardAnalysis,
+  listDashboardAnalyses,
+  runDashboardAnalysis,
+  type DashboardAnalysis,
+  type DashboardAnalysisList,
+} from '../../api/dashboard.ts';
 import { errorMessage, withTraceId } from '../../lib/errors.ts';
 
 /**
@@ -19,21 +26,8 @@ interface Point {
   refs: string[];
 }
 
-interface Analysis {
-  id: string;
-  scopeLabel: string;
-  output: { summary: string; findings: Point[]; watchItems: Point[] };
-  modelName: string;
-  createdAt: string;
-}
-
-interface AnalysisState {
-  scopeLabel: string;
-  modelAvailable: boolean;
-  latest: Analysis | null;
-  stale: boolean | null;
-  history: Array<{ id: string; createdAt: string; modelName: string }>;
-}
+type Analysis = DashboardAnalysis;
+type AnalysisState = DashboardAnalysisList;
 
 const TOOL_TEXT: Record<string, string> = {
   get_overview: '已读取看板统计',
@@ -53,15 +47,15 @@ function stageText(d: { stage: string; detail?: string }): string {
   return d.detail ?? '分析中';
 }
 
-function queryOf(scope: AnalysisScope): string {
-  const params = new URLSearchParams({ scope: scope.type });
-  if (scope.type === 'PROJECT') params.set('projectId', scope.projectId);
-  else {
-    if (scope.batchId) params.set('batchId', scope.batchId);
-    if (scope.stageCode) params.set('stageCode', scope.stageCode);
-    if (scope.reviewId) params.set('reviewId', scope.reviewId);
-  }
-  return params.toString();
+/** 范围换成查询参数；序列化后的字符串用来判断范围是否已经切换。 */
+function paramsOf(scope: AnalysisScope): Record<string, string | undefined> {
+  if (scope.type === 'PROJECT') return { scope: scope.type, projectId: scope.projectId };
+  return {
+    scope: scope.type,
+    batchId: scope.batchId,
+    stageCode: scope.stageCode,
+    reviewId: scope.reviewId,
+  };
 }
 
 function PointList({ title, points, tone }: { title: string; points: Point[]; tone: string }) {
@@ -95,7 +89,7 @@ function PointList({ title, points, tone }: { title: string; points: Point[]; to
 }
 
 export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
-  const query = queryOf(scope);
+  const query = JSON.stringify(paramsOf(scope));
   const [state, setState] = useState<AnalysisState | null>(null);
   const [shown, setShown] = useState<Analysis | null>(null);
   const [running, setRunning] = useState(false);
@@ -108,7 +102,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
 
   const load = async (forQuery: string) => {
     try {
-      const s = await apiFetch<AnalysisState>(`/dashboard/analyses?${forQuery}`);
+      const s = await listDashboardAnalyses(paramsOf(scope));
       if (currentQuery.current !== forQuery) return;
       setState(s);
       setShown(s.latest);
@@ -132,13 +126,12 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
     setError(null);
     setStage('准备数据');
     try {
-      await apiSsePost(
-        '/dashboard/analyses',
+      await runDashboardAnalysis(
         { scope },
         {
           onStage: (d) => setStage(stageText(d)),
           onDone: (d) => {
-            if (currentQuery.current === forQuery) setShown(d.analysis as Analysis);
+            if (currentQuery.current === forQuery) setShown(d.analysis);
           },
           onError: (msg, traceId) => {
             if (currentQuery.current === forQuery) setError(withTraceId(msg, traceId));
@@ -158,7 +151,7 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
 
   const openHistory = async (id: string) => {
     try {
-      setShown(await apiFetch<Analysis>(`/dashboard/analyses/${id}`));
+      setShown(await getDashboardAnalysis(id));
     } catch (err) {
       setError(errorMessage(err, '加载分析失败'));
     }

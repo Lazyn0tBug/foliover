@@ -87,7 +87,7 @@ export interface LatestQuery<T> {
  * load 每次渲染取最新的闭包，所以只在回车时才生效的关键字不必放进 deps。
  *
  * 用法：
- *   const list = useLatestQuery((signal) => apiFetch(`/projects?${qs()}`, { signal }),
+ *   const list = useLatestQuery((signal) => listProjects({ keyword }, { signal }),
  *     [statusFilter], { initial: [], errorText: '加载项目失败' });
  */
 export function useLatestQuery<T>(

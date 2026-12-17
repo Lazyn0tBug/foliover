@@ -1,24 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Info, Plus, Save } from 'lucide-react';
-import { apiFetch } from '../../lib/api.ts';
+import {
+  listReviewKinds,
+  listStages,
+  replaceReviewKinds,
+  type ReviewKind,
+  type Stage,
+} from '../../api/catalog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
-interface KindItem {
-  kindCode: string;
-  name: string;
-  stageCode: string;
-  allowLateJoin: boolean;
-  sortOrder: number;
-  isActive: boolean;
-  isNew?: boolean;
-}
+/** 页面上编辑的种类；isNew 标记本次新加、尚未保存的行。 */
+type KindItem = Omit<ReviewKind, 'revision'> & { isNew?: boolean };
 
-interface StageOption {
-  stageCode: string;
-  name: string;
-  isActive: boolean;
-}
+type StageOption = Stage;
 
 /**
  * 评审种类词表维护页（业务管理员）。种类只停用不删除。
@@ -40,8 +35,8 @@ export function ReviewKindsView() {
     setLoading(true);
     try {
       const [kindData, stageData] = await Promise.all([
-        apiFetch<{ revision: number; kinds: KindItem[] }>('/review-kinds?includeInactive=true'),
-        apiFetch<{ stages: StageOption[] }>('/stages?includeInactive=true'),
+        listReviewKinds({ includeInactive: true }),
+        listStages({ includeInactive: true }),
       ]);
       setRevision(kindData.revision);
       setKinds(kindData.kinds);
@@ -100,10 +95,7 @@ export function ReviewKindsView() {
           isActive: k.isActive,
         })),
       };
-      const res = await apiFetch<{ revision: number }>('/review-kinds', {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
+      const res = await replaceReviewKinds(payload);
       setBanner({ type: 'ok', text: `评审种类已保存（修订号 r${res.revision}）。` });
       await loadData();
     } catch (err) {
