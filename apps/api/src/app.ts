@@ -9,6 +9,7 @@ import {
   sendOk,
   traceMiddleware,
 } from './middleware.ts';
+import { createBodyLimit } from './body-limits.ts';
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
 import { registerClientErrorRoutes } from './routes-client-errors.ts';
@@ -24,6 +25,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   app.use('*', securityHeaders);
   app.use('*', traceMiddleware);
   app.use('*', originCsrfGuard);
+  app.use('*', createBodyLimit());
 
   app.onError((err, c) => sendError(c, err));
   app.notFound((c) => sendError(c, new DomainError('NOT_FOUND', '接口不存在', 404)));

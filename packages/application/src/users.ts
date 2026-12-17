@@ -277,7 +277,7 @@ export async function resetUserPassword(
   return { reset: true };
 }
 
-/** 用户批量导入的一行（由接口层从上传的 .xlsx / .csv 解析而来）。 */
+/** 用户批量导入的一行（由接口层从上传的 .xlsx 解析而来）。 */
 export interface ImportUserRow {
   rowNo: number;
   username: string;

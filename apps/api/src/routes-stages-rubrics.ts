@@ -24,6 +24,7 @@ import {
   useCaseContext,
   reportStreamError,
 } from './middleware.ts';
+import { uploadFileMaxBytes } from './body-limits.ts';
 import {
   deleteRubric,
   getRubric,
@@ -206,7 +207,11 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
         // 先检查评审可改，避免白白调用 AI。
         await assertReviewRubricImportable(ctx, { reviewId });
 
-        const { file, buffer, fields: rawFields } = await readUploadedFile(c, 20 * 1024 * 1024);
+        const {
+          file,
+          buffer,
+          fields: rawFields,
+        } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
         const fields = parseFormFields(rawFields, UploadFields.importReviewRubricExcel);
         if (!file || !buffer) {
           throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 评分表文件');

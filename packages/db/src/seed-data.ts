@@ -22,11 +22,7 @@ export const SEED_DICTS: Array<[string, string, string, number]> = [
 
 export const SEED_CONFIGS: Array<[string, unknown, string]> = [
   ['upload.maxSizeMb', 50, '单份文件上传大小上限（MB）'],
-  [
-    'upload.allowedExts',
-    ['.xlsx', '.csv', '.pdf', '.docx', '.md'],
-    '允许导入或登记的常见文档扩展名',
-  ],
+  ['upload.allowedExts', ['.xlsx', '.pdf', '.docx', '.md'], '允许导入或登记的常见文档扩展名'],
   ['auth.maxFailedAttempts', 5, '连续登录失败锁定阈值'],
   ['auth.lockMinutes', 15, '账号锁定时长（分钟）'],
 ];

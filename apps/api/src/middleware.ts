@@ -227,20 +227,15 @@ export async function readUploadedFile(
     return { file: null, buffer: null, fields };
   }
 
-  if (pickedFile.size > maxBytes) {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      `上传文件超出最大体积限制 (${Math.round(maxBytes / (1024 * 1024))} MB)`,
+  const tooLarge = () =>
+    new DomainError(
+      'PAYLOAD_TOO_LARGE',
+      `上传文件超出大小限制（${Math.floor(maxBytes / (1024 * 1024))} MB）`,
     );
-  }
+  if (pickedFile.size > maxBytes) throw tooLarge();
 
   const buffer = Buffer.from(await pickedFile.arrayBuffer());
-  if (buffer.length > maxBytes) {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      `上传文件超出最大体积限制 (${Math.round(maxBytes / (1024 * 1024))} MB)`,
-    );
-  }
+  if (buffer.length > maxBytes) throw tooLarge();
 
   return { file: pickedFile, buffer, fields };
 }

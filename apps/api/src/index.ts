@@ -10,6 +10,7 @@ import {
 import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
 import { startWorkerLoop, stopWorkerLoop } from '../../worker/src/worker.ts';
 import { createApiApp } from './app.ts';
+import { requestBodyMaxBytes } from './body-limits.ts';
 import { securityHeaders } from './middleware.ts';
 import { serveDist } from './static-files.ts';
 import { assertEnv } from '../../../packages/infrastructure/src/env.ts';
@@ -38,6 +39,7 @@ type BunRuntime = {
     port: number;
     hostname: string;
     fetch: (req: Request) => Response | Promise<Response>;
+    maxRequestBodySize?: number;
   }) => { stop: (closeActiveConnections?: boolean) => Promise<void> | void };
 };
 
@@ -65,6 +67,8 @@ async function main(): Promise<void> {
     port,
     hostname: '0.0.0.0',
     fetch: rootApp.fetch,
+    // 进程级硬上限：超过的请求体 Bun 直接拒绝，不会读进内存
+    maxRequestBodySize: requestBodyMaxBytes(),
   });
   log.info('process.started', {
     port,

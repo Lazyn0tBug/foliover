@@ -207,6 +207,12 @@ function projectReviewActivityState(
    - 生产模式的静态文件服务（`apps/api/src/static-files.ts`）用 `resolveInside` 定位 `dist/` 内文件，越界回 `403`，找不到回落 `index.html`。
    - 仓储的「按补丁更新一行」用 `UpdateBuilder`（`packages/infrastructure/src/repositories/update-builder.ts`）生成 SQL：SQLite 与 PostgreSQL 的占位符、JSON、布尔与时间写法差异收在一处，列名只接受小写标识符，值一律走参数；SQLite 备份 `VACUUM INTO ?` 同样走参数。
    - 日期键与可放进文件名的时间戳用 `packages/infrastructure/src/time.ts` 的 `localDateKey` / `fileSafeTimestamp`。
+6. **输入输出边界（IO）**：
+   - **请求体上限**：`apps/api/src/body-limits.ts` 统一设置。JSON 等非上传请求 5 MB；`multipart/form-data` 以 `MAX_REQUEST_BODY_MB`（默认 60 MB）为整个请求的上限，同一数值也设为 `Bun.serve` 的 `maxRequestBodySize`，超大请求在读入内存前就被拒绝；单个上传文件的上限取系统参数 `upload.maxSizeMb`（默认 50 MB），且不超过整个请求上限减 1 MB。超限一律 `413 PAYLOAD_TOO_LARGE`，提示写明上限。
+   - **Excel 解析**：上传的 `.xlsx` 先经 `packages/infrastructure/src/xlsx-guard.ts` 读 zip 目录检查（声明的解压总大小 200 MB、条目 2000 个，不支持 zip64），再交给 ExcelJS 载入，载入后检查工作表 30 张、每张 5000 行、200 列；合并单元格的展开范围限在工作表实际行列内。不是有效工作簿时提示用 Excel 另存为 `.xlsx`。人员批量导入只收 `.xlsx`（不再收 CSV：Excel 另存的 CSV 在中文 Windows 上是 GBK 编码，且前导零、长数字与日期会被改写）。
+   - **数据库备份**：PostgreSQL 备份调用 `pg_dump` 时，口令经 `PGPASSWORD` 环境变量传入（`pg-dump.ts` 的 `pgDumpInvocation`），命令行只带去掉口令的连接串，避免口令出现在进程列表与错误日志里。子进程环境用 `env.ts` 的 `childProcessEnv` 生成。
+   - **静态文件**：生产模式下以流的方式发送 `dist/` 内文件并带 `Content-Length`；`index.html` 为 `Cache-Control: no-cache`，`assets/` 下带哈希的文件为一年且 `immutable`，其余一小时。`/assets/` 下或带已知静态扩展名的路径找不到时回 `404`，只有页面路由回落 `index.html`，避免缺失的脚本被当成 HTML 返回。
+   - **导出下载**：前端经 `src/lib/api.ts` 的 `apiDownload`（`DownloadButton` 组件）以请求方式下载导出文件，带登录凭据与 `X-Trace-Id`；失败时在按钮旁显示与其他接口相同的错误提示，而不是把浏览器带到一页 JSON。
 
 ---
 

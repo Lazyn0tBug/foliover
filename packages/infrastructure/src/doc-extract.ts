@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import mammoth from 'mammoth';
+import { loadXlsxWorkbook } from './xlsx-guard.ts';
 import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
@@ -235,8 +236,7 @@ function titleOverlapRatio(a: Set<string>, b: Set<string>): number {
 }
 
 export async function extractExcelForRubricCompile(buffer: Buffer): Promise<ExcelExtractedMatrix> {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  const wb = await loadXlsxWorkbook(buffer);
 
   const nonEmptySheets = wb.worksheets.filter((ws) => ws.rowCount > 0 && ws.columnCount > 0);
   const allKnownSheetNames = new Set(nonEmptySheets.map((ws) => ws.name));
@@ -269,8 +269,11 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
       const startCell = ws.getCell(startRef);
       const endCell = ws.getCell(endRef);
       const masterVal = cellText(startCell.value);
-      for (let r = Number(startCell.row); r <= Number(endCell.row); r++) {
-        for (let c = Number(startCell.col); c <= Number(endCell.col); c++) {
+      // 合并范围来自文件本身，可能远超已用区域（如整列合并）；只展开到已用区域为止
+      const lastRow = Math.min(Number(endCell.row), ws.rowCount);
+      const lastCol = Math.min(Number(endCell.col), ws.columnCount);
+      for (let r = Number(startCell.row); r <= lastRow; r++) {
+        for (let c = Number(startCell.col); c <= lastCol; c++) {
           mergedMap.set(`${r}:${c}`, masterVal);
         }
       }
@@ -570,32 +573,14 @@ export interface ImportedUserRow {
   initPassword: string;
 }
 
-export async function parseUserImportFile(ext: string, buffer: Buffer): Promise<ImportedUserRow[]> {
+/**
+ * 解析用户批量导入表（只支持 .xlsx，取第一张工作表，第 1 行为表头）。
+ * 不再支持 .csv：原来按逗号切分，带逗号或引号的字段、Excel 另存的 GBK 编码都会读错，
+ * 而且没有任何提示；.xlsx 由 ExcelJS 解析，没有这些问题。
+ */
+export async function parseUserImportFile(buffer: Buffer): Promise<ImportedUserRow[]> {
   const rows: ImportedUserRow[] = [];
-  if (ext === '.csv') {
-    const lines = buffer
-      .toString('utf8')
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0);
-    for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-      rows.push({
-        rowNo: i + 1,
-        username: cols[0] ?? '',
-        displayName: cols[1] ?? '',
-        empNo: cols[2] || undefined,
-        deptCode: cols[3] ?? '',
-        industryCode: cols[4] ?? '',
-        platformRole: normalizeRole(cols[5]),
-        isExpert: cols[6] === '1' || cols[6]?.toLowerCase() === 'true' || cols[6] === '是',
-        initPassword: cols[7] || 'Foliover@2026',
-      });
-    }
-    return rows;
-  }
-
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  const wb = await loadXlsxWorkbook(buffer);
   const ws = wb.worksheets[0];
   if (!ws) return rows;
   for (let r = 2; r <= ws.rowCount; r++) {

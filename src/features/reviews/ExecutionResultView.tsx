@@ -3,12 +3,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
-  Download,
   RotateCcw,
   UserCheck,
   UserX,
   X,
 } from 'lucide-react';
+import { DownloadButton } from '../../components/DownloadButton.tsx';
 import {
   describeItemRule,
   type HybridRubricSchemaDTO,
@@ -204,12 +204,13 @@ export function ExecutionResultView({
             </button>
           )}
           {resultData && !resultData.abortedBeforeCompletion && (
-            <a
-              href={`/api/v1/executions/${execId}/export`}
+            <DownloadButton
+              path={`/executions/${execId}/export`}
+              fallbackName="评审结果.xlsx"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              <Download className="w-3.5 h-3.5" /> 导出 Excel (.xlsx)
-            </a>
+              导出 Excel (.xlsx)
+            </DownloadButton>
           )}
           {isBizAdmin &&
             resultData &&

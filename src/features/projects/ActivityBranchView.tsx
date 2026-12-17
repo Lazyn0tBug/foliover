@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Download,
   Edit3,
   ExternalLink,
   FileText,
@@ -14,6 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { DownloadButton } from '../../components/DownloadButton.tsx';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import type { RetryPolicyDTO } from '../../../packages/rubric-core/src/index.ts';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
@@ -506,12 +506,13 @@ export function ActivityBranchView({
                           查看结果明细
                         </button>
                         {!exec.isRevoked && (
-                          <a
-                            href={`/api/v1/executions/${exec.id}/export`}
+                          <DownloadButton
+                            path={`/executions/${exec.id}/export`}
+                            fallbackName="评审结果.xlsx"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
                           >
-                            <Download className="w-3.5 h-3.5" /> .xlsx
-                          </a>
+                            .xlsx
+                          </DownloadButton>
                         )}
                       </>
                     )}

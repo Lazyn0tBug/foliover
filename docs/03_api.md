@@ -20,34 +20,35 @@
 
 ### 标准 HTTP 状态码与业务错误码
 
-| HTTP  | `code`                      | 触发场景                                                                                                               |
-| :---- | :-------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| `200` | `OK`                        | 同步请求成功                                                                                                           |
-| `400` | `VALIDATION_ERROR`          | DTO、Excel 格式或异构评分表单校验失败（附 `details[]`）；请求体或查询参数里的编号不是 UUID                             |
-| `401` | `UNAUTHORIZED`              | 未登录、会话失效或已被吊销                                                                                             |
-| `403` | `MUST_CHANGE_PASSWORD`      | 首次登录或重置密码后未改密前访问业务接口                                                                               |
-| `403` | `FORBIDDEN_ROLE`            | 角色权限不足，或 `SYS_ADMIN` 试图访问评审分数接口                                                                      |
-| `403` | `SCORING_IN_PROGRESS`       | 执行节点处于 `SCORING` 期间请求汇总结果或导出                                                                          |
-| `404` | `NOT_FOUND`                 | 对象不存在或无权可见；路径上的编号不是 UUID 也按不存在处理                                                             |
-| `409` | `INVALID_STATE_TRANSITION`  | 非法状态流转（如非末端节点撤回、已存在进行中评审、对非 `SCORING` 节点提交）                                            |
-| `409` | `RETRY_NOT_ALLOWED`         | 活动已处于 `PASSED` 或 `FAILED_FINAL`（不允许再评或已达有效上限），拒绝发起新执行                                      |
-| `409` | `DEPENDENCY_NOT_SATISFIED`  | 显式声明了 `dependsOnActivityId` 的活动前置依赖尚未 `PASSED`                                                           |
-| `409` | `EXECUTION_NOT_READY`       | 发起专家评审时有效专家数 `< 1`（v6：该项目尚未分派任务）；评分模型未确认见 `422 RUBRIC_NOT_CONFIRMED`                  |
-| `409` | `AVOIDANCE_CONFLICT`        | 确认分派时预案命中回避规则，`data.details.conflicts` 返回冲突明细                                                      |
-| `409` | `TASK_LOCKED`               | 任务内已有评审项开评，不能再调整项目或取消                                                                             |
-| `409` | `NOT_ALL_SUBMITTED`         | 汇总出分时仍有有效专家未提交                                                                                           |
-| `422` | `OBJECTIVE_DATA_INCOMPLETE` | v7.2：发起专家评审（开评）时仍有客观项未录完，`data.details.missingItemIds` 列出缺少的评估项；出分时同样校验，作为兜底 |
-| `409` | `NOT_LEAF_EXECUTION`        | 试图撤回非有效主链最末端的历史节点                                                                                     |
-| `409` | `VERSION_CONFLICT`          | 保存时 `revision` 并发冲突（如评审种类词表）；评审的评分模型不用修订号，改用修改锁（v7.4）                             |
-| `409` | `REVIEW_RUBRIC_LOCKED`      | v7.3：评审已开评，不能再修改或改选评分模型                                                                             |
-| `409` | `RUBRIC_EDIT_LOCK_REQUIRED` | v7.4：未持有评审的评分模型修改锁（他人正在修改，或锁已过期），须重新载入                                               |
-| `409` | `RUBRIC_IN_USE`             | v7.3：删除已被评审、评审项或执行节点使用的评分模型版本                                                                 |
-| `422` | `RUBRIC_NOT_COMPLETED`      | v7.3：选用了其他评审正在编辑、尚未完成的评分模型版本                                                                   |
-| `422` | `RUBRIC_FORMULA_INVALID`    | v7.3：确认评分模型时仍有错误的公式，或自动样例求值出错（v7.4），`data.details[]` 列出评估项、错误、位置或样例          |
-| `422` | `RUBRIC_NOT_CONFIRMED`      | v7.3：开评时评审尚未确认评分模型，或确认后又有修改或改选                                                               |
-| `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、同部门或为项目成员，不在专家库或账号已停用                                                           |
-| `423` | `ACCOUNT_LOCKED`            | 连续 5 次密码错误触发 15 分钟锁定                                                                                      |
-| `502` | `MODEL_GATEWAY_ERROR`       | 内部模型网关不可达或返回协议异常（Excel 编译接口可按配置降级）                                                         |
+| HTTP  | `code`                      | 触发场景                                                                                                                                    |
+| :---- | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| `200` | `OK`                        | 同步请求成功                                                                                                                                |
+| `400` | `VALIDATION_ERROR`          | DTO、Excel 格式或异构评分表单校验失败（附 `details[]`）；请求体或查询参数里的编号不是 UUID                                                  |
+| `401` | `UNAUTHORIZED`              | 未登录、会话失效或已被吊销                                                                                                                  |
+| `403` | `MUST_CHANGE_PASSWORD`      | 首次登录或重置密码后未改密前访问业务接口                                                                                                    |
+| `403` | `FORBIDDEN_ROLE`            | 角色权限不足，或 `SYS_ADMIN` 试图访问评审分数接口                                                                                           |
+| `403` | `SCORING_IN_PROGRESS`       | 执行节点处于 `SCORING` 期间请求汇总结果或导出                                                                                               |
+| `404` | `NOT_FOUND`                 | 对象不存在或无权可见；路径上的编号不是 UUID 也按不存在处理                                                                                  |
+| `409` | `INVALID_STATE_TRANSITION`  | 非法状态流转（如非末端节点撤回、已存在进行中评审、对非 `SCORING` 节点提交）                                                                 |
+| `409` | `RETRY_NOT_ALLOWED`         | 活动已处于 `PASSED` 或 `FAILED_FINAL`（不允许再评或已达有效上限），拒绝发起新执行                                                           |
+| `409` | `DEPENDENCY_NOT_SATISFIED`  | 显式声明了 `dependsOnActivityId` 的活动前置依赖尚未 `PASSED`                                                                                |
+| `409` | `EXECUTION_NOT_READY`       | 发起专家评审时有效专家数 `< 1`（v6：该项目尚未分派任务）；评分模型未确认见 `422 RUBRIC_NOT_CONFIRMED`                                       |
+| `409` | `AVOIDANCE_CONFLICT`        | 确认分派时预案命中回避规则，`data.details.conflicts` 返回冲突明细                                                                           |
+| `409` | `TASK_LOCKED`               | 任务内已有评审项开评，不能再调整项目或取消                                                                                                  |
+| `409` | `NOT_ALL_SUBMITTED`         | 汇总出分时仍有有效专家未提交                                                                                                                |
+| `422` | `OBJECTIVE_DATA_INCOMPLETE` | v7.2：发起专家评审（开评）时仍有客观项未录完，`data.details.missingItemIds` 列出缺少的评估项；出分时同样校验，作为兜底                      |
+| `409` | `NOT_LEAF_EXECUTION`        | 试图撤回非有效主链最末端的历史节点                                                                                                          |
+| `409` | `VERSION_CONFLICT`          | 保存时 `revision` 并发冲突（如评审种类词表）；评审的评分模型不用修订号，改用修改锁（v7.4）                                                  |
+| `409` | `REVIEW_RUBRIC_LOCKED`      | v7.3：评审已开评，不能再修改或改选评分模型                                                                                                  |
+| `409` | `RUBRIC_EDIT_LOCK_REQUIRED` | v7.4：未持有评审的评分模型修改锁（他人正在修改，或锁已过期），须重新载入                                                                    |
+| `409` | `RUBRIC_IN_USE`             | v7.3：删除已被评审、评审项或执行节点使用的评分模型版本                                                                                      |
+| `413` | `PAYLOAD_TOO_LARGE`         | 请求体超出上限：JSON 接口 5 MB；上传接口的单个文件超过 `upload.maxSizeMb`（默认 50 MB），或整个请求超过 `MAX_REQUEST_BODY_MB`（默认 60 MB） |
+| `422` | `RUBRIC_NOT_COMPLETED`      | v7.3：选用了其他评审正在编辑、尚未完成的评分模型版本                                                                                        |
+| `422` | `RUBRIC_FORMULA_INVALID`    | v7.3：确认评分模型时仍有错误的公式，或自动样例求值出错（v7.4），`data.details[]` 列出评估项、错误、位置或样例                               |
+| `422` | `RUBRIC_NOT_CONFIRMED`      | v7.3：开评时评审尚未确认评分模型，或确认后又有修改或改选                                                                                    |
+| `422` | `EXPERT_AVOIDANCE_CONFLICT` | 专家与项目同行业、同部门或为项目成员，不在专家库或账号已停用                                                                                |
+| `423` | `ACCOUNT_LOCKED`            | 连续 5 次密码错误触发 15 分钟锁定                                                                                                           |
+| `502` | `MODEL_GATEWAY_ERROR`       | 内部模型网关不可达或返回协议异常（Excel 编译接口可按配置降级）                                                                              |
 
 ---
 
@@ -266,7 +267,7 @@ export interface ObjectiveEntryViewDTO {
 | `POST`                      | `/client-errors`                                                                        | 公开（同源，每来源每分钟 30 条）  | 前端未捕获异常与渲染崩溃回报，写入服务端日志；`X-Trace-Id` 为界面显示的错误编号；固定回 `204`。                     |
 | `GET`                       | `/auth/me`                                                                              | 已登录                            | 返回当前用户与未读待办数。                                                                                          |
 | `POST`                      | `/auth/change-password`                                                                 | 已登录                            | 修改密码并解除首次登录改密限制；同时吊销本会话以外的全部会话。                                                      |
-| `GET/POST/PATCH`            | `/admin/users`, `/admin/users/import`                                                   | `SYS_ADMIN` / `BIZ_ADMIN`（只读） | 人员管理、批量导入（`.xlsx`/`.csv` 含部门与行业）、禁用与重置密码即时踢出。                                         |
+| `GET/POST/PATCH`            | `/admin/users`, `/admin/users/import`                                                   | `SYS_ADMIN` / `BIZ_ADMIN`（只读） | 人员管理、批量导入（仅 `.xlsx`，含部门与行业）、禁用与重置密码即时踢出。                                            |
 | `GET/POST/PATCH/DELETE/PUT` | `/admin/models`, `/admin/models/{id}`, `/admin/models/{id}/test`, `/admin/models/order` | `SYS_ADMIN`                       | 本应用使用的模型清单：按优先顺序调用（第 1 个为主模型，其余依次备用），AES-256-GCM 密钥托管、连通探针、排序与删除。 |
 | `GET/PUT`                   | `/admin/configs`, `/admin/configs/{configKey}`                                          | `SYS_ADMIN`                       | 系统全局参数读取与维护。                                                                                            |
 | `GET`                       | `/admin/health`                                                                         | 已登录                            | 服务运行态、数据库与模型连通健康探针。                                                                              |

@@ -388,8 +388,8 @@ function UsersAdminTab({ currentUser }: { currentUser: any }) {
         <div className="flex items-center gap-2">
           <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap">
             <Upload className="w-3.5 h-3.5" />
-            批量导入 (.xlsx / .csv)
-            <input type="file" accept=".xlsx,.csv" onChange={handleBulkImport} className="hidden" />
+            批量导入 (.xlsx)
+            <input type="file" accept=".xlsx" onChange={handleBulkImport} className="hidden" />
           </label>
           <button
             type="button"

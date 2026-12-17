@@ -205,7 +205,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test('1. User CRUD, CSV import, Roles overview, Expert Pool, Disable & Password Reset session kick', async () => {
+  test('1. User CRUD, xlsx import, Roles overview, Expert Pool, Disable & Password Reset session kick', async () => {
     const { token: adminToken } = await loginAs(app, 'admin', 'Foliover@2026');
     const { token: pmoToken } = await loginAs(app, 'pmo', 'Foliover@2026');
 
@@ -257,17 +257,43 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     expect(expPoolRes.status).toBe(200);
     expect(expPoolRes.json.data.some((e) => e.userId === newUserId)).toBe(true);
 
-    // CSV bulk import via POST /admin/users/import
-    const csvContent = [
-      'username,displayName,empNo,deptCode,industryCode,platformRole,isExpert,initPassword',
-      'csv_user_01,吴敏敏,E3010,DEPT_QA,IND_ENERGY,USER,true,CsvPass@2026',
-      'new_exp_fin,重复账号,E3011,DEPT_QA,IND_FIN,USER,false,CsvPass@2026',
-    ].join('\n');
+    // .xlsx bulk import via POST /admin/users/import（.csv 已不再支持）
+    const usersWb = new ExcelJS.Workbook();
+    const usersWs = usersWb.addWorksheet('人员');
+    usersWs.addRow([
+      'username',
+      'displayName',
+      'empNo',
+      'deptCode',
+      'industryCode',
+      'platformRole',
+      'isExpert',
+      'initPassword',
+    ]);
+    // 姓名里带逗号与引号：原来的 CSV 按逗号切分会读错，xlsx 没有这个问题
+    usersWs.addRow([
+      'xlsx_user_01',
+      '吴敏敏, "小吴"',
+      'E3010',
+      'DEPT_QA',
+      'IND_ENERGY',
+      'USER',
+      'true',
+      'XlsxPass@2026',
+    ]);
+    usersWs.addRow([
+      'new_exp_fin',
+      '重复账号',
+      'E3011',
+      'DEPT_QA',
+      'IND_FIN',
+      'USER',
+      'false',
+      'XlsxPass@2026',
+    ]);
+    const usersXlsx = Buffer.from(await usersWb.xlsx.writeBuffer());
     const importForm = new FormData();
-    importForm.set(
-      'file',
-      new File([Buffer.from(csvContent, 'utf8')], 'users.csv', { type: 'text/csv' }),
-    );
+    importForm.set('file', new File([usersXlsx], 'users.xlsx'));
     const importHttpRes = await app.request('http://localhost:3000/api/v1/admin/users/import', {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -280,6 +306,23 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     }>;
     expect(importJson.data.imported).toBe(1);
     expect(importJson.data.failedRows.length).toBe(1);
+    const importedUsers = await reqJson<{ items: any[] }>(
+      app,
+      adminToken,
+      'GET',
+      '/admin/users?keyword=xlsx_user_01',
+    );
+    expect(importedUsers.json.data.items[0]?.displayName).toBe('吴敏敏, "小吴"');
+
+    // .csv 被拒绝
+    const csvForm = new FormData();
+    csvForm.set('file', new File([Buffer.from('username\nx', 'utf8')], 'users.csv'));
+    const csvRes = await app.request('http://localhost:3000/api/v1/admin/users/import', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: csvForm,
+    });
+    expect(csvRes.status).toBe(400);
 
     // Reset password kicks active sessions & re-arms mustChangePwd
     const resetRes = await reqJson(

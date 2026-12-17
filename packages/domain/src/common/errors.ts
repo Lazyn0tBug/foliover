@@ -25,6 +25,7 @@ export type ErrorCode =
   | 'RUBRIC_NOT_CONFIRMED'
   | 'RUBRIC_EDIT_LOCK_REQUIRED'
   | 'ACCOUNT_LOCKED'
+  | 'PAYLOAD_TOO_LARGE'
   | 'MODEL_GATEWAY_ERROR';
 
 export class DomainError extends Error {
@@ -74,6 +75,8 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'RUBRIC_FORMULA_INVALID':
     case 'RUBRIC_NOT_CONFIRMED':
       return 422;
+    case 'PAYLOAD_TOO_LARGE':
+      return 413;
     case 'ACCOUNT_LOCKED':
       return 423;
     case 'MODEL_GATEWAY_ERROR':

@@ -92,6 +92,64 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return json.data;
 }
 
+/** 从 Content-Disposition 取文件名：优先 RFC 5987 的 filename*=UTF-8''…，其次 filename="…"。 */
+export function fileNameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      // 编码不合法时退回下一种写法
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : fallback;
+}
+
+/**
+ * 下载文件（如评审结果导出）：用 fetch 带上会话（Cookie 与内存中的 Bearer 令牌），
+ * 拿到文件后交给浏览器保存。出错时抛 ApiError，调用方能在页面上提示，
+ * 而不是像 <a href> 那样把浏览器带到一页 JSON 错误上；iframe 内 Cookie 受限时也能下载。
+ */
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const headers = new Headers();
+  if (memorySessionToken) headers.set('Authorization', `Bearer ${memorySessionToken}`);
+  const traceId = newTraceId();
+  headers.set('X-Trace-Id', traceId);
+
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, { headers, credentials: 'include' });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw networkError(traceId);
+  }
+  if (!res.ok) {
+    const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    throw new ApiError(
+      json?.code ?? 'HTTP_ERROR',
+      json?.message ?? `下载失败 (${res.status})`,
+      res.status,
+      responseTraceId(res, json?.traceId, traceId),
+    );
+  }
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileNameFromDisposition(res.headers.get('Content-Disposition'), fallbackName);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    // 稍后释放，给浏览器开始保存留出时间
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
 export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
   return apiFetch<T>(path, {
     method: 'POST',

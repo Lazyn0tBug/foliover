@@ -97,6 +97,8 @@ import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
+import { pgDumpInvocation } from './pg-dump.ts';
+import { childProcessEnv } from '../../env.ts';
 
 const execFileAsync = promisify(execFile);
 // 备份客户端检查在监控页每次打开时都会跑，同一问题一小时只记一条
@@ -2105,8 +2107,10 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     backupFileExtension: '.dump',
 
     async backupDatabaseSnapshot(backupFilePath) {
-      await execFileAsync('pg_dump', ['-Fc', '-f', backupFilePath, databaseUrl], {
+      const { args, env } = pgDumpInvocation(databaseUrl, backupFilePath);
+      await execFileAsync('pg_dump', args, {
         timeout: 120_000,
+        env: childProcessEnv(env),
       });
     },
 

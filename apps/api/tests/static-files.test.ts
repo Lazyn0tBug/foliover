@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'pathe';
 import { Hono } from 'hono';
-import { contentTypeOf, lookupStaticFile, serveDist } from '../src/static-files.ts';
+import {
+  cacheControlFor,
+  contentTypeOf,
+  lookupStaticFile,
+  serveDist,
+} from '../src/static-files.ts';
 
 describe('生产模式静态文件服务', () => {
   let tmpDir: string;
@@ -41,6 +46,42 @@ describe('生产模式静态文件服务', () => {
       kind: 'file',
       filePath: path.join(distDir, 'index.html'),
     });
+  });
+
+  test('缺失的静态资源回 404，不回落到首页', () => {
+    expect(lookupStaticFile(distDir, '/assets/index-old.js')).toEqual({ kind: 'not-found' });
+    expect(lookupStaticFile(distDir, '/favicon.ico')).toEqual({ kind: 'not-found' });
+    // 不带资源扩展名的前端路由照常回落
+    expect(lookupStaticFile(distDir, '/projects/abc/manage').kind).toBe('file');
+  });
+
+  test('缓存策略：哈希资源永久缓存，首页每次确认，其他一小时', () => {
+    expect(cacheControlFor(distDir, path.join(distDir, 'assets', 'index-abc.js'))).toBe(
+      'public, max-age=31536000, immutable',
+    );
+    expect(cacheControlFor(distDir, path.join(distDir, 'index.html'))).toBe('no-cache');
+    expect(cacheControlFor(distDir, path.join(distDir, 'robots.txt'))).toBe('public, max-age=3600');
+  });
+
+  test('经 Hono 请求：流式返回，带长度与缓存头；HEAD 不带内容；前端路由回首页且不缓存', async () => {
+    const app = new Hono();
+    app.get('*', serveDist(distDir));
+    const js = await app.request('http://localhost/assets/index-abc.js');
+    expect(js.status).toBe(200);
+    expect(js.headers.get('Content-Length')).toBe(String('console.log(1)'.length));
+    expect(js.headers.get('Cache-Control')).toContain('immutable');
+    expect(await js.text()).toBe('console.log(1)');
+
+    const head = await app.request('http://localhost/assets/index-abc.js', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('Content-Length')).toBe(String('console.log(1)'.length));
+    expect(await head.text()).toBe('');
+
+    const spa = await app.request('http://localhost/reviews/123');
+    expect(spa.headers.get('Cache-Control')).toBe('no-cache');
+    expect(await spa.text()).toContain('<title>app</title>');
+
+    expect((await app.request('http://localhost/assets/gone.js')).status).toBe(404);
   });
 
   test('越出 dist 的路径返回 forbidden', () => {

@@ -26,6 +26,7 @@ import {
   useCaseContext,
   requestLog,
 } from './middleware.ts';
+import { uploadFileMaxBytes } from './body-limits.ts';
 import {
   changePassword,
   getCurrentUser,
@@ -268,12 +269,14 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
 
   app.post('/admin/users/import', requireAuth, requirePlatformRole('SYS_ADMIN'), async (c) => {
     try {
-      const { file, buffer } = await readUploadedFile(c, 20 * 1024 * 1024);
+      const { file, buffer } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
       if (!file || !buffer) {
-        throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 或 .csv 文件');
+        throw new DomainError('VALIDATION_ERROR', '请上传 .xlsx 文件');
       }
-      const ext = file.name.toLowerCase().endsWith('.csv') ? '.csv' : '.xlsx';
-      const rows = await parseUserImportFile(ext, buffer);
+      if (!file.name.toLowerCase().endsWith('.xlsx')) {
+        throw new DomainError('VALIDATION_ERROR', '仅支持 .xlsx 格式的人员导入表');
+      }
+      const rows = await parseUserImportFile(buffer);
       return sendOk(c, await importUsers(useCaseContext(c, repos), { rows }));
     } catch (err) {
       return sendError(c, err);

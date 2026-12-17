@@ -30,6 +30,7 @@ cp .env.example .env
 | `LOG_DIR`                   | `./data/logs`            | Pino 结构化运行日志目录，按本地日期切分文件                                       |
 | `LOG_FILE_NAME`             | `foliover`               | 日志文件名前缀，文件为 `<前缀>.YYYY-MM-DD.<序号>.log`；多个进程共用目录时各用各的 |
 | `LOG_RETAIN_DAYS`           | `30`                     | 日志保留天数（1~3650），更早的日志文件自动删除                                    |
+| `MAX_REQUEST_BODY_MB`       | `60`                     | 单个请求体硬上限（2~1024 MB），超出的请求不读取直接拒绝；上传文件上限不超过它     |
 | `COOKIE_SECURE`             | `false`                  | 内网纯 HTTP 保持 `false`；HTTPS 反向代理下设为 `true`                             |
 | `DAILY_MAINTENANCE_ENABLED` | `true`                   | 是否开启 Worker 每日定时冷备份维护                                                |
 | `MAINTENANCE_CRON_HOUR`     | `2`                      | 每日定时维护触发小时（0~23，默认凌晨 2 点）                                       |

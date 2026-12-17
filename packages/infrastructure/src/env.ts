@@ -65,6 +65,8 @@ export const EnvSchema = z.object({
       .default('foliover'),
   ),
   LOG_RETAIN_DAYS: int('LOG_RETAIN_DAYS', 30, 1, 3650),
+  /** 单个请求体的硬上限（MB），超过的请求在读取前就被拒绝；上传文件的上限不会超过它。 */
+  MAX_REQUEST_BODY_MB: int('MAX_REQUEST_BODY_MB', 60, 2, 1024),
   LOG_LEVEL: z.preprocess(
     unset,
     z
@@ -100,4 +102,11 @@ export function readEnv(source: Record<string, string | undefined> = process.env
 /** 啟動時呼叫一次，讓錯誤設定立刻失敗。 */
 export function assertEnv(): AppEnv {
   return readEnv();
+}
+
+/** 启动子进程（如 pg_dump）用的环境变量：继承当前进程的全部变量，再覆盖上 extra。 */
+export function childProcessEnv(
+  extra: Record<string, string> = {},
+): Record<string, string | undefined> {
+  return { ...process.env, ...extra };
 }
