@@ -23,7 +23,7 @@ export interface SkeletonProjectListItem {
 
 export interface SkeletonProjectRepository {
   listProjects(filter?: { batchId?: string }): Promise<SkeletonProjectListItem[]>;
-  /** v6：各项目已有评审活动通过的阶段（用于得出项目状态）。不传 projectIds 表示全部项目。 */
+  /** 各项目已有评审活动通过的阶段（用于得出项目状态）。不传 projectIds 表示全部项目。 */
   listPassedReviewStages(
     projectIds?: string[],
   ): Promise<Array<{ projectId: string; stageCode: string }>>;

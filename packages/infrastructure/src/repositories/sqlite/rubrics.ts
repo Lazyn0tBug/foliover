@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
 import type { RubricRepository } from '../../../../domain/src/ports/rubrics.ts';
 import { mapRubricRow, mapRubricVersionRow } from './row-mappers.ts';

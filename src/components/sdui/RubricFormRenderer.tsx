@@ -18,7 +18,7 @@ interface RubricFormRendererProps {
   /** 专家评分各项（只含主观项；未填的项可以缺省） */
   scoreItems: ItemScoreDTO[];
   overallComment: string;
-  /** v7.2：业务管理员开评前录入的客观数据（开评后冻结，这里只读展示） */
+  /** 业务管理员开评前录入的客观数据（开评后冻结，这里只读展示） */
   objectiveItems?: ObjectiveEntryItemDTO[];
   readOnly?: boolean;
   previewMode?: boolean;
@@ -31,7 +31,7 @@ function round2(n: number): number {
 }
 
 /**
- * v7 专家评分表：只填主观项（计分、通过、意见）；客观项由业务管理员在开评前录入，这里只读展示。
+ * 专家评分表：只填主观项（计分、通过、意见）；客观项由业务管理员在开评前录入，这里只读展示。
  * 不设草稿：未打分的项保持空白，提交时由后端按评分模型校验必填。
  */
 export function RubricFormRenderer({

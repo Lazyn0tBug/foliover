@@ -273,7 +273,7 @@ describe('dashboard AI analysis', () => {
     const subs = (await dataSource.getRoundSubmissions(execId)) as any;
     expect(subs.experts.map((e: any) => e.no)).toEqual([1, 2]);
     expect(subs.experts[0].items).toHaveLength(5);
-    // v7：主观得分 = 两位专家打分的平均（10 + 5 + 10 + 10 + 附加题 0）
+    // 主观得分 = 两位专家打分的平均（10 + 5 + 10 + 10 + 附加题 0）
     expect(subs.experts[0].subjectiveTotal).toBe(35);
     expect(subs.overall.subjectiveScore).toBe(35);
     expect(subs.experts[0].items[0].title.length).toBeGreaterThan(0);

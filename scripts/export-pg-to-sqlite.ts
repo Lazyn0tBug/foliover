@@ -7,7 +7,7 @@ import {
   jsonValueToSqliteText,
   pgTimestampToSqliteUtc,
 } from '../packages/db/src/pg/converters.ts';
-import { openDatabase, withTransaction } from '../packages/db/src/schema.ts';
+import { openDatabase, withTransaction } from '../packages/db/src/sqlite/connection.ts';
 import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
 import { listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
 
@@ -348,7 +348,7 @@ async function main(): Promise<void> {
         );
       }
 
-      // v6：跨项目评审，评审写入后再补上评审项的 review_id
+      // 跨项目评审，评审写入后再补上评审项的 review_id
       const insReview = sqliteDb.prepare(
         `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, rubric_owned, rubric_confirmed_by, rubric_confirmed_at, derived_from_review_id, rubric_lock_user_id, rubric_lock_expires_at, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -377,7 +377,7 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
-      // v7.4：派生来源指向评审自身，全部写入后再补上
+      // 派生来源指向评审自身，全部写入后再补上
       const updReviewDerived = sqliteDb.prepare(
         `UPDATE review SET derived_from_review_id = ? WHERE id = ?`,
       );
@@ -536,7 +536,7 @@ async function main(): Promise<void> {
         );
       }
 
-      // v6：通用任务与任务内的项目
+      // 通用任务与任务内的项目
       const insTask = sqliteDb.prepare(
         `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -563,7 +563,7 @@ async function main(): Promise<void> {
         insTaskProject.run(r.task_id, r.project_id, Number(r.sort_order ?? 0));
       }
 
-      // v6 第 6 步：看板 AI 分析存档
+      // 看板 AI 分析存档
       const insAnalysis = sqliteDb.prepare(
         `INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, input_snapshot_json, output_json, model_name, trace_record_id, created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -618,9 +618,7 @@ async function main(): Promise<void> {
       );
     }
 
-    console.log(
-      `PostgreSQL 17 -> V0 SQLite rollback snapshot exported and verified at ${targetPath}`,
-    );
+    console.log(`PostgreSQL 17 -> SQLite rollback snapshot exported and verified at ${targetPath}`);
   } finally {
     sqliteDb.close();
     await sql.end({ timeout: 5 });

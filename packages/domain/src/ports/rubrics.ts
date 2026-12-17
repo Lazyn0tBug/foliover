@@ -8,7 +8,7 @@ import type {
 // 评分模型版本的仓储接口。
 
 /**
- * v7.3：评分模型一行一个版本，只有内容、版本号与是否完成。
+ * 评分模型一行一个版本，只有内容、版本号与是否完成。
  * 版本号在同一编码下由库内取「最大版本号 + 1」写入，(code, version) 唯一约束兜底。
  */
 export interface RubricRepository {
@@ -30,7 +30,7 @@ export interface RubricRepository {
   }): Promise<number>;
   /**
    * 原地修改编辑中的版本（已完成时 409 VERSION_CONFLICT）。
-   * v7.4：不再用修订号；同一时间只有持有评审修改锁的人能改。
+   * 不再用修订号；同一时间只有持有评审修改锁的人能改。
    */
   updateRubricContent(
     rubricId: string,

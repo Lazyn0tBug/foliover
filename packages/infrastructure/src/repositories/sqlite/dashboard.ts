@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type {
   DashboardAnalysisHead,
   DashboardAnalysisOutput,

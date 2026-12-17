@@ -21,9 +21,9 @@ export interface ActivityRepository {
     createdBy: string;
     reviewId?: string | null;
   }): Promise<void>;
-  /** v6：某次评审的全部评审项。 */
+  /** 某次评审的全部评审项。 */
   listActivitiesByReview(reviewId: string): Promise<Activity[]>;
-  /** v6：删除尚未开评的评审项，连同其筹备中的执行与专家安排。调用方先检查。 */
+  /** 删除尚未开评的评审项，连同其筹备中的执行与专家安排。调用方先检查。 */
   deleteUnstartedActivity(activityId: string): Promise<void>;
   updateActivity(
     activityId: string,

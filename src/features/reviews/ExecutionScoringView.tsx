@@ -90,7 +90,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
     );
   }
 
-  // v7：出分前可重新提交覆盖；出分或撤回后只读
+  // 出分前可重新提交覆盖；出分或撤回后只读
   const isReadOnly = execution.isRevoked || execution.lifecycleStatus !== 'SCORING';
   const submittedAtText = submission?.submittedAt
     ? formatDateTime(submission.submittedAt, { seconds: true })

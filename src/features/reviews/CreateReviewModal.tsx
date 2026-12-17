@@ -24,7 +24,7 @@ export function CreateReviewModal({
   const activeKinds = kinds.filter((k) => k.isActive);
   const [title, setTitle] = useState('');
   const [kindCode, setKindCode] = useState(activeKinds[0]?.kindCode ?? '');
-  // v7.4：评分模型须明确选择来源，不设默认
+  // 评分模型须明确选择来源，不设默认
   const [source, setSource] = useState<'' | 'derive' | 'version' | 'later'>('');
   const [derivedId, setDerivedId] = useState('');
   const [rubricId, setRubricId] = useState('');

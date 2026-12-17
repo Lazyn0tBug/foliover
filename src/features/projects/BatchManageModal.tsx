@@ -13,7 +13,7 @@ export interface BatchItem {
 }
 
 /**
- * v6：在项目列表里维护批次（业务管理员）。
+ * 在项目列表里维护批次（业务管理员）。
  * 批次只是项目的属性：可新建、改名；没有项目的批次可以删除。
  */
 export function BatchManageModal({

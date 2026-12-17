@@ -1,4 +1,4 @@
-import type { DbClient } from '../schema.ts';
+import type { DbClient } from './connection.ts';
 
 /**
  * 库里的业务表，按外键排序：被引用的表在前（先建、先复制），表内自引用不计。

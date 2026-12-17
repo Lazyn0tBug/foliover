@@ -5,7 +5,7 @@ import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { assertCan, can } from '../../domain/src/common/permissions.ts';
 
 /**
- * v7.3：评分模型只有内容、版本号与是否完成，在这里只能查看、试算与（无人使用时）删除。
+ * 评分模型只有内容、版本号与是否完成，在这里只能查看、试算与（无人使用时）删除。
  * 修改、导入、确认都在评审里进行（见 review-rubric.ts）。
  */
 

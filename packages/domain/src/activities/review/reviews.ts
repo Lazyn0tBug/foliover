@@ -24,7 +24,7 @@ export function normalizeReviewTitle(title: unknown): string {
 
 /**
  * 评审编码：RV-年份-三位序号（超过 999 时按实际位数）。
- * v7.4：序号由按年份计数的表分配（并发新建不重号；废弃评审后序号不回收），这里只负责格式。
+ * 序号由按年份计数的表分配（并发新建不重号；废弃评审后序号不回收），这里只负责格式。
  */
 export function formatReviewCode(year: number, seq: number): string {
   if (!Number.isInteger(year) || !Number.isInteger(seq) || seq < 1) {

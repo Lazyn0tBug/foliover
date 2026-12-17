@@ -7,7 +7,7 @@ import type { DashboardItemRow } from '../activities/review/dashboard.ts';
 
 // 看板数据与看板 AI 分析存档的仓储接口。
 
-/** v6：结果看板的只读聚合查询。只读，不改变任何业务状态。 */
+/** 结果看板的只读聚合查询。只读，不改变任何业务状态。 */
 export interface DashboardRepository {
   /**
    * 列出评审项（挂在评审下的评审活动）及其轮次数、当前打分进度人数。
@@ -20,7 +20,7 @@ export interface DashboardRepository {
   }): Promise<DashboardItemRow[]>;
 }
 
-/** v6 P4.6：看板 AI 分析的存档。每次成功生成的分析都保存，之后查看不必重新调用模型。 */
+/** 看板 AI 分析的存档。每次成功生成的分析都保存，之后查看不必重新调用模型。 */
 export interface DashboardAnalysisRepository {
   createAnalysis(record: Omit<DashboardAnalysisRecord, 'createdAt'>): Promise<void>;
   /** 同一范围的分析条目（不含输入快照与输出全文），按生成时间倒序。 */

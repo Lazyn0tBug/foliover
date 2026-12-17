@@ -41,10 +41,10 @@ import {
 import { detachProjectsFromReviewTasks, groupBy, listActiveReviewTasks } from './review-tasks.ts';
 
 /**
- * v6 第 3 步：跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
+ * 跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
  * 每个项目在评审内有一个评审项（activity.review_id）。评分模型只在评审层设置，
  * 评审内所有评审项共用；专家来自评审任务分派。
- * v7.4：新建评审时明确选“派生自”往次评审（带出其已完成的版本）、选一个完成版本，
+ * 新建评审时明确选“派生自”往次评审（带出其已完成的版本）、选一个完成版本，
  * 或都不选（稍后导入）；评审种类不再带默认值。评审项的再评规则就是所用版本里的再评规则。
  * 筹备中的评审可以废弃（删除评审、评审项、执行节点、任务与自己的未完成版本，审计保留）。
  */
@@ -198,7 +198,7 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
         : null,
       executionCount: executions.filter((e) => !e.isRevoked).length,
       started,
-      // v6：评审项的专家来自评审任务；未开评且人数不足的需要（重新）分派。
+      // 评审项的专家来自评审任务；未开评且人数不足的需要（重新）分派。
       assignees,
       needsDispatch: !started && assignees.length < expectedPerProject,
       currentExecution: current
@@ -257,7 +257,7 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
     );
   }
 
-  // v7.4：派生自往次评审（带出其已完成的版本）与选用版本二选一；都不传即不带评分模型。
+  // 派生自往次评审（带出其已完成的版本）与选用版本二选一；都不传即不带评分模型。
   const derivedId = body.derivedFromReviewId?.trim() || null;
   const requestedRubricId = body.rubricId?.trim() || null;
   if (derivedId && requestedRubricId) {
@@ -347,7 +347,7 @@ export async function updateReview(
   await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
-    // v7.4：只有真的换了版本才算改选（再次提交当前版本什么也不做，也不检查是否完成），
+    // 只有真的换了版本才算改选（再次提交当前版本什么也不做，也不检查是否完成），
     // 改选须筹备中且持锁；换掉后清除确认，自有的编辑中版本若无引用则删除。
     const reselect = requestedRubricId !== undefined && requestedRubricId !== review.rubricId;
     let nextRubric: RubricRecord | undefined;
@@ -437,7 +437,7 @@ export async function setReviewProjects(
       await assertNoDependents(tx, item);
       await tx.activities.deleteUnstartedActivity(item.id);
     }
-    // v6：移出的项目同步从任务里拿掉；新加入的项目不自动分派，由管理员按上次参数确认重新分派。
+    // 移出的项目同步从任务里拿掉；新加入的项目不自动分派，由管理员按上次参数确认重新分派。
     await detachProjectsFromReviewTasks(
       tx,
       reviewId,
@@ -484,7 +484,7 @@ async function assertNoDependents(
 }
 
 /**
- * v7.4：废弃筹备中的评审（物理删除，用于建错或不再需要的评审；已开评的用撤回）。
+ * 废弃筹备中的评审（物理删除，用于建错或不再需要的评审；已开评的用撤回）。
  * 删除评审的任务与分派、各评审项及其执行节点与客观数据、评审本身，
  * 以及评审自己的未完成版本；审计保留，评审编号不复用。
  */
@@ -559,8 +559,8 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
 }
 
 /**
- * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成（v7.3），
- * 并清除评分模型修改锁（v7.4：开评后不能再改，锁已无意义）。
+ * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成，
+ * 并清除评分模型修改锁（开评后不能再改，锁已无意义）。
  */
 export async function markReviewStarted(
   tx: RepositoryBundle,

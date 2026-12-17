@@ -58,7 +58,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     }
   });
 
-  // ==================== 3.3 评分模型（v7.3：只读、试算、删除） ====================
+  // ==================== 3.3 评分模型（只读、试算、删除） ====================
   app.get('/rubrics', requireAuth, async (c) => {
     try {
       const query = parseQuery(c, Query.listRubrics);
@@ -166,7 +166,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     },
   );
 
-  /** v7.4：打开评分模型时取锁或续期；他人持锁时返回只读视图与持有人。 */
+  /** 打开评分模型时取锁或续期；他人持锁时返回只读视图与持有人。 */
   app.post(
     '/reviews/:reviewId/rubric/lock',
     requireAuth,
@@ -183,7 +183,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     },
   );
 
-  /** v7.4：离开页面时释放本人持有的锁；不持有时直接成功（204）。 */
+  /** 离开页面时释放本人持有的锁；不持有时直接成功（204）。 */
   app.delete(
     '/reviews/:reviewId/rubric/lock',
     requireAuth,

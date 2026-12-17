@@ -28,7 +28,7 @@ import { executeHarnessTask, type MockModelResponder } from './runner.ts';
 export interface AiInferenceEntry {
   itemId: string;
   title: string;
-  /** v7：推断出的计分方式（主观计分 / 主观通过 / 主观意见 / 客观） */
+  /** 推断出的计分方式（主观计分 / 主观通过 / 主观意见 / 客观） */
   inferredType: ScoringMethodType;
   inferredRule: string;
   reason: string;
@@ -40,10 +40,10 @@ type CompareOperator = '>=' | '>' | '<=' | '<' | '==';
 /** 导入时对一行的初步归类：阈值类（THRESHOLD）在 3.0 中编译为客观通过项 */
 type ImportKind = 'SCORE' | 'PASS_FAIL' | 'THRESHOLD' | 'TEXT';
 
-/** v7.2：可作为客观项录入单位的计数单位（百分比、时长等不是个数单位） */
+/** 可作为客观项录入单位的计数单位（百分比、时长等不是个数单位） */
 const COUNT_UNITS = new Set(['个', '次', '项', '件', '篇', '台', '套']);
 
-/** v7.3 公式模型：upsert_item 先选模型（得到起始公式），再按表格写公式 */
+/** 公式模型：upsert_item 先选模型（得到起始公式），再按表格写公式 */
 const FORMULA_MODEL_ENUM = FORMULA_MODELS.map((m) => m.id) as [FormulaModelId, ...FormulaModelId[]];
 
 /** 写给 AI 的公式模型清单 */
@@ -65,7 +65,7 @@ function expertPassMethod(voteRule: PassVoteRule, majorityRatio?: number): Scori
 }
 
 /**
- * v7.2：把表格里的阈值约束编译成客观通过项。客观数据按「应完成 / 已完成」个数录入：
+ * 把表格里的阈值约束编译成客观通过项。客观数据按「应完成 / 已完成」个数录入：
  * 百分比下限选「完成率达标」模型，个数下限选「完成数达标」模型，再把表上的数写进公式；
  * 其余（上限、大于、等于、非整数个数）直接写公式，由业务管理员检查。
  */
@@ -675,7 +675,7 @@ export function compileExcelHeuristically(
     dimensions,
   };
 
-  // v7.3：公式不在这里检查，错误由业务管理员在评审里检查修正。
+  // 公式不在这里检查，错误由业务管理员在评审里检查修正。
   const validated = HybridRubricSchema.safeParse(candidate, { allowFormulaErrors: true });
   if (validated.valid && validated.data) {
     return {
@@ -798,7 +798,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
           scoring = { method: 'EXPERT_COMMENT' };
           break;
         default: {
-          // v7.3：两步：先选公式模型，再写公式；公式不在这里检查，由人工检查修正。
+          // 两步：先选公式模型，再写公式；公式不在这里检查，由人工检查修正。
           const model = params.formulaModel ? formulaModel(params.formulaModel) : undefined;
           if (!model && !params.formula) {
             return { error: '客观项需要先选公式模型 formulaModel，再写公式 formula' };
@@ -1408,7 +1408,7 @@ export async function compileExcelToRubric(params: {
     },
     async verifyOutput(_raw, c) {
       const draft = getDraft(c);
-      // v7.3：只按结构自愈；公式错误不重试，随结果返回由人工修正。
+      // 只按结构自愈；公式错误不重试，随结果返回由人工修正。
       const check = HybridRubricSchema.safeParse(draft.schemaJson, { allowFormulaErrors: true });
       if (!check.valid || !check.data) {
         return { valid: false, errors: check.errors };
@@ -1516,7 +1516,7 @@ export async function runHybridRubricCopilot(params: {
     },
     async verifyOutput(_raw, c) {
       const draft = getDraft(c);
-      // v7.3：只按结构自愈；公式错误不重试，随结果返回由人工修正。
+      // 只按结构自愈；公式错误不重试，随结果返回由人工修正。
       const check = HybridRubricSchema.safeParse(draft.schemaJson, { allowFormulaErrors: true });
       if (!check.valid || !check.data) {
         return { valid: false, errors: check.errors };

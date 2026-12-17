@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import type { AuthRepository } from '../../../../domain/src/ports/auth.ts';
 import { mapUserRow } from './row-mappers.ts';

@@ -7,9 +7,9 @@ import { AnalysisPanel } from './AnalysisPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 
 /**
- * v6 P4.5：结果看板（规则统计）。只读，以整体视图为主：按项目批次、研发阶段、评审查看评审项的
+ * 结果看板（规则统计）。只读，以整体视图为主：按项目批次、研发阶段、评审查看评审项的
  * 结果分布、再评次数与打分进度（只含人数）。不监察、不排名专家，不展示按专家统计的打分。
- * P4.6：下方的 AI 分析按当前筛选范围生成。
+ * 下方的 AI 分析按当前筛选范围生成。
  */
 
 type Bucket = 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL' | 'IN_PROGRESS' | 'PENDING' | 'CLOSED';

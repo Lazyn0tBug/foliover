@@ -12,7 +12,7 @@ import type { KindOption, BatchOption, ReviewRow } from './review-types.ts';
 import { Banner } from './ReviewFormParts.tsx';
 import { CreateReviewModal } from './CreateReviewModal.tsx';
 
-/** v6：跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
+/** 跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kinds, setKinds] = useState<KindOption[]>([]);
   const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);

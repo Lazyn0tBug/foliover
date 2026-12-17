@@ -213,14 +213,14 @@ async function main(): Promise<void> {
         `;
       }
 
-      // v6：跨项目评审，评审写入后再补上评审项的 review_id
+      // 跨项目评审，评审写入后再补上评审项的 review_id
       for (const r of allRows('review')) {
         await tx`
           INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, rubric_owned, rubric_confirmed_by, rubric_confirmed_at, rubric_lock_user_id, rubric_lock_expires_at, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
           VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.rubric_id ?? null}, ${sqliteIntToBoolean(r.rubric_owned)}, ${r.rubric_confirmed_by ?? null}, ${sqliteTextToPgTimestamp(r.rubric_confirmed_at)}, ${r.rubric_lock_user_id ?? null}, ${sqliteTextToPgTimestamp(r.rubric_lock_expires_at)}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
-      // v7.4：派生来源指向评审自身，全部写入后再补上；评审编号计数照搬
+      // 派生来源指向评审自身，全部写入后再补上；评审编号计数照搬
       for (const r of allRows('review')) {
         if (r.derived_from_review_id) {
           await tx`UPDATE review SET derived_from_review_id = ${r.derived_from_review_id} WHERE id = ${r.id}`;
@@ -281,7 +281,7 @@ async function main(): Promise<void> {
         `;
       }
 
-      // v6：通用任务与任务内的项目
+      // 通用任务与任务内的项目
       for (const r of allRows('task')) {
         await tx`
           INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
         `;
       }
 
-      // v6 第 6 步：看板 AI 分析存档
+      // 看板 AI 分析存档
       for (const r of allRows('dashboard_analysis')) {
         await tx`
           INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, input_snapshot_json, output_json, model_name, trace_record_id, created_by, created_at)

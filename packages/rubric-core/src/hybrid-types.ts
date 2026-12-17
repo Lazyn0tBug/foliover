@@ -1,5 +1,5 @@
 /**
- * 评分模型 3.0（通用评分规则模型，v7）。
+ * 评分模型 3.0（通用评分规则模型）。
  *
  * 每个评估项 = 公共字段 + 一个「计分方式」对象（scoring，用 method 区分）。
  * - 来源：主观项（EXPERT_*）由每位专家填；客观项（OBJECTIVE）由业务管理员在开评前为每个执行节点录入一次。
@@ -47,7 +47,7 @@ export interface ExpertCommentMethodDTO {
   method: 'EXPERT_COMMENT';
 }
 
-// —— 客观（v7.2：每个执行节点开评前录入一次，录入的是个数）——
+// —— 客观（每个执行节点开评前录入一次，录入的是个数）——
 
 export interface ObjectiveMethodDTO {
   method: 'OBJECTIVE';
@@ -63,7 +63,7 @@ export interface ObjectiveMethodDTO {
   notApplicableScore?: number;
   /**
    * Excel 式公式（开头可带 `=`）；SCORE 结果为数值，PASS_FAIL 结果为真假。
-   * v7.3：保存时允许有错误，评审确认与开评时必须没有错误；不记录来自哪个公式模型。
+   * 保存时允许有错误，评审确认与开评时必须没有错误；不记录来自哪个公式模型。
    */
   formula: string;
 }
@@ -119,7 +119,7 @@ export interface HybridRubricSchemaDTO {
   dimensions: HybridRubricDimensionDTO[];
 }
 
-/** 客观项公式的错误（v7.3）：哪个评估项、什么错误、出错的字符位置 */
+/** 客观项公式的错误：哪个评估项、什么错误、出错的字符位置 */
 export interface FormulaIssueDTO {
   itemId: string;
   title: string;
@@ -133,11 +133,11 @@ export interface HybridRubricValidationResult {
   data?: HybridRubricSchemaDTO;
   errors: string[];
   warnings: string[];
-  /** 客观项公式的错误；`allowFormulaErrors` 时不计入 errors（v7.3） */
+  /** 客观项公式的错误；`allowFormulaErrors` 时不计入 errors */
   formulaErrors: FormulaIssueDTO[];
 }
 
-// —— 评分记录（v7）——
+// —— 评分记录——
 
 /** 一个评估项的评分：计分项填 score，通过项填 passed，意见项只有 comment */
 export interface ItemScoreDTO {
@@ -199,7 +199,7 @@ export interface OverallScoreDTO {
   expertCount: number;
 }
 
-// —— 客观数据（v7.2）——
+// —— 客观数据——
 
 /** 一个客观项的录入：两个个数，或「/」 */
 export interface ObjectiveValueDTO {

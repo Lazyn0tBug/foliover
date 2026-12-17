@@ -556,7 +556,7 @@ describe('skeleton and branching review executions', () => {
       projectMemberIds: noMembers,
     });
 
-    // v7：已提交评分的专家不能更换；未提交的可以换成不同行业的专家
+    // 已提交评分的专家不能更换；未提交的可以换成不同行业的专家
     const scoringExec = makeExec({ id: 'e_sc', lifecycleStatus: 'SCORING', outcome: null });
     const oldAssign = {
       id: 'a1',

@@ -1,6 +1,6 @@
 import { apiFetch } from './api.ts';
 
-/** v7.3：评分模型目录里的一个版本 */
+/** 评分模型目录里的一个版本 */
 export interface RubricVersionOption {
   id: string;
   code: string;

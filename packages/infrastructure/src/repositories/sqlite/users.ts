@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { PlatformRole } from '../../../../domain/src/common/types.ts';
 import { mapUserRow } from './row-mappers.ts';
 import { selectByIds } from './select-by-ids.ts';

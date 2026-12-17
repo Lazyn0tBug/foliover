@@ -1,7 +1,7 @@
 import { validateReviewKinds } from '../../domain/src/activities/review/kinds.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
-/** v6：评审种类词表（默认只含启用的种类）。 */
+/** 评审种类词表（默认只含启用的种类）。 */
 export async function listReviewKinds(
   ctx: UseCaseContext,
   input: { query: QueryInput<'includeInactive'> },

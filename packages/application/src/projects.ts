@@ -70,7 +70,7 @@ export async function listProjects(
 }
 
 /**
- * v6：项目状态由研发阶段评审通过推出（含已停用的阶段，避免历史结果丢失）。
+ * 项目状态由研发阶段评审通过推出（含已停用的阶段，避免历史结果丢失）。
  * 返回按项目查状态的函数；一次读取，列表与详情共用。
  */
 export async function loadProjectProgress(

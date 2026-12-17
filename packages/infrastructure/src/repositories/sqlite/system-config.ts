@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import { parseJsonColumn } from '../json-column.ts';
 import type {

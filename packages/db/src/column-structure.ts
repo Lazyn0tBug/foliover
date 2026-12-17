@@ -1,4 +1,4 @@
-import type { DbClient } from './schema.ts';
+import type { DbClient } from './sqlite/connection.ts';
 
 /**
  * 两种数据库的列结构，只比列名与能否为空：类型按各自方言写（TEXT 对 uuid、INTEGER 对 boolean

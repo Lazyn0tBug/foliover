@@ -25,7 +25,7 @@ import {
 } from './middleware.ts';
 
 /**
- * v6：项目批次与评审种类（业务管理员维护，所有登录用户可读）。
+ * 项目批次与评审种类（业务管理员维护，所有登录用户可读）。
  * 批次是项目的属性：在项目列表里筛选、批量设置；没有项目的批次可删除。
  */
 export function registerBatchesAndKindsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {

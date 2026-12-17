@@ -25,7 +25,7 @@ import { roleFlags } from '../../app/permissions.ts';
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {
   if (!it) return '—';
-  // v7.2：填「/」的客观项：计分项按不适用时得分计，通过项不参与判定
+  // 填「/」的客观项：计分项按不适用时得分计，通过项不参与判定
   if (it.notApplicable) {
     return it.itemType === 'SCORE' ? `不适用（按 ${it.score ?? 0} 分计）` : '不适用';
   }

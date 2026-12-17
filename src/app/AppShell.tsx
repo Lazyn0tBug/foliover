@@ -13,6 +13,7 @@ import {
   Shield,
   Users,
 } from 'lucide-react';
+import { version as appVersion } from '../../package.json';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { SelfChangePasswordModal } from '../features/auth/SelfChangePasswordModal.tsx';
 import { PLATFORM_ROLE_LABELS } from '../lib/labels.ts';
@@ -51,7 +52,7 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
       <aside className="w-64 shrink-0 bg-slate-900 text-slate-200 hidden md:flex flex-col border-r border-slate-800">
         <div className="h-14 px-5 flex items-center justify-between border-b border-slate-800">
           <span className="text-base font-bold tracking-tight text-white">foliover</span>
-          <span className="text-[11px] font-mono text-slate-400">v5.3</span>
+          <span className="text-[11px] font-mono text-slate-400">v{appVersion}</span>
         </div>
 
         <nav className="flex-1 p-3 space-y-1">

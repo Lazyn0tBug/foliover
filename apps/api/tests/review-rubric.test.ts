@@ -8,7 +8,7 @@ import {
 } from './support/seed.ts';
 
 /**
- * v7.3/v7.4：评分模型只有内容与版本号；修改、确认与锁定都在评审上，修改须先取得修改锁。
+ * 评分模型只有内容与版本号；修改、确认与锁定都在评审上，修改须先取得修改锁。
  * 覆盖：第一次修改复制为同一模型的新版本、之后原地修改、没取锁不能改、
  * 有错的公式可以保存但不能确认、确认在修改后失效、开评须确认、开评即完成并锁定、
  * 完成的版本可被其他评审选用或派生、改选时删除没用过的修改版本、
@@ -44,7 +44,7 @@ describe('review rubric', () => {
   const confirm = (reviewId: string) =>
     api.call(pmo, 'POST', `/reviews/${reviewId}/rubric/confirm`);
 
-  /** v7.4：业务管理员打开评审的评分模型即取得修改锁 */
+  /** 业务管理员打开评审的评分模型即取得修改锁 */
   const openRubric = async (reviewId: string) => {
     const res = await api.call(pmo, 'POST', `/reviews/${reviewId}/rubric/lock`);
     expect(res.status).toBe(200);

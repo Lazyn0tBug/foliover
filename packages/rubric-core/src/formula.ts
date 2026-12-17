@@ -3,7 +3,7 @@
  *
  * 按 Excel 写法，开头可以带 `=`。只支持：数字、TRUE/FALSE、变量（`应完成`、`已完成`、
  * `完成率`、`满分`）、括号、四则运算与负号、比较（= <> < <= > >=，也接受 == !=）、
- * 函数 MIN MAX IF IFS ROUND ABS INT AND OR NOT（v7.3 加 IFS，用于分档）。
+ * 函数 MIN MAX IF IFS ROUND ABS INT AND OR NOT（加 IFS，用于分档）。
  * 出错时 FormulaError.position 给出原公式中出错的字符位置（从 0 起）。
  * 没有循环、没有字符串、不能访问任何外部对象；长度与嵌套深度都有上限。
  */

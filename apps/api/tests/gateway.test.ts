@@ -92,7 +92,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
     const { data: authData } = (await loginRes.json()) as { data: { sessionToken: string } };
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
-    // v7.4：建评审时明确选用一个已完成的评分模型版本（种子立项评分模型 v1）
+    // 建评审时明确选用一个已完成的评分模型版本（种子立项评分模型 v1）
     const createReviewRes = await app.request('http://localhost:3000/api/v1/reviews', {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },

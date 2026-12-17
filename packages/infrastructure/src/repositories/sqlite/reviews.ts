@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import type { ReviewRepository } from '../../../../domain/src/ports/reviews.ts';
 import type { TaskRepository } from '../../../../domain/src/ports/tasks.ts';

@@ -220,7 +220,7 @@ for (const file of walkTsFiles(path.join(domainSrc, 'skeleton'))) {
     }
   }
 }
-// v6：tasks/ 是通用任务子域，不得引用任何活动细节（DOC-02 §1.1）
+// tasks/ 是通用任务子域，不得引用任何活动细节（DOC-02 §1.1）
 for (const file of walkTsFiles(path.join(domainSrc, 'tasks'))) {
   for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
     if (/activities\//.test(m[1]) || /rubric-core/.test(m[1])) {
@@ -450,11 +450,42 @@ for (const scanDir of ['apps', 'packages', 'src', 'tests']) {
   }
 }
 
+// 20. 代码注释不带设计版本标签（DOC-02 §3）：注释说明代码现在做什么、为什么，不写它是哪一版加的
+//     （如 v7.3：、P5.2 之前）；版本史在 git 记录里，注释里的版本号随迭代失效，读者还得去查它指什么。
+//     只看注释：测试数据、版本字段（versionTag）、SQL 迁移不受影响；v1 不算标签
+//     （/api/v1 与“评分模型 v1”都是现行名称）。本脚本自己的说明里要举例，所以跳过本文件。
+const designLabel = /\b(?:[vV](?:[2-9]|[1-9]\d)(?:\.\d+)?|P\d+\.\d+)\b/;
+function commentText(line: string): string | null {
+  const trimmed = line.trim();
+  if (trimmed.startsWith('/*') || trimmed.startsWith('*')) return trimmed;
+  const jsx = line.indexOf('{/*');
+  if (jsx >= 0) return line.slice(jsx);
+  const slash = /(?:^|\s)\/\/(.*)$/.exec(line);
+  return slash ? slash[1] : null;
+}
+for (const scanDir of ['apps', 'packages', 'src', 'tests', 'scripts']) {
+  for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+    const relative = rel(file);
+    if (relative === 'scripts/check-consistency.ts') continue;
+    fs.readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .forEach((line, index) => {
+        const comment = commentText(line);
+        const label = comment === null ? null : designLabel.exec(comment);
+        if (label) {
+          failures.push(
+            `Comment at ${relative}:${index + 1} carries design label "${label[0]}"; say what the code does now and leave the history to git`,
+          );
+        }
+      });
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels).',
 );

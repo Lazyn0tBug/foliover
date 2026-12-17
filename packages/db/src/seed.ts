@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { hashPassword } from '../../infrastructure/src/security.ts';
 import { evaluateExecutionVerdict } from '../../rubric-core/src/hybrid-verdict.ts';
-import { type DbClient, withTransaction } from './schema.ts';
+import { type DbClient, withTransaction } from './sqlite/connection.ts';
 import {
   SEED_ACT1_INIT_ID,
   SEED_ACT2_DESIGN_ID,
@@ -209,7 +209,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       pmoId,
       pmoId,
     );
-    // v7：立项评审的两位专家与他们的评分（打分记录表据此展示）
+    // 立项评审的两位专家与他们的评分（打分记录表据此展示）
     for (const s of SEED_INIT_EXPERT_SCORES) {
       const expertId = SEED_USERS[s.expertIndex].id;
       db.prepare(
@@ -266,7 +266,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
        VALUES (?, ?, ?, 'TASK', 'ASSIGNED', ?)`,
     ).run(crypto.randomUUID(), SEED_EXEC2_DESIGN_ID, liId, pmoId);
 
-    // v7：张专家已提交设计评审评分，李专家尚未提交（不设草稿）
+    // 张专家已提交设计评审评分，李专家尚未提交（不设草稿）
     db.prepare(
       `INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
        VALUES (?, ?, ?, ?, ?, datetime('now'))`,
@@ -328,7 +328,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       for (const activityId of r.activityIds) linkItem.run(r.id, activityId);
     }
 
-    // v6：评审任务（专家的待评项目来自任务）。
+    // 评审任务（专家的待评项目来自任务）。
     db.prepare(`UPDATE review SET dispatch_params_json = ? WHERE id = ?`).run(
       JSON.stringify(SEED_DESIGN_DISPATCH_PARAMS),
       SEED_REVIEW_DESIGN_ID,

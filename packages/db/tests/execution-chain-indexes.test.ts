@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'pathe';
-import { openDatabase } from '../src/schema.ts';
+import { openDatabase } from '../src/sqlite/connection.ts';
 import { seedDatabase } from '../src/seed.ts';
 import {
   SEED_ACT1_INIT_ID,

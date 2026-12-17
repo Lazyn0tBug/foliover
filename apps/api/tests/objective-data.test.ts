@@ -283,7 +283,7 @@ describe('objective data entry', () => {
       ).status,
     ).toBe(200);
 
-    // v7.3：评审里修改评分模型（删掉一个客观项、改另一个的公式）
+    // 评审里修改评分模型（删掉一个客观项、改另一个的公式）
     const current = (await api.call(pmo, 'GET', `/reviews/${reviewId}/rubric`)).json.data;
     const schema = structuredClone(current.rubric.schemaJson);
     for (const dim of schema.dimensions) {
@@ -338,7 +338,7 @@ describe('objective data entry', () => {
     ]);
     const none = await api.call(pmo, 'GET', `/executions/${execId}/objective`);
     expect(none.json.data.items).toHaveLength(0);
-    // v7.3：换了评分模型须重新确认
+    // 换了评分模型须重新确认
     expect((await api.call(pmo, 'POST', `/executions/${execId}/start`)).json.code).toBe(
       'RUBRIC_NOT_CONFIRMED',
     );

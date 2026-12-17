@@ -42,7 +42,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
       const detail = await apiFetch<any>(`/activities/${activityId}`);
       setData(detail);
       if (isBizAdmin) {
-        // v7.3：只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
+        // 只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
         setRubrics(await loadRubricVersions());
       }
     } catch (err) {
@@ -90,7 +90,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     setError(null);
     setBanner(null);
     try {
-      // v6：专家来自评审任务分派，这里不再选人。
+      // 专家来自评审任务分派，这里不再选人。
       const res = await apiFetch<any>(`/activities/${activityId}/executions`, {
         method: 'POST',
         body: JSON.stringify({

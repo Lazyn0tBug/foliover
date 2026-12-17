@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'pathe';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { withTransaction, type DbClient } from '../schema.ts';
+import { withTransaction, type DbClient } from './connection.ts';
 
 /**
  * SQLite 编号迁移：migrations/ 下的 NNNN_名称.sql 按编号执行，执行到的编号记在

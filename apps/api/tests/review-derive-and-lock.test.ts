@@ -9,7 +9,7 @@ import {
 } from './support/seed.ts';
 
 /**
- * v7.4：评审派生、评分模型的修改锁、再评规则跟评分模型版本、废弃评审、评审编号计数。
+ * 评审派生、评分模型的修改锁、再评规则跟评分模型版本、废弃评审、评审编号计数。
  */
 describe('review derive, rubric edit lock and discard', () => {
   let api: ApiHarness;

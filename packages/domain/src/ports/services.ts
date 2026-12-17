@@ -47,7 +47,7 @@ export interface ModelProbeResult {
   diagnosticMessage: string;
 }
 
-/** v6 P4.6：看板 AI 分析的一次调用。模型按全局优先顺序调用，只能通过数据源读取数据。 */
+/** 看板 AI 分析的一次调用。模型按全局优先顺序调用，只能通过数据源读取数据。 */
 export interface DashboardAnalysisRunInput {
   traceId: string;
   actorId: string;

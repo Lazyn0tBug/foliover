@@ -109,7 +109,7 @@ describe('AI model routes and Excel rubric import into a review', () => {
     const flatItems = compiledRubric.schemaJson.dimensions.flatMap((d: any) => d.items);
     // 原「否决」伴随项 → 主观通过项
     expect(flatItems.some((it: any) => it.scoring.method === 'EXPERT_PASS')).toBe(true);
-    // 原百分比阈值行 → 客观「完成率达标」通过项（v7.2 按应完成 / 已完成个数录入）
+    // 原百分比阈值行 → 客观「完成率达标」通过项（按应完成 / 已完成个数录入）
     expect(
       flatItems.some(
         (it: any) =>
@@ -129,7 +129,7 @@ describe('AI model routes and Excel rubric import into a review', () => {
     expect(simRes.status).toBe(200);
     expect(simRes.json.data.results.length).toBeGreaterThanOrEqual(3);
 
-    // v7.3：没有发布；业务管理员在评审里确认。确认后版本仍是编辑中，开评时才完成，
+    // 没有发布；业务管理员在评审里确认。确认后版本仍是编辑中，开评时才完成，
     // 所以其他评审还不能选用
     await api.confirmReviewRubric(pmoToken, xlReviewId);
     const notYet = await api.call<any>(pmoToken, 'POST', '/reviews', {

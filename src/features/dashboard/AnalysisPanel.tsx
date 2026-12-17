@@ -4,7 +4,7 @@ import { apiFetch, apiSsePost, formatDateTime } from '../../lib/api.ts';
 import { errorMessage, withTraceId } from '../../lib/errors.ts';
 
 /**
- * v6 P4.6：看板 AI 增强分析面板（仅业务管理员）。整体视图按当前筛选、单项目视图按该项目生成。
+ * 看板 AI 增强分析面板（仅业务管理员）。整体视图按当前筛选、单项目视图按该项目生成。
  * 手动点「生成分析」，生成中显示进度；每次结果都保存，可查看历史；底层数据变动后提示可重新生成。
  * 没有启用的模型时按钮不可用。
  */

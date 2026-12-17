@@ -21,8 +21,8 @@ interface StageOption {
 }
 
 /**
- * v6：评审种类词表维护页（业务管理员）。种类只停用不删除。
- * v7.4：种类只用于分类与绑定阶段，不带默认评分模型与再评规则；评审的评分模型派生自往次评审或另选。
+ * 评审种类词表维护页（业务管理员）。种类只停用不删除。
+ * 种类只用于分类与绑定阶段，不带默认评分模型与再评规则；评审的评分模型派生自往次评审或另选。
  */
 export function ReviewKindsView() {
   const [revision, setRevision] = useState(1);

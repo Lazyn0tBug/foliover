@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { DatabaseMaintenancePort } from '../../../../domain/src/ports/maintenance.ts';
 import type {
   RepositoryBundle,
@@ -95,7 +95,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
   const maintenance: DatabaseMaintenancePort = {
     driver: 'sqlite',
-    storageEngineLabel: 'SQLite (WAL) · v5.3 Single-Node',
+    storageEngineLabel: 'SQLite (WAL) · 单机',
     backupFileExtension: '.sqlite',
 
     async pingDbLatency() {

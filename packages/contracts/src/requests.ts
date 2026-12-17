@@ -80,7 +80,7 @@ export const RetryPolicyInputSchema = z.looseObject(
   { error: 'retryPolicy 必须为对象' },
 );
 
-/** v7：一个评估项的专家评分（计分项填 score，通过项填 passed，意见项只有 comment） */
+/** 一个评估项的专家评分（计分项填 score，通过项填 passed，意见项只有 comment） */
 export const ItemScoreSchema = z.object({
   itemId: required('评估项 itemId'),
   score: nullToUndefined(z.number({ error: '得分必须为数字' }).finite()),
@@ -224,7 +224,7 @@ export const Req = {
     retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
-  /** v6 起评审专家来自任务分派；仍收下 expertUserIds 只为明确拒绝旧客户端。 */
+  /** 评审专家来自任务分派；仍收下 expertUserIds 只为明确拒绝旧客户端。 */
   createExecution: z.object({
     expertUserIds: idList('专家名单').optional(),
     materialsSnapshot: z
@@ -246,13 +246,13 @@ export const Req = {
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
   }),
-  /** v7：专家评分 ExpertScoreDTO，只含主观项；值域、必填等按评分模型由 rubric-core 校验 */
+  /** 专家评分 ExpertScoreDTO，只含主观项；值域、必填等按评分模型由 rubric-core 校验 */
   submission: z.object({
     items: z.array(ItemScoreSchema, { error: 'items 必须为数组' }),
     overallComment: optionalText('总体评语'),
   }),
   /**
-   * v7.2：客观数据录入（ObjectiveValuesDTO），按评估项整条覆盖。
+   * 客观数据录入（ObjectiveValuesDTO），按评估项整条覆盖。
    * 这里只校验类型；个数范围、「/」规则与公式求值由领域层校验，并逐项指出错误。
    */
   objectiveValues: z.object({
@@ -283,7 +283,7 @@ export const Req = {
     stages: z.array(domainChecked<OrderedStageInput>('阶段'), { error: 'stages 必须为数组' }),
   }),
 
-  // ---- v6：項目批次與評審種類 ----
+  // ---- 項目批次與評審種類 ----
   createBatch: z.object({
     batchCode: required('批次编码'),
     name: required('批次名称'),
@@ -302,9 +302,9 @@ export const Req = {
       error: 'batchId 必须为项目批次编号或 null',
     }),
   }),
-  // ---- v6：跨項目評審 ----
+  // ---- 跨項目評審 ----
   /**
-   * 新建评审：阶段取自种类；每个项目生成一个评审项。v7.4：派生自往次评审（带出其已完成的版本）
+   * 新建评审：阶段取自种类；每个项目生成一个评审项。派生自往次评审（带出其已完成的版本）
    * 与选用一个完成版本二选一，都不传即不带评分模型（稍后导入）；评审种类不再带默认值。
    */
   createReview: z.object({
@@ -329,11 +329,11 @@ export const Req = {
   setReviewProjects: z.object({
     projectIds: idList('项目'),
   }),
-  /** v7.4：废弃筹备中的评审（删除），须填原因。 */
+  /** 废弃筹备中的评审（删除），须填原因。 */
   discardReview: z.object({
     reason: required('废弃原因'),
   }),
-  // ---- v6：任務與分派 ----
+  // ---- 任務與分派 ----
   /** 分派预案：只计算不写库。未传项目时为评审内全部未开评项目，未传候选人时为全部在职专家。 */
   dispatchPreview: z.object({
     taskType: TaskTypeSchema.optional(),
@@ -374,8 +374,8 @@ export const Req = {
     kinds: z.array(domainChecked<ReviewKindInput>('评审种类'), { error: 'kinds 必须为数组' }),
   }),
   /**
-   * v7.3：修改评审的评分模型。首次修改复制所选的完成版本为下一个版本号（编辑中），
-   * 之后原地修改；公式允许有错误，错误随响应返回。v7.4：须持修改锁，不再带修订号。
+   * 修改评审的评分模型。首次修改复制所选的完成版本为下一个版本号（编辑中），
+   * 之后原地修改；公式允许有错误，错误随响应返回。须持修改锁，不再带修订号。
    */
   updateReviewRubric: z.object({
     name: optionalText('评分模型名称'),
@@ -404,7 +404,7 @@ export const Req = {
       )
       .optional(),
   }),
-  /** v6 P4.6：生成一次看板 AI 分析。范围为整体视图（当前筛选）或单个项目。 */
+  /** 生成一次看板 AI 分析。范围为整体视图（当前筛选）或单个项目。 */
   dashboardAnalysisRun: z.object({
     scope: z.discriminatedUnion(
       'type',
@@ -508,13 +508,13 @@ export const Query = {
     assigneeId: queryId('承办人'),
     mine: queryBool,
   }),
-  /** v6：结果看板整体视图的筛选；条件之间为“与”。 */
+  /** 结果看板整体视图的筛选；条件之间为“与”。 */
   dashboardOverview: z.object({
     batchId: queryId('项目批次'),
     stageCode: queryText,
     reviewId: queryId('评审'),
   }),
-  /** v6 P4.6：某个范围已保存的 AI 分析（整体视图带筛选，单项目带 projectId）。 */
+  /** 某个范围已保存的 AI 分析（整体视图带筛选，单项目带 projectId）。 */
   dashboardAnalyses: z.object({
     scope: z.enum(['OVERVIEW', 'PROJECT'], { error: '分析范围必须为 OVERVIEW 或 PROJECT' }),
     batchId: queryId('项目批次'),
@@ -555,7 +555,7 @@ export const PathText = {
 
 // ---- 上傳表單欄位 ----
 export const UploadFields = {
-  /** v7.3：评审内导入 Excel 评分表，新建评分模型 v1 并由该评审选用 */
+  /** 评审内导入 Excel 评分表，新建评分模型 v1 并由该评审选用 */
   importReviewRubricExcel: z.object({
     name: z.string().optional(),
   }),

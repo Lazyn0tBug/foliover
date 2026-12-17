@@ -17,11 +17,11 @@ export function PreparingExecutionEditor({
   onError,
 }: {
   execution: any;
-  /** v6：评审项的评分模型在评审中统一设置，执行层只读。 */
+  /** 评审项的评分模型在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
   dependencyPassed: boolean;
   rubrics: any[];
-  /** v6：评审项的专家来自评审任务（含此项目的未取消任务的承办人），开评时以任务为准。 */
+  /** 评审项的专家来自评审任务（含此项目的未取消任务的承办人），开评时以任务为准。 */
   taskExperts: any[];
   reviewId: string | null;
   onNavigate: (route: string) => void;
@@ -54,7 +54,7 @@ export function PreparingExecutionEditor({
         }),
       },
     );
-    // v7.2：换评分模型时后端按新快照重算客观数据，不再适用的项会被清除
+    // 换评分模型时后端按新快照重算客观数据，不再适用的项会被清除
     setObjectiveReloadKey((k) => k + 1);
     return res.clearedObjectiveItemIds ?? [];
   };

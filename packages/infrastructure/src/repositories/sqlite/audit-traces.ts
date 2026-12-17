@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { AgentTraceRepository } from '../../../../domain/src/ports/agent-traces.ts';
 import type { AuditLogItemRecord, AuditRepository } from '../../../../domain/src/ports/audit.ts';
 import { recordAuditLog } from '../../audit.ts';

@@ -28,7 +28,7 @@ describe('project batches and review kinds', () => {
       'FINAL_ACCEPT_REVIEW',
     ]);
     expect(kinds.filter((k) => k.allowLateJoin).map((k) => k.kindCode)).toEqual(['INIT_REVIEW']);
-    // v7.4：种类只管阶段与能否中途加入，不再带默认评分模型与再评约定
+    // 种类只管阶段与能否中途加入，不再带默认评分模型与再评约定
     expect(kinds[0].defaultRetryPolicy).toBeUndefined();
     expect(kinds[0].defaultRubricCode).toBeUndefined();
   });

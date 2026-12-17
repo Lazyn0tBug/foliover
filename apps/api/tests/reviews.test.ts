@@ -97,7 +97,7 @@ describe('cross-project reviews', () => {
       rubricId: SEED_RUBRIC_DESIGN_ID,
     });
     expect(execOverride.status).toBe(409);
-    // v6 P4.4：专家只来自评审任务，执行层不接受手工指定
+    // 专家只来自评审任务，执行层不接受手工指定
     const manualExperts = await api.call(pmo, 'POST', `/activities/${itemId}/executions`, {
       startImmediately: false,
       expertUserIds: [SEED_USER_IDS.zhang_arch, SEED_USER_IDS.li_sec],

@@ -225,7 +225,7 @@ export interface ProjectBatchInput {
   sortOrder?: number;
 }
 
-/** v6：校验并规整项目批次的编码、名称、说明与排序。编码建立后不再修改。 */
+/** 校验并规整项目批次的编码、名称、说明与排序。编码建立后不再修改。 */
 export function normalizeProjectBatchInput(
   input: ProjectBatchInput,
   mode: 'create' | 'update',
@@ -268,7 +268,7 @@ export function normalizeProjectBatchInput(
   return out;
 }
 
-/** v6：项目只能设为已存在的批次。 */
+/** 项目只能设为已存在的批次。 */
 export function assertBatchExists(batch: ProjectBatch | undefined): ProjectBatch {
   if (!batch) {
     throw new DomainError('VALIDATION_ERROR', '指定的项目批次不存在');
@@ -280,7 +280,7 @@ export function assertBatchExists(batch: ProjectBatch | undefined): ProjectBatch
 export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
 
 /**
- * v6：项目状态由研发阶段的评审结果得出，不再手动设置。
+ * 项目状态由研发阶段的评审结果得出，不再手动设置。
  * 取阶段顺序上最靠后、且已有评审活动通过、并配置了项目状态名称的阶段；
  * 停用的阶段同样计入（停用不改变历史结果）。都没有时为“未开始”。
  */

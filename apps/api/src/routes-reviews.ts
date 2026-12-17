@@ -23,7 +23,7 @@ import {
 } from './middleware.ts';
 
 /**
- * v6 第 3 步：跨项目评审（业务管理员维护）。评审项只能经评审创建，
+ * 跨项目评审（业务管理员维护）。评审项只能经评审创建，
  * 评分模型与再评约定在评审层统一设置。
  */
 export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
@@ -97,7 +97,7 @@ export function registerReviewsRoutes(app: Hono<AppEnv>, repos: RepositoryContex
     }
   });
 
-  /** v7.4：废弃筹备中的评审（删除），响应 204。 */
+  /** 废弃筹备中的评审（删除），响应 204。 */
   app.post('/reviews/:reviewId/discard', requireAuth, bizAdmin, async (c) => {
     try {
       const body = await parseJsonBody(c, Req.discardReview);

@@ -110,7 +110,7 @@ export type FormulaCheckResult =
   | { ok: false; message: string; position?: number };
 
 /**
- * 检查客观项公式（v7.3）：语法、名称、函数、参数个数与结果类型。
+ * 检查客观项公式：语法、名称、函数、参数个数与结果类型。
  * 编辑台即时检查、保存、确认与开评共用；出错时给出原公式中出错的字符位置。
  * usesCounts 为 false 表示公式没用到任何个数（结果与录入无关）。
  */
@@ -262,7 +262,7 @@ function parseScoring(
 
 export interface HybridRubricParseOptions {
   /**
-   * v7.3：保存评分模型时允许客观项公式有错误：错误列入 formulaErrors，不计入 errors，
+   * 保存评分模型时允许客观项公式有错误：错误列入 formulaErrors，不计入 errors，
    * 公式原样保留。缺省（开评、快照、录入、出分）公式有错误即校验失败。
    */
   allowFormulaErrors?: boolean;

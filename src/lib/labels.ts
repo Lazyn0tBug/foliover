@@ -8,7 +8,7 @@ export const PLATFORM_ROLE_LABELS: Record<string, string> = Object.fromEntries(
   ROLE_DEFINITIONS.map((d) => [d.role, d.shortLabel]),
 );
 
-/** v6：项目状态由研发阶段评审通过推出；还没有任何设了状态的阶段通过时显示这个。 */
+/** 项目状态由研发阶段评审通过推出；还没有任何设了状态的阶段通过时显示这个。 */
 export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
 
 export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string }> = {
@@ -20,14 +20,14 @@ export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string 
   CLOSED: { label: '已关闭', tone: 'text-slate-500' },
 };
 
-/** v6：跨项目评审的状态。 */
+/** 跨项目评审的状态。 */
 export const REVIEW_STATUS_META: Record<string, { label: string; tone: string }> = {
   PLANNING: { label: '筹备中', tone: 'text-slate-700' },
   IN_PROGRESS: { label: '评审进行中', tone: 'text-blue-700' },
   CLOSED: { label: '已关闭', tone: 'text-slate-500' },
 };
 
-/** v6：任务状态。完成由任务内项目的评审结果推出；取消只用于未锁定的任务。 */
+/** 任务状态。完成由任务内项目的评审结果推出；取消只用于未锁定的任务。 */
 export const TASK_STATUS_META: Record<string, { label: string; tone: string }> = {
   OPEN: { label: '进行中', tone: 'text-blue-700' },
   DONE: { label: '已完成', tone: 'text-emerald-700' },
@@ -53,20 +53,20 @@ export const RUBRIC_SOURCE_LABELS: Record<string, string> = {
   CLONE: '评审内修改',
 };
 
-/** v7：评估项种类 */
+/** 评估项种类 */
 export const ITEM_TYPE_LABELS: Record<string, string> = {
   SCORE: '计分项',
   PASS_FAIL: '通过项',
   TEXT: '意见项',
 };
 
-/** v7：评估项来源 */
+/** 评估项来源 */
 export const ITEM_SOURCE_LABELS: Record<string, string> = {
   SUBJECTIVE: '主观（专家填）',
   OBJECTIVE: '客观（录入）',
 };
 
-/** v7：计分方式 */
+/** 计分方式 */
 export const SCORING_METHOD_LABELS: Record<string, string> = {
   EXPERT_SCORE: '主观计分',
   EXPERT_PASS: '主观通过',
@@ -74,7 +74,7 @@ export const SCORING_METHOD_LABELS: Record<string, string> = {
   OBJECTIVE: '客观',
 };
 
-/** v7：主观通过项的多人判定规则 */
+/** 主观通过项的多人判定规则 */
 export const PASS_VOTE_RULE_LABELS: Record<string, string> = {
   UNANIMOUS: '全票通过',
   MAJORITY: '多数通过',
@@ -150,7 +150,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   AI_TRACE_PURGE: '清理过期的 AI 执行记录',
 };
 
-/** v7.2：客观项录入的两个个数，如「应完成 6 个，已完成 4 个」 */
+/** 客观项录入的两个个数，如「应完成 6 个，已完成 4 个」 */
 export function formatObjectiveCounts(
   counts: { target?: number | null; actual?: number | null } | undefined | null,
   unit?: string,

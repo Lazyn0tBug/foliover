@@ -14,7 +14,7 @@ export interface ReviewKindInput {
  * 校验评审种类词表（整表提交）。种类只停用不删除：提交中缺少的已有种类由调用方置为停用。
  * - 编码 2~32 位大写字母、数字或下划线，且不重复；
  * - 启用的种类必须绑定启用中的阶段；
- * - v7.4：种类只用于分类，不再带默认评分模型与再评规则。
+ * - 种类只用于分类，不再带默认评分模型与再评规则。
  */
 export function validateReviewKinds(
   kinds: ReviewKindInput[],

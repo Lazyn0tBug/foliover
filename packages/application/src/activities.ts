@@ -43,7 +43,7 @@ export async function createActivity(
   const stageCode = String(body.stageCode ?? '')
     .trim()
     .toUpperCase();
-  // v6：评审项只能经评审创建（POST /reviews），项目下只新建其他类型的活动。
+  // 评审项只能经评审创建（POST /reviews），项目下只新建其他类型的活动。
   if (body.activityType !== 'MONTHLY_AUDIT' && body.activityType !== 'CHECKPOINT') {
     throw new DomainError(
       'VALIDATION_ERROR',
@@ -377,14 +377,14 @@ export async function createExecution(
     if (!rubricSnapshot && effectiveRubricId) {
       const rubric = await tx.rubrics.findRubricById(effectiveRubricId);
       if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
-      // v7.3：评审项用评审自己的版本（可能还在编辑中）；其他情况只能选完成的版本。
+      // 评审项用评审自己的版本（可能还在编辑中）；其他情况只能选完成的版本。
       if (rubric.id !== review?.rubricId) assertRubricSelectable(rubric);
       if (startImmediately) assertReviewRubricReady(review, rubric);
       rubricSnapshot = rubric.schemaJson;
       if (!body.sopSnapshot) sopSnapshot = rubric.sopMarkdown;
     }
 
-    // v6：评审项的专家来自包含该项目的任务（首次开评带入，再评沿用同一批任务的承办人）。
+    // 评审项的专家来自包含该项目的任务（首次开评带入，再评沿用同一批任务的承办人）。
     const experts: UserRecord[] = [];
     const expertIds = review ? await resolveItemExpertIds(tx, review.id, project.id) : [];
     for (const uid of expertIds) {
@@ -446,7 +446,7 @@ export async function createExecution(
       })),
     });
 
-    // v7.2：带出同一评审项上一个有录入节点的客观数据；直接开评时须带出后已录完，否则整笔回滚、不建节点。
+    // 带出同一评审项上一个有录入节点的客观数据；直接开评时须带出后已录完，否则整笔回滚、不建节点。
     const carriedObjectiveCount = await carryForwardObjective(tx, {
       newExecutionId: executionId,
       schema: plan.validatedSchema,
@@ -503,7 +503,7 @@ export async function createExecution(
   return createdResult;
 }
 
-/** v6：评审专家只来自任务分派，不再接受手工名单。 */
+/** 评审专家只来自任务分派，不再接受手工名单。 */
 export function assertNoManualExperts(expertUserIds: unknown): void {
   if (Array.isArray(expertUserIds) && expertUserIds.length > 0) {
     throw new DomainError(

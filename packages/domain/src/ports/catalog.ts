@@ -13,7 +13,7 @@ export interface StageCatalogRepository {
   }): Promise<void>;
 }
 
-/** v6：项目批次（项目属性的可选值表）。 */
+/** 项目批次（项目属性的可选值表）。 */
 export interface ProjectBatchRepository {
   listBatches(): Promise<Array<ProjectBatch & { projectCount: number }>>;
   findBatchById(batchId: string): Promise<ProjectBatch | undefined>;
@@ -39,7 +39,7 @@ export interface ProjectBatchRepository {
   setProjectsBatch(projectIds: string[], batchId: string | null): Promise<void>;
 }
 
-/** v6：评审种类词表。种类只停用不删除。 */
+/** 评审种类词表。种类只停用不删除。 */
 export interface ReviewKindRepository {
   listReviewKinds(includeInactive: boolean): Promise<ReviewKind[]>;
   findReviewKind(kindCode: string): Promise<ReviewKind | undefined>;

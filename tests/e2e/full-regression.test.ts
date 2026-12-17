@@ -234,7 +234,7 @@ function buildExpertScoreForRubric(
   return { items };
 }
 
-// v6：评审项经「评审」创建（每个评审一项），材料与依赖再经 PATCH /activities 设置
+// 评审项经「评审」创建（每个评审一项），材料与依赖再经 PATCH /activities 设置
 /** 生成分派预案并原样确认：候选人即给定专家，每个项目的人数等于专家数。 */
 async function dispatchReviewTasks(
   client: CookieHttpClient,
@@ -267,7 +267,7 @@ async function dispatchReviewTasks(
   expect(confirm.status).toBe(200);
 }
 
-/** v7.4：业务管理员打开评审的评分模型即取得修改锁；修改、导入、对话与确认都要先持有 */
+/** 业务管理员打开评审的评分模型即取得修改锁；修改、导入、对话与确认都要先持有 */
 async function openReviewRubric(client: CookieHttpClient, reviewId: string): Promise<any> {
   const opened = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/lock`, {
     method: 'POST',
@@ -277,7 +277,7 @@ async function openReviewRubric(client: CookieHttpClient, reviewId: string): Pro
   return opened.body.data;
 }
 
-/** v7.3：开评前须由业务管理员确认评审当前的评分模型（v7.4：持锁确认，不带请求体） */
+/** 开评前须由业务管理员确认评审当前的评分模型（持锁确认，不带请求体） */
 async function confirmReviewRubric(client: CookieHttpClient, reviewId: string): Promise<void> {
   await openReviewRubric(client, reviewId);
   const confirmed = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/confirm`, {
@@ -286,7 +286,7 @@ async function confirmReviewRubric(client: CookieHttpClient, reviewId: string): 
   expect(confirmed.status).toBe(200);
 }
 
-/** v7.4：再评规则在评分模型里；评审要不同的规则时，在评审里改评分模型的再评规则 */
+/** 再评规则在评分模型里；评审要不同的规则时，在评审里改评分模型的再评规则 */
 async function setReviewRetryPolicy(
   client: CookieHttpClient,
   reviewId: string,
@@ -313,7 +313,7 @@ async function createReviewItem(
     retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
     materials?: unknown[];
     dependsOnActivityId?: string;
-    /** v6 P4.4：评审项的专家来自任务；给出时按这些专家分派（每个项目全部入选）。 */
+    /** 评审项的专家来自任务；给出时按这些专家分派（每个项目全部入选）。 */
     experts?: string[];
   },
 ): Promise<string> {
@@ -658,7 +658,7 @@ describe('full-chain regression and security', () => {
     expect(stagePut.status).toBe(200);
     expect(stagePut.body.data.stages.some((s) => s.stageCode === 'RELEASE_GATE')).toBe(true);
 
-    // 1. v7.3：Excel 导入到一个评审里（评分模型的修改都在评审中进行）
+    // 1. Excel 导入到一个评审里（评分模型的修改都在评审中进行）
     const calProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V73-CAL',
@@ -684,7 +684,7 @@ describe('full-chain regression and security', () => {
     const calActivityId = calReview.body.data.items[0].activity.id as string;
     await dispatchReviewTasks(pmoClient, calReviewId, [USER_IDS.wang_qa]);
 
-    // v7.4：建评审时选了“稍后导入”；导入前先打开评分模型取得修改锁
+    // 建评审时选了“稍后导入”；导入前先打开评分模型取得修改锁
     expect(calReview.body.data.review.rubricId).toBeNull();
     await openReviewRubric(pmoClient, calReviewId);
     const xlBuffer = await buildSampleHybridExcelBuffer();
@@ -749,7 +749,7 @@ describe('full-chain regression and security', () => {
 
     // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item,
     //    then confirm and start the review: the first start completes the version.
-    //    客观项在 P5.2 提供录入前无法出分，因此端到端流程使用纯主观评分模型。
+    //    端到端流程使用纯主观评分模型；客观数据录入由 objective-data 测试覆盖。
     const calibratedSchema: HybridRubricSchemaDTO = {
       schemaVersion: '3.0',
       scoreStep: 0.5,
@@ -843,7 +843,7 @@ describe('full-chain regression and security', () => {
     expect(completed.body.data.completedAt).toBeTruthy();
     compiledAndPublishedRubricId = compiledId;
 
-    // v7.4：下一次评审派生自这次评审 → 改再评规则 → 确认 → 开评
+    // 下一次评审派生自这次评审 → 改再评规则 → 确认 → 开评
     const nextProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V74-DERIVE',
@@ -894,7 +894,7 @@ describe('full-chain regression and security', () => {
   });
 
   test('Scenario 3: Skeleton project visibility, SYS_ADMIN isolation, parallel PREPARING & soft dependency blocking', async () => {
-    // Project A: RESTRICTED, IND_MFG, zhao_mfg is MEMBER (v6: project members cannot review it)
+    // Project A: RESTRICTED, IND_MFG, zhao_mfg is MEMBER (project members cannot review it)
     const createA = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V5-A',
@@ -1144,7 +1144,7 @@ describe('full-chain regression and security', () => {
     const zhaoConflict = previewRes.body.data.conflicts.find(
       (c: any) => c.userId === USER_IDS.zhao_mfg,
     );
-    // v6: zhao_mfg is both same-industry and a project member of A
+    // zhao_mfg is both same-industry and a project member of A
     expect(zhaoConflict.reasons).toContain('SAME_INDUSTRY');
     expect(zhaoConflict.reasons).toContain('PROJECT_MEMBER');
 

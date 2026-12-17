@@ -25,7 +25,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
     waitingOrPreparing: any[];
     scoringInFlight: any[];
   }>({ myScoringExecutions: [], waitingOrPreparing: [], scoringInFlight: [] });
-  /** v6：分派给我的评审任务（一个任务 = 若干项目），按任务看要评哪些项目、评到哪里。 */
+  /** 分派给我的评审任务（一个任务 = 若干项目），按任务看要评哪些项目、评到哪里。 */
   const [myTasks, setMyTasks] = useState<any[]>([]);
   const [filterUnread, setFilterUnread] = useState(false);
 

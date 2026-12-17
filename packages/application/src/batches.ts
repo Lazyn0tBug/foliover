@@ -7,7 +7,7 @@ import {
 import type { UseCaseContext, ReqBody } from './context.ts';
 
 /**
- * v6：项目批次只是项目的一个属性，按批次查看就是项目的筛选子集。
+ * 项目批次只是项目的一个属性，按批次查看就是项目的筛选子集。
  * 批次不设停用或归档；没有项目的批次可以删除。
  */
 export async function listBatches(ctx: UseCaseContext) {

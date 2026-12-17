@@ -232,7 +232,7 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  // ==================== 3.5 Objective Data (v7.2) ====================
+  // ==================== 3.5 Objective Data ====================
   app.get('/executions/:execId/objective', requireAuth, async (c) => {
     try {
       return sendOk(

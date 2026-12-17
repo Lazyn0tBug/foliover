@@ -155,7 +155,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
         (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
       VALUES (${SEED_EXEC1_INIT_ID}, ${SEED_ACT1_INIT_ID}, NULL, 1, 1, 'COMPLETED', 'PASSED', false, ${initRubric.id}, ${tx.json(initRubric.schemaJson as any)}, ${initRubric.sopMarkdown}, ${tx.json(initMats as any)}, 100, 2, ${initOverall.totalScore}, ${initOverall.finalScore}, false, ${tx.json(initOverall as any)}, '立项目标明确，通过立项评审。', ${pmoId}, NOW() - INTERVAL '2 days', ${pmoId})
     `;
-    // v7：立项评审的两位专家与他们的评分（打分记录表据此展示）
+    // 立项评审的两位专家与他们的评分（打分记录表据此展示）
     for (const s of SEED_INIT_EXPERT_SCORES) {
       const expertId = SEED_USERS[s.expertIndex]!.id;
       await tx`
@@ -190,7 +190,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${crypto.randomUUID()}, ${SEED_EXEC2_DESIGN_ID}, ${liId}, 'TASK', 'ASSIGNED', ${pmoId})
     `;
 
-    // v6：评审任务（专家的待评项目来自任务）。
+    // 评审任务（专家的待评项目来自任务）。
     await tx`
       UPDATE review SET dispatch_params_json = ${tx.json(SEED_DESIGN_DISPATCH_PARAMS as any)}
       WHERE id = ${SEED_REVIEW_DESIGN_ID}
@@ -207,7 +207,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       }
     }
 
-    // v7：张专家已提交设计评审评分，李专家尚未提交（不设草稿）
+    // 张专家已提交设计评审评分，李专家尚未提交（不设草稿）
     await tx`
       INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
       VALUES (${SEED_SUB_ZHANG_ID}, ${SEED_EXEC2_DESIGN_ID}, ${zhangId}, ${tx.json(SEED_ZHANG_DESIGN_SCORE as any)}, ${SEED_ZHANG_DESIGN_SCORE.overallComment}, NOW())

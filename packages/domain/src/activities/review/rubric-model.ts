@@ -9,18 +9,17 @@ import { DomainError } from '../../common/errors.ts';
 import type { Review, RubricRecord } from './types.ts';
 
 /**
- * v7.3：评分模型只有内容、版本号与是否完成；修改、锁定与确认都在评审上。
+ * 评分模型只有内容、版本号与是否完成；修改、锁定与确认都在评审上。
  * - 只能选用完成的版本（编辑中的版本只有产生它的评审在用）；
  * - 评审开评后不能再修改或改选；
  * - 开评前须确认，且公式没有错误。
- * v7.4：
  * - 修改用业务锁：业务管理员打开评审的评分模型即持有，30 分钟内没有修改操作即过期；
  *   修改、导入、对话调整、改选与确认都须持锁，并把到期时间延后 30 分钟；
  * - 修改、导入或改选清除确认（不再比对修订号）；
  * - 确认时除检查公式，还用自动样例逐项求值。
  */
 
-/** v7.4：修改锁的有效时长（分钟），从最近一次持锁操作算起。 */
+/** 修改锁的有效时长（分钟），从最近一次持锁操作算起。 */
 export const RUBRIC_EDIT_LOCK_MINUTES = 30;
 
 /** 评审还没有评分模型时评审项的再评规则（这时也不能开评，只是占位）。 */
@@ -30,7 +29,7 @@ export const NO_RUBRIC_RETRY_POLICY: RetryPolicyDTO = {
   attemptScoreCaps: [],
 };
 
-/** v7.4：评审项的再评规则就是所用评分模型版本里的再评规则。 */
+/** 评审项的再评规则就是所用评分模型版本里的再评规则。 */
 export function retryPolicyOfRubric(rubric: RubricRecord | undefined | null): RetryPolicyDTO {
   return rubric?.schemaJson.defaultRetryPolicy ?? NO_RUBRIC_RETRY_POLICY;
 }
@@ -134,7 +133,7 @@ export function assertNoFormulaErrors(
 }
 
 /**
- * v7.4：确认前的完整检查：先检查公式，再用自动样例逐项求值，任一出错即拒绝。
+ * 确认前的完整检查：先检查公式，再用自动样例逐项求值，任一出错即拒绝。
  */
 export function assertRubricConfirmable(schema: HybridRubricSchemaDTO): void {
   const formulaErrors = listFormulaErrors(schema);

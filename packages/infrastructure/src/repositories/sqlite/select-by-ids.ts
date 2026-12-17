@@ -1,4 +1,4 @@
-import type { DbClient } from '../../../../db/src/schema.ts';
+import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 
 /**
  * SQLite 单条语句的绑定参数有上限（编译选项 SQLITE_MAX_VARIABLE_NUMBER），

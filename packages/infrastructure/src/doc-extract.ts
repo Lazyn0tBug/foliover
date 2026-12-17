@@ -619,7 +619,7 @@ function itemScoreCell(score: ItemScoreDTO | undefined, type: string): string | 
 }
 
 /**
- * v7 打分记录表导出：每个评估项一行，专家 1~n 与总体并列（专家评分是总体评分的子列）。
+ * 打分记录表导出：每个评估项一行，专家 1~n 与总体并列（专家评分是总体评分的子列）。
  * 客观项的专家列留空，总体列给出录入值与算出结果。数字全部抄自出分时写入的结果，不重算。
  */
 export async function buildHybridExecutionExportWorkbook(params: {
@@ -704,7 +704,7 @@ export async function buildHybridExecutionExportWorkbook(params: {
       let overallCell: string | number = '-';
       if (o) {
         if (o.notApplicable) {
-          // v7.2：填了「/」的客观项：计分项按不适用时得分计，通过项不参与判定
+          // 填了「/」的客观项：计分项按不适用时得分计，通过项不参与判定
           overallCell = type === 'SCORE' ? `${o.score ?? '-'}（不适用）` : '不适用';
         } else if (type === 'SCORE') overallCell = o.score ?? '-';
         else if (type === 'PASS_FAIL') {

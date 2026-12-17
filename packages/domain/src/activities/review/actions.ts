@@ -160,7 +160,7 @@ export function prepareNewExecution(params: {
   const sequenceNo = maxSeq + 1;
 
   const validatedMaterials = validateMaterialRefs(materialsSnapshot ?? activity.materials);
-  // v7.3：筹备中的节点允许带着有错误的公式（评审尚未确认），开评时再严格校验。
+  // 筹备中的节点允许带着有错误的公式（评审尚未确认），开评时再严格校验。
   const schemaCheck = HybridRubricSchema.safeParse(rubricSnapshot, {
     allowFormulaErrors: !startImmediately,
   });
@@ -239,7 +239,7 @@ export function assertCanStartExecution(params: {
 }
 
 /**
- * v7：校验专家提交（或出分前重新提交）的评分。
+ * 校验专家提交（或出分前重新提交）的评分。
  * 不设草稿：只有完整、合规的评分才能写入；出分或撤回后不能再改。
  * 返回只含主观项、按评分模型顺序整理过的评分。
  */
@@ -317,9 +317,9 @@ export function assertCanReplaceExecutionExpert(params: {
 }
 
 /**
- * v7：汇总出分。全部有效专家都已提交后，算出总体评分（一次写入）。
+ * 汇总出分。全部有效专家都已提交后，算出总体评分（一次写入）。
  * 只算有效分配专家的评分；客观项直接抄录保存时算出的结果，不重算
- * （v7.2：客观数据在开评前已录完并冻结，缺失时的 422 只作兜底）。
+ * （客观数据在开评前已录完并冻结，缺失时的 422 只作兜底）。
  */
 export function completeReviewExecution(params: {
   execution: ReviewExecution;

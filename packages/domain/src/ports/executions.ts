@@ -44,7 +44,7 @@ export interface MyScoringExecutionTodo {
   stageName: string;
   depth: number;
   scoreCap: number | null;
-  /** v7：本人是否已提交评分（出分前仍可重新提交）。 */
+  /** 本人是否已提交评分（出分前仍可重新提交）。 */
   submitted: boolean;
   submittedAt: string | null;
 }
@@ -130,7 +130,7 @@ export interface ReviewExecutionRepository {
     reason: string;
     actorId: string;
   }): Promise<void>;
-  /** v7：执行节点上全部专家评分（每位专家至多一份，均为已提交）。 */
+  /** 执行节点上全部专家评分（每位专家至多一份，均为已提交）。 */
   listExecutionSubmissions(executionId: string): Promise<ExecutionSubmission[]>;
   listExecutionSubmissionsWithUsers(executionId: string): Promise<ExecutionSubmissionWithUser[]>;
   findExecutionSubmission(
@@ -139,7 +139,7 @@ export interface ReviewExecutionRepository {
   ): Promise<ExecutionSubmission | undefined>;
   /** 批量取多个执行节点上的专家评分。 */
   listSubmissionsByExecutionIds(executionIds: readonly string[]): Promise<ExecutionSubmission[]>;
-  /** v7：提交专家评分；同一专家已提交过则整份覆盖并更新提交时间（id 保持不变）。 */
+  /** 提交专家评分；同一专家已提交过则整份覆盖并更新提交时间（id 保持不变）。 */
   upsertExecutionSubmission(input: {
     id: string;
     executionId: string;
@@ -147,14 +147,14 @@ export interface ReviewExecutionRepository {
     score: ExpertScoreDTO;
     overallComment: string;
   }): Promise<void>;
-  /** v7.2：执行节点上已录入的客观数据（结果在保存时已算出），按评估项排序，带录入人姓名。 */
+  /** 执行节点上已录入的客观数据（结果在保存时已算出），按评估项排序，带录入人姓名。 */
   listExecutionObjectiveValues(executionId: string): Promise<ExecutionObjectiveValue[]>;
-  /** v7.2：按评估项整条写入（已有则覆盖）。 */
+  /** 按评估项整条写入（已有则覆盖）。 */
   upsertExecutionObjectiveValues(
     executionId: string,
     rows: ExecutionObjectiveRowInput[],
   ): Promise<void>;
-  /** v7.2：删除指定评估项的录入。 */
+  /** 删除指定评估项的录入。 */
   deleteExecutionObjectiveValues(executionId: string, itemIds: string[]): Promise<void>;
   completeExecution(
     executionId: string,

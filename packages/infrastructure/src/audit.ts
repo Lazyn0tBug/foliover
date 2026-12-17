@@ -1,4 +1,4 @@
-import type { DbClient } from '../../db/src/schema.ts';
+import type { DbClient } from '../../db/src/sqlite/connection.ts';
 import type { AuditEntryInput } from '../../domain/src/ports/audit.ts';
 
 export function recordAuditLog(db: DbClient, entry: AuditEntryInput): void {

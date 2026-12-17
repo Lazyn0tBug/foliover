@@ -18,7 +18,7 @@ const backupCheckThrottle = createLogThrottle(60 * 60 * 1000);
 export function createPgMaintenance(sql: Sql, databaseUrl: string): DatabaseMaintenancePort {
   const maintenance: DatabaseMaintenancePort = {
     driver: 'postgres',
-    storageEngineLabel: 'PostgreSQL 17 · v5.3 Dual-Engine',
+    storageEngineLabel: 'PostgreSQL 17',
     backupFileExtension: '.dump',
 
     async pingDbLatency() {

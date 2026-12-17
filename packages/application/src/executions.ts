@@ -120,7 +120,7 @@ export async function updateExecution(
       scoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
     });
 
-    // v7.2：评分模型快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
+    // 评分模型快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
     const clearedObjectiveItemIds =
       nextRubricSnapshot !== undefined
         ? await recomputeExecutionObjective(tx, execId, nextRubricSnapshot)
@@ -185,7 +185,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
         409,
       );
     }
-    // v7.3：评审的评分模型须已确认当前内容，且公式没有错误。
+    // 评审的评分模型须已确认当前内容，且公式没有错误。
     if (review) {
       assertReviewRubricReady(
         review,
@@ -201,7 +201,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
     });
-    // v7.2：客观数据是专家评审的依据，开评前须全部录完；开评后冻结。
+    // 客观数据是专家评审的依据，开评前须全部录完；开评后冻结。
     assertObjectiveDataComplete(
       validSchema,
       await tx.executions.listExecutionObjectiveValues(execId),
@@ -305,8 +305,8 @@ export async function getMySubmission(ctx: UseCaseContext, input: { execId: stri
   const activity = await repos.activities.findActivityById(exec.activityId);
   const project = activity ? await repos.projects.findProjectById(activity.projectId) : undefined;
 
-  // v7：不设服务端草稿；未提交时 submission 为空。
-  // v7.2：客观数据由业务管理员在开评前录完并冻结，专家只读；筹备期不给专家看。
+  // 不设服务端草稿；未提交时 submission 为空。
+  // 客观数据由业务管理员在开评前录完并冻结，专家只读；筹备期不给专家看。
   const [submission, objectiveValues] = await Promise.all([
     repos.executions.findExecutionSubmission(execId, actor.id),
     exec.lifecycleStatus === 'PREPARING'
@@ -340,7 +340,7 @@ export async function getMySubmission(ctx: UseCaseContext, input: { execId: stri
 }
 
 /**
- * v7：提交专家评分。整份写入，只含主观项；出分前可重新提交覆盖本人上次的评分（提交时间随之更新）。
+ * 提交专家评分。整份写入，只含主观项；出分前可重新提交覆盖本人上次的评分（提交时间随之更新）。
  * 不设草稿：未提交前什么都不存。
  */
 export async function submitMySubmission(
@@ -513,7 +513,7 @@ export async function replaceExecutionExpert(
       actorId: actor.id,
     });
 
-    // v6：更换专家是锁定任务唯一允许的调整——项目从原专家的任务移到新专家的任务。
+    // 更换专家是锁定任务唯一允许的调整——项目从原专家的任务移到新专家的任务。
     const review = await findItemReview(tx, activity);
     if (review) {
       await moveProjectOnReplacement(tx, {
@@ -783,7 +783,7 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
     };
   }
 
-  // v7 打分记录表：总体评分与各专家评分并列（专家评分是总体评分的子列）
+  // 打分记录表：总体评分与各专家评分并列（专家评分是总体评分的子列）
   const expertSubmissions = await repos.executions.listExecutionSubmissionsWithUsers(execId);
   return {
     execution: exec,

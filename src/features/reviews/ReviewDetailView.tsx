@@ -138,7 +138,7 @@ export function ReviewDetailView({
     );
   };
 
-  /** v7.4：废弃未开评的评审，即删除评审及其评审项、任务与自己产生的未完成版本，只留审计。 */
+  /** 废弃未开评的评审，即删除评审及其评审项、任务与自己产生的未完成版本，只留审计。 */
   const discardReview = async () => {
     if (
       !window.confirm(

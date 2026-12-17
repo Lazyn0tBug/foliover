@@ -7,7 +7,7 @@ import { ApiError, apiFetch, formatDateTime } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
 
 /**
- * v7.2 客观数据录入（业务管理员，执行节点筹备期）：
+ * 客观数据录入（业务管理员，执行节点筹备期）：
  * 每个客观项录入「应完成」「已完成」两个个数，或在可不适用的项填「/」。
  * 逐行自动保存（停止输入片刻或离开输入框时保存），保存时由后端按公式算出结果；
  * 开评前须全部录完，开评后冻结只读。

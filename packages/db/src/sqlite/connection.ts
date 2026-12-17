@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'pathe';
 import { DatabaseSync } from 'node:sqlite';
-import { readEnv } from '../../infrastructure/src/env.ts';
+import { readEnv } from '../../../infrastructure/src/env.ts';
 
 export type DbClient = DatabaseSync;
 

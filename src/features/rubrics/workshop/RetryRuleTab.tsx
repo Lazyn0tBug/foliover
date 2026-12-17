@@ -31,7 +31,7 @@ export function RetryRuleTab({
 
   return (
     <div className="space-y-4">
-      {/* 再评规则：只存在评分模型里，选用它的评审按此执行（v7.4） */}
+      {/* 再评规则：只存在评分模型里，选用它的评审按此执行 */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">再评规则与各次满分封顶</h3>

@@ -10,9 +10,9 @@ import { AnalysisPanel } from './AnalysisPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 
 /**
- * v6 P4.5：单项目结果看板。按研发阶段列出评审结果时间线，意见按轮次汇总（每轮只含本轮）。
+ * 单项目结果看板。按研发阶段列出评审结果时间线，意见按轮次汇总（每轮只含本轮）。
  * 打分中的轮次也列出已提交专家的明细，未提交的不显示；已废止的轮次只显示原因。明细不署名。
- * P4.6：业务管理员可在此生成本项目的 AI 分析。
+ * 业务管理员可在此生成本项目的 AI 分析。
  */
 
 interface Round {

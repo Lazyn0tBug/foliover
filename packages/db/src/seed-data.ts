@@ -124,17 +124,17 @@ export const SEED_STAGES: Array<{
 ];
 
 /**
- * v7：种子评分模型按 3.0 编写。
+ * 种子评分模型按 3.0 编写。
  * - 立项评分：主观计分 + 一个加分项（附加题，满分不计入总满分）。
  * - 系统设计：主观计分 + 主观通过项（全票）+ 意见项；种子设计评审正在打分，所以只含主观项。
  * - 上线准出：只有通过项（主观安全通过 + 两个客观通过项）+ 意见项，不设及格线；
- *   客观项由录入人录入，P5.2 之前含客观项的评审不能出分，因此只挂在未开评的初验评审上。
+ *   客观项由录入人在开评前录完，种子不录客观数据，因此只挂在未开评的初验评审上。
  */
 export const SEED_RUBRICS: Array<{
   id: string;
   code: string;
   name: string;
-  /** v7.3：同一编码下的整数版本号；种子版本一律视为已完成 */
+  /** 同一编码下的整数版本号；种子版本一律视为已完成 */
   version: number;
   sourceType: 'MANUAL' | 'EXCEL_AI_COMPILED';
   sourceMetaJson: Record<string, unknown>;
@@ -463,8 +463,8 @@ export const SEED_ACT3_PRE_ACCEPT_ID = '55555555-5555-4555-8555-555555555503';
 export const SEED_ACT4_PROJ2_INIT_ID = '55555555-5555-4555-8555-555555555504';
 
 /**
- * v6：种子评审。每个种子评审项都挂在一次评审下（评审项只能经评审创建）；
- * 评审项的再评规则取自评审所用评分模型（v7.4）。
+ * 种子评审。每个种子评审项都挂在一次评审下（评审项只能经评审创建）；
+ * 评审项的再评规则取自评审所用评分模型。
  */
 export const SEED_REVIEW_INIT_ID = '77777777-7777-4777-8777-777777777701';
 export const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';
@@ -513,7 +513,7 @@ export const SEED_REVIEWS: Array<{
 ];
 
 /**
- * v6：种子评审任务。设计评审的两位专家各有一个任务（项目已开评，任务锁定）；
+ * 种子评审任务。设计评审的两位专家各有一个任务（项目已开评，任务锁定）；
  * 立项评审不预置任务，留给演示「分派台」：数字孪生已通过，二号项目待分派。
  */
 export const SEED_TASK_DESIGN_ZHANG_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01';
@@ -552,7 +552,7 @@ export const SEED_EXEC2_DESIGN_ID = '88888888-8888-4888-8888-888888888802';
 export const SEED_SUB_ZHANG_ID = '99999999-9999-4999-8999-999999999901';
 
 /**
- * v7：已出分的立项评审上两位专家的评分（张、王），出分时据此算出总体评分。
+ * 已出分的立项评审上两位专家的评分（张、王），出分时据此算出总体评分。
  * expertIndex 为 SEED_USERS 的下标。
  */
 export const SEED_INIT_EXPERT_SCORES: Array<{
