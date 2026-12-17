@@ -8,7 +8,8 @@ import {
   jsonValueToSqliteText,
   pgTimestampToSqliteUtc,
 } from '../packages/db/src/pg/converters.ts';
-import { openDatabase, runMigrations, withTransaction } from '../packages/db/src/schema.ts';
+import { openDatabase, withTransaction } from '../packages/db/src/schema.ts';
+import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
 
 function parseArgs(argv: string[]) {
   const ts = new Date().toISOString().replace(/[:.]/g, '-');

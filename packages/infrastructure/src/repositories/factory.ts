@@ -1,7 +1,8 @@
 import postgres from 'postgres';
 import { runPgMigrations } from '../../../db/src/pg/migrate.ts';
 import { seedPgDatabase } from '../../../db/src/pg/seed.ts';
-import { openDatabase, runMigrations } from '../../../db/src/schema.ts';
+import { openDatabase } from '../../../db/src/schema.ts';
+import { runMigrations } from '../../../db/src/sqlite/migrate.ts';
 import { seedDatabase } from '../../../db/src/seed.ts';
 import type { RepositoryContext } from '../../../domain/src/ports/repository-context.ts';
 import { assertMasterKeyConfigured } from '../security.ts';

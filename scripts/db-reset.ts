@@ -4,7 +4,8 @@ import path from 'pathe';
 import postgres from 'postgres';
 import { runPgMigrations } from '../packages/db/src/pg/migrate.ts';
 import { seedPgDatabase } from '../packages/db/src/pg/seed.ts';
-import { openDatabase, runMigrations } from '../packages/db/src/schema.ts';
+import { openDatabase } from '../packages/db/src/schema.ts';
+import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
 import { seedDatabase } from '../packages/db/src/seed.ts';
 import { readEnv } from '../packages/infrastructure/src/env.ts';
 
