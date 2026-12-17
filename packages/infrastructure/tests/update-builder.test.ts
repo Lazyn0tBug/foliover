@@ -27,7 +27,7 @@ describe('UpdateBuilder', () => {
       .setNow('rubric_confirmed_at');
     const first = update.buildById('e1', { extraWhereSql: "lifecycle_status = 'PREPARING'" });
     expect(first.sql).toBe(
-      "UPDATE review_execution SET rubric_id = $1, rubric_snapshot_json = $2::jsonb, rubric_lock_expires_at = $3::timestamptz, rubric_owned = $4, rubric_lock_user_id = NULL, rubric_confirmed_at = NOW(), updated_at = NOW() WHERE id = $5 AND lifecycle_status = 'PREPARING'",
+      "UPDATE review_execution SET rubric_id = $1, rubric_snapshot_json = $2::text::jsonb, rubric_lock_expires_at = $3::timestamptz, rubric_owned = $4, rubric_lock_user_id = NULL, rubric_confirmed_at = NOW(), updated_at = NOW() WHERE id = $5 AND lifecycle_status = 'PREPARING'",
     );
     expect(first.args).toEqual(['rb1', '{"v":1}', '2026-12-17T03:00:00.000Z', false, 'e1']);
     // build 不改动内部状态，重复调用结果一致

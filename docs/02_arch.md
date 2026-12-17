@@ -225,6 +225,7 @@ function projectReviewActivityState(
    - 事务里的写入循环（通知、审计、逐个改任务）条数少且要逐条校验，不在此列。
    - **列表不读大 JSON 列**：执行节点的三份快照（评分模型、SOP、材料）开评时整份复制，单份可达十几 KB；只看状态、轮次与分数的地方用 `listExecutionSummariesByActivityIds` 取概要（列清单在 `repositories/columns.ts`，测试守住它覆盖表里其余全部列），要快照时按单个评审项或单个节点取。看板 AI 分析的历史只取编号、模型与时间（`listAnalysisHeads`），全文只读最新或打开的那一次。
    - **JSON 列只整份存取**：SQL 不查 JSON 内部（不用 `->>`、`json_extract`，不建 GIN 索引）；要按某个值筛选、排序或统计时，把它做成正式列或子表（如总分、结论、客观项个数），两种数据库各写一套 JSON 查询不值得。PostgreSQL 的 `jsonb` 读回时键的顺序与写入时不同（SQLite 保持原样），判断内容是否变化不要直接比较 `JSON.stringify` 的结果。
+   - **PostgreSQL 的 jsonb 只编码一次**：postgres.js 取数时已把 jsonb 解析成 JS 值，读取用 `readJsonbColumn`（不再 `JSON.parse`，否则顶层是字符串的值如系统参数里的日期会读成默认值）；SQLite 的 TEXT 列才用 `parseJsonColumn`。写入用 `q.json(值)`，或 `UpdateBuilder.setJson`（生成 `$n::text::jsonb`）；不要把 `JSON.stringify` 的结果配 `$n::jsonb` 传入，驱动会再序列化一次，存成「内容是 JSON 文本的字符串」。设了 `TEST_PG_URL` 时 `pg-jsonb.test.ts` 会在真实 PostgreSQL 上检查这两点。
    - 按外键取多行的列要有普通索引：`review_execution(activity_id, sequence_no, depth, created_at)` 与 `review(rubric_id)` 由迁移 `0012_query_indexes.sql`（SQLite 为 `ensureQueryIndexes`）补上；部分唯一索引只覆盖满足条件的行，按外键取全部行时用不上。
 9. **前端按页面加载与大组件拆分**：
    - **路由级按需加载**：登录、改密码与工作台（登录后首页）随入口加载，其余页面在 `src/App.tsx` 用 `lazyPage(() => import(...), '导出名')`（`src/lib/lazy-page.ts`）声明，进入时才下载，主内容区在按路由重建的错误边界内包一层 `Suspense`。`lucide-react` 图标合成一个 `icons` 文件（`vite.config.ts` 的 `codeSplitting`），免得拆出十几个几百字节的小文件。

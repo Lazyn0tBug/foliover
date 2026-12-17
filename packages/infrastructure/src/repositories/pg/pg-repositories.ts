@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
 import { DASHBOARD_ANALYSIS_HEAD_COLUMNS, EXECUTION_SUMMARY_COLUMNS } from '../columns.ts';
-import { parseJsonColumn } from '../json-column.ts';
+import { readJsonbColumn } from '../json-column.ts';
 import { createLogThrottle, log } from '../../logger.ts';
 import {
   parsePgDumpMajorVersion,
@@ -137,11 +137,7 @@ function mapModelRow(m: Record<string, any>): ModelConfigRecord {
     apiKeyEncrypted: m.api_key_encrypted,
     apiKeyMask: m.api_key_mask,
     modelName: m.model_name,
-    defaultParams: parseJsonColumn<Record<string, unknown>>(
-      'default_params_json',
-      m.default_params_json,
-      {},
-    ),
+    defaultParams: readJsonbColumn<Record<string, unknown>>(m.default_params_json, {}),
     timeoutMs: Number(m.timeout_ms),
     isActive: Boolean(m.is_active),
     lastTestedAt: toIsoString(m.last_tested_at),
@@ -218,7 +214,7 @@ function mapActivityRow(r: Record<string, any>): Activity {
     description: r.description ?? null,
     sortOrder: Number(r.sort_order),
     dependsOnActivityId: r.depends_on_activity_id ?? null,
-    materials: parseJsonColumn<MaterialRef[]>('materials_json', r.materials_json, []),
+    materials: readJsonbColumn<MaterialRef[]>(r.materials_json, []),
     status: r.status as ActivityStatus,
     currentExecutionId: r.current_execution_id ?? null,
     createdBy: r.created_by,
@@ -242,13 +238,9 @@ function mapReviewRow(r: Record<string, any>): Review {
     derivedFromReviewId: r.derived_from_review_id ?? null,
     rubricLockUserId: r.rubric_lock_user_id ?? null,
     rubricLockExpiresAt: toIsoString(r.rubric_lock_expires_at),
-    materials: parseJsonColumn<MaterialRef[]>('materials_json', r.materials_json, []),
+    materials: readJsonbColumn<MaterialRef[]>(r.materials_json, []),
     status: r.status as ReviewStatus,
-    dispatchParams: parseJsonColumn<DispatchParams | null>(
-      'dispatch_params_json',
-      r.dispatch_params_json,
-      null,
-    ),
+    dispatchParams: readJsonbColumn<DispatchParams | null>(r.dispatch_params_json, null),
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
@@ -280,16 +272,8 @@ function mapRubricRow(r: Record<string, any>): RubricRecord {
     version: Number(r.version),
     completedAt: toIsoString(r.completed_at),
     sourceType: r.source_type as RubricSourceType,
-    sourceMetaJson: parseJsonColumn<Record<string, unknown>>(
-      'source_meta_json',
-      r.source_meta_json,
-      {},
-    ),
-    schemaJson: parseJsonColumn<HybridRubricSchemaDTO>(
-      'schema_json',
-      r.schema_json,
-      {} as HybridRubricSchemaDTO,
-    ),
+    sourceMetaJson: readJsonbColumn<Record<string, unknown>>(r.source_meta_json, {}),
+    schemaJson: readJsonbColumn<HybridRubricSchemaDTO>(r.schema_json, {} as HybridRubricSchemaDTO),
     sopMarkdown: r.sop_markdown ?? '',
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
@@ -339,7 +323,7 @@ function mapExecutionSummaryRow(r: Record<string, any>): ReviewExecutionSummary 
       r.final_score === null || r.final_score === undefined ? null : Number(r.final_score),
     isCapped: r.is_capped === null || r.is_capped === undefined ? null : Boolean(r.is_capped),
     overallScore: r.overall_score_json
-      ? parseJsonColumn<ExecutionOverallScore>('overall_score_json', r.overall_score_json, {
+      ? readJsonbColumn<ExecutionOverallScore>(r.overall_score_json, {
           abortedBeforeCompletion: true,
           items: [],
         })
@@ -356,17 +340,12 @@ function mapExecutionSummaryRow(r: Record<string, any>): ReviewExecutionSummary 
 function mapExecutionRow(r: Record<string, any>): ReviewExecution {
   return {
     ...mapExecutionSummaryRow(r),
-    rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
-      'rubric_snapshot_json',
+    rubricSnapshot: readJsonbColumn<HybridRubricSchemaDTO>(
       r.rubric_snapshot_json,
       {} as HybridRubricSchemaDTO,
     ),
     sopSnapshot: r.sop_snapshot ?? '',
-    materialsSnapshot: parseJsonColumn<MaterialRef[]>(
-      'materials_snapshot_json',
-      r.materials_snapshot_json,
-      [],
-    ),
+    materialsSnapshot: readJsonbColumn<MaterialRef[]>(r.materials_snapshot_json, []),
   };
 }
 
@@ -389,7 +368,7 @@ function mapSubmissionRow(r: Record<string, any>): ExecutionSubmission {
     id: r.id,
     executionId: r.execution_id,
     expertId: r.expert_id,
-    score: parseJsonColumn<ExpertScoreDTO>('score_json', r.score_json, {
+    score: readJsonbColumn<ExpertScoreDTO>(r.score_json, {
       items: [],
       overallComment: '',
     }),
@@ -519,7 +498,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           { config_value: unknown }[]
         >`SELECT config_value FROM sys_config WHERE config_key = ${key}`;
         if (!rows[0]) return fallback;
-        return parseJsonColumn<T>('config_value', rows[0].config_value, fallback);
+        return readJsonbColumn<T>(rows[0].config_value, fallback);
       },
 
       async listConfigs(): Promise<ConfigItemRecord[]> {
@@ -528,7 +507,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         >`SELECT * FROM sys_config ORDER BY config_key ASC`;
         return rows.map((r) => ({
           configKey: r.config_key,
-          value: parseJsonColumn('config_value', r.config_value, null),
+          value: readJsonbColumn(r.config_value, null),
           description: r.description ?? null,
           updatedAt: toIsoStringRequired(r.updated_at),
         }));
@@ -565,7 +544,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           code: r.dict_code,
           label: r.dict_label,
           sortOrder: Number(r.sort_order),
-          extra: parseJsonColumn<Record<string, unknown>>('extra_json', r.extra_json, {}),
+          extra: readJsonbColumn<Record<string, unknown>>(r.extra_json, {}),
           isActive: Boolean(r.is_active),
         }));
       },
@@ -780,11 +759,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
             targetType: r.target_type,
             targetId: r.target_id,
             reason: r.reason ?? null,
-            diffSnapshot: parseJsonColumn<Record<string, unknown>>(
-              'diff_snapshot',
-              r.diff_snapshot,
-              {},
-            ),
+            diffSnapshot: readJsonbColumn<Record<string, unknown>>(r.diff_snapshot, {}),
             clientIp: r.client_ip ?? null,
             createdAt: toIsoStringRequired(r.created_at),
           })),
@@ -1582,11 +1557,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
               row.max_attempts === null || row.max_attempts === undefined
                 ? null
                 : Number(row.max_attempts),
-            attemptScoreCaps: parseJsonColumn<number[]>(
-              'retry_score_caps_json',
-              row.retry_score_caps_json,
-              [],
-            ),
+            attemptScoreCaps: readJsonbColumn<number[]>(row.retry_score_caps_json, []),
           },
           updatedAt: toIsoStringRequired(row.updated_at),
         } satisfies ReviewActivitySpec;
@@ -2092,16 +2063,12 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       id: String(r.id),
       scopeType: r.scope_type,
       scopeKey: String(r.scope_key),
-      scope: parseJsonColumn('scope_json', r.scope_json, {
+      scope: readJsonbColumn(r.scope_json, {
         type: 'OVERVIEW',
       } as DashboardAnalysisScope),
       dataFingerprint: String(r.data_fingerprint),
-      inputSnapshot: parseJsonColumn(
-        'input_snapshot_json',
-        r.input_snapshot_json,
-        {} as Record<string, unknown>,
-      ),
-      output: parseJsonColumn('output_json', r.output_json, {
+      inputSnapshot: readJsonbColumn(r.input_snapshot_json, {} as Record<string, unknown>),
+      output: readJsonbColumn(r.output_json, {
         summary: '',
         findings: [],
         watchItems: [],

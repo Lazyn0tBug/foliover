@@ -47,11 +47,16 @@ export class UpdateBuilder {
     return this;
   }
 
-  /** JSON 列：undefined 跳过，null 写 NULL，其余序列化后写入（PostgreSQL 转成 jsonb）。 */
+  /**
+   * JSON 列：undefined 跳过，null 写 NULL，其余序列化成 JSON 文本后写入。
+   * PostgreSQL 写成 `$n::text::jsonb`：参数按文本传、由数据库解析成 jsonb。
+   * 不能只写 `$n::jsonb`：postgres.js 会把参数类型认作 jsonb，再对已序列化的文本 JSON.stringify 一次，
+   * 存进去的就成了「内容是 JSON 文本的字符串」（双重编码）。
+   */
   setJson(column: string, value: unknown): this {
     if (value === undefined) return this;
     const encoded = value === null ? null : JSON.stringify(value);
-    this.sets.push(`${assertIdentifier(column)} = ${this.bind(encoded, '::jsonb')}`);
+    this.sets.push(`${assertIdentifier(column)} = ${this.bind(encoded, '::text::jsonb')}`);
     return this;
   }
 

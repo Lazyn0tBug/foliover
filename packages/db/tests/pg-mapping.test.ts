@@ -82,6 +82,9 @@ describe('@foliover/db v5.3 PG17 schema parity, partial unique indexes & convert
 
     expect(parseJsonSafe<{ a: number }>('{"a":1}', { a: 0 })).toEqual({ a: 1 });
     expect(jsonValueToSqliteText({ a: 1 })).toBe('{"a":1}');
+    // jsonb 顶层是字符串时，postgres.js 给的是 JS 字符串，写进 SQLite 要带引号
+    expect(jsonValueToSqliteText('2026-12-17')).toBe('"2026-12-17"');
+    expect(jsonValueToSqliteText(null, 'null')).toBe('null');
 
     expect(parsePgDumpMajorVersion('pg_dump (PostgreSQL) 17.4')).toBe(17);
     expect(parsePgDumpMajorVersion('pg_dump (PostgreSQL) 16.8 (Ubuntu 16.8-1)')).toBe(16);

@@ -10,7 +10,7 @@ import {
   onLogEvent,
   type LogRecord,
 } from '../src/logger.ts';
-import { parseJsonColumn } from '../src/repositories/json-column.ts';
+import { parseJsonColumn, readJsonbColumn } from '../src/repositories/json-column.ts';
 
 /** 用与正式日志相同的配置写到内存，取回每一行 JSON。 */
 function memoryLogger() {
@@ -117,6 +117,26 @@ describe('JSON 列读取', () => {
     expect(parseJsonColumn('x_json', '   ', 'fb')).toBe('fb');
     expect(parseJsonColumn('x_json', { a: 1 }, {})).toEqual({ a: 1 });
     expect(parseJsonColumn('x_json', ' {"a":2} ', {})).toEqual({ a: 2 });
+  });
+
+  test('PG 的 jsonb 已由驱动解析：顶层字符串原样返回，不再解析、不报损坏', () => {
+    const got: LogRecord[] = [];
+    const off = onLogEvent((r) => got.push(r));
+    try {
+      expect(readJsonbColumn<string>('2026-12-17', '')).toBe('2026-12-17');
+      expect(readJsonbColumn<string>('2026-12-17T03:00:00.000Z', '')).toBe(
+        '2026-12-17T03:00:00.000Z',
+      );
+      expect(readJsonbColumn<string>('', 'fb')).toBe('');
+      expect(readJsonbColumn({ a: 1 }, {})).toEqual({ a: 1 });
+      expect(readJsonbColumn(0, 5)).toBe(0);
+      expect(readJsonbColumn(false, true)).toBe(false);
+      expect(readJsonbColumn(null, { a: 0 })).toEqual({ a: 0 });
+      expect(readJsonbColumn(undefined, [])).toEqual([]);
+    } finally {
+      off();
+    }
+    expect(got.filter((r) => r.event === 'data.json_corrupt')).toHaveLength(0);
   });
 
   test('坏数据返回默认值并记 warn data.json_corrupt（列名与长度，不含原文）；同一列一分钟只记一条', () => {

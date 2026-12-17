@@ -106,9 +106,13 @@ export function booleanToSqliteInt(val: unknown): number {
   return val ? 1 : 0;
 }
 
+/**
+ * 把 postgres.js 读出的 jsonb 值（已解析成 JS 值）写成 SQLite 的 JSON 文本。
+ * 顶层是字符串的 jsonb（如 "2026-12-17"）也要 JSON.stringify，否则写进 SQLite 的是不带引号的裸文本，
+ * 读回时解析失败、退回默认值。
+ */
 export function jsonValueToSqliteText(val: unknown, fallbackText = '{}'): string {
   if (val === null || val === undefined) return fallbackText;
-  if (typeof val === 'string') return val;
   return JSON.stringify(val);
 }
 
