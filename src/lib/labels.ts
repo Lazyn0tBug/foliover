@@ -164,6 +164,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   AGENT_ROUTE_CHANGED: '变更模型路由',
   BACKUP_RUN: '执行数据库冷备份',
   ARTIFACT_GC: '孤儿附件清理',
+  AI_TRACE_PURGE: '清理过期的 AI 执行记录',
 };
 
 /** v7.2：客观项录入的两个个数，如「应完成 6 个，已完成 4 个」 */

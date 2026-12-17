@@ -1,5 +1,12 @@
 import crypto from 'node:crypto';
 import path from 'pathe';
+import {
+  AI_TRACE_PURGE_INTERVAL_DAYS,
+  AI_TRACE_RETENTION_DAYS,
+  aiTraceRetentionCutoff,
+  planAiTracePurge,
+} from '../../../packages/domain/src/activities/review/ai-trace-retention.ts';
+import type { DashboardAnalysisScope } from '../../../packages/domain/src/activities/review/dashboard-analysis.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createLogThrottle, log } from '../../../packages/infrastructure/src/logger.ts';
 import { ensureDir, pruneOldFiles } from '../../../packages/infrastructure/src/paths.ts';
@@ -17,6 +24,12 @@ const workerLog = log.child({ component: 'worker' });
 const tickErrorThrottle = createLogThrottle(TICK_ERROR_LOG_WINDOW_MS);
 /** 自动备份失败后，下一次允许重试的时间（毫秒时间戳）；成功后清零。 */
 let backupRetryNotBefore = 0;
+/** AI 执行记录清理失败后，隔多久再试。 */
+export const AI_TRACE_PURGE_RETRY_DELAY_MS = 30 * 60 * 1000;
+const AI_TRACE_PURGE_CONFIG_KEY = 'maintenance.lastAiTracePurgeAt';
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** AI 执行记录清理失败后，下一次允许重试的时间（毫秒时间戳）；成功后清零。 */
+let aiTracePurgeRetryNotBefore = 0;
 
 export async function performBackup(
   repos: RepositoryContext,
@@ -104,8 +117,107 @@ export async function maybeEnqueueDailyMaintenance(
   return { backupEnqueued: true, backupRan: true, scheduledDate: todayKey };
 }
 
+/**
+ * 清除可以清除的 AI 执行记录（规则见 ai-trace-retention.ts：超过 90 天且对到的评审都已关闭）。
+ * 返回各种类清除的条数与继续保留的条数；写一条系统审计（有清除时）。
+ */
+export async function purgeAiTraces(
+  repos: RepositoryContext,
+  now: Date = new Date(),
+): Promise<{
+  cutoff: string;
+  purged: number;
+  purgedByType: { RUBRIC_COPILOT: number; DASHBOARD_ANALYSIS: number };
+  keptCount: number;
+}> {
+  const cutoff = aiTraceRetentionCutoff(now).toISOString();
+  const traces = await repos.traces.listRunTraceRefsBefore(cutoff);
+  const dashboardTraceIds = traces
+    .filter((t) => t.agentType === 'DASHBOARD_ANALYSIS')
+    .map((t) => t.id);
+  const [reviews, scopes] = await Promise.all([
+    traces.length > 0 ? repos.reviews.listReviews({}) : Promise.resolve([]),
+    repos.dashboardAnalyses.listAnalysisScopesByTraceIds(dashboardTraceIds),
+  ]);
+  const plan = planAiTracePurge({
+    traces,
+    reviews: reviews.map((r) => ({ id: r.id, rubricId: r.rubricId, status: r.status })),
+    analysisScopes: new Map<string, DashboardAnalysisScope>(
+      scopes.map((s) => [s.traceRecordId, s.scope]),
+    ),
+  });
+
+  let purged = 0;
+  await repos.runInTx(async (tx) => {
+    purged = await tx.traces.deleteRunTraces(plan.ids);
+    await tx.admin.upsertConfig(AI_TRACE_PURGE_CONFIG_KEY, now.toISOString(), null);
+    if (purged > 0) {
+      await tx.audit.recordAuditLog({
+        traceId: crypto.randomUUID(),
+        actorId: null,
+        actorRole: 'SYSTEM',
+        action: 'AI_TRACE_PURGE',
+        targetType: 'AGENT_RUN_TRACE',
+        targetId: cutoff.slice(0, 10),
+        diffSnapshot: {
+          source: 'WORKER',
+          retentionDays: AI_TRACE_RETENTION_DAYS,
+          createdBefore: cutoff,
+          purged,
+          purgedByType: plan.purgedByType,
+          keptCount: plan.keptCount,
+        },
+      });
+    }
+  });
+  workerLog.info('ai_trace.purge_completed', {
+    createdBefore: cutoff,
+    purged,
+    purgedByType: plan.purgedByType,
+    keptCount: plan.keptCount,
+  });
+  return { cutoff, purged, purgedByType: plan.purgedByType, keptCount: plan.keptCount };
+}
+
+/**
+ * 每 15 天清理一次 AI 执行记录：与自动备份同一个开关与同一个钟点（之后才跑），
+ * 上次清理时间存在系统参数 maintenance.lastAiTracePurgeAt。失败记 error，30 分钟后再试。
+ */
+export async function maybePurgeAiTraces(
+  repos: RepositoryContext,
+  now: Date = new Date(),
+): Promise<{ ran: boolean }> {
+  const env = readEnv();
+  if (!env.DAILY_MAINTENANCE_ENABLED) return { ran: false };
+  if (now.getHours() < env.MAINTENANCE_CRON_HOUR) return { ran: false };
+  if (now.getTime() < aiTracePurgeRetryNotBefore) return { ran: false };
+
+  const lastRun = await repos.admin.getConfigValue<string>(AI_TRACE_PURGE_CONFIG_KEY, '');
+  const lastRunMs = lastRun ? Date.parse(lastRun) : Number.NaN;
+  if (
+    Number.isFinite(lastRunMs) &&
+    now.getTime() - lastRunMs < AI_TRACE_PURGE_INTERVAL_DAYS * DAY_MS
+  ) {
+    return { ran: false };
+  }
+
+  try {
+    await purgeAiTraces(repos, now);
+  } catch (err) {
+    aiTracePurgeRetryNotBefore = now.getTime() + AI_TRACE_PURGE_RETRY_DELAY_MS;
+    workerLog.error('ai_trace.purge_failed', {
+      nextAttemptAt: new Date(aiTracePurgeRetryNotBefore).toISOString(),
+      err,
+    });
+    return { ran: false };
+  }
+  aiTracePurgeRetryNotBefore = 0;
+  return { ran: true };
+}
+
 export async function runWorkerTick(repos: RepositoryContext): Promise<void> {
   await maybeEnqueueDailyMaintenance(repos);
+  await maybePurgeAiTraces(repos);
 }
 
 let workerTimer: NodeJS.Timeout | null = null;

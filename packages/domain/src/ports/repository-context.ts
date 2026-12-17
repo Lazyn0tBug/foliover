@@ -9,6 +9,7 @@ import type { DashboardItemRow } from '../activities/review/dashboard.ts';
 import type {
   DashboardAnalysisHead,
   DashboardAnalysisRecord,
+  DashboardAnalysisScope,
 } from '../activities/review/dashboard-analysis.ts';
 import type { DispatchParams, Task, TaskSourceType, TaskStatus, TaskType } from '../tasks/types.ts';
 import type {
@@ -515,6 +516,10 @@ export interface DashboardAnalysisRepository {
   /** 同一范围的分析条目（不含输入快照与输出全文），按生成时间倒序。 */
   listAnalysisHeads(scopeKey: string, limit: number): Promise<DashboardAnalysisHead[]>;
   findAnalysisById(analysisId: string): Promise<DashboardAnalysisRecord | undefined>;
+  /** 给定 AI 执行记录 id，取引用它们的分析的范围（没有存成分析的执行不在结果里）。 */
+  listAnalysisScopesByTraceIds(
+    traceIds: readonly string[],
+  ): Promise<Array<{ traceRecordId: string; scope: DashboardAnalysisScope }>>;
 }
 
 export interface RepositoryBundle {

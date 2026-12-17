@@ -2002,6 +2002,26 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           WHERE id = ${traceRecordId}
         `;
       },
+
+      async listRunTraceRefsBefore(createdBefore) {
+        const rows = await q<Record<string, any>[]>`
+          SELECT id, agent_type, business_ref_id FROM agent_run_trace
+          WHERE created_at < ${createdBefore}::timestamptz
+        `;
+        return rows.map((r) => ({
+          id: String(r.id),
+          agentType: String(r.agent_type),
+          businessRefId: r.business_ref_id ? String(r.business_ref_id) : null,
+        }));
+      },
+
+      async deleteRunTraces(ids) {
+        if (ids.length === 0) return 0;
+        const result = await q`
+          DELETE FROM agent_run_trace WHERE id = ANY(${[...new Set(ids)]}::uuid[])
+        `;
+        return result.count;
+      },
     };
 
     const dashboard: DashboardRepository = {
@@ -2104,6 +2124,19 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           SELECT * FROM dashboard_analysis WHERE id = ${analysisId}
         `;
         return rows[0] ? toAnalysis(rows[0]) : undefined;
+      },
+      async listAnalysisScopesByTraceIds(traceIds) {
+        if (traceIds.length === 0) return [];
+        const rows = await q<Record<string, any>[]>`
+          SELECT trace_record_id, scope_json FROM dashboard_analysis
+          WHERE trace_record_id = ANY(${[...new Set(traceIds)]}::uuid[])
+        `;
+        return rows.map((r) => ({
+          traceRecordId: String(r.trace_record_id),
+          scope: readJsonbColumn(r.scope_json, {
+            type: 'OVERVIEW',
+          } as DashboardAnalysisScope),
+        }));
       },
     };
 

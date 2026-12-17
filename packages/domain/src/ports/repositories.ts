@@ -270,6 +270,12 @@ export interface AgentTraceRepository {
       modelName?: string;
     },
   ): Promise<void>;
+  /** 早于给定时间（ISO）生成的记录，只取 id、种类与业务关联 id（不读输入、步骤与输出）。 */
+  listRunTraceRefsBefore(
+    createdBefore: string,
+  ): Promise<Array<{ id: string; agentType: string; businessRefId: string | null }>>;
+  /** 按 id 删除记录，返回删除条数；看板分析结果里对它的引用由外键置空。 */
+  deleteRunTraces(ids: readonly string[]): Promise<number>;
 }
 
 export interface DatabaseMaintenancePort {

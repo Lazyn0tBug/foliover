@@ -2330,6 +2330,34 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         traceRecordId,
       );
     },
+
+    async listRunTraceRefsBefore(createdBefore) {
+      // created_at 是 datetime('now') 写的 UTC 文本；datetime() 两边统一格式后再比，也兼容 ISO 写法
+      const rows = db
+        .prepare(
+          `SELECT id, agent_type, business_ref_id FROM agent_run_trace
+           WHERE datetime(created_at) < datetime(?)`,
+        )
+        .all(createdBefore) as Array<Record<string, any>>;
+      return rows.map((r) => ({
+        id: String(r.id),
+        agentType: String(r.agent_type),
+        businessRefId: r.business_ref_id ? String(r.business_ref_id) : null,
+      }));
+    },
+
+    async deleteRunTraces(ids) {
+      const unique = [...new Set(ids)];
+      let deleted = 0;
+      for (let i = 0; i < unique.length; i += IN_CHUNK_SIZE) {
+        const chunk = unique.slice(i, i + IN_CHUNK_SIZE);
+        const result = db
+          .prepare(`DELETE FROM agent_run_trace WHERE id IN (${chunk.map(() => '?').join(', ')})`)
+          .run(...chunk);
+        deleted += Number(result.changes);
+      }
+      return deleted;
+    },
   };
 
   const maintenance: DatabaseMaintenancePort = {
@@ -2465,6 +2493,19 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         | Record<string, any>
         | undefined;
       return row ? toAnalysis(row) : undefined;
+    },
+    async listAnalysisScopesByTraceIds(traceIds) {
+      return selectByIds(
+        db,
+        traceIds,
+        (ph) =>
+          `SELECT trace_record_id, scope_json FROM dashboard_analysis WHERE trace_record_id IN (${ph})`,
+      ).map((r) => ({
+        traceRecordId: String(r.trace_record_id),
+        scope: parseJsonColumn('scope_json', r.scope_json, {
+          type: 'OVERVIEW',
+        } as DashboardAnalysisScope),
+      }));
     },
   };
 
