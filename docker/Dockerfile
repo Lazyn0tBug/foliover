@@ -37,7 +37,7 @@ ENV NODE_ENV=production \
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
-COPY package.json bun.lock drizzle.config.ts ./
+COPY package.json bun.lock ./
 COPY apps ./apps
 COPY packages ./packages
 COPY scripts ./scripts

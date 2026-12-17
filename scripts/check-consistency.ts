@@ -56,7 +56,6 @@ for (const legacyDep of [
 const forbiddenDomainImports = [
   'express',
   'hono',
-  'drizzle-orm',
   'react',
   'node:sqlite',
   'pg',
@@ -429,13 +428,11 @@ for (const [fromApp, toApp, allowed] of [
 
 // 19. 测试按功能命名（DOC-02 §3 第 8 条）：测试文件名与 describe / test 标题写测的是什么功能，不带版本或阶段标签
 //     （如 v6-、v7.3、P3.3、w3-）；版本号会随迭代失效，按功能命名才能从名字找到测试。
-//     packages/db/tests 的迁移测试暂时例外（第四批改为按迁移编号命名后再纳入）
 const versionLabel = /\b(?:[vVwW]\d+(?:\.\d+)?|P\d+(?:\.\d+)?)\b/;
 for (const scanDir of ['apps', 'packages', 'src', 'tests']) {
   for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
     if (!/\.test\.tsx?$/.test(file)) continue;
     const relative = rel(file);
-    if (relative.startsWith('packages/db/tests/')) continue;
     if (/^[vVwW]\d/.test(path.basename(file))) {
       failures.push(
         `Test file ${relative} is named after a version; name it after the feature it covers`,

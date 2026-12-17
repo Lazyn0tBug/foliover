@@ -4,12 +4,12 @@ import { DatabaseSync } from 'node:sqlite';
 import postgres from 'postgres';
 import {
   SERIAL_IDENTITY_TABLES,
-  V5_TABLE_TOPOLOGY,
   parseJsonSafe,
   sqliteIntToBoolean,
   sqliteTextToPgTimestamp,
 } from '../packages/db/src/pg/converters.ts';
 import { runPgMigrations } from '../packages/db/src/pg/migrate.ts';
+import { listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
   let sqlitePath = process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
@@ -55,8 +55,9 @@ async function main(): Promise<void> {
       throw new Error('检测到已配置的真实模型密文，请确认目标环境也设置了相同的 APP_MASTER_KEY');
     }
 
+    const tables = listTablesInForeignKeyOrder(sqliteDb);
     const sourceCounts = new Map<string, number>();
-    for (const tbl of V5_TABLE_TOPOLOGY) {
+    for (const tbl of tables) {
       const row = sqliteDb.prepare(`SELECT COUNT(*) AS c FROM ${tbl}`).get() as { c: number };
       sourceCounts.set(tbl, row.c);
     }
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
 
     if (dryRun) {
       console.log('Dry-run pre-flight passed. Source SQLite table counts:');
-      for (const tbl of V5_TABLE_TOPOLOGY) {
+      for (const tbl of tables) {
         console.log(`  - ${tbl}: ${sourceCounts.get(tbl)}`);
       }
       console.log(
@@ -85,7 +86,7 @@ async function main(): Promise<void> {
       await runPgMigrations(sql);
     }
 
-    for (const tbl of V5_TABLE_TOPOLOGY) {
+    for (const tbl of tables) {
       const rows = await sql.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
       if ((rows[0]?.c ?? 0) > 0) {
         throw new Error(
@@ -308,7 +309,7 @@ async function main(): Promise<void> {
         );
       }
 
-      for (const tbl of V5_TABLE_TOPOLOGY) {
+      for (const tbl of tables) {
         const pgRow = await tx.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
         const pgCount = Number(pgRow[0]?.c ?? 0);
         const sqCount = sourceCounts.get(tbl) ?? 0;
@@ -337,7 +338,7 @@ async function main(): Promise<void> {
     });
 
     console.log(
-      `SQLite -> PostgreSQL 17 migration completed and verified (${V5_TABLE_TOPOLOGY.length} tables, score sum, and sequences aligned).`,
+      `SQLite -> PostgreSQL 17 migration completed and verified (${tables.length} tables, score sum, and sequences aligned).`,
     );
   } finally {
     sqliteDb.close();

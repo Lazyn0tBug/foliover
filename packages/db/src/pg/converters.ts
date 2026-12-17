@@ -3,42 +3,6 @@
  * Pure TypeScript so unit tests can verify bidirectional semantics without a live PG daemon.
  */
 
-export const V5_TABLE_TOPOLOGY = [
-  // Domain A: 基础支撑、模型管理与双层权限 (8 tables)
-  'sys_user',
-  'sys_session',
-  'sys_config',
-  'sys_dict',
-  'sys_notification',
-  'business_audit_log',
-  'ai_model_config',
-  'ai_agent_route',
-  // Domain B: 极简业务骨架 (4 tables + v6 project_batch)
-  'stage_definition',
-  'project_batch',
-  'project',
-  'project_member',
-  'activity',
-  // Domain C: 评审体系、分支链表执行与 AI 编译追踪 (7 tables + v6 review_kind、review)
-  // v7：删除 review_submission_item，新增 review_execution_objective
-  'rubric',
-  'review_kind',
-  'review',
-  // v7.4：评审编号计数
-  'review_code_seq',
-  'review_activity_spec',
-  'review_execution',
-  'review_execution_expert',
-  'review_submission',
-  'review_execution_objective',
-  'agent_run_trace',
-  // v6 第 4 步：通用任务与分派
-  'task',
-  'task_project',
-  // v6 第 6 步：看板 AI 分析存档
-  'dashboard_analysis',
-] as const;
-
 export const SERIAL_IDENTITY_TABLES = ['business_audit_log'] as const;
 
 export function parseJsonSafe<T>(raw: unknown, fallback: T): T {

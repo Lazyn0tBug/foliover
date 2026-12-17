@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'pathe';
 import postgres from 'postgres';
 import {
-  V5_TABLE_TOPOLOGY,
   booleanToSqliteInt,
   jsonValueToSqliteText,
   pgTimestampToSqliteUtc,
 } from '../packages/db/src/pg/converters.ts';
 import { openDatabase, withTransaction } from '../packages/db/src/schema.ts';
 import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
+import { listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
@@ -38,10 +38,11 @@ async function main(): Promise<void> {
 
   try {
     runMigrations(sqliteDb);
+    const tables = listTablesInForeignKeyOrder(sqliteDb);
 
     const snapshot = await sql.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async (tx) => {
       const data = new Map<string, Array<Record<string, any>>>();
-      for (const tbl of V5_TABLE_TOPOLOGY) {
+      for (const tbl of tables) {
         const rows = await tx.unsafe<Array<Record<string, any>>>(`SELECT * FROM ${tbl}`);
         data.set(tbl, rows);
       }
@@ -595,7 +596,7 @@ async function main(): Promise<void> {
       throw new Error(`导出 SQLite 外键校验发现 ${fkIssues.length} 条异常`);
     }
 
-    for (const tbl of V5_TABLE_TOPOLOGY) {
+    for (const tbl of tables) {
       const sqCount = (sqliteDb.prepare(`SELECT COUNT(*) AS c FROM ${tbl}`).get() as { c: number })
         .c;
       const pgCount = rowsOf(tbl).length;

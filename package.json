@@ -33,7 +33,6 @@
   "dependencies": {
     "argon2": "^0.45.2",
     "dotenv": "^17.2.3",
-    "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "hono": "^4.13.23",
     "lucide-react": "^0.546.0",
