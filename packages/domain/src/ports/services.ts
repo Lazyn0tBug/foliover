@@ -1,7 +1,7 @@
 /**
  * 平台服务端口（DOC-02 依赖倒置）。
  * 用例层只依赖这些接口；具体实现（密码哈希、会话令牌、密钥加解密、模型连通性探测、
- * Excel 解析与 AI 编译、备份、存储状态）
+ * Excel 解析与 AI 编译、备份文件存放、存储状态）
  * 由 apps/api 在启动时用 packages/infrastructure 等实现注入。
  */
 import type {
@@ -143,7 +143,24 @@ export interface UseCaseLog {
   warn(event: string, fields?: Record<string, unknown>): void;
 }
 
-export interface PlatformServices {
+/**
+ * 数据库备份文件的存放（目录、命名、只留最近几份）与磁盘状态。
+ * 手动备份（接口层）与每日自动备份（worker）都经用例层 application/maintenance.ts 使用它，
+ * worker 不需要整套平台服务，只注入这一部分。
+ */
+export interface BackupStorage {
+  /** 新备份文件的完整路径（目录不存在时建立）；文件名带时间戳，按名排序即按时间排序。 */
+  newBackupFilePath(extension: string): string;
+  /** 只保留最新 keep 份指定扩展名的备份，删除其余的，返回被删除的文件名。 */
+  pruneBackups(extension: string, keep: number): string[];
+  /** 最近一份备份的时间与存储盘剩余空间百分比（系统监控页用）。 */
+  readStorageStatus(extension: string): {
+    lastBackupAt: string | null;
+    diskFreePct: number;
+  };
+}
+
+export interface PlatformServices extends BackupStorage {
   hashPassword(plainPassword: string): Promise<string>;
   verifyPassword(plainPassword: string, storedHash: string): Promise<boolean>;
   /** 存储的密码哈希不是当前算法时返回 true（登录成功后顺带升级）。 */
@@ -154,7 +171,6 @@ export interface PlatformServices {
   decryptSecret(ciphertext: string): string;
   maskApiKey(apiKey: string): string;
   testModelEndpointConnectivity(params: ModelProbeInput): Promise<ModelProbeResult>;
-  performBackup(): Promise<{ backupFile: string; createdAt: string }>;
   buildExecutionExportWorkbook(input: ExecutionExportInput): Promise<Uint8Array<ArrayBuffer>>;
   runDashboardAnalysis(input: DashboardAnalysisRunInput): Promise<DashboardAnalysisRunResult>;
   /** 解析人员批量导入表（.xlsx 第一个工作表）。 */
@@ -163,8 +179,4 @@ export interface PlatformServices {
   compileRubricFromExcel(input: RubricExcelCompileInput): Promise<RubricExcelCompileResult>;
   /** AI 调整评分模型：只返回建议，不写入。 */
   runRubricCopilot(input: RubricCopilotInput): Promise<RubricCopilotResult>;
-  readStorageStatus(backupFileExtension: string): {
-    lastBackupAt: string | null;
-    diskFreePct: number;
-  };
 }

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import path from 'pathe';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { maskScoresRecursively } from './admin-shared.ts';
+import { performBackup } from './maintenance.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 
@@ -154,10 +154,10 @@ export async function getSystemHealth(ctx: UseCaseContext) {
   };
 }
 
+/** 系统管理员手动备份：与每日自动备份走同一份流程（application/maintenance.ts），审计来源记 MANUAL_TRIGGER。 */
 export async function triggerBackup(ctx: UseCaseContext) {
-  const { repos, services, actor, traceId, clientIp } = ctx;
-  const result = await services.performBackup();
-  const fileName = path.basename(result.backupFile);
+  const { repos, actor, traceId, clientIp } = ctx;
+  const result = await performBackup(ctx);
 
   await repos.audit.recordAuditLog({
     traceId,
@@ -165,10 +165,10 @@ export async function triggerBackup(ctx: UseCaseContext) {
     actorRole: actor.platformRole,
     action: 'BACKUP_RUN',
     targetType: 'SYS_BACKUP',
-    targetId: fileName,
+    targetId: result.backupFile,
     diffSnapshot: { source: 'MANUAL_TRIGGER', createdAt: result.createdAt },
     clientIp: clientIp,
   });
 
-  return { backupFile: fileName, createdAt: result.createdAt };
+  return { backupFile: result.backupFile, createdAt: result.createdAt };
 }

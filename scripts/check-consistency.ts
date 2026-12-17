@@ -407,11 +407,31 @@ for (const scanDir of ['apps', 'packages', 'src']) {
   }
 }
 
+// 18. 应用之间不互相引用（DOC-02 §2）：维护动作（备份、AI 执行记录清理）在用例层 application/maintenance.ts，
+//     接口层与 worker 都调用它；apps/api 只有进程入口 index.ts 可以引用 apps/worker（内嵌 worker 时启动调度循环），
+//     apps/worker 不引用 apps/api
+for (const [fromApp, toApp, allowed] of [
+  ['api', 'worker', new Set(['apps/api/src/index.ts'])],
+  ['worker', 'api', new Set<string>()],
+] as const) {
+  for (const file of walkTsFiles(path.join(ROOT, `apps/${fromApp}/src`))) {
+    const relative = rel(file);
+    if (allowed.has(relative)) continue;
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
+      if (new RegExp(`(^|/)${toApp}/src/`).test(m[1]) && m[1].startsWith('../')) {
+        failures.push(
+          `${relative} imports apps/${toApp} ("${m[1]}"); share the flow through packages/application instead`,
+        );
+      }
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries).',
 );

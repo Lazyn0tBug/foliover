@@ -1,208 +1,94 @@
+/**
+ * worker 的调度：每分钟检查一次该不该做每日备份与 AI 执行记录清理，并管理失败后的重试间隔。
+ * 「做什么、记什么」在用例层 packages/application/src/maintenance.ts；这里只决定何时调用、
+ * 失败后隔多久再试、错误日志怎么限流。接口层的手动备份直接调用同一个用例，不引用本文件。
+ */
 import crypto from 'node:crypto';
-import path from 'pathe';
 import {
-  AI_TRACE_PURGE_INTERVAL_DAYS,
-  AI_TRACE_RETENTION_DAYS,
-  aiTraceRetentionCutoff,
-  planAiTracePurge,
-} from '../../../packages/domain/src/activities/review/ai-trace-retention.ts';
-import type { DashboardAnalysisScope } from '../../../packages/domain/src/activities/review/dashboard-analysis.ts';
+  isAiTracePurgeDue,
+  isDailyBackupDue,
+  purgeAiTraces,
+  runDailyBackup,
+  type MaintenanceContext,
+  type MaintenanceSchedule,
+} from '../../../packages/application/src/maintenance.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createLogThrottle, log } from '../../../packages/infrastructure/src/logger.ts';
-import { ensureDir, pruneOldFiles } from '../../../packages/infrastructure/src/paths.ts';
-import { fileSafeTimestamp, localDateKey } from '../../../packages/infrastructure/src/time.ts';
-import { getBackupRoot } from '../../../packages/infrastructure/src/storage.ts';
+import { createBackupStorage } from '../../../packages/infrastructure/src/backup-storage.ts';
 import { readEnv } from '../../../packages/infrastructure/src/env.ts';
+import { createLogThrottle, log } from '../../../packages/infrastructure/src/logger.ts';
 
-const BACKUPS_TO_KEEP = 14;
 /** 自动备份失败后，隔多久再试（避免每分钟重试一次、每分钟报错一次）。 */
 export const BACKUP_RETRY_DELAY_MS = 30 * 60 * 1000;
+/** AI 执行记录清理失败后，隔多久再试。 */
+export const AI_TRACE_PURGE_RETRY_DELAY_MS = 30 * 60 * 1000;
 /** 同一种后台错误在这段时间内只记一条，并附上期间被压下的次数。 */
 const TICK_ERROR_LOG_WINDOW_MS = 60 * 60 * 1000;
 
 const workerLog = log.child({ component: 'worker' });
 const tickErrorThrottle = createLogThrottle(TICK_ERROR_LOG_WINDOW_MS);
+const backupStorage = createBackupStorage();
 /** 自动备份失败后，下一次允许重试的时间（毫秒时间戳）；成功后清零。 */
 let backupRetryNotBefore = 0;
-/** AI 执行记录清理失败后，隔多久再试。 */
-export const AI_TRACE_PURGE_RETRY_DELAY_MS = 30 * 60 * 1000;
-const AI_TRACE_PURGE_CONFIG_KEY = 'maintenance.lastAiTracePurgeAt';
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** AI 执行记录清理失败后，下一次允许重试的时间（毫秒时间戳）；成功后清零。 */
 let aiTracePurgeRetryNotBefore = 0;
 
-export async function performBackup(
-  repos: RepositoryContext,
-): Promise<{ backupFile: string; createdAt: string }> {
-  const backupRoot = getBackupRoot();
-  const dbBackupDir = ensureDir(path.join(backupRoot, 'db'));
-
-  const ext = repos.maintenance.backupFileExtension;
-  const backupFile = path.join(dbBackupDir, `foliover_${fileSafeTimestamp()}${ext}`);
-  const startedAt = Date.now();
-  await repos.maintenance.backupDatabaseSnapshot(backupFile);
-
-  // 只保留最近 14 份备份
-  const pruned = pruneOldFiles(dbBackupDir, ext, BACKUPS_TO_KEEP);
-  workerLog.info('backup.completed', {
-    backupFile: path.basename(backupFile),
-    durationMs: Date.now() - startedAt,
-    prunedCount: pruned.length,
-  });
-
-  return { backupFile, createdAt: new Date().toISOString() };
+/** 每次维护动作一个新的追踪号，审计与日志据此串起来。 */
+function maintenanceContext(repos: RepositoryContext): MaintenanceContext {
+  return { repos, services: backupStorage, traceId: crypto.randomUUID(), log: workerLog };
 }
 
+/** 开关与钟点每次都从环境变量重新读（测试会临时改环境变量）。 */
+function readSchedule(): MaintenanceSchedule {
+  const env = readEnv();
+  return { enabled: env.DAILY_MAINTENANCE_ENABLED, cronHour: env.MAINTENANCE_CRON_HOUR };
+}
+
+/**
+ * 每日自动备份：到了约定钟点且今天还没做过就做一次。
+ * 失败记 error backup.failed，30 分钟内不再重试。
+ */
 export async function maybeEnqueueDailyMaintenance(
   repos: RepositoryContext,
   now: Date = new Date(),
 ): Promise<{ backupEnqueued: boolean; backupRan: boolean; scheduledDate: string }> {
-  const todayKey = localDateKey(now);
-  const env = readEnv();
-  if (!env.DAILY_MAINTENANCE_ENABLED) {
-    return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
-  }
-
-  const cronHour = env.MAINTENANCE_CRON_HOUR;
-  if (now.getHours() < cronHour) {
-    return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
-  }
-
-  const lastBackupDate = await repos.admin.getConfigValue<string>(
-    'maintenance.lastAutoBackupDate',
-    '',
+  const { due, scheduledDate } = await isDailyBackupDue(
+    { repos },
+    { now, schedule: readSchedule() },
   );
-  if (lastBackupDate === todayKey) {
-    return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
+  if (!due || now.getTime() < backupRetryNotBefore) {
+    return { backupEnqueued: false, backupRan: false, scheduledDate };
   }
 
-  if (now.getTime() < backupRetryNotBefore) {
-    return { backupEnqueued: false, backupRan: false, scheduledDate: todayKey };
-  }
-
-  let backupRes: { backupFile: string; createdAt: string };
   try {
-    backupRes = await performBackup(repos);
+    await runDailyBackup(maintenanceContext(repos), { scheduledDate });
   } catch (err) {
     backupRetryNotBefore = now.getTime() + BACKUP_RETRY_DELAY_MS;
     workerLog.error('backup.failed', {
-      scheduledDate: todayKey,
+      scheduledDate,
       nextAttemptAt: new Date(backupRetryNotBefore).toISOString(),
       err,
     });
-    return { backupEnqueued: true, backupRan: false, scheduledDate: todayKey };
+    return { backupEnqueued: true, backupRan: false, scheduledDate };
   }
   backupRetryNotBefore = 0;
-  await repos.runInTx(async (tx) => {
-    await tx.admin.upsertConfig('maintenance.lastAutoBackupDate', todayKey, null);
-    await tx.audit.recordAuditLog({
-      traceId: crypto.randomUUID(),
-      actorId: null,
-      actorRole: 'SYSTEM',
-      action: 'BACKUP_RUN',
-      targetType: 'SYS_BACKUP',
-      targetId: path.basename(backupRes.backupFile),
-      diffSnapshot: {
-        source: 'DAILY_CRON',
-        scheduledDate: todayKey,
-        createdAt: backupRes.createdAt,
-      },
-    });
-  });
-
-  workerLog.info('maintenance.daily_completed', {
-    scheduledDate: todayKey,
-    backupFile: path.basename(backupRes.backupFile),
-  });
-  return { backupEnqueued: true, backupRan: true, scheduledDate: todayKey };
+  return { backupEnqueued: true, backupRan: true, scheduledDate };
 }
 
 /**
- * 清除可以清除的 AI 执行记录（规则见 ai-trace-retention.ts：超过 90 天且对到的评审都已关闭）。
- * 返回各种类清除的条数与继续保留的条数；写一条系统审计（有清除时）。
- */
-export async function purgeAiTraces(
-  repos: RepositoryContext,
-  now: Date = new Date(),
-): Promise<{
-  cutoff: string;
-  purged: number;
-  purgedByType: { RUBRIC_COPILOT: number; DASHBOARD_ANALYSIS: number };
-  keptCount: number;
-}> {
-  const cutoff = aiTraceRetentionCutoff(now).toISOString();
-  const traces = await repos.traces.listRunTraceRefsBefore(cutoff);
-  const dashboardTraceIds = traces
-    .filter((t) => t.agentType === 'DASHBOARD_ANALYSIS')
-    .map((t) => t.id);
-  const [reviews, scopes] = await Promise.all([
-    traces.length > 0 ? repos.reviews.listReviews({}) : Promise.resolve([]),
-    repos.dashboardAnalyses.listAnalysisScopesByTraceIds(dashboardTraceIds),
-  ]);
-  const plan = planAiTracePurge({
-    traces,
-    reviews: reviews.map((r) => ({ id: r.id, rubricId: r.rubricId, status: r.status })),
-    analysisScopes: new Map<string, DashboardAnalysisScope>(
-      scopes.map((s) => [s.traceRecordId, s.scope]),
-    ),
-  });
-
-  let purged = 0;
-  await repos.runInTx(async (tx) => {
-    purged = await tx.traces.deleteRunTraces(plan.ids);
-    await tx.admin.upsertConfig(AI_TRACE_PURGE_CONFIG_KEY, now.toISOString(), null);
-    if (purged > 0) {
-      await tx.audit.recordAuditLog({
-        traceId: crypto.randomUUID(),
-        actorId: null,
-        actorRole: 'SYSTEM',
-        action: 'AI_TRACE_PURGE',
-        targetType: 'AGENT_RUN_TRACE',
-        targetId: cutoff.slice(0, 10),
-        diffSnapshot: {
-          source: 'WORKER',
-          retentionDays: AI_TRACE_RETENTION_DAYS,
-          createdBefore: cutoff,
-          purged,
-          purgedByType: plan.purgedByType,
-          keptCount: plan.keptCount,
-        },
-      });
-    }
-  });
-  workerLog.info('ai_trace.purge_completed', {
-    createdBefore: cutoff,
-    purged,
-    purgedByType: plan.purgedByType,
-    keptCount: plan.keptCount,
-  });
-  return { cutoff, purged, purgedByType: plan.purgedByType, keptCount: plan.keptCount };
-}
-
-/**
- * 每 15 天清理一次 AI 执行记录：与自动备份同一个开关与同一个钟点（之后才跑），
- * 上次清理时间存在系统参数 maintenance.lastAiTracePurgeAt。失败记 error，30 分钟后再试。
+ * 每 15 天清理一次 AI 执行记录：与自动备份同一个开关与同一个钟点（规则见用例 isAiTracePurgeDue）。
+ * 失败记 error ai_trace.purge_failed，30 分钟后再试。
  */
 export async function maybePurgeAiTraces(
   repos: RepositoryContext,
   now: Date = new Date(),
 ): Promise<{ ran: boolean }> {
-  const env = readEnv();
-  if (!env.DAILY_MAINTENANCE_ENABLED) return { ran: false };
-  if (now.getHours() < env.MAINTENANCE_CRON_HOUR) return { ran: false };
   if (now.getTime() < aiTracePurgeRetryNotBefore) return { ran: false };
-
-  const lastRun = await repos.admin.getConfigValue<string>(AI_TRACE_PURGE_CONFIG_KEY, '');
-  const lastRunMs = lastRun ? Date.parse(lastRun) : Number.NaN;
-  if (
-    Number.isFinite(lastRunMs) &&
-    now.getTime() - lastRunMs < AI_TRACE_PURGE_INTERVAL_DAYS * DAY_MS
-  ) {
+  if (!(await isAiTracePurgeDue({ repos }, { now, schedule: readSchedule() }))) {
     return { ran: false };
   }
 
   try {
-    await purgeAiTraces(repos, now);
+    await purgeAiTraces(maintenanceContext(repos), now);
   } catch (err) {
     aiTracePurgeRetryNotBefore = now.getTime() + AI_TRACE_PURGE_RETRY_DELAY_MS;
     workerLog.error('ai_trace.purge_failed', {

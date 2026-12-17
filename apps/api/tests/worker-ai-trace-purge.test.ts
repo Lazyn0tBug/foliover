@@ -6,11 +6,9 @@ import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
 import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
-import {
-  AI_TRACE_PURGE_RETRY_DELAY_MS,
-  maybePurgeAiTraces,
-  purgeAiTraces,
-} from '../../worker/src/worker.ts';
+import { purgeAiTraces } from '../../../packages/application/src/maintenance.ts';
+import { log } from '../../../packages/infrastructure/src/logger.ts';
+import { AI_TRACE_PURGE_RETRY_DELAY_MS, maybePurgeAiTraces } from '../../worker/src/worker.ts';
 
 // 种子数据的 id（API 测试不引用 packages/db，直接写出）
 const ADMIN_ID = '11111111-1111-4111-8111-111111111101';
@@ -103,7 +101,7 @@ describe('worker 清理 AI 执行记录', () => {
 
     // 生成时间都是现在；把“现在”放到 100 天后，这些记录就都超过了保留期
     const now = new Date(Date.now() + 100 * DAY_MS);
-    const result = await purgeAiTraces(repos, now);
+    const result = await purgeAiTraces({ repos, traceId: crypto.randomUUID(), log }, now);
     expect(result.purged).toBe(2);
     expect(result.purgedByType).toEqual({ RUBRIC_COPILOT: 1, DASHBOARD_ANALYSIS: 1 });
     expect(result.keptCount).toBe(5);
@@ -129,7 +127,7 @@ describe('worker 清理 AI 执行记录', () => {
     expect(audits.items[0]!.targetType).toBe('AGENT_RUN_TRACE');
 
     // 再跑一次没有可清除的：不再写审计
-    const again = await purgeAiTraces(repos, now);
+    const again = await purgeAiTraces({ repos, traceId: crypto.randomUUID(), log }, now);
     expect(again.purged).toBe(0);
     expect(
       (await repos.admin.listAuditLogs({ action: 'AI_TRACE_PURGE', page: 1, pageSize: 10 })).total,
