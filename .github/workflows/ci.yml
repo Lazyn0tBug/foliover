@@ -94,6 +94,8 @@ jobs:
           PG_AUTH="foliover_app:foliover_ci_password"
           export DATABASE_URL="postgres://${PG_AUTH}@${PG_HOST}"
           bun run db:migrate
+          # 迁移后的列结构必须与提交的快照一致（SQLite 一侧由单元测试与同一份快照比对）
+          bun run db:structure:check
           bun run db:seed
           bun run db:seed
 

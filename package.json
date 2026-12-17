@@ -28,7 +28,9 @@
     "db:seed": "bun run packages/db/src/pg/seed.ts",
     "db:reset": "bun run scripts/db-reset.ts",
     "db:migrate:sqlite-to-pg": "bun run scripts/migrate-sqlite-to-pg.ts",
-    "db:export:pg-to-sqlite": "bun run scripts/export-pg-to-sqlite.ts"
+    "db:export:pg-to-sqlite": "bun run scripts/export-pg-to-sqlite.ts",
+    "db:structure:write": "bun run scripts/pg-structure-snapshot.ts --write",
+    "db:structure:check": "bun run scripts/pg-structure-snapshot.ts --check"
   },
   "dependencies": {
     "argon2": "^0.45.2",

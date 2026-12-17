@@ -58,6 +58,8 @@ bun run db:migrate
 bun run db:seed
 bun run db:migrate:sqlite-to-pg -- --auto-migrate
 bun run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
+# 改了迁移后，对刚迁移完的 PostgreSQL 库更新列结构快照（--check 只核对）
+bun run db:structure:write
 # 清空当前数据库（DB_DRIVER 指定 sqlite 或 postgres）并按迁移与种子重建；生产环境拒绝执行
 bun run db:reset -- --yes
 SERVE_STATIC=true EMBEDDED_WORKER=false bun run api:bun
