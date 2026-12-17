@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { getMySubmission, submitMySubmission } from '../src/executions.ts';
+import { getMySubmission, submitMySubmission } from '../src/executions/submission.ts';
 import type {
   ExecutionExpertAssignment,
   ExecutionSubmission,

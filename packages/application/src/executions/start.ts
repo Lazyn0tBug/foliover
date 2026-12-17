@@ -1,0 +1,252 @@
+/**
+ * 筹备中的评审执行：修改材料、评分模型与分数上限，以及开始评审（开始前按任务同步专家名单）。
+ */
+import crypto from 'node:crypto';
+import { assertCanStartExecution } from '../../../domain/src/activities/review/execution/start.ts';
+import { assertObjectiveDataComplete } from '../../../domain/src/activities/review/objective.ts';
+import { DomainError } from '../../../domain/src/common/errors.ts';
+import type { UserRecord } from '../../../domain/src/common/types.ts';
+import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
+import {
+  assertExecutionKeepsReviewRubric,
+  assertReviewNotClosed,
+} from '../../../domain/src/activities/review/reviews.ts';
+import { validateMaterialRefs } from '../../../domain/src/skeleton/actions.ts';
+import type { MaterialRef } from '../../../domain/src/skeleton/types.ts';
+import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
+import type { UseCaseContext, ReqBody } from '../context.ts';
+import { assertNoManualExperts } from './create.ts';
+import { resolveItemExpertIds } from '../review-tasks.ts';
+import { findItemReview, lockExecutionChain, markReviewStarted } from '../reviews.ts';
+import { recomputeExecutionObjective } from '../objective.ts';
+import {
+  assertReviewRubricReady,
+  assertRubricSelectable,
+} from '../../../domain/src/activities/review/rubric-model.ts';
+
+export async function updateExecution(
+  ctx: UseCaseContext,
+  input: { execId: string; body: ReqBody<'updateExecution'> },
+) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const execId = String(input.execId);
+  const body = input.body;
+  assertNoManualExperts(body.expertUserIds);
+
+  const updatedResult = await repos.runInTx(async (tx) => {
+    const { exec, activity } = await lockExecutionChain(tx, execId);
+    if (exec.isRevoked || exec.lifecycleStatus !== 'PREPARING') {
+      throw new DomainError(
+        'INVALID_STATE_TRANSITION',
+        '仅处于「筹备中 (PREPARING)」的执行节点可调整配置',
+      );
+    }
+
+    const project = await tx.projects.findProjectById(activity.projectId);
+    if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+    const review = await findItemReview(tx, activity);
+    if (review) {
+      assertReviewNotClosed(review);
+      assertExecutionKeepsReviewRubric(review, {
+        rubricId: body.rubricId,
+        rubricSnapshot: body.rubricSnapshot,
+      });
+    }
+
+    let nextRubricId = exec.rubricId ?? null;
+    let nextRubricSnapshot: HybridRubricSchemaDTO | undefined;
+    let nextSopSnapshot: string | undefined =
+      typeof body.sopSnapshot === 'string' ? body.sopSnapshot : undefined;
+
+    if (body.rubricId !== undefined) {
+      if (body.rubricId === null) {
+        nextRubricId = null;
+      } else {
+        const rubric = await tx.rubrics.findRubricById(String(body.rubricId).trim());
+        if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
+        assertRubricSelectable(rubric);
+        nextRubricId = rubric.id;
+        nextRubricSnapshot = rubric.schemaJson;
+        if (nextSopSnapshot === undefined) nextSopSnapshot = rubric.sopMarkdown;
+      }
+    }
+
+    if (body.rubricSnapshot !== undefined) {
+      const check = HybridRubricSchema.safeParse(body.rubricSnapshot);
+      if (!check.valid || !check.data) {
+        throw new DomainError('VALIDATION_ERROR', `评分模型快照无效：${check.errors.join('；')}`);
+      }
+      nextRubricSnapshot = check.data;
+    }
+
+    const nextMaterials: MaterialRef[] | undefined =
+      body.materialsSnapshot !== undefined
+        ? validateMaterialRefs(body.materialsSnapshot)
+        : undefined;
+
+    await tx.executions.updatePreparingExecution(execId, {
+      rubricId: nextRubricId,
+      rubricSnapshot: nextRubricSnapshot,
+      sopSnapshot: nextSopSnapshot,
+      materialsSnapshot: nextMaterials,
+      scoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
+    });
+
+    // 评分模型快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
+    const clearedObjectiveItemIds =
+      nextRubricSnapshot !== undefined
+        ? await recomputeExecutionObjective(tx, execId, nextRubricSnapshot)
+        : [];
+
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actor.platformRole,
+      action: 'EXECUTION_UPDATED',
+      targetType: 'REVIEW_EXECUTION',
+      targetId: execId,
+      diffSnapshot: {
+        rubricId: nextRubricId,
+        ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
+      },
+      clientIp: clientIp,
+    });
+
+    const updated = await tx.executions.findExecutionById(execId);
+    const experts = await tx.executions.listExecutionAssignmentsWithUsers(execId);
+    return { execution: updated!, experts, clearedObjectiveItemIds };
+  });
+
+  return updatedResult;
+}
+
+export async function startExecution(ctx: UseCaseContext, input: { execId: string }) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const execId = String(input.execId);
+
+  const started = await repos.runInTx(async (tx) => {
+    // 先锁评审：与评分模型修改、改选、废弃评审的加锁顺序一致。
+    const { exec, activity } = await lockExecutionChain(tx, execId);
+    const project = await tx.projects.findProjectById(activity.projectId);
+    if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+    const dependencyActivity = activity.dependsOnActivityId
+      ? await tx.activities.findActivityById(activity.dependsOnActivityId)
+      : undefined;
+
+    const review = await findItemReview(tx, activity);
+    if (review) {
+      assertReviewNotClosed(review);
+      await syncPreparingExpertsFromTasks(tx, {
+        execution: exec,
+        reviewId: review.id,
+        projectId: project.id,
+        actorId: actor.id,
+      });
+    }
+
+    const assignments = await tx.executions.listExecutionAssignments(execId);
+    const experts: UserRecord[] = [];
+    for (const a of assignments.filter((x) => x.status === 'ASSIGNED')) {
+      const u = await tx.users.findUserById(a.userId);
+      if (u) experts.push(u);
+    }
+    if (review && experts.length === 0) {
+      throw new DomainError(
+        'EXECUTION_NOT_READY',
+        '该项目尚未分派专家，请先在评审中分派任务后再开评',
+        409,
+      );
+    }
+    // 评审的评分模型须已确认当前内容，且公式没有错误。
+    if (review) {
+      assertReviewRubricReady(
+        review,
+        review.rubricId ? await tx.rubrics.findRubricById(review.rubricId) : undefined,
+      );
+    }
+
+    const validSchema = assertCanStartExecution({
+      project,
+      activity,
+      dependencyActivity,
+      execution: exec,
+      experts,
+      projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
+    });
+    // 客观数据是专家评审的依据，开评前须全部录完；开评后冻结。
+    assertObjectiveDataComplete(
+      validSchema,
+      await tx.executions.listExecutionObjectiveValues(execId),
+    );
+
+    await tx.executions.startExecution(execId, {
+      rubricSnapshot: validSchema,
+      sopSnapshot: exec.sopSnapshot,
+      materialsSnapshot: exec.materialsSnapshot,
+    });
+    await markReviewStarted(tx, activity, ctx);
+
+    for (const exp of experts) {
+      await tx.notifications.insertNotification({
+        id: crypto.randomUUID(),
+        recipientId: exp.id,
+        category: 'TODO_SCORE',
+        title: `待打分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+        content: '评审已正式启动，请核对材料与评分标准并完成独立打分。',
+        targetUrl: `/executions/${execId}/score`,
+        refEntityId: execId,
+      });
+    }
+
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actor.platformRole,
+      action: 'EXECUTION_STARTED',
+      targetType: 'REVIEW_EXECUTION',
+      targetId: execId,
+      diffSnapshot: {
+        activityId: activity.id,
+        depth: exec.depth,
+        expertCount: experts.length,
+      },
+      clientIp: clientIp,
+    });
+
+    return (await tx.executions.findExecutionById(execId))!;
+  });
+
+  return started;
+}
+
+/**
+ * 筹备中的执行在开评前按任务刷新专家：筹备之后才分派或调整任务的，开评时以任务为准。
+ * 首次开评记为来自任务（TASK），再评记为沿用（CARRY_OVER）。
+ */
+async function syncPreparingExpertsFromTasks(
+  tx: RepositoryBundle,
+  params: {
+    execution: { id: string; depth: number; lifecycleStatus: string; isRevoked: boolean };
+    reviewId: string;
+    projectId: string;
+    actorId: string;
+  },
+): Promise<void> {
+  const { execution, reviewId, projectId, actorId } = params;
+  if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') return;
+  const taskExpertIds = await resolveItemExpertIds(tx, reviewId, projectId);
+  const current = (await tx.executions.listExecutionAssignments(execution.id))
+    .filter((a) => a.status === 'ASSIGNED')
+    .map((a) => a.userId);
+  const same =
+    current.length === taskExpertIds.length && taskExpertIds.every((id) => current.includes(id));
+  if (same) return;
+  await tx.executions.updatePreparingExecution(execution.id, {
+    experts: taskExpertIds.map((userId) => ({
+      id: crypto.randomUUID(),
+      userId,
+      assignMode: execution.depth === 1 ? 'TASK' : 'CARRY_OVER',
+      assignedBy: actorId,
+    })),
+  });
+}

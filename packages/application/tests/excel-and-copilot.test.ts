@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { UseCaseContext } from '../src/context.ts';
-import { runReviewRubricCopilot, type ReviewRubricCopilotRequest } from '../src/review-rubric.ts';
+import {
+  runReviewRubricCopilot,
+  type ReviewRubricCopilotRequest,
+} from '../src/review-rubric-import.ts';
 import { assertXlsxUpload } from '../src/uploads.ts';
 import { importUsersFromExcel } from '../src/users.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';

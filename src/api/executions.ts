@@ -1,16 +1,21 @@
 // 评审执行：活动详情与执行链、筹备、开评、客观数据、专家打分、进度监控、出分、撤回与结果。
 import type * as activities from '../../packages/application/src/activities.ts';
-import type * as uc from '../../packages/application/src/executions.ts';
+import type * as createUc from '../../packages/application/src/executions/create.ts';
+import type * as startUc from '../../packages/application/src/executions/start.ts';
+import type * as replaceExpertUc from '../../packages/application/src/executions/replace-expert.ts';
+import type * as finishUc from '../../packages/application/src/executions/finish.ts';
+import type * as submissionUc from '../../packages/application/src/executions/submission.ts';
+import type * as queriesUc from '../../packages/application/src/executions/queries.ts';
 import type * as objective from '../../packages/application/src/objective.ts';
 import { type Body, type CallOptions, type UseCaseResult, getJson, seg, sendJson } from './http.ts';
 
 export type ActivityDetail = UseCaseResult<typeof activities.getActivity>;
 export type ActivityExecution = ActivityDetail['executions'][number];
-export type ExecutionDetail = UseCaseResult<typeof uc.getExecution>;
+export type ExecutionDetail = UseCaseResult<typeof queriesUc.getExecution>;
 export type ExecutionObjective = UseCaseResult<typeof objective.getExecutionObjective>;
-export type MySubmission = UseCaseResult<typeof uc.getMySubmission>;
-export type ExecutionProgress = UseCaseResult<typeof uc.getExecutionProgress>;
-export type ExecutionResult = UseCaseResult<typeof uc.getExecutionResult>;
+export type MySubmission = UseCaseResult<typeof submissionUc.getMySubmission>;
+export type ExecutionProgress = UseCaseResult<typeof queriesUc.getExecutionProgress>;
+export type ExecutionResult = UseCaseResult<typeof queriesUc.getExecutionResult>;
 
 /** 评审结果导出（Excel）的下载路径，交给 DownloadButton。 */
 export const executionExportPath = (execId: string) => `/executions/${seg(execId)}/export`;
@@ -37,7 +42,7 @@ export const createExecution = (
   body: Body<'createExecution'>,
   opts?: CallOptions,
 ) =>
-  sendJson<UseCaseResult<typeof activities.createExecution>>(
+  sendJson<UseCaseResult<typeof createUc.createExecution>>(
     'POST',
     `/activities/${seg(activityId)}/executions`,
     body,
@@ -53,7 +58,7 @@ export const updateExecution = (
   body: Body<'updateExecution'>,
   opts?: CallOptions,
 ) =>
-  sendJson<UseCaseResult<typeof uc.updateExecution>>(
+  sendJson<UseCaseResult<typeof startUc.updateExecution>>(
     'PATCH',
     `/executions/${seg(execId)}`,
     body,
@@ -61,7 +66,7 @@ export const updateExecution = (
   );
 
 export const startExecution = (execId: string, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.startExecution>>(
+  sendJson<UseCaseResult<typeof startUc.startExecution>>(
     'POST',
     `/executions/${seg(execId)}/start`,
     {},
@@ -89,7 +94,7 @@ export const getMySubmission = (execId: string, opts?: CallOptions) =>
   getJson<MySubmission>(`/executions/${seg(execId)}/submissions/me`, opts);
 
 export const submitMySubmission = (execId: string, body: Body<'submission'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.submitMySubmission>>(
+  sendJson<UseCaseResult<typeof submissionUc.submitMySubmission>>(
     'POST',
     `/executions/${seg(execId)}/submissions/me/submit`,
     body,
@@ -106,7 +111,7 @@ export const replaceExecutionExpert = (
   body: Body<'replaceExpert'>,
   opts?: CallOptions,
 ) =>
-  sendJson<UseCaseResult<typeof uc.replaceExecutionExpert>>(
+  sendJson<UseCaseResult<typeof replaceExpertUc.replaceExecutionExpert>>(
     'POST',
     `/executions/${seg(execId)}/experts/${seg(userId)}/replace`,
     body,
@@ -118,7 +123,7 @@ export const completeExecution = (
   body: Body<'completeExecution'>,
   opts?: CallOptions,
 ) =>
-  sendJson<UseCaseResult<typeof uc.completeExecution>>(
+  sendJson<UseCaseResult<typeof finishUc.completeExecution>>(
     'POST',
     `/executions/${seg(execId)}/complete`,
     body,
@@ -126,7 +131,7 @@ export const completeExecution = (
   );
 
 export const revokeExecution = (execId: string, body: Body<'reason'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof uc.revokeExecution>>(
+  sendJson<UseCaseResult<typeof finishUc.revokeExecution>>(
     'POST',
     `/executions/${seg(execId)}/revoke`,
     body,

@@ -1,4 +1,5 @@
 // 评审任务：派发（预览、确认）、任务列表与详情、修改、调整项目，以及换人时的候选专家。
+import type * as dispatchUc from '../../packages/application/src/dispatch.ts';
 import type * as uc from '../../packages/application/src/tasks.ts';
 import {
   type Body,
@@ -11,11 +12,11 @@ import {
   withQuery,
 } from './http.ts';
 
-export type DispatchPreview = UseCaseResult<typeof uc.previewDispatch>;
-export type DispatchResult = UseCaseResult<typeof uc.confirmDispatch>;
+export type DispatchPreview = UseCaseResult<typeof dispatchUc.previewDispatch>;
+export type DispatchResult = UseCaseResult<typeof dispatchUc.confirmDispatch>;
 export type TaskList = UseCaseResult<typeof uc.listTasks>;
 export type TaskDetail = UseCaseResult<typeof uc.getTask>;
-export type ReplacementCandidates = UseCaseResult<typeof uc.listReplacementCandidates>;
+export type ReplacementCandidates = UseCaseResult<typeof dispatchUc.listReplacementCandidates>;
 
 export const previewDispatch = (body: Body<'dispatchPreview'>, opts?: CallOptions) =>
   sendJson<DispatchPreview>('POST', '/tasks/dispatch/preview', body, opts);

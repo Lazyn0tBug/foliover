@@ -240,18 +240,23 @@ for (const entry of fs.readdirSync(domainSrc, { withFileTypes: true })) {
 // 12. 用例层边界（DOC-02 §2）：packages/application 只编排领域规则，依赖 domain / contracts / rubric-core 与端口，
 //     不碰 HTTP、数据库驱动与 infrastructure；API 路由不直接调用骨架或活动插件的规则，而是调用用例；
 //     路由也不直接引用 agent-harness 与 infrastructure（日志工具除外），这些能力经平台服务端口交给用例
-const allowedApplicationImport = (spec: string): boolean =>
-  spec.startsWith('./') ||
-  spec.startsWith('../../domain/src/') ||
-  spec.startsWith('../../contracts/src/') ||
-  spec.startsWith('../../rubric-core/src/') ||
-  spec === 'zod' ||
-  spec === 'node:crypto' ||
-  spec === 'pathe';
+// 相对路径按所在文件解析后再判断，用例层可以分子目录（如 executions/）
+const allowedApplicationDirs = [
+  'packages/application/src/',
+  'packages/domain/src/',
+  'packages/contracts/src/',
+  'packages/rubric-core/src/',
+];
+const allowedApplicationImport = (file: string, spec: string): boolean => {
+  if (spec === 'zod' || spec === 'node:crypto' || spec === 'pathe') return true;
+  if (!spec.startsWith('.')) return false;
+  const target = rel(path.resolve(path.dirname(file), spec));
+  return allowedApplicationDirs.some((dir) => target.startsWith(dir));
+};
 for (const file of walkTsFiles(path.join(ROOT, 'packages/application/src'))) {
   const content = fs.readFileSync(file, 'utf8');
   for (const m of content.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
-    if (!allowedApplicationImport(m[1])) {
+    if (!allowedApplicationImport(file, m[1])) {
       failures.push(
         `Application layer violation in ${rel(file)}: forbidden import "${m[1]}" (use a port in packages/domain/src/ports)`,
       );

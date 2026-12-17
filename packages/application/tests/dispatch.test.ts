@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { confirmDispatch } from '../src/tasks.ts';
+import { confirmDispatch } from '../src/dispatch.ts';
 import type { Review, ReviewExecution } from '../../domain/src/activities/review/types.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { Activity, SkeletonProject } from '../../domain/src/skeleton/types.ts';

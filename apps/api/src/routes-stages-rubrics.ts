@@ -22,12 +22,14 @@ import {
 } from '../../../packages/application/src/rubrics.ts';
 import {
   assertReviewRubricImportable,
-  confirmReviewRubric,
-  getReviewRubric,
   importReviewRubricFromExcel,
   prepareReviewRubricCopilot,
-  releaseRubricEditLock,
   runReviewRubricCopilot,
+} from '../../../packages/application/src/review-rubric-import.ts';
+import {
+  confirmReviewRubric,
+  getReviewRubric,
+  releaseRubricEditLock,
   takeRubricEditLock,
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';

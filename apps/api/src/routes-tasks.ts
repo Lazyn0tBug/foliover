@@ -3,10 +3,12 @@ import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import {
   confirmDispatch,
-  getTask,
   listReplacementCandidates,
-  listTasks,
   previewDispatch,
+} from '../../../packages/application/src/dispatch.ts';
+import {
+  getTask,
+  listTasks,
   setTaskProjects,
   updateTask,
 } from '../../../packages/application/src/tasks.ts';

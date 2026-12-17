@@ -1,5 +1,6 @@
 // 评审：列表、详情、新建与修改、纳入项目、关闭与废弃，以及评审内的评分模型（修改锁、保存、确认、Excel 导入、助手）。
 import type * as rubric from '../../packages/application/src/review-rubric.ts';
+import type * as rubricImport from '../../packages/application/src/review-rubric-import.ts';
 import type * as uc from '../../packages/application/src/reviews.ts';
 import {
   type Body,
@@ -17,8 +18,8 @@ import {
 export type ReviewList = UseCaseResult<typeof uc.listReviews>;
 export type ReviewDetail = UseCaseResult<typeof uc.getReview>;
 export type ReviewRubricView = UseCaseResult<typeof rubric.getReviewRubric>;
-export type RubricCopilotResult = UseCaseResult<typeof rubric.runReviewRubricCopilot>;
-export type RubricImportResult = UseCaseResult<typeof rubric.importReviewRubricFromExcel>;
+export type RubricCopilotResult = UseCaseResult<typeof rubricImport.runReviewRubricCopilot>;
+export type RubricImportResult = UseCaseResult<typeof rubricImport.importReviewRubricFromExcel>;
 
 export const listReviews = (query: QueryParams<'listReviews'> = {}, opts?: CallOptions) =>
   getJson<ReviewList>(withQuery('/reviews', query), opts);

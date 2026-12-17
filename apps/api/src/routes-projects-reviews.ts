@@ -8,27 +8,33 @@ import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 import {
   createActivity,
-  createExecution,
   getActivity,
   updateActivity,
 } from '../../../packages/application/src/activities.ts';
+import { createExecution } from '../../../packages/application/src/executions/create.ts';
 import {
   getExecutionObjective,
   saveExecutionObjective,
 } from '../../../packages/application/src/objective.ts';
 import {
   completeExecution,
+  revokeExecution,
+} from '../../../packages/application/src/executions/finish.ts';
+import {
   exportExecutionWorkbook,
   getExecution,
   getExecutionProgress,
   getExecutionResult,
+} from '../../../packages/application/src/executions/queries.ts';
+import {
   getMySubmission,
-  replaceExecutionExpert,
-  revokeExecution,
-  startExecution,
   submitMySubmission,
+} from '../../../packages/application/src/executions/submission.ts';
+import { replaceExecutionExpert } from '../../../packages/application/src/executions/replace-expert.ts';
+import {
+  startExecution,
   updateExecution,
-} from '../../../packages/application/src/executions.ts';
+} from '../../../packages/application/src/executions/start.ts';
 import {
   getTodoSummary,
   listNotifications,
