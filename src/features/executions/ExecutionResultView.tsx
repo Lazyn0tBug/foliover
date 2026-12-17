@@ -20,7 +20,7 @@ import {
 import { errorMessage } from '../../lib/errors.ts';
 import { ReasonModal, ReplaceExpertModal } from './ExecutionResultModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can } from '../../app/permissions.ts';
 
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {
@@ -68,7 +68,7 @@ export function ExecutionResultView({
   const [summaryComment, setSummaryComment] = useState('');
   const [completing, setCompleting] = useState(false);
 
-  const { isBizAdmin } = roleFlags(useCurrentUser());
+  const canOrchestrate = can(useCurrentUser(), 'EXECUTION_ORCHESTRATE');
 
   const loadData = async () => {
     setLoading(true);
@@ -79,7 +79,7 @@ export function ExecutionResultView({
       const exec = info.execution;
 
       if (!exec.isRevoked && exec.lifecycleStatus === 'SCORING') {
-        if (!isBizAdmin) {
+        if (!canOrchestrate) {
           throw new Error('评审仍在进行中，出分前禁止查看他人评分或汇总结果');
         }
         const prog = await apiFetch<any>(`/executions/${execId}/progress`);
@@ -187,7 +187,7 @@ export function ExecutionResultView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {progress && isBizAdmin && (
+          {progress && canOrchestrate && (
             <button
               type="button"
               onClick={() => setShowRevokeModal('ABORT')}
@@ -205,7 +205,7 @@ export function ExecutionResultView({
               导出 Excel (.xlsx)
             </DownloadButton>
           )}
-          {isBizAdmin &&
+          {canOrchestrate &&
             resultData &&
             !exec?.isRevoked &&
             exec?.lifecycleStatus === 'COMPLETED' && (

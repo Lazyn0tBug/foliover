@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { canOpenRubrics, roleFlags } from '../permissions.ts';
+import { can, canOpenRubrics, isScoreBlind } from '../permissions.ts';
 import {
   FALLBACK_TITLE,
   ROUTES,
@@ -67,18 +67,18 @@ describe('resolveRoute', () => {
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {
-    for (const path of [
-      '/reviews',
-      '/reviews/r1',
-      '/dashboard',
-      '/stages',
-      '/review-kinds',
-      '/experts',
-    ]) {
+    for (const path of ['/reviews', '/reviews/r1', '/dashboard', '/stages', '/review-kinds']) {
       expect(resolveRoute(path, user)).toEqual({ id: 'todos', params: {}, title: FALLBACK_TITLE });
       expect(resolveRoute(path, sys).id).toBe('todos');
       expect(resolveRoute(path, biz).id).not.toBe('todos');
     }
+  });
+
+  test('专家库：系统管理员与业务管理员都能进（与服务端 EXPERT_POOL_MANAGE 一致）', () => {
+    expect(resolveRoute('/experts', sys).id).toBe('experts');
+    expect(resolveRoute('/experts', biz).id).toBe('experts');
+    expect(resolveRoute('/experts', user).id).toBe('todos');
+    expect(resolveRoute('/experts', expert).id).toBe('todos');
   });
 
   test('管理台：系统管理员与业务管理员能进，标题按角色不同', () => {
@@ -132,12 +132,21 @@ describe('navItemsFor', () => {
     ]);
   });
 
-  test('系统管理员：工作台、项目、系统管理', () => {
+  test('系统管理员：工作台、项目、专家库、系统管理', () => {
     expect(navItemsFor(sys).map((i) => i.label)).toEqual([
       '工作台与待办',
       '项目与阶段治理',
+      '专家库维护',
       '系统管理与运维',
     ]);
+  });
+
+  test('侧栏给出的入口，路由都放行（入口与 allow 不会各说各话）', () => {
+    for (const u of [user, expert, biz, sys]) {
+      for (const item of navItemsFor(u)) {
+        expect(resolveRoute(item.path, u).title).not.toBe(FALLBACK_TITLE);
+      }
+    }
   });
 });
 
@@ -164,10 +173,19 @@ describe('isNavActive', () => {
 });
 
 describe('permissions', () => {
-  test('roleFlags', () => {
-    expect(roleFlags(biz)).toEqual({ isBizAdmin: true, isSysAdmin: false });
-    expect(roleFlags(sys)).toEqual({ isBizAdmin: false, isSysAdmin: true });
-    expect(roleFlags(user)).toEqual({ isBizAdmin: false, isSysAdmin: false });
+  test('页面用到的能力：按角色给出', () => {
+    expect(can(biz, 'PROJECT_MANAGE')).toBe(true);
+    expect(can(sys, 'PROJECT_MANAGE')).toBe(false);
+    expect(can(sys, 'USER_MANAGE')).toBe(true);
+    expect(can(biz, 'USER_MANAGE')).toBe(false);
+    expect(can(sys, 'EXPERT_POOL_MANAGE')).toBe(true);
+    expect(can(user, 'AUDIT_VIEW')).toBe(false);
+  });
+
+  test('只有系统管理员受分数盲视隔离', () => {
+    expect(isScoreBlind(sys)).toBe(true);
+    expect(isScoreBlind(biz)).toBe(false);
+    expect(isScoreBlind(user)).toBe(false);
   });
 
   test('canOpenRubrics：业务管理员或专家', () => {

@@ -6,15 +6,17 @@ import { ConfigsDictsTab } from './console/ConfigsDictsTab.tsx';
 import { AuditLogsTab } from './console/AuditLogsTab.tsx';
 import { HealthBackupTab } from './console/HealthBackupTab.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can, isScoreBlind } from '../../app/permissions.ts';
 
 export function AdminConsoleView() {
-  const { isSysAdmin } = roleFlags(useCurrentUser());
+  const currentUser = useCurrentUser();
+  // 能管账号的就是系统管理台（全部标签页）；否则只是业务审计台。每个标签页另按各自的能力显示。
+  const isSystemConsole = can(currentUser, 'USER_MANAGE');
   const [tab, setTab] = useState<'users' | 'roles' | 'models' | 'configs' | 'audit' | 'health'>(
-    isSysAdmin ? 'users' : 'audit',
+    isSystemConsole ? 'users' : 'audit',
   );
 
-  const tabs = isSysAdmin
+  const tabs = isSystemConsole
     ? [
         { id: 'users', label: '人员与账号' },
         { id: 'roles', label: '角色与权限矩阵' },
@@ -32,10 +34,10 @@ export function AdminConsoleView() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-slate-900">
-          {isSysAdmin ? '平台管理与安全运维台' : '全链路业务审计日志与权限台'}
+          {isSystemConsole ? '平台管理与安全运维台' : '全链路业务审计日志与权限台'}
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          {isSysAdmin
+          {isSystemConsole
             ? '管理系统用户、角色权限边界、OpenAI 兼容内部模型端点（AES-256-GCM 加密）、全局参数字典、操作审计及备份健康状态。'
             : '查阅项目治理、评分模型、分支链表执行与撤回等关键业务审计留痕（仅追加不可篡改）。'}
         </p>
@@ -56,12 +58,14 @@ export function AdminConsoleView() {
         ))}
       </div>
 
-      {tab === 'users' && isSysAdmin && <UsersAdminTab />}
-      {tab === 'roles' && <RolesMatrixTab />}
-      {tab === 'models' && isSysAdmin && <ModelsTab />}
-      {tab === 'configs' && isSysAdmin && <ConfigsDictsTab />}
-      {tab === 'audit' && <AuditLogsTab isSysAdmin={isSysAdmin} />}
-      {tab === 'health' && isSysAdmin && <HealthBackupTab />}
+      {tab === 'users' && can(currentUser, 'USER_MANAGE') && <UsersAdminTab />}
+      {tab === 'roles' && can(currentUser, 'ROLE_VIEW') && <RolesMatrixTab />}
+      {tab === 'models' && can(currentUser, 'MODEL_MANAGE') && <ModelsTab />}
+      {tab === 'configs' && can(currentUser, 'SYSTEM_CONFIG') && <ConfigsDictsTab />}
+      {tab === 'audit' && can(currentUser, 'AUDIT_VIEW') && (
+        <AuditLogsTab scoreBlind={isScoreBlind(currentUser)} />
+      )}
+      {tab === 'health' && can(currentUser, 'SYSTEM_MONITOR') && <HealthBackupTab />}
     </div>
   );
 }

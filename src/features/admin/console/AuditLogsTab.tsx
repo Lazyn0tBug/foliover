@@ -4,7 +4,8 @@ import { apiFetch, formatDateTime } from '../../../lib/api.ts';
 import { useLatestQuery } from '../../../lib/latest-query.ts';
 import { AUDIT_ACTION_LABELS } from '../../../lib/labels.ts';
 
-export function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
+/** scoreBlind：当前登录者受分数盲视隔离，服务端已把评分字段遮盖，这里给出提示 */
+export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
   const [actionFilter, setActionFilter] = useState('');
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
 
@@ -48,7 +49,7 @@ export function AuditLogsTab({ isSysAdmin }: { isSysAdmin: boolean }) {
             刷新
           </button>
         </div>
-        {isSysAdmin && (
+        {scoreBlind && (
           <div className="inline-flex items-center gap-1.5 text-amber-700">
             <ShieldAlert className="w-3.5 h-3.5" />
             三权分立保护：评审分值字段对系统管理员自动脱敏。

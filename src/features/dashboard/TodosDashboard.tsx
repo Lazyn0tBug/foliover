@@ -9,7 +9,7 @@ import {
   TASK_STATUS_META,
 } from '../../lib/labels.ts';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can, isScoreBlind } from '../../app/permissions.ts';
 
 interface TodosDashboardProps {
   onNavigate: (route: string) => void;
@@ -18,7 +18,9 @@ interface TodosDashboardProps {
 
 export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardProps) {
   const currentUser = useCurrentUser();
-  const { isBizAdmin, isSysAdmin } = roleFlags(currentUser);
+  // 筹备中与打分中的评审由能统筹评审执行的人处理（与服务端待办接口一致）
+  const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
+  const scoreBlind = isScoreBlind(currentUser);
   const [loading, setLoading] = useState(true);
   const [todos, setTodos] = useState<{
     myScoringExecutions: any[];
@@ -229,7 +231,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
         </section>
 
         {/* BIZ_ADMIN Todos */}
-        {isBizAdmin ? (
+        {canOrchestrate ? (
           <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">
@@ -307,7 +309,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
           <section className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-center space-y-2">
             <div className="text-sm font-semibold text-slate-900">我的角色职责</div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {isSysAdmin
+              {scoreBlind
                 ? '您当前为系统管理员：负责人员账号与角色矩阵、组织字典、AI 模型端点接入与安全运维。为严守盲评边界，系统已对系统管理员屏蔽所有评审分值及专家意见。'
                 : '您可在「项目与阶段治理」中查看有权限的项目活动进展及已出分结果；若被分配为跨行业评审专家，请在左侧「待我打分的评审」中独立完成评价与提交。'}
             </p>

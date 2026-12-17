@@ -3,6 +3,7 @@ import { Search, UserCheck } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { useCurrentUser } from '../../app/session.tsx';
+import { PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
 
 export function ExpertsPoolView() {
   const currentUser = useCurrentUser();
@@ -45,7 +46,8 @@ export function ExpertsPoolView() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900">专家库资格维护</h1>
         <p className="text-xs text-slate-500 mt-1">
-          业务管理员（{currentUser.displayName}
+          {PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole}（
+          {currentUser.displayName}
           ）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。
         </p>
       </div>

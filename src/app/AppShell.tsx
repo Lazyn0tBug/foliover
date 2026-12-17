@@ -17,7 +17,7 @@ import { version as appVersion } from '../../package.json';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { SelfChangePasswordModal } from '../features/auth/SelfChangePasswordModal.tsx';
 import { PLATFORM_ROLE_LABELS } from '../lib/labels.ts';
-import { roleFlags } from './permissions.ts';
+import { can } from './permissions.ts';
 import { renderPage } from './pages.tsx';
 import { isNavActive, navItemsFor, resolveRoute, type NavIconKey } from './route-table.ts';
 import { useSession } from './session.tsx';
@@ -152,7 +152,7 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
               {renderPage(match, {
                 navigate,
                 refreshSession: () => void refresh(),
-                canAnalyze: roleFlags(currentUser).isBizAdmin,
+                canAnalyze: can(currentUser, 'DASHBOARD_ANALYZE'),
               })}
             </Suspense>
           </ErrorBoundary>

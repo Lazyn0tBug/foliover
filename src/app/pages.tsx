@@ -9,7 +9,7 @@ const AdminConsoleView = lazyPage(
   'AdminConsoleView',
 );
 const ExpertsPoolView = lazyPage(
-  () => import('../features/admin/ExpertsPoolView.tsx'),
+  () => import('../features/experts/ExpertsPoolView.tsx'),
   'ExpertsPoolView',
 );
 const ProjectDashboardView = lazyPage(
@@ -29,7 +29,7 @@ const ReviewKindsView = lazyPage(
   'ReviewKindsView',
 );
 const ActivityBranchView = lazyPage(
-  () => import('../features/projects/ActivityBranchView.tsx'),
+  () => import('../features/executions/ActivityBranchView.tsx'),
   'ActivityBranchView',
 );
 const ProjectDetailView = lazyPage(
@@ -41,11 +41,11 @@ const ProjectsView = lazyPage(
   'ProjectsView',
 );
 const ExecutionResultView = lazyPage(
-  () => import('../features/reviews/ExecutionResultView.tsx'),
+  () => import('../features/executions/ExecutionResultView.tsx'),
   'ExecutionResultView',
 );
 const ExecutionScoringView = lazyPage(
-  () => import('../features/reviews/ExecutionScoringView.tsx'),
+  () => import('../features/executions/ExecutionScoringView.tsx'),
   'ExecutionScoringView',
 );
 const RubricsView = lazyPage(() => import('../features/rubrics/RubricsView.tsx'), 'RubricsView');

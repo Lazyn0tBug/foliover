@@ -14,7 +14,7 @@ import { errorMessage } from '../../lib/errors.ts';
 import { PreparingExecutionEditor } from './PreparingExecutionEditor.tsx';
 import { EditActivityModal, RevokeModal } from './ActivityModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can, isScoreBlind } from '../../app/permissions.ts';
 
 interface ActivityBranchViewProps {
   activityId: string;
@@ -33,7 +33,9 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
   const [creatingExec, setCreatingExec] = useState(false);
 
   const currentUser = useCurrentUser();
-  const { isBizAdmin, isSysAdmin } = roleFlags(currentUser);
+  const canEditActivity = can(currentUser, 'ACTIVITY_MANAGE');
+  const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
+  const scoreBlind = isScoreBlind(currentUser);
 
   const loadData = async () => {
     setLoading(true);
@@ -41,7 +43,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     try {
       const detail = await apiFetch<any>(`/activities/${activityId}`);
       setData(detail);
-      if (isBizAdmin) {
+      if (canOrchestrate) {
         // 只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
         setRubrics(await loadRubricVersions());
       }
@@ -54,7 +56,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
 
   useEffect(() => {
     void loadData();
-  }, [activityId, isBizAdmin]);
+  }, [activityId, canOrchestrate]);
 
   const executions: any[] = data?.executions ?? [];
 
@@ -80,10 +82,10 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
   const hasInFlight = Boolean(preparingExec || scoringExec);
 
   const canCreateNextExecution = useMemo(() => {
-    if (!data || !isBizAdmin || hasInFlight) return false;
+    if (!data || !canOrchestrate || hasInFlight) return false;
     const st = data.activity.status;
     return st === 'PENDING' || st === 'FAILED_RETRYABLE';
-  }, [data, isBizAdmin, hasInFlight]);
+  }, [data, canOrchestrate, hasInFlight]);
 
   const createPreparingNode = async (startImmediately: boolean) => {
     setCreatingExec(true);
@@ -179,7 +181,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isBizAdmin && (
+          {canEditActivity && (
             <button
               type="button"
               onClick={() => setShowEditModal(true)}
@@ -323,7 +325,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
       </div>
 
       {/* Parallel Preparing Workspace */}
-      {isBizAdmin && preparingExec && (
+      {canOrchestrate && preparingExec && (
         <PreparingExecutionEditor
           key={preparingExec.id}
           execution={preparingExec}
@@ -372,11 +374,12 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                 ? executionById.get(exec.parentExecutionId)
                 : null;
               const isLeaf = !exec.isRevoked && !parentIdsWithActiveChild.has(exec.id);
-              const canLeafRevoke = isBizAdmin && isLeaf && exec.lifecycleStatus === 'COMPLETED';
+              const canLeafRevoke =
+                canOrchestrate && isLeaf && exec.lifecycleStatus === 'COMPLETED';
               const canAbortScoring =
-                isBizAdmin && !exec.isRevoked && exec.lifecycleStatus === 'SCORING';
+                canOrchestrate && !exec.isRevoked && exec.lifecycleStatus === 'SCORING';
               const isMyAssignedScoring =
-                !isSysAdmin &&
+                !scoreBlind &&
                 !exec.isRevoked &&
                 exec.lifecycleStatus === 'SCORING' &&
                 (exec.experts ?? []).some(
@@ -425,7 +428,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                         项
                       </span>
                       <span>本轮上限：{exec.scoreCap ?? '不设上限'}</span>
-                      {!isSysAdmin && exec.finalScore !== null && exec.finalScore !== undefined && (
+                      {!scoreBlind && exec.finalScore !== null && exec.finalScore !== undefined && (
                         <span className="font-mono font-semibold text-slate-900">
                           总分 {exec.totalScore ?? '—'} → 最终 {exec.finalScore} 分
                           {exec.isCapped ? '（按本轮上限截断）' : ''}
@@ -455,7 +458,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                         撤回 / 中止原因：{exec.revokeReason}
                       </div>
                     )}
-                    {exec.summaryComment && !isSysAdmin && (
+                    {exec.summaryComment && !scoreBlind && (
                       <div className="text-xs text-slate-600">综合结论：{exec.summaryComment}</div>
                     )}
                   </div>
@@ -471,7 +474,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                       </button>
                     )}
 
-                    {isBizAdmin && !exec.isRevoked && exec.lifecycleStatus === 'SCORING' && (
+                    {canOrchestrate && !exec.isRevoked && exec.lifecycleStatus === 'SCORING' && (
                       <button
                         type="button"
                         onClick={() => onNavigate(`/executions/${exec.id}/manage`)}
@@ -481,7 +484,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
                       </button>
                     )}
 
-                    {!isSysAdmin && exec.lifecycleStatus === 'COMPLETED' && (
+                    {!scoreBlind && exec.lifecycleStatus === 'COMPLETED' && (
                       <>
                         <button
                           type="button"

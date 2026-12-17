@@ -7,7 +7,7 @@ import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 import { CreateProjectModal } from './CreateProjectModal.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can } from '../../app/permissions.ts';
 
 interface ProjectsViewProps {
   onSelectProject: (projectId: string) => void;
@@ -24,7 +24,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [showBatches, setShowBatches] = useState(false);
-  const { isBizAdmin } = roleFlags(useCurrentUser());
+  const canManageProjects = can(useCurrentUser(), 'PROJECT_MANAGE');
   const [depts, setDepts] = useState<any[]>([]);
   const [industries, setIndustries] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -58,7 +58,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
       apiFetch<any[]>('/dicts/DEPT'),
       apiFetch<any[]>('/dicts/INDUSTRY'),
       apiFetch<{ stages: any[] }>('/stages?includeInactive=false').then((d) => d.stages ?? []),
-      isBizAdmin
+      canManageProjects
         ? apiFetch<{ items: any[] }>('/admin/users?pageSize=100').then((d) => d.items)
         : Promise.resolve([]),
       apiFetch<{ batches: BatchItem[] }>('/batches').then((d) => d.batches ?? []),
@@ -69,7 +69,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
       setUsers(u);
       setBatches(b);
     });
-  }, [isBizAdmin]);
+  }, [canManageProjects]);
 
   const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
   const indMap = Object.fromEntries(industries.map((i) => [i.code, i.label]));
@@ -111,7 +111,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
             动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录
           </p>
         </div>
-        {isBizAdmin && (
+        {canManageProjects && (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -192,7 +192,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
         </button>
       </div>
 
-      {isBizAdmin && selected.size > 0 && (
+      {canManageProjects && selected.size > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
           <span className="font-medium text-blue-900">已选 {selected.size} 个项目</span>
           <select
@@ -232,7 +232,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                {isBizAdmin && (
+                {canManageProjects && (
                   <th className="py-3 pl-4 w-8">
                     <input
                       type="checkbox"
@@ -260,7 +260,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={isBizAdmin ? 9 : 8}
+                    colSpan={canManageProjects ? 9 : 8}
                     className="py-8 text-center text-xs text-slate-400"
                   >
                     正在加载项目列表...
@@ -269,7 +269,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
               ) : list.error ? (
                 <tr>
                   <td
-                    colSpan={isBizAdmin ? 9 : 8}
+                    colSpan={canManageProjects ? 9 : 8}
                     className="py-8 text-center text-xs text-red-700"
                   >
                     {list.error}
@@ -278,7 +278,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
               ) : projects.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isBizAdmin ? 9 : 8}
+                    colSpan={canManageProjects ? 9 : 8}
                     className="py-10 text-center text-xs text-slate-500"
                   >
                     暂无符合条件的项目
@@ -293,7 +293,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                       onClick={() => onSelectProject(p.id)}
                       className="hover:bg-slate-50 cursor-pointer transition-colors"
                     >
-                      {isBizAdmin && (
+                      {canManageProjects && (
                         <td className="py-3 pl-4" onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"

@@ -1,4 +1,5 @@
-import { canOpenRubrics, roleFlags, type CurrentUser } from './permissions.ts';
+import type { GateCapability } from '../../packages/domain/src/common/permissions.ts';
+import { can, canOpenRubrics, type CurrentUser } from './permissions.ts';
 
 /**
  * 路由表：网址、页面标题、谁能进、侧栏入口都在这一处定义。
@@ -37,15 +38,29 @@ export interface RouteDef {
   allow?: (user: UserForRoute) => boolean;
 }
 
-const bizAdminOnly = (user: UserForRoute) => roleFlags(user).isBizAdmin;
+/** 有这项能力才能进 */
+const needs = (capability: GateCapability) => (user: UserForRoute) => can(user, capability);
+
+/** 管理台：系统管理员看到账号、模型与运维；业务管理员只看到审计日志 */
+const canManageSystem = (user: UserForRoute) => can(user, 'USER_MANAGE');
 
 export const ROUTES: readonly RouteDef[] = [
   { id: 'todos', pattern: '/', title: '工作台与待办' },
   { id: 'projects', pattern: '/projects', title: '项目与阶段活动治理' },
   { id: 'projectDetail', pattern: '/projects/:projectId', title: '项目阶段分组看板' },
-  { id: 'reviews', pattern: '/reviews', title: '评审', allow: bizAdminOnly },
-  { id: 'reviewDetail', pattern: '/reviews/:reviewId', title: '评审详情', allow: bizAdminOnly },
-  { id: 'resultsDashboard', pattern: '/dashboard', title: '结果看板', allow: bizAdminOnly },
+  { id: 'reviews', pattern: '/reviews', title: '评审', allow: needs('REVIEW_MANAGE') },
+  {
+    id: 'reviewDetail',
+    pattern: '/reviews/:reviewId',
+    title: '评审详情',
+    allow: needs('REVIEW_MANAGE'),
+  },
+  {
+    id: 'resultsDashboard',
+    pattern: '/dashboard',
+    title: '结果看板',
+    allow: needs('DASHBOARD_VIEW'),
+  },
   { id: 'projectDashboard', pattern: '/dashboard/projects/:projectId', title: '项目结果看板' },
   { id: 'activity', pattern: '/activities/:activityId', title: '活动筹备与分支时间线' },
   { id: 'executionScore', pattern: '/executions/:execId/score', title: '专家独立打分台' },
@@ -57,17 +72,14 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'executionResult', pattern: '/executions/:execId/result', title: '评审结果明细与导出' },
   // 进评分模型页不限角色（侧栏只给业务管理员与专家显示入口），与原来一致
   { id: 'rubrics', pattern: '/rubrics', title: '评分模型' },
-  { id: 'stages', pattern: '/stages', title: '全局有序阶段目录', allow: bizAdminOnly },
-  { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: bizAdminOnly },
-  { id: 'experts', pattern: '/experts', title: '专家库维护', allow: bizAdminOnly },
+  { id: 'stages', pattern: '/stages', title: '全局有序阶段目录', allow: needs('STAGE_MANAGE') },
+  { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: needs('REVIEW_MANAGE') },
+  { id: 'experts', pattern: '/experts', title: '专家库维护', allow: needs('EXPERT_POOL_MANAGE') },
   {
     id: 'admin',
     pattern: '/admin',
-    title: (user) => (roleFlags(user).isSysAdmin ? '系统管理与运维' : '全链路审计日志'),
-    allow: (user) => {
-      const { isBizAdmin, isSysAdmin } = roleFlags(user);
-      return isBizAdmin || isSysAdmin;
-    },
+    title: (user) => (canManageSystem(user) ? '系统管理与运维' : '全链路审计日志'),
+    allow: needs('AUDIT_VIEW'),
   },
 ];
 
@@ -130,9 +142,8 @@ export interface NavItem {
   alsoActiveUnder?: readonly string[];
 }
 
-/** 侧栏入口，按角色给出 */
+/** 侧栏入口，按能力给出（与上面路由的 allow 一致，进不去的页面不显示入口） */
 export function navItemsFor(user: UserForRoute): NavItem[] {
-  const { isBizAdmin, isSysAdmin } = roleFlags(user);
   const items: NavItem[] = [
     { path: '/', label: '工作台与待办', icon: 'todos' },
     {
@@ -146,16 +157,27 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   if (canOpenRubrics(user)) {
     items.push({ path: '/rubrics', label: '评分模型', icon: 'rubrics' });
   }
-  if (isBizAdmin) {
+  if (can(user, 'REVIEW_MANAGE')) {
     items.push({ path: '/reviews', label: '评审', icon: 'reviews' });
-    items.push({ path: '/dashboard', label: '结果看板', icon: 'dashboard' });
-    items.push({ path: '/stages', label: '阶段目录配置', icon: 'stages' });
-    items.push({ path: '/review-kinds', label: '评审种类', icon: 'reviewKinds' });
-    items.push({ path: '/experts', label: '专家库维护', icon: 'experts' });
-    items.push({ path: '/admin', label: '业务审计与权限', icon: 'admin' });
   }
-  if (isSysAdmin) {
-    items.push({ path: '/admin', label: '系统管理与运维', icon: 'admin' });
+  if (can(user, 'DASHBOARD_VIEW')) {
+    items.push({ path: '/dashboard', label: '结果看板', icon: 'dashboard' });
+  }
+  if (can(user, 'STAGE_MANAGE')) {
+    items.push({ path: '/stages', label: '阶段目录配置', icon: 'stages' });
+  }
+  if (can(user, 'REVIEW_MANAGE')) {
+    items.push({ path: '/review-kinds', label: '评审种类', icon: 'reviewKinds' });
+  }
+  if (can(user, 'EXPERT_POOL_MANAGE')) {
+    items.push({ path: '/experts', label: '专家库维护', icon: 'experts' });
+  }
+  if (can(user, 'AUDIT_VIEW')) {
+    items.push({
+      path: '/admin',
+      label: canManageSystem(user) ? '系统管理与运维' : '业务审计与权限',
+      icon: 'admin',
+    });
   }
   return items;
 }

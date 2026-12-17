@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Info, Plus, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can } from '../../app/permissions.ts';
 
 interface StageItem {
   stageCode: string;
@@ -24,7 +24,7 @@ export function StageCatalogView() {
   const [newName, setNewName] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const { isBizAdmin } = roleFlags(useCurrentUser());
+  const canManageStages = can(useCurrentUser(), 'STAGE_MANAGE');
 
   const loadData = async () => {
     setLoading(true);
@@ -113,7 +113,7 @@ export function StageCatalogView() {
             定义研发项目生命周期的有序阶段坐标轴（立项、设计、研发、初验、终验等），用于对项目下各评审活动进行清晰分组。
           </p>
         </div>
-        {isBizAdmin && (
+        {canManageStages && (
           <button
             type="button"
             disabled={saving || loading}
@@ -167,7 +167,7 @@ export function StageCatalogView() {
                 </span>
                 <input
                   type="text"
-                  disabled={!isBizAdmin}
+                  disabled={!canManageStages}
                   value={st.name}
                   onChange={(e) =>
                     setStages((prev) =>
@@ -180,7 +180,7 @@ export function StageCatalogView() {
                   通过后项目状态
                   <input
                     type="text"
-                    disabled={!isBizAdmin}
+                    disabled={!canManageStages}
                     maxLength={20}
                     value={st.projectStatusLabel ?? ''}
                     placeholder="不改变"
@@ -197,7 +197,7 @@ export function StageCatalogView() {
                 {st.isUsed && <span className="text-[11px] text-slate-400">项目或活动已引用</span>}
               </div>
 
-              {isBizAdmin && (
+              {canManageStages && (
                 <div className="flex items-center gap-2 shrink-0">
                   <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer mr-2">
                     <input
@@ -248,7 +248,7 @@ export function StageCatalogView() {
         )}
       </section>
 
-      {isBizAdmin && (
+      {canManageStages && (
         <form
           onSubmit={addStage}
           className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3"

@@ -3,7 +3,7 @@ import { ArrowLeft, Ban, Info, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import { apiFetch } from '../../lib/api.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
-import { DispatchDesk } from './DispatchDesk.tsx';
+import { DispatchDesk } from '../tasks/DispatchDesk.tsx';
 import { ReviewRubricPanel } from './ReviewRubricPanel.tsx';
 import {
   ACTIVITY_STATUS_META,

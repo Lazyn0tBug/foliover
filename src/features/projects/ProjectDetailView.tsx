@@ -23,7 +23,7 @@ import { errorMessage } from '../../lib/errors.ts';
 import { CreateActivityModal } from './CreateActivityModal.tsx';
 import { EditProjectModal, MembersModal } from './ProjectModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can, isScoreBlind } from '../../app/permissions.ts';
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -40,7 +40,12 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
   const [showEditProject, setShowEditProject] = useState(false);
 
   const currentUser = useCurrentUser();
-  const { isBizAdmin, isSysAdmin } = roleFlags(currentUser);
+  const canManageProjects = can(currentUser, 'PROJECT_MANAGE');
+  const canManageActivities = can(currentUser, 'ACTIVITY_MANAGE');
+  const canManageReviews = can(currentUser, 'REVIEW_MANAGE');
+  const canViewDashboard = can(currentUser, 'DASHBOARD_VIEW');
+  const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
+  const scoreBlind = isScoreBlind(currentUser);
 
   const loadProject = async () => {
     setLoading(true);
@@ -113,7 +118,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
     : { label: PROJECT_PROGRESS_NOT_STARTED, tone: 'text-slate-500' };
   const myMember = members.find((m: any) => m.userId === currentUser.id);
   const canEditProject =
-    isBizAdmin || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
+    canManageProjects || project.ownerId === currentUser.id || myMember?.role === 'OWNER';
 
   const handleQuickStageSwitch = async (nextStageCode: string) => {
     setError(null);
@@ -181,7 +186,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
               </button>
             </>
           )}
-          {isBizAdmin && (
+          {canManageActivities && (
             <button
               type="button"
               onClick={() =>
@@ -195,7 +200,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
               新建检查活动
             </button>
           )}
-          {(isBizAdmin || myMember) && (
+          {(canViewDashboard || myMember) && (
             <button
               type="button"
               onClick={() => onNavigate(`/dashboard/projects/${projectId}`)}
@@ -204,7 +209,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
               结果看板
             </button>
           )}
-          {isBizAdmin && (
+          {canManageReviews && (
             <button
               type="button"
               onClick={() => onNavigate('/reviews')}
@@ -268,7 +273,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
                         设为当前阶段
                       </button>
                     )}
-                    {isBizAdmin && (
+                    {canManageActivities && (
                       <button
                         type="button"
                         onClick={() => setShowCreateActivity(stage.stageCode)}
@@ -320,7 +325,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
                               <span className={`text-xs font-medium ${aMeta.tone}`}>
                                 {aMeta.label}
                               </span>
-                              {act.reviewId && isBizAdmin && (
+                              {act.reviewId && canManageReviews && (
                                 <button
                                   type="button"
                                   onClick={() => onNavigate(`/reviews/${act.reviewId}`)}
@@ -359,7 +364,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
                                   当前分支：D{curExec.depth}#{curExec.sequenceNo} ·{' '}
                                   {execLifeMeta?.label ?? curExec.lifecycleStatus}
                                   {execOutcomeMeta ? ` (${execOutcomeMeta.label})` : ''}
-                                  {!isSysAdmin &&
+                                  {!scoreBlind &&
                                   curExec.finalScore !== null &&
                                   curExec.finalScore !== undefined
                                     ? ` · 得分 ${curExec.finalScore}`
@@ -370,8 +375,8 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {!isSysAdmin &&
-                              isBizAdmin &&
+                            {!scoreBlind &&
+                              canOrchestrate &&
                               curExec?.lifecycleStatus === 'SCORING' && (
                                 <button
                                   type="button"
@@ -381,7 +386,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
                                   进度监控与出分
                                 </button>
                               )}
-                            {!isSysAdmin && curExec?.lifecycleStatus === 'COMPLETED' && (
+                            {!scoreBlind && curExec?.lifecycleStatus === 'COMPLETED' && (
                               <button
                                 type="button"
                                 onClick={() => onNavigate(`/executions/${curExec.id}/result`)}
@@ -522,7 +527,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         <EditProjectModal
           project={project}
           stages={stages}
-          canEditBatch={isBizAdmin}
+          canEditBatch={canManageProjects}
           onClose={() => setShowEditProject(false)}
           onSaved={async () => {
             setShowEditProject(false);

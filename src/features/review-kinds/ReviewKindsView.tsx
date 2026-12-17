@@ -3,7 +3,7 @@ import { Info, Plus, Save } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
-import { roleFlags } from '../../app/permissions.ts';
+import { can } from '../../app/permissions.ts';
 interface KindItem {
   kindCode: string;
   name: string;
@@ -34,7 +34,7 @@ export function ReviewKindsView() {
   const [newName, setNewName] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const { isBizAdmin } = roleFlags(useCurrentUser());
+  const canManageKinds = can(useCurrentUser(), 'REVIEW_MANAGE');
 
   const loadData = async () => {
     setLoading(true);
@@ -122,7 +122,7 @@ export function ReviewKindsView() {
             评审种类说明“评什么”：所属研发阶段与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。
           </p>
         </div>
-        {isBizAdmin && (
+        {canManageKinds && (
           <button
             type="button"
             disabled={saving || loading}
@@ -178,7 +178,7 @@ export function ReviewKindsView() {
                   <td className="px-3 py-2">
                     <input
                       type="text"
-                      disabled={!isBizAdmin}
+                      disabled={!canManageKinds}
                       value={k.name}
                       onChange={(e) => patchKind(idx, { name: e.target.value })}
                       className="rounded-md border border-slate-300 px-2 py-1 text-xs w-36"
@@ -186,7 +186,7 @@ export function ReviewKindsView() {
                   </td>
                   <td className="px-3 py-2">
                     <select
-                      disabled={!isBizAdmin}
+                      disabled={!canManageKinds}
                       value={k.stageCode}
                       onChange={(e) => patchKind(idx, { stageCode: e.target.value })}
                       className="rounded-md border border-slate-300 px-2 py-1 text-xs"
@@ -202,7 +202,7 @@ export function ReviewKindsView() {
                   <td className="px-3 py-2">
                     <input
                       type="checkbox"
-                      disabled={!isBizAdmin}
+                      disabled={!canManageKinds}
                       checked={k.allowLateJoin}
                       onChange={(e) => patchKind(idx, { allowLateJoin: e.target.checked })}
                     />
@@ -210,7 +210,7 @@ export function ReviewKindsView() {
                   <td className="px-3 py-2">
                     <input
                       type="checkbox"
-                      disabled={!isBizAdmin}
+                      disabled={!canManageKinds}
                       checked={k.isActive}
                       onChange={(e) => patchKind(idx, { isActive: e.target.checked })}
                     />
@@ -222,7 +222,7 @@ export function ReviewKindsView() {
         )}
       </section>
 
-      {isBizAdmin && (
+      {canManageKinds && (
         <form
           onSubmit={addKind}
           className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3"

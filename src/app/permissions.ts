@@ -19,24 +19,12 @@ export type CurrentUser = Pick<
   | 'mustChangePwd'
 >;
 
-export interface RoleFlags {
-  /** 业务管理员：项目、评审、评分模型、目录与专家库的维护 */
-  isBizAdmin: boolean;
-  /** 系统管理员：账号、模型、参数与运维；看不到评分明细 */
-  isSysAdmin: boolean;
-}
-
-/**
- * 平台角色的判断只写在这里，页面不再各自比较 `platformRole` 字符串。
- * 这只决定界面显示哪些入口与按钮；真正的权限由服务端按能力校验
- * （能力与角色的对应见 packages/domain/src/common/permissions.ts，新代码请直接用 can）。
+/*
+ * 页面按「能做什么」判断，不按「是什么角色」判断：
+ * - 管理类按钮与入口用 can(user, 能力)，能力与角色的对应只在 packages/domain/src/common/permissions.ts；
+ * - 要不要遮盖分数与专家意见用 isScoreBlind(user)。
+ * 这只决定界面显示哪些入口与按钮；真正的权限由服务端按同一份能力表校验。
  */
-export function roleFlags(user: Pick<CurrentUser, 'platformRole'>): RoleFlags {
-  return {
-    isBizAdmin: user.platformRole === 'BIZ_ADMIN',
-    isSysAdmin: user.platformRole === 'SYS_ADMIN',
-  };
-}
 
 /** 能进评分模型页：业务管理员，或被登记为专家的用户（看模型说明） */
 export function canOpenRubrics(user: Pick<CurrentUser, 'platformRole' | 'isExpert'>): boolean {

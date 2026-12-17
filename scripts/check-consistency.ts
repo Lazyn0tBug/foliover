@@ -383,11 +383,9 @@ for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
 
 // 17. 权限（DOC-02 §3）：角色与能力的对应只定义在 packages/domain/src/common/permissions.ts；
 //     路由用 requireCapability(能力) 放行，用例与领域规则用 can / assertCan / isScoreBlind，
-//     其他代码不再拿 platformRole 和角色名字面量比较（前端暂时保留 src/app/permissions.ts 的 roleFlags）
-const permissionModules = new Set([
-  'packages/domain/src/common/permissions.ts',
-  'src/app/permissions.ts',
-]);
+//     前端页面同样用 can / isScoreBlind（经 src/app/permissions.ts 转出）；
+//     除定义处外，任何代码都不拿 platformRole 和角色名字面量比较
+const permissionModules = new Set(['packages/domain/src/common/permissions.ts']);
 for (const scanDir of ['apps', 'packages', 'src']) {
   for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
     const relative = rel(file);
