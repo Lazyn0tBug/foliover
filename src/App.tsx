@@ -24,9 +24,14 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { lazyPage } from './lib/lazy-page.ts';
 
 // 登录、改密码与工作台（登录后的首页）随入口一起加载；其余页面进入时才下载（路由级拆包）。
-const loadAdmin = () => import('./features/admin/AdminViews.tsx');
-const AdminConsoleView = lazyPage(loadAdmin, 'AdminConsoleView');
-const ExpertsPoolView = lazyPage(loadAdmin, 'ExpertsPoolView');
+const AdminConsoleView = lazyPage(
+  () => import('./features/admin/AdminConsoleView.tsx'),
+  'AdminConsoleView',
+);
+const ExpertsPoolView = lazyPage(
+  () => import('./features/admin/ExpertsPoolView.tsx'),
+  'ExpertsPoolView',
+);
 const ProjectDashboardView = lazyPage(
   () => import('./features/dashboard/ProjectDashboardView.tsx'),
   'ProjectDashboardView',
@@ -61,9 +66,11 @@ const ExecutionScoringView = lazyPage(
   'ExecutionScoringView',
 );
 const RubricsView = lazyPage(() => import('./features/rubrics/RubricsView.tsx'), 'RubricsView');
-const loadReviews = () => import('./features/reviews/ReviewsView.tsx');
-const ReviewsView = lazyPage(loadReviews, 'ReviewsView');
-const ReviewDetailView = lazyPage(loadReviews, 'ReviewDetailView');
+const ReviewsView = lazyPage(() => import('./features/reviews/ReviewsView.tsx'), 'ReviewsView');
+const ReviewDetailView = lazyPage(
+  () => import('./features/reviews/ReviewDetailView.tsx'),
+  'ReviewDetailView',
+);
 
 function PageLoading() {
   return <div className="py-16 text-center text-xs text-slate-500">正在加载页面…</div>;

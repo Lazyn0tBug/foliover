@@ -232,7 +232,8 @@ function projectReviewActivityState(
 9. **前端按页面加载与大组件拆分**：
    - **路由级按需加载**：登录、改密码与工作台（登录后首页）随入口加载，其余页面在 `src/App.tsx` 用 `lazyPage(() => import(...), '导出名')`（`src/lib/lazy-page.ts`）声明，进入时才下载，主内容区在按路由重建的错误边界内包一层 `Suspense`。`lucide-react` 图标合成一个 `icons` 文件（`vite.config.ts` 的 `codeSplitting`），免得拆出十几个几百字节的小文件。
    - **重新部署后的旧页面**：带哈希的旧文件在新部署后不存在（§3 第 6 条的缓存规则），已打开的页面再进入没加载过的页面会取不到文件。`lazyPage` 与 `vite:preloadError` 认出这类失败后整页刷新一次拿新版本；60 秒内刷新过仍失败（断网或文件确实缺失）就不再刷新，由页面错误边界显示「页面代码加载失败」并回报。
-   - **大组件的拆法**：一个页面组件超过约 500 行、同时管状态、业务规则和大段界面时，按三部分拆：规则写成纯函数（输入当前数据、返回新数据，不改入参，配单测），有副作用的流程（如流式对话）放进自定义 Hook，界面拆成只收数据与回调的展示组件；原组件只管状态、保存与组装。评分模型工作台即按此拆在 `src/features/rubrics/workshop/`（`rubric-draft.ts` 为结构编辑规则）。只是把多个标签页放在一个文件、各页已是独立函数的（如 `AdminViews.tsx`），不为行数而拆。
+   - **大组件的拆法**：一个页面组件超过约 500 行、同时管状态、业务规则和大段界面时，按三部分拆：规则写成纯函数（输入当前数据、返回新数据，不改入参，配单测），有副作用的流程（如流式对话）放进自定义 Hook，界面拆成只收数据与回调的展示组件；原组件只管状态、保存与组装。评分模型工作台即按此拆在 `src/features/rubrics/workshop/`（`rubric-draft.ts` 为结构编辑规则）。
+   - **一个文件一个页面入口，弹窗与标签页各自成文件**：`lazyPage` 按模块拆包，两个页面放在一个文件里，进其中一个也会下载另一个，所以每个页面入口单独一个文件（如 `admin/AdminConsoleView.tsx` 与 `admin/ExpertsPoolView.tsx`、`reviews/ReviewsView.tsx` 与 `reviews/ReviewDetailView.tsx`）。页面里的弹窗、标签页已是独立函数的，放到同目录或页面子目录的独立文件（如 `admin/console/` 下各标签页、`projects/ActivityModals.tsx`），几个页面共用的小组件与接口类型放共用文件（如 `reviews/ReviewFormParts.tsx`、`reviews/review-types.ts`）。这类搬动只移文件、补导入导出，不改逻辑，与上一条的拆法分开提交。
    - **有筛选或搜索的列表只认最后一次请求**：筛选连续切换时多个请求同时在路上，先发的晚到会把旧结果盖到新筛选上。这类列表用 `src/lib/latest-query.ts` 的 `useLatestQuery(load, deps, { initial, errorText })`：每次加载取消上一次（`AbortController` 经 `apiFetch` 的 `signal` 传给浏览器），只有最后一次的结果、错误与「加载中」结束会写回页面，页面卸载时取消进行中的请求；被取消的请求不算出错。返回的 `error` 已按 `errorMessage` 转好，列表处显示。字典等只需取一次的数据不放进列表加载里。详情页按路由整页重建，不在此列。
 
 ---
