@@ -12,7 +12,6 @@ import { ROOT, rel, walkTsFiles } from './shared.ts';
 const MAX_SOURCE_LINES = 500;
 const lengthExemptions: Record<string, string> = {
   'packages/db/src/seed-data.ts': '演示种子数据，按表的先后排列，拆开后难对照各表之间的编号',
-  'packages/contracts/src/requests.ts': '待拆：按接口分区拆开',
   'packages/application/src/reviews.ts': '待拆：评审用例',
 };
 

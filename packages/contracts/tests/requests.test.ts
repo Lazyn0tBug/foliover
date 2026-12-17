@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import path from 'pathe';
 import { Query, Req } from '../src/requests.ts';
 
 describe('API request schemas', () => {
@@ -40,5 +42,28 @@ describe('API request schemas', () => {
     });
     expect(Query.includeInactive.parse({ includeInactive: 'true' }).includeInactive).toBe(true);
     expect(Query.includeInactive.safeParse({ includeInactive: 'yes' }).success).toBe(false);
+  });
+
+  // Req 由 src/requests/ 下各分区展开合并；重名的键会被后面的分区悄悄覆盖，新加的分区忘了合并也不会报错
+  it('merges every request section into Req without duplicate keys', async () => {
+    const dir = path.join(import.meta.dir, '../src/requests');
+    const seen = new Map<string, string>();
+    const duplicates: string[] = [];
+    for (const file of fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.ts'))
+      .sort()) {
+      const mod = (await import(path.join(dir, file))) as Record<string, unknown>;
+      for (const [exportName, value] of Object.entries(mod)) {
+        if (!exportName.endsWith('Requests')) continue;
+        for (const key of Object.keys(value as object)) {
+          const earlier = seen.get(key);
+          if (earlier) duplicates.push(`${key} (${earlier}, ${file})`);
+          seen.set(key, file);
+        }
+      }
+    }
+    expect(duplicates).toEqual([]);
+    expect([...seen.keys()].sort()).toEqual(Object.keys(Req).sort());
   });
 });
