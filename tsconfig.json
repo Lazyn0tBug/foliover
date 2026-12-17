@@ -21,5 +21,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "exclude": ["dist", "packages/**/tests", "apps/**/tests", "tests"]
+  "exclude": ["dist", "packages/**/tests", "apps/**/tests", "src/**/tests", "tests"]
 }

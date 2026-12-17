@@ -15,7 +15,7 @@ import {
   EXECUTION_LIFECYCLE_META,
   REVIEW_STATUS_META,
 } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface KindOption {
   kindCode: string;

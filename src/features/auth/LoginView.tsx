@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { apiFetch, setMemorySessionToken } from '../../lib/api.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface LoginViewProps {
   onSuccess: (payload: { user: any; mustChangePwd: boolean }) => void;

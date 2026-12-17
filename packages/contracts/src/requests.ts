@@ -25,6 +25,12 @@ export const uuidId = (label: string) =>
 /** 可不填的编号：保留 null 与空字符串原有含义（不填、清空），其余必须是 UUID。 */
 const optionalId = (label: string) => z.union([z.literal(''), uuidId(label)]).nullish();
 const idList = (label: string) => z.array(uuidId(label), { error: `${label}必须为数组` });
+/** 截断到 max 个字符的文本（输入本身不得超过 20000 字符）。 */
+const clipped = (max: number) =>
+  z
+    .string({ error: '必须为字符串' })
+    .max(20_000, { error: '文本过长' })
+    .transform((s) => (s.length > max ? `${s.slice(0, max)}…` : s));
 
 export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], {
   error: '无效的平台角色',
@@ -413,6 +419,23 @@ export const Req = {
       ],
       { error: '分析范围必须为 OVERVIEW（整体）或 PROJECT（单项目）' },
     ),
+  }),
+
+  // ---- 前端錯誤回報 ----
+  /**
+   * 前端未捕获的错误。文本过长时截断而不是拒绝，避免丢掉回报；
+   * 单个字段上限 20000 字符，防止超大请求体。
+   */
+  clientError: z.object({
+    kind: z.enum(['render', 'error', 'unhandledrejection'], { error: '错误类型无效' }),
+    message: clipped(500),
+    stack: clipped(4000).optional(),
+    componentStack: clipped(4000).optional(),
+    /** 出错时的页面路径（不含查询参数）。 */
+    path: clipped(300).optional(),
+    /** 若错误来自某次接口请求：那次请求的追踪号与错误码。 */
+    apiTraceId: clipped(64).optional(),
+    apiCode: clipped(64).optional(),
   }),
 } as const;
 

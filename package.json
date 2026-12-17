@@ -17,7 +17,7 @@
     "lint": "tsc --noEmit && oxlint --deny-warnings",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "test": "bun test packages/ apps/",
+    "test": "bun test packages/ apps/ src/",
     "test:e2e": "bun test tests/e2e/",
     "check:consistency": "bun run scripts/check-consistency.ts",
     "db:migrate": "bun run packages/db/src/pg/migrate.ts",

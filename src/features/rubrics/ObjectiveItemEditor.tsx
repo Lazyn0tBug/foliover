@@ -8,7 +8,7 @@ import {
   objectiveNotApplicableScore,
   type ObjectiveMethodDTO,
 } from '../../../packages/rubric-core/src/index.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 /**
  * v7.3 客观项编辑：选一个公式模型得到起始公式，再按评分表改成实际的数字。

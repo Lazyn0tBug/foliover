@@ -4,7 +4,7 @@ import type {
   ObjectiveEntryViewDTO,
 } from '../../../packages/rubric-core/src/index.ts';
 import { ApiError, apiFetch, formatDateTime } from '../../lib/api.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 /**
  * v7.2 客观数据录入（业务管理员，执行节点筹备期）：

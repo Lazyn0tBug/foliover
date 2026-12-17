@@ -31,7 +31,8 @@ import { ReviewDetailView, ReviewsView } from './features/reviews/ReviewsView.ts
 import { apiFetch, setMemorySessionToken } from './lib/api.ts';
 import { PLATFORM_ROLE_LABELS } from './lib/labels.ts';
 import { confirmNavigation } from './lib/unsaved.ts';
-import { errorMessage } from '../packages/domain/src/common/errors.ts';
+import { errorMessage } from './lib/errors.ts';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -384,7 +385,12 @@ export default function App() {
           })}
         </div>
 
-        <main className="flex-1 p-6 max-w-7xl w-full mx-auto">{renderMainContent()}</main>
+        <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+          {/* 按路由重建：切到别的页面时自动清掉上一页的出错状态 */}
+          <ErrorBoundary key={route} scope="page" onHome={() => navigate('/')}>
+            {renderMainContent()}
+          </ErrorBoundary>
+        </main>
       </div>
 
       {showPwdModal && <SelfChangePasswordModal onClose={() => setShowPwdModal(false)} />}

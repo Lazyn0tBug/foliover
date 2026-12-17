@@ -322,11 +322,29 @@ for (const scanDir of ['apps/api/src', 'apps/worker/src', 'packages']) {
   }
 }
 
+// 15. 前端错误提示（DOC-02 §3 第 4 点）：界面上的 errorMessage 一律取 src/lib/errors.ts 的版本，
+//     服务端故障与网络失败才会带上追踪号；直接用 packages/domain 的版本会丢掉追踪号。
+const frontendErrorsModule = 'src/lib/errors.ts';
+for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
+  const relative = rel(file);
+  if (relative === frontendErrorsModule || relative.includes('/tests/')) continue;
+  const content = fs.readFileSync(file, 'utf8');
+  for (const m of content.matchAll(
+    /import\s*\{([^}]*)\}\s*from\s*['"][^'"]*packages\/domain\/src\/common\/errors(?:\.ts)?['"]/g,
+  )) {
+    if (/\berrorMessage\b/.test(m[1])) {
+      failures.push(
+        `Frontend ${relative} imports errorMessage from packages/domain; use ${frontendErrorsModule}`,
+      );
+    }
+  }
+}
+
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
   process.exit(1);
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages).',
 );

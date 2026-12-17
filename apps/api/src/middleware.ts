@@ -362,18 +362,40 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   c.res.headers.set('Referrer-Policy', 'same-origin');
 };
 
+/** 请求携带的会话令牌：先看 Cookie，再看 Bearer 头。 */
+function readSessionToken(c: AppContext): string | undefined {
+  const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
+  const authHeader = c.req.header('authorization');
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+  return cookieToken || bearerToken || undefined;
+}
+
+/**
+ * 不强制登录的接口用：有有效会话时返回当前用户，否则返回 null，从不抛错。
+ * 只用于给日志补充用户编号，不能用来做权限判断。
+ */
+export async function resolveOptionalUser(
+  c: AppContext,
+  repos: RepositoryContext,
+): Promise<UserRecord | null> {
+  const rawToken = readSessionToken(c);
+  if (!rawToken) return null;
+  try {
+    const s = await repos.auth.findSessionWithUserByTokenHash(hashSessionToken(rawToken));
+    if (!s || s.revokedAt || new Date(s.expiresAt).getTime() <= Date.now()) return null;
+    return s.user.status === 'ACTIVE' ? s.user : null;
+  } catch {
+    return null;
+  }
+}
+
 export function authSessionMiddleware(
   repos: RepositoryContext,
   opts?: { allowMustChangePwd?: boolean },
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     try {
-      const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
-      const authHeader = c.req.header('authorization');
-      const bearerToken = authHeader?.startsWith('Bearer ')
-        ? authHeader.slice(7).trim()
-        : undefined;
-      const rawToken = cookieToken || bearerToken;
+      const rawToken = readSessionToken(c);
 
       if (!rawToken) {
         return sendError(c, new DomainError('UNAUTHORIZED', '未登录或会话已失效，请重新登录'));

@@ -41,7 +41,7 @@ import {
   RUBRIC_SOURCE_LABELS,
   SCORING_METHOD_LABELS,
 } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage, withTraceId } from '../../lib/errors.ts';
 
 interface ChatMsg {
   role: 'user' | 'assistant';
@@ -621,10 +621,10 @@ export function RubricWorkshop({
               },
             ]);
           },
-          onError: (msg) => {
+          onError: (msg, traceId) => {
             setChatMessages((prev) => [
               ...prev,
-              { role: 'assistant', content: `处理失败：${msg}` },
+              { role: 'assistant', content: `处理失败：${withTraceId(msg, traceId)}` },
             ]);
           },
         },

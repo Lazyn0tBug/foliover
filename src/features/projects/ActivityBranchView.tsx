@@ -24,7 +24,7 @@ import {
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
 } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface ActivityBranchViewProps {
   activityId: string;

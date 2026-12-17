@@ -25,7 +25,7 @@ import {
   SUBMISSION_PROGRESS_LABELS,
   formatObjectiveCounts,
 } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 /** 总体评分中一项的显示文字 */
 function overallCell(it: OverallItemScoreDTO | undefined): string {

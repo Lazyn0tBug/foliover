@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Info, Plus, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface StageItem {
   stageCode: string;

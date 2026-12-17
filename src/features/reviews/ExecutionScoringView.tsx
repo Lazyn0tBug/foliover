@@ -8,7 +8,7 @@ import type {
 import { RubricFormRenderer } from '../../components/sdui/RubricFormRenderer.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface ExecutionScoringViewProps {
   execId: string;

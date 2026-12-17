@@ -3,7 +3,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { ACTIVITY_STATUS_META, REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 /**
  * v6 P4.5：结果看板（规则统计）。只读，以整体视图为主：按项目批次、研发阶段、评审查看评审项的

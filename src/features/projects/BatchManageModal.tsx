@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Save, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 export interface BatchItem {
   id: string;

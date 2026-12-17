@@ -3,7 +3,7 @@ import { ArrowRight, FolderPlus, Layers, Search, X } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api.ts';
 import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface ProjectsViewProps {
   currentUser: any;

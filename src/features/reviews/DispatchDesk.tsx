@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Lock, Send, Shuffle, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { TASK_STATUS_META } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 /**
  * v6 分派台（DOC-00 §3.1 任务与分派）：一个评审 + 一批专家 → 生成预案 → 人工调整 → 确认。

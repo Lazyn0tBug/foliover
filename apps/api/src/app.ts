@@ -11,6 +11,7 @@ import {
 } from './middleware.ts';
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
+import { registerClientErrorRoutes } from './routes-client-errors.ts';
 import { registerDashboardRoutes } from './routes-dashboard.ts';
 import { registerProjectsAndReviewsRoutes } from './routes-projects-reviews.ts';
 import { registerReviewsRoutes } from './routes-reviews.ts';
@@ -39,6 +40,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerReviewsRoutes(app, repos);
   registerTasksRoutes(app, repos);
   registerDashboardRoutes(app, repos);
+  registerClientErrorRoutes(app, repos);
 
   return app;
 }

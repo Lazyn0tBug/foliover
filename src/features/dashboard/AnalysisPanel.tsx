@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { History, Loader2, Sparkles } from 'lucide-react';
 import { apiFetch, apiSsePost } from '../../lib/api.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage, withTraceId } from '../../lib/errors.ts';
 
 /**
  * v6 P4.6：看板 AI 增强分析面板（仅业务管理员）。整体视图按当前筛选、单项目视图按该项目生成。
@@ -145,8 +145,8 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
           onDone: (d) => {
             if (currentQuery.current === forQuery) setShown(d.analysis as Analysis);
           },
-          onError: (msg) => {
-            if (currentQuery.current === forQuery) setError(msg);
+          onError: (msg, traceId) => {
+            if (currentQuery.current === forQuery) setError(withTraceId(msg, traceId));
           },
         },
       );

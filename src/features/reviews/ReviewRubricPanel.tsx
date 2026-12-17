@@ -16,7 +16,7 @@ import {
   RubricWorkshop,
   type RubricSavePayload,
 } from '../rubrics/RubricsView.tsx';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 /**
  * 评审里的评分模型。开评前业务管理员可以：改选一个完成的版本、从 Excel 导入、

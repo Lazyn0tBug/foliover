@@ -21,7 +21,7 @@ import {
   PROJECT_PROGRESS_NOT_STARTED,
   VISIBILITY_LABELS,
 } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 interface ProjectDetailViewProps {
   projectId: string;

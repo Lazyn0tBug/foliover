@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, apiUpload, formatDateTime } from '../../lib/api.ts';
 import { AUDIT_ACTION_LABELS, CAPABILITY_LABELS, PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
-import { errorMessage } from '../../../packages/domain/src/common/errors.ts';
+import { errorMessage } from '../../lib/errors.ts';
 
 export function ExpertsPoolView({ currentUser }: { currentUser: any }) {
   const [experts, setExperts] = useState<any[]>([]);

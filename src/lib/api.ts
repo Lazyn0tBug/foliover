@@ -26,6 +26,22 @@ export class ApiError extends Error {
   }
 }
 
+/** 每次请求在前端生成的追踪号，经 X-Trace-Id 发给服务端；服务端沿用它写日志。 */
+export function newTraceId(): string {
+  return crypto.randomUUID();
+}
+
+/** 网络不通、服务未启动、被代理挡下等拿不到响应的情况。 */
+function networkError(traceId: string): ApiError {
+  return new ApiError('NETWORK_ERROR', '网络连接失败，请检查网络后重试', 0, traceId);
+}
+
+/** 服务端返回的追踪号优先（与日志一致），没有时用本次请求自己生成的。 */
+function responseTraceId(res: Response, bodyTraceId: unknown, sent: string): string {
+  if (typeof bodyTraceId === 'string' && bodyTraceId) return bodyTraceId;
+  return res.headers.get('X-Trace-Id') ?? sent;
+}
+
 // In-memory session token fallback (used alongside HttpOnly cookie for strict iframe compatibility; never stored in localStorage)
 let memorySessionToken: string | null = null;
 
@@ -45,12 +61,21 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (memorySessionToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${memorySessionToken}`);
   }
+  const traceId = newTraceId();
+  headers.set('X-Trace-Id', traceId);
 
-  const res = await fetch(`/api/v1${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
+  } catch (err) {
+    // 调用方主动取消的请求原样抛出，交给调用方判断
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw networkError(traceId);
+  }
 
   // 204 无内容（如释放修改锁、废弃评审）
   if (res.status === 204) return undefined as T;
@@ -60,7 +85,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       json?.code ?? 'HTTP_ERROR',
       json?.message ?? `请求失败 (${res.status})`,
       res.status,
-      json?.traceId,
+      responseTraceId(res, json?.traceId, traceId),
       (json?.data as { details?: unknown } | null)?.details,
     );
   }
@@ -80,20 +105,28 @@ export async function apiSsePost(
   handlers: {
     onStage?: (data: { stage: string; detail?: string; traceId?: string }) => void;
     onDone?: (data: any) => void;
-    onError?: (errMsg: string) => void;
+    /** 流中途出错：message 是服务端给的提示，traceId 用于对日志（界面上用 withTraceId 附在提示后）。 */
+    onError?: (message: string, traceId?: string) => void;
   },
 ): Promise<void> {
-  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const traceId = newTraceId();
+  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Trace-Id': traceId });
   if (memorySessionToken) {
     headers.set('Authorization', `Bearer ${memorySessionToken}`);
   }
 
-  const res = await fetch(`/api/v1${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    credentials: 'include',
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      credentials: 'include',
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw networkError(traceId);
+  }
 
   if (!res.ok || !res.body) {
     const errJson = await res.json().catch(() => null);
@@ -101,6 +134,7 @@ export async function apiSsePost(
       errJson?.code ?? 'SSE_ERROR',
       errJson?.message ?? '流式请求失败',
       res.status,
+      responseTraceId(res, errJson?.traceId, traceId),
     );
   }
 
@@ -128,7 +162,9 @@ export async function apiSsePost(
       const parsed = JSON.parse(dataStr);
       if (eventName === 'stage' || eventName === 'progress') handlers.onStage?.(parsed);
       else if (eventName === 'done') handlers.onDone?.(parsed);
-      else if (eventName === 'error') handlers.onError?.(parsed.message ?? '执行失败');
+      else if (eventName === 'error') {
+        handlers.onError?.(parsed.message ?? '执行失败', parsed.traceId ?? traceId);
+      }
     }
   }
 }
