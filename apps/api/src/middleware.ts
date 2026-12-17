@@ -191,13 +191,31 @@ export function pathText(c: AppContext, name: keyof typeof PathText): string {
   return result.data;
 }
 
+/** Bun.serve 把伺服器对象作为 fetch 的第二个参数传进来，Hono 放在 c.env；测试里的 app.request 没有它。 */
+function peerAddress(c: AppContext): string | null {
+  const server = c.env as { requestIP?: (req: Request) => { address: string } | null } | undefined;
+  if (typeof server?.requestIP !== 'function') return null;
+  return server.requestIP(c.req.raw)?.address ?? null;
+}
+
+/**
+ * 客户端 IP（审计记录与前端错误回报的限流用）。
+ * - TRUST_PROXY_HOPS = 0：不读任何转发头，直接用连接的对端地址；
+ * - TRUST_PROXY_HOPS = N：X-Forwarded-For 链上每层代理都往右追加一个地址，
+ *   所以从右往左数第 N 个才是最外层代理看到的客户端；更左边的值是客户端自己填的，不采用。
+ *   链比 N 短时取最左边的值（代理层数配多了）；没有 X-Forwarded-For 时退回 X-Real-IP，再退回对端地址。
+ */
 export function getClientIp(c: AppContext): string | null {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return c.req.header('x-real-ip')?.trim() || null;
+  const peer = peerAddress(c);
+  const hops = readEnv().TRUST_PROXY_HOPS;
+  if (hops === 0) return peer;
+
+  const chain = (c.req.header('x-forwarded-for') ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (chain.length > 0) return chain[Math.max(0, chain.length - hops)] ?? null;
+  return c.req.header('x-real-ip')?.trim() || peer;
 }
 
 export async function readUploadedFile(

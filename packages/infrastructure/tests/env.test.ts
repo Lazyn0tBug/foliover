@@ -9,13 +9,20 @@ describe('readEnv', () => {
     expect(env.APP_MASTER_KEY).toBeUndefined();
     expect(env.DAILY_MAINTENANCE_ENABLED).toBe(true);
     expect(env.MAINTENANCE_CRON_HOUR).toBe(2);
+    expect(env.TRUST_PROXY_HOPS).toBe(0);
   });
 
   it('parses flags, numbers and the driver case-insensitively', () => {
-    const env = readEnv({ COOKIE_SECURE: 'TRUE', PG_POOL_MAX: '30', DB_DRIVER: ' Postgres ' });
+    const env = readEnv({
+      COOKIE_SECURE: 'TRUE',
+      PG_POOL_MAX: '30',
+      DB_DRIVER: ' Postgres ',
+      TRUST_PROXY_HOPS: '1',
+    });
     expect(env.COOKIE_SECURE).toBe(true);
     expect(env.PG_POOL_MAX).toBe(30);
     expect(env.DB_DRIVER).toBe('postgres');
+    expect(env.TRUST_PROXY_HOPS).toBe(1);
   });
 
   it('lists every bad setting in one error', () => {

@@ -114,12 +114,19 @@ describe('前端错误回报接口 POST /client-errors', () => {
   });
 
   test('同一来源超出限额后丢弃，只记一条限流告警', async () => {
+    // 模拟部署在一层反向代理之后：代理把它看到的客户端地址追加在最右边
+    process.env.TRUST_PROXY_HOPS = '1';
     const ip = { 'X-Forwarded-For': '203.0.113.77' };
-    const records = await capture(async () => {
-      for (let i = 0; i < CLIENT_ERROR_RATE_LIMIT.max + 5; i++) {
-        expect((await post({ kind: 'error', message: `e${i}` }, ip)).status).toBe(204);
-      }
-    });
+    let records: LogRecord[];
+    try {
+      records = await capture(async () => {
+        for (let i = 0; i < CLIENT_ERROR_RATE_LIMIT.max + 5; i++) {
+          expect((await post({ kind: 'error', message: `e${i}` }, ip)).status).toBe(204);
+        }
+      });
+    } finally {
+      delete process.env.TRUST_PROXY_HOPS;
+    }
     expect(records.filter((r) => r.event === 'client.error')).toHaveLength(
       CLIENT_ERROR_RATE_LIMIT.max,
     );

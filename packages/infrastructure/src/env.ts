@@ -51,6 +51,11 @@ export const EnvSchema = z.object({
 
   APP_MASTER_KEY: text(),
   COOKIE_SECURE: flag('COOKIE_SECURE', false),
+  /**
+   * 前面有几层反向代理。0（默认）= 直连，不读 X-Forwarded-For，客户端 IP 取连接的对端地址；
+   * N = 有 N 层代理，取 X-Forwarded-For 从右往左第 N 个地址（最左边的值可由客户端随意填写，不可信）。
+   */
+  TRUST_PROXY_HOPS: int('TRUST_PROXY_HOPS', 0, 0, 10),
 
   STORAGE_ROOT: text(),
   BACKUP_DIR: text(),

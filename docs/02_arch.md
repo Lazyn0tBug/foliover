@@ -187,6 +187,7 @@ function projectReviewActivityState(
 
 1. **认证与 CSRF 防护**：Argon2id（64MB / 3 次迭代）密码哈希；连续 5 次错密锁定 15 分钟（失败次数原子累加，并发错密不漏计；锁定提示按剩余分钟显示；不存在的账号同样做一次哈希比对，避免以响应时间探测账号）；`HttpOnly; SameSite=Lax` Cookie（HTTP 与 HTTPS 一致）+ 内存 Bearer 降级通道（登录响应回传 `sessionToken`，仅存内存，供 iframe 等 Cookie 受限场景）；靠 Cookie 鉴权的状态变更请求必须带同源 `Origin` 或 `Referer`，两者都缺即 `403`，带 Bearer 的请求不受此限；禁用/重置密码即时吊销全部会话，本人改密码吊销本会话以外的全部会话。
    - 安全响应头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Content-Security-Policy: frame-ancestors 'self'`、`Referrer-Policy: same-origin`。
+   - 客户端 IP（审计记录、前端错误回报限流）：默认取连接的对端地址，不读任何转发头；部署在反向代理之后时用 `TRUST_PROXY_HOPS` 声明代理层数，只取 `X-Forwarded-For` 从右往左第 N 个地址，更左边由客户端自填的值一律不采用。
    - 未知的 `/api/*` 路径返回 `404 NOT_FOUND`（JSON），不回落到前端页面。
 2. **双层权限与盲评隔离**：
    - `SYS_ADMIN` 管理账号、字典与模型配置，**接口与审计日志中严禁回传任何具体评审分数与专家意见**；

@@ -18,22 +18,23 @@ cp .env.example .env
 
 核心环境变量说明：
 
-| 变量名                      | 默认值                   | 说明                                                                              |
-| :-------------------------- | :----------------------- | :-------------------------------------------------------------------------------- |
-| `PORT`                      | `3000`                   | HTTP 服务监听端口                                                                 |
-| `APP_MASTER_KEY`            | （空则生成进程临时密钥） | **生产必配**：64 位十六进制密钥（32 字节），用于 AES-256-GCM 静态加密模型 API Key |
-| `DB_DRIVER`                 | `sqlite`                 | 数据库驱动：`sqlite`（默认单机 WAL）或 `postgres`（PostgreSQL 17）                |
-| `DB_PATH`                   | `./data/foliover.sqlite` | SQLite（WAL 模式）数据库文件路径                                                  |
-| `DATABASE_URL`              | （空）                   | `DB_DRIVER=postgres` 时的 PostgreSQL 17 连接串                                    |
-| `STORAGE_ROOT`              | `./data/artifacts`       | 附件与导出的本地存储目录                                                          |
-| `BACKUP_DIR`                | `./data/backups`         | 自动定时与手工冷备份输出目录                                                      |
-| `LOG_DIR`                   | `./data/logs`            | Pino 结构化运行日志目录，按本地日期切分文件                                       |
-| `LOG_FILE_NAME`             | `foliover`               | 日志文件名前缀，文件为 `<前缀>.YYYY-MM-DD.<序号>.log`；多个进程共用目录时各用各的 |
-| `LOG_RETAIN_DAYS`           | `30`                     | 日志保留天数（1~3650），更早的日志文件自动删除                                    |
-| `MAX_REQUEST_BODY_MB`       | `60`                     | 单个请求体硬上限（2~1024 MB），超出的请求不读取直接拒绝；上传文件上限不超过它     |
-| `COOKIE_SECURE`             | `false`                  | 内网纯 HTTP 保持 `false`；HTTPS 反向代理下设为 `true`                             |
-| `DAILY_MAINTENANCE_ENABLED` | `true`                   | 是否开启 Worker 每日定时冷备份维护                                                |
-| `MAINTENANCE_CRON_HOUR`     | `2`                      | 每日定时维护触发小时（0~23，默认凌晨 2 点）                                       |
+| 变量名                      | 默认值                   | 说明                                                                                    |
+| :-------------------------- | :----------------------- | :-------------------------------------------------------------------------------------- |
+| `PORT`                      | `3000`                   | HTTP 服务监听端口                                                                       |
+| `APP_MASTER_KEY`            | （空则生成进程临时密钥） | **生产必配**：64 位十六进制密钥（32 字节），用于 AES-256-GCM 静态加密模型 API Key       |
+| `DB_DRIVER`                 | `sqlite`                 | 数据库驱动：`sqlite`（默认单机 WAL）或 `postgres`（PostgreSQL 17）                      |
+| `DB_PATH`                   | `./data/foliover.sqlite` | SQLite（WAL 模式）数据库文件路径                                                        |
+| `DATABASE_URL`              | （空）                   | `DB_DRIVER=postgres` 时的 PostgreSQL 17 连接串                                          |
+| `STORAGE_ROOT`              | `./data/artifacts`       | 附件与导出的本地存储目录                                                                |
+| `BACKUP_DIR`                | `./data/backups`         | 自动定时与手工冷备份输出目录                                                            |
+| `LOG_DIR`                   | `./data/logs`            | Pino 结构化运行日志目录，按本地日期切分文件                                             |
+| `LOG_FILE_NAME`             | `foliover`               | 日志文件名前缀，文件为 `<前缀>.YYYY-MM-DD.<序号>.log`；多个进程共用目录时各用各的       |
+| `LOG_RETAIN_DAYS`           | `30`                     | 日志保留天数（1~3650），更早的日志文件自动删除                                          |
+| `MAX_REQUEST_BODY_MB`       | `60`                     | 单个请求体硬上限（2~1024 MB），超出的请求不读取直接拒绝；上传文件上限不超过它           |
+| `COOKIE_SECURE`             | `false`                  | 内网纯 HTTP 保持 `false`；HTTPS 反向代理下设为 `true`                                   |
+| `TRUST_PROXY_HOPS`          | `0`                      | 前面有几层反向代理（0~10）；直连保持 `0`，一层 Nginx 之后设 `1`，用于审计记录 IP 与限流 |
+| `DAILY_MAINTENANCE_ENABLED` | `true`                   | 是否开启 Worker 每日定时冷备份维护                                                      |
+| `MAINTENANCE_CRON_HOUR`     | `2`                      | 每日定时维护触发小时（0~23，默认凌晨 2 点）                                             |
 
 生成 64 位十六进制 `APP_MASTER_KEY`：
 
