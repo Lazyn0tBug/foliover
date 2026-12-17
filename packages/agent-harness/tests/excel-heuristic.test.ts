@@ -233,6 +233,44 @@ describe('compileExcelHeuristically: objective threshold items', () => {
   });
 });
 
+describe('compileExcelHeuristically: Chinese comparison wordings', () => {
+  // 纯数量写法（不带 %）只能靠比较词判成客观项；这几个词以前漏在“有没有比较说法”的清单里，会被判成专家打分。
+  test.each([
+    ['不少于 3 篇', '已完成 >= 3'],
+    ['至少 3 篇', '已完成 >= 3'],
+    ['不小于 3 篇', '已完成 >= 3'],
+    ['达到 3 篇', '已完成 >= 3'],
+  ])('%s becomes an objective floor', (rule, formula) => {
+    const out = compile([row(['1', '成果', '论文', rule, '', ''])]);
+    expect(only(out).scoring).toEqual({ method: 'OBJECTIVE', kind: 'PASS_FAIL', formula });
+  });
+
+  test.each(['不多于 3 个', '不大于 3 个'])('%s becomes an upper bound to check', (rule) => {
+    const out = compile([row(['1', '质量', '遗留缺陷', rule, '', ''])]);
+    expect(only(out).scoring).toEqual({
+      method: 'OBJECTIVE',
+      kind: 'PASS_FAIL',
+      formula: '已完成 <= 3',
+      unit: '个',
+    });
+    expect(out.aiInferences[0].inferredRule).toBe('客观通过项：已完成 <= 3个（公式请核对）');
+  });
+
+  test('a count floor is not mistaken for a comment item', () => {
+    const out = compile([row(['1', '成果', '改进建议', '不少于 3 条', '', ''])]);
+    expect(only(out).scoring).toEqual({
+      method: 'OBJECTIVE',
+      kind: 'PASS_FAIL',
+      formula: '已完成 >= 3',
+    });
+  });
+
+  test.each(['达到要求', '至少由两名专家确认'])('%s without a number stays subjective', (rule) => {
+    const out = compile([row(['1', '成果', '论文', rule, '', ''])]);
+    expect(only(out).scoring.method).toBe('EXPERT_SCORE');
+  });
+});
+
 describe('compileExcelHeuristically: comment items and explicit types', () => {
   test('risk and suggestion wording makes a comment item', () => {
     const out = compile([row(['1', '综合', '主要风险与建议', '文字意见', '', ''])]);

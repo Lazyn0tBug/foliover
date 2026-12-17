@@ -5,6 +5,7 @@
 import { loadXlsxWorkbook } from './xlsx-guard.ts';
 import { cellText, extractCellNote } from './cell-text.ts';
 import {
+  COMPARISON_TEXT_RE,
   RUBRIC_HEADER_SIGNAL_RE,
   VETO_PHRASE_RE,
   type RawSheetRow,
@@ -138,7 +139,7 @@ export async function extractExcelForRubricCompile(buffer: Buffer): Promise<Exce
         joinedText,
         signals: {
           hasPercent: /%|百分比/.test(joinedText),
-          hasOperator: /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(joinedText),
+          hasOperator: COMPARISON_TEXT_RE.test(joinedText),
           hasVetoKeyword: VETO_PHRASE_RE.test(joinedText),
           hasPassFailKeyword:
             /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(joinedText),

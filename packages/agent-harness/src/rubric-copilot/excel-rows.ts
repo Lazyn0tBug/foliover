@@ -1,5 +1,5 @@
 import type { ExcelExtractedRow } from '../../../infrastructure/src/excel/rubric-types.ts';
-import { VETO_CLAUSE_RE } from './rule-text.ts';
+import { COMPARISON_TEXT_RE, VETO_CLAUSE_RE } from './rule-text.ts';
 
 // Excel 启发式编译的第一步：按表头找列，跳过合计、签字等非评估行，读出每行的文字并归类。
 
@@ -129,9 +129,7 @@ export function readRow(
   const hasExplicitNumericScore = /^\d+(?:\.\d+)?(?:\s*分)?$/.test(scoreCellText);
   const hasThresholdScoreLabel = /(通过\/完成率|完成率|达标率|阈值)/.test(scoreCellText);
   const isVeto = VETO_CLAUSE_RE.test(vetoContextText) || VETO_CLAUSE_RE.test(fullText);
-  const itemHasOperator = /(>=|<=|==|>|<|≥|≤|不低于|不高于|不超过|大于等于|小于等于)/.test(
-    vetoContextText || fullText,
-  );
+  const itemHasOperator = COMPARISON_TEXT_RE.test(vetoContextText || fullText);
   const itemHasPercent = /%|百分比/.test(vetoContextText || fullText);
   const itemHasPassFail = /(是否|通过\/不通过|通过与否|合规检查|定性判断|一票否决|达标与否)/.test(
     fullText,
