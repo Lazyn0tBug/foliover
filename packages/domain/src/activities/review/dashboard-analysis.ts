@@ -45,6 +45,9 @@ export interface DashboardAnalysisRecord {
   createdAt: string;
 }
 
+/** 分析历史的条目：只有编号、模型与生成时间，不含输入快照与输出全文。 */
+export type DashboardAnalysisHead = Pick<DashboardAnalysisRecord, 'id' | 'modelName' | 'createdAt'>;
+
 /**
  * 分析智能体可调用的只读数据源（由用例层按范围与权限装配）。
  * 只含已出分轮次的明细；打分中的轮次只给人数；不含专家姓名、id 与部门。

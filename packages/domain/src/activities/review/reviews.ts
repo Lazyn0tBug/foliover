@@ -34,7 +34,9 @@ export function formatReviewCode(year: number, seq: number): string {
 }
 
 /** 评审项是否已开评：有任何执行离开了筹备中。只在筹备中的执行可以随评审项一起删除。 */
-export function hasReviewItemStarted(executions: readonly ReviewExecution[]): boolean {
+export function hasReviewItemStarted(
+  executions: readonly Pick<ReviewExecution, 'lifecycleStatus'>[],
+): boolean {
   return executions.some((e) => e.lifecycleStatus !== 'PREPARING');
 }
 

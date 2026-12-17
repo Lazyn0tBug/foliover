@@ -6,7 +6,10 @@ import type {
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { VisibilityScope } from '../common/types.ts';
 import type { DashboardItemRow } from '../activities/review/dashboard.ts';
-import type { DashboardAnalysisRecord } from '../activities/review/dashboard-analysis.ts';
+import type {
+  DashboardAnalysisHead,
+  DashboardAnalysisRecord,
+} from '../activities/review/dashboard-analysis.ts';
 import type { DispatchParams, Task, TaskSourceType, TaskStatus, TaskType } from '../tasks/types.ts';
 import type {
   Activity,
@@ -27,6 +30,7 @@ import type {
   ExecutionSubmission,
   ReviewActivitySpec,
   ReviewExecution,
+  ReviewExecutionSummary,
   Review,
   ReviewKind,
   ReviewStatus,
@@ -360,8 +364,13 @@ export interface ReviewExecutionRepository {
     retryPolicy: RetryPolicyDTO;
   }): Promise<void>;
   listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
-  /** 批量取多个活动的执行节点；同一活动内的顺序与 listExecutionsByActivity 一致。 */
-  listExecutionsByActivityIds(activityIds: readonly string[]): Promise<ReviewExecution[]>;
+  /**
+   * 批量取多个活动的执行节点概要（不含三份快照）；同一活动内的顺序与 listExecutionsByActivity 一致。
+   * 需要评分模型或材料快照时按单个活动或单个节点取。
+   */
+  listExecutionSummariesByActivityIds(
+    activityIds: readonly string[],
+  ): Promise<ReviewExecutionSummary[]>;
   findExecutionById(executionId: string): Promise<ReviewExecution | undefined>;
   findExecutionByIdForUpdate(executionId: string): Promise<ReviewExecution | undefined>;
   createExecutionWithExperts(input: {
@@ -503,8 +512,8 @@ export interface DashboardRepository {
 /** v6 P4.6：看板 AI 分析的存档。每次成功生成的分析都保存，之后查看不必重新调用模型。 */
 export interface DashboardAnalysisRepository {
   createAnalysis(record: Omit<DashboardAnalysisRecord, 'createdAt'>): Promise<void>;
-  /** 同一范围的分析，按生成时间倒序。 */
-  listAnalyses(scopeKey: string, limit: number): Promise<DashboardAnalysisRecord[]>;
+  /** 同一范围的分析条目（不含输入快照与输出全文），按生成时间倒序。 */
+  listAnalysisHeads(scopeKey: string, limit: number): Promise<DashboardAnalysisHead[]>;
   findAnalysisById(analysisId: string): Promise<DashboardAnalysisRecord | undefined>;
 }
 

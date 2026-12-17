@@ -11,6 +11,7 @@ import type {
   Review,
   ReviewActivitySpec,
   ReviewExecution,
+  ReviewExecutionSummary,
   ReviewKind,
   ReviewStatus,
   RubricRecord,
@@ -18,6 +19,7 @@ import type {
   RubricVersionSummary,
 } from '../../../../domain/src/activities/review/types.ts';
 import type {
+  DashboardAnalysisHead,
   DashboardAnalysisOutput,
   DashboardAnalysisRecord,
   DashboardAnalysisScope,
@@ -88,6 +90,7 @@ import type {
   HybridRubricSchemaDTO,
 } from '../../../../rubric-core/src/hybrid-types.ts';
 import { recordAuditLog } from '../../audit.ts';
+import { DASHBOARD_ANALYSIS_HEAD_COLUMNS, EXECUTION_SUMMARY_COLUMNS } from '../columns.ts';
 import { parseJsonColumn } from '../json-column.ts';
 
 function mapUserRow(r: Record<string, any>): UserRecord {
@@ -295,7 +298,8 @@ function mapRubricVersionRow(r: Record<string, any>): RubricVersionSummary {
   };
 }
 
-function mapExecutionRow(r: Record<string, any>): ReviewExecution {
+/** 执行节点概要：不含三份快照（列表只读 EXECUTION_SUMMARY_COLUMNS）。 */
+function mapExecutionSummaryRow(r: Record<string, any>): ReviewExecutionSummary {
   return {
     id: r.id,
     activityId: r.activity_id,
@@ -309,17 +313,6 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     revokedBy: r.revoked_by ?? null,
     revokedAt: sqliteTimeToIso(r.revoked_at),
     rubricId: r.rubric_id ?? null,
-    rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
-      'rubric_snapshot_json',
-      r.rubric_snapshot_json,
-      {} as HybridRubricSchemaDTO,
-    ),
-    sopSnapshot: r.sop_snapshot ?? '',
-    materialsSnapshot: parseJsonColumn<MaterialRef[]>(
-      'materials_snapshot_json',
-      r.materials_snapshot_json,
-      [],
-    ),
     scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
     submittedExpertCount:
       r.submitted_expert_count === null || r.submitted_expert_count === undefined
@@ -342,6 +335,23 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     createdBy: r.created_by,
     createdAt: sqliteTimeToIso(r.created_at),
     updatedAt: sqliteTimeToIso(r.updated_at),
+  };
+}
+
+function mapExecutionRow(r: Record<string, any>): ReviewExecution {
+  return {
+    ...mapExecutionSummaryRow(r),
+    rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
+      'rubric_snapshot_json',
+      r.rubric_snapshot_json,
+      {} as HybridRubricSchemaDTO,
+    ),
+    sopSnapshot: r.sop_snapshot ?? '',
+    materialsSnapshot: parseJsonColumn<MaterialRef[]>(
+      'materials_snapshot_json',
+      r.materials_snapshot_json,
+      [],
+    ),
   };
 }
 
@@ -1798,15 +1808,15 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
       return rows.map(mapExecutionRow);
     },
 
-    async listExecutionsByActivityIds(activityIds) {
+    async listExecutionSummariesByActivityIds(activityIds) {
       return selectByIds(
         db,
         activityIds,
         (ph) =>
-          `SELECT * FROM review_execution
+          `SELECT ${EXECUTION_SUMMARY_COLUMNS.join(', ')} FROM review_execution
            WHERE activity_id IN (${ph})
            ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
-      ).map(mapExecutionRow);
+      ).map(mapExecutionSummaryRow);
     },
 
     async findExecutionById(executionId) {
@@ -2437,14 +2447,18 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
         record.createdBy,
       );
     },
-    async listAnalyses(scopeKey, limit) {
+    async listAnalysisHeads(scopeKey, limit) {
       const rows = db
         .prepare(
-          `SELECT * FROM dashboard_analysis WHERE scope_key = ?
+          `SELECT ${DASHBOARD_ANALYSIS_HEAD_COLUMNS.join(', ')} FROM dashboard_analysis WHERE scope_key = ?
            ORDER BY created_at DESC, rowid DESC LIMIT ?`,
         )
         .all(scopeKey, limit) as Array<Record<string, any>>;
-      return rows.map(toAnalysis);
+      return rows.map((r): DashboardAnalysisHead => ({
+        id: String(r.id),
+        modelName: String(r.model_name),
+        createdAt: sqliteTimeToIso(r.created_at),
+      }));
     },
     async findAnalysisById(analysisId) {
       const row = db.prepare('SELECT * FROM dashboard_analysis WHERE id = ?').get(analysisId) as

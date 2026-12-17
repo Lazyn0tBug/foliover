@@ -219,10 +219,13 @@ function projectReviewActivityState(
    - 前端解析与显示服务端时间只用 `src/lib/api.ts` 的 `parseServerTime` / `formatDateTime` / `formatDate`（按浏览器本地时区显示；不带时区的旧写法也按 UTC 解析）。不要 `new Date(字段)` 或 `iso.slice(0, 10)` 取日期：前者把 UTC 文本当本地时间，后者取到的是 UTC 日期，东京 0~9 点会差一天。
    - 一致性门禁第 16 条检查：SQLite 仓储里映射 `*_at` / `*_until` 列必须经 `sqliteTimeToIso`；`src/` 下除 `api.ts` 外不得 `new Date(参数)` 或调用 `toLocaleDateString` / `toLocaleTimeString`。
 8. **列表读取不逐条查询**：列表与详情接口里「每行再查一次」的写法（N+1）在本机数据库上感觉不到，库放到另一台机器后每次往返多 0.5~1 ms，几百次就是几百毫秒。
-   - 需要按一组 id 取关联数据时，用仓储的批量方法：`findProjectsByIds`、`findUsersByIds`、`listExecutionsByActivityIds`、`listActiveAssignmentsByExecutionIds`、`listSubmissionsByExecutionIds`。SQLite 按 500 个一块拼 `IN (?, …)`（单条语句的参数个数有上限），PostgreSQL 用 `= ANY($1::uuid[])`；空列表直接返回、重复 id 只查一次、不存在的 id 略过。
+   - 需要按一组 id 取关联数据时，用仓储的批量方法：`findProjectsByIds`、`findUsersByIds`、`listExecutionSummariesByActivityIds`、`listActiveAssignmentsByExecutionIds`、`listSubmissionsByExecutionIds`。SQLite 按 500 个一块拼 `IN (?, …)`（单条语句的参数个数有上限），PostgreSQL 用 `= ANY($1::uuid[])`；空列表直接返回、重复 id 只查一次、不存在的 id 略过。
    - 取回后在应用层按 id 建 `Map` 或用 `groupBy`（`review-tasks.ts`）分组，再组装视图。
    - 任务列表（`buildTaskViews`）与评审详情（`getReview`）的查询次数只与评审数有关，与项目数、任务数无关，由 `apps/api/tests/query-count.test.ts` 守住（3 个项目与 9 个项目的仓储调用次数必须相同）。
    - 事务里的写入循环（通知、审计、逐个改任务）条数少且要逐条校验，不在此列。
+   - **列表不读大 JSON 列**：执行节点的三份快照（评分模型、SOP、材料）开评时整份复制，单份可达十几 KB；只看状态、轮次与分数的地方用 `listExecutionSummariesByActivityIds` 取概要（列清单在 `repositories/columns.ts`，测试守住它覆盖表里其余全部列），要快照时按单个评审项或单个节点取。看板 AI 分析的历史只取编号、模型与时间（`listAnalysisHeads`），全文只读最新或打开的那一次。
+   - **JSON 列只整份存取**：SQL 不查 JSON 内部（不用 `->>`、`json_extract`，不建 GIN 索引）；要按某个值筛选、排序或统计时，把它做成正式列或子表（如总分、结论、客观项个数），两种数据库各写一套 JSON 查询不值得。PostgreSQL 的 `jsonb` 读回时键的顺序与写入时不同（SQLite 保持原样），判断内容是否变化不要直接比较 `JSON.stringify` 的结果。
+   - 按外键取多行的列要有普通索引：`review_execution(activity_id, sequence_no, depth, created_at)` 与 `review(rubric_id)` 由迁移 `0012_query_indexes.sql`（SQLite 为 `ensureQueryIndexes`）补上；部分唯一索引只覆盖满足条件的行，按外键取全部行时用不上。
 9. **前端按页面加载与大组件拆分**：
    - **路由级按需加载**：登录、改密码与工作台（登录后首页）随入口加载，其余页面在 `src/App.tsx` 用 `lazyPage(() => import(...), '导出名')`（`src/lib/lazy-page.ts`）声明，进入时才下载，主内容区在按路由重建的错误边界内包一层 `Suspense`。`lucide-react` 图标合成一个 `icons` 文件（`vite.config.ts` 的 `codeSplitting`），免得拆出十几个几百字节的小文件。
    - **重新部署后的旧页面**：带哈希的旧文件在新部署后不存在（§3 第 6 条的缓存规则），已打开的页面再进入没加载过的页面会取不到文件。`lazyPage` 与 `vite:preloadError` 认出这类失败后整页刷新一次拿新版本；60 秒内刷新过仍失败（断网或文件确实缺失）就不再刷新，由页面错误边界显示「页面代码加载失败」并回报。

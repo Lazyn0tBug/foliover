@@ -170,7 +170,7 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
   const [assigneeUsers, projectList, executionList] = await Promise.all([
     repos.admin.findUsersByIds(assigneeIds),
     repos.projects.findProjectsByIds(items.map((a) => a.projectId)),
-    repos.executions.listExecutionsByActivityIds(items.map((a) => a.id)),
+    repos.executions.listExecutionSummariesByActivityIds(items.map((a) => a.id)),
   ]);
   const assigneeNames = new Map(assigneeUsers.map((u) => [u.id, u.displayName]));
   const projectsById = new Map(projectList.map((p) => [p.id, p]));

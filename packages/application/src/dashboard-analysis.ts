@@ -482,18 +482,21 @@ export async function getDashboardAnalyses(
 ) {
   assertBizAdmin(ctx);
   const resolved = await resolveScope(ctx, scopeFromQuery(input.query));
-  const [records, modelAvailable] = await Promise.all([
-    ctx.repos.dashboardAnalyses.listAnalyses(resolved.scopeKey, HISTORY_LIMIT),
+  const [heads, modelAvailable] = await Promise.all([
+    ctx.repos.dashboardAnalyses.listAnalysisHeads(resolved.scopeKey, HISTORY_LIMIT),
     hasActiveModel(ctx),
   ]);
-  const latest = records[0];
+  // 历史只列条目；输入快照与输出全文只读最新一次。
+  const latest = heads[0]
+    ? await ctx.repos.dashboardAnalyses.findAnalysisById(heads[0].id)
+    : undefined;
   return {
     scope: resolved.scope,
     scopeLabel: resolved.scopeLabel,
     modelAvailable,
     latest: latest ? present(latest) : null,
     stale: latest ? latest.dataFingerprint !== dashboardDataFingerprint(resolved.rows) : null,
-    history: records.map((r) => ({ id: r.id, createdAt: r.createdAt, modelName: r.modelName })),
+    history: heads.map((r) => ({ id: r.id, createdAt: r.createdAt, modelName: r.modelName })),
   };
 }
 

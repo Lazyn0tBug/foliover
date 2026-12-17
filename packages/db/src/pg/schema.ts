@@ -361,7 +361,10 @@ export const review = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_review_kind_status').on(t.kindCode, t.status)],
+  (t) => [
+    index('idx_review_kind_status').on(t.kindCode, t.status),
+    index('idx_review_rubric').on(t.rubricId),
+  ],
 );
 
 // v7.4：评审编号计数（按年份原子递增；编号不复用）
@@ -492,6 +495,7 @@ export const reviewExecution = pgTable(
     uniqueIndex('uq_exec_in_flight')
       .on(t.activityId)
       .where(sql`${t.lifecycleStatus} IN ('PREPARING', 'SCORING')`),
+    index('idx_exec_activity').on(t.activityId, t.sequenceNo, t.depth, t.createdAt),
   ],
 );
 

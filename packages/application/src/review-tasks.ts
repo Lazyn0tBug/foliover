@@ -3,7 +3,7 @@ import {
   hasReviewItemStarted,
   isTerminalReviewItemStatus,
 } from '../../domain/src/activities/review/reviews.ts';
-import type { Review, ReviewExecution } from '../../domain/src/activities/review/types.ts';
+import type { Review, ReviewExecutionSummary } from '../../domain/src/activities/review/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { Activity } from '../../domain/src/skeleton/types.ts';
 import { projectTaskStatus } from '../../domain/src/tasks/dispatch.ts';
@@ -20,7 +20,7 @@ export const ACTIVE_TASK_STATUSES: TaskStatus[] = ['OPEN', 'DONE'];
 export interface ReviewItemState {
   projectId: string;
   activity: Activity;
-  executions: ReviewExecution[];
+  executions: ReviewExecutionSummary[];
   /** 已开评：任何执行离开了筹备中。 */
   started: boolean;
   /** 终态：通过，或未通过且不可再评。 */
@@ -32,9 +32,9 @@ export async function loadReviewItemStates(
   reviewId: string,
 ): Promise<Map<string, ReviewItemState>> {
   const items = await repos.activities.listActivitiesByReview(reviewId);
-  // 一次取回全部评审项的执行节点，查询次数不随评审项数量增长。
+  // 一次取回全部评审项的执行节点概要（不含快照），查询次数不随评审项数量增长。
   const executionsByActivity = groupBy(
-    await repos.executions.listExecutionsByActivityIds(items.map((a) => a.id)),
+    await repos.executions.listExecutionSummariesByActivityIds(items.map((a) => a.id)),
     (e) => e.activityId,
   );
   const states = new Map<string, ReviewItemState>();

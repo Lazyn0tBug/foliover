@@ -104,6 +104,15 @@ export interface ReviewExecution {
   updatedAt: string;
 }
 
+/**
+ * 执行节点的概要：不含评分模型、SOP 与材料三份快照。
+ * 只看状态、轮次与分数的地方（任务列表、评审详情）用它，免得每个节点都读出并解析整份快照。
+ */
+export type ReviewExecutionSummary = Omit<
+  ReviewExecution,
+  'rubricSnapshot' | 'sopSnapshot' | 'materialsSnapshot'
+>;
+
 export interface ExecutionExpertAssignment {
   id: string;
   executionId: string;

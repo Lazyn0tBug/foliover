@@ -462,6 +462,20 @@ ${OBJECTIVE_TABLE_DDL}
   migrateObjectiveCounts(db);
   migrateRubricVersions(db);
   migrateV74(db);
+  ensureQueryIndexes(db);
+}
+
+/**
+ * 2026-12-17（迁移 0012 的 SQLite 版）：按外键查询的普通索引。
+ * 新库与旧库都在这里建：放在所有迁移之后，旧库此时已补齐 review.rubric_id 等列，
+ * 前面的迁移若重建了表也会在这里重新建上；IF NOT EXISTS 保证每次启动可重复执行。
+ */
+function ensureQueryIndexes(db: DbClient): void {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_exec_activity
+      ON review_execution (activity_id, sequence_no, depth, created_at);
+    CREATE INDEX IF NOT EXISTS idx_review_rubric ON review (rubric_id);
+  `);
 }
 
 /**

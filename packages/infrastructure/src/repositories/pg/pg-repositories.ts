@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
+import { DASHBOARD_ANALYSIS_HEAD_COLUMNS, EXECUTION_SUMMARY_COLUMNS } from '../columns.ts';
 import { parseJsonColumn } from '../json-column.ts';
 import { createLogThrottle, log } from '../../logger.ts';
 import {
@@ -21,6 +22,7 @@ import type {
   Review,
   ReviewActivitySpec,
   ReviewExecution,
+  ReviewExecutionSummary,
   ReviewKind,
   ReviewStatus,
   RubricRecord,
@@ -28,6 +30,7 @@ import type {
   RubricVersionSummary,
 } from '../../../../domain/src/activities/review/types.ts';
 import type {
+  DashboardAnalysisHead,
   DashboardAnalysisOutput,
   DashboardAnalysisRecord,
   DashboardAnalysisScope,
@@ -310,7 +313,8 @@ function mapRubricVersionRow(r: Record<string, any>): RubricVersionSummary {
   };
 }
 
-function mapExecutionRow(r: Record<string, any>): ReviewExecution {
+/** 执行节点概要：不含三份快照（列表只读 EXECUTION_SUMMARY_COLUMNS）。 */
+function mapExecutionSummaryRow(r: Record<string, any>): ReviewExecutionSummary {
   return {
     id: r.id,
     activityId: r.activity_id,
@@ -324,17 +328,6 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     revokedBy: r.revoked_by ?? null,
     revokedAt: toIsoString(r.revoked_at),
     rubricId: r.rubric_id ?? null,
-    rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
-      'rubric_snapshot_json',
-      r.rubric_snapshot_json,
-      {} as HybridRubricSchemaDTO,
-    ),
-    sopSnapshot: r.sop_snapshot ?? '',
-    materialsSnapshot: parseJsonColumn<MaterialRef[]>(
-      'materials_snapshot_json',
-      r.materials_snapshot_json,
-      [],
-    ),
     scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
     submittedExpertCount:
       r.submitted_expert_count === null || r.submitted_expert_count === undefined
@@ -357,6 +350,23 @@ function mapExecutionRow(r: Record<string, any>): ReviewExecution {
     createdBy: r.created_by,
     createdAt: toIsoStringRequired(r.created_at),
     updatedAt: toIsoStringRequired(r.updated_at),
+  };
+}
+
+function mapExecutionRow(r: Record<string, any>): ReviewExecution {
+  return {
+    ...mapExecutionSummaryRow(r),
+    rubricSnapshot: parseJsonColumn<HybridRubricSchemaDTO>(
+      'rubric_snapshot_json',
+      r.rubric_snapshot_json,
+      {} as HybridRubricSchemaDTO,
+    ),
+    sopSnapshot: r.sop_snapshot ?? '',
+    materialsSnapshot: parseJsonColumn<MaterialRef[]>(
+      'materials_snapshot_json',
+      r.materials_snapshot_json,
+      [],
+    ),
   };
 }
 
@@ -1604,14 +1614,14 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
         return rows.map(mapExecutionRow);
       },
 
-      async listExecutionsByActivityIds(activityIds) {
+      async listExecutionSummariesByActivityIds(activityIds) {
         if (activityIds.length === 0) return [];
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM review_execution
+          SELECT ${q(EXECUTION_SUMMARY_COLUMNS)} FROM review_execution
           WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
           ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC
         `;
-        return rows.map(mapExecutionRow);
+        return rows.map(mapExecutionSummaryRow);
       },
 
       async findExecutionById(executionId) {
@@ -2110,12 +2120,17 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
           VALUES (${record.id}, ${record.scopeType}, ${record.scopeKey}, ${q.json(record.scope as any)}, ${record.dataFingerprint}, ${q.json(record.inputSnapshot as any)}, ${q.json(record.output as any)}, ${record.modelName}, ${record.traceRecordId}, ${record.createdBy})
         `;
       },
-      async listAnalyses(scopeKey, limit) {
+      async listAnalysisHeads(scopeKey, limit) {
         const rows = await q<Record<string, any>[]>`
-          SELECT * FROM dashboard_analysis WHERE scope_key = ${scopeKey}
+          SELECT ${q(DASHBOARD_ANALYSIS_HEAD_COLUMNS)} FROM dashboard_analysis
+          WHERE scope_key = ${scopeKey}
           ORDER BY created_at DESC, id DESC LIMIT ${limit}
         `;
-        return rows.map(toAnalysis);
+        return rows.map((r): DashboardAnalysisHead => ({
+          id: String(r.id),
+          modelName: String(r.model_name),
+          createdAt: toIsoStringRequired(r.created_at),
+        }));
       },
       async findAnalysisById(analysisId) {
         const rows = await q<Record<string, any>[]>`
