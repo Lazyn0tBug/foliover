@@ -31,6 +31,17 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          // 页面按需加载后，各页面共用的图标会被拆成十几个几百字节的小文件；
+          // 合成一个图标文件，减少请求数。
+          codeSplitting: {
+            groups: [{ name: 'icons', test: /node_modules[\\/]lucide-react/ }],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': ROOT_DIR,

@@ -11,11 +11,8 @@ import {
   rubricVersionLabel,
   type RubricVersionOption,
 } from '../../lib/rubric-options.ts';
-import {
-  CompileExcelModal,
-  RubricWorkshop,
-  type RubricSavePayload,
-} from '../rubrics/RubricsView.tsx';
+import { CompileExcelModal } from '../rubrics/CompileExcelModal.tsx';
+import { RubricWorkshop, type RubricSavePayload } from '../rubrics/workshop/RubricWorkshop.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 
 /**

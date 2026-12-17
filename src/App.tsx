@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -14,25 +14,60 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AdminConsoleView, ExpertsPoolView } from './features/admin/AdminViews.tsx';
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
-import { ProjectDashboardView } from './features/dashboard/ProjectDashboardView.tsx';
-import { ResultsDashboardView } from './features/dashboard/ResultsDashboardView.tsx';
 import { TodosDashboard } from './features/dashboard/TodosDashboard.tsx';
-import { StageCatalogView } from './features/stages/StageCatalogView.tsx';
-import { ReviewKindsView } from './features/review-kinds/ReviewKindsView.tsx';
-import { ActivityBranchView } from './features/projects/ActivityBranchView.tsx';
-import { ProjectDetailView } from './features/projects/ProjectDetailView.tsx';
-import { ProjectsView } from './features/projects/ProjectsView.tsx';
-import { ExecutionResultView } from './features/reviews/ExecutionResultView.tsx';
-import { ExecutionScoringView } from './features/reviews/ExecutionScoringView.tsx';
-import { RubricsView } from './features/rubrics/RubricsView.tsx';
-import { ReviewDetailView, ReviewsView } from './features/reviews/ReviewsView.tsx';
 import { apiFetch, setMemorySessionToken } from './lib/api.ts';
 import { PLATFORM_ROLE_LABELS } from './lib/labels.ts';
 import { confirmNavigation } from './lib/unsaved.ts';
 import { errorMessage } from './lib/errors.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { lazyPage } from './lib/lazy-page.ts';
+
+// 登录、改密码与工作台（登录后的首页）随入口一起加载；其余页面进入时才下载（路由级拆包）。
+const loadAdmin = () => import('./features/admin/AdminViews.tsx');
+const AdminConsoleView = lazyPage(loadAdmin, 'AdminConsoleView');
+const ExpertsPoolView = lazyPage(loadAdmin, 'ExpertsPoolView');
+const ProjectDashboardView = lazyPage(
+  () => import('./features/dashboard/ProjectDashboardView.tsx'),
+  'ProjectDashboardView',
+);
+const ResultsDashboardView = lazyPage(
+  () => import('./features/dashboard/ResultsDashboardView.tsx'),
+  'ResultsDashboardView',
+);
+const StageCatalogView = lazyPage(
+  () => import('./features/stages/StageCatalogView.tsx'),
+  'StageCatalogView',
+);
+const ReviewKindsView = lazyPage(
+  () => import('./features/review-kinds/ReviewKindsView.tsx'),
+  'ReviewKindsView',
+);
+const ActivityBranchView = lazyPage(
+  () => import('./features/projects/ActivityBranchView.tsx'),
+  'ActivityBranchView',
+);
+const ProjectDetailView = lazyPage(
+  () => import('./features/projects/ProjectDetailView.tsx'),
+  'ProjectDetailView',
+);
+const ProjectsView = lazyPage(() => import('./features/projects/ProjectsView.tsx'), 'ProjectsView');
+const ExecutionResultView = lazyPage(
+  () => import('./features/reviews/ExecutionResultView.tsx'),
+  'ExecutionResultView',
+);
+const ExecutionScoringView = lazyPage(
+  () => import('./features/reviews/ExecutionScoringView.tsx'),
+  'ExecutionScoringView',
+);
+const RubricsView = lazyPage(() => import('./features/rubrics/RubricsView.tsx'), 'RubricsView');
+const loadReviews = () => import('./features/reviews/ReviewsView.tsx');
+const ReviewsView = lazyPage(loadReviews, 'ReviewsView');
+const ReviewDetailView = lazyPage(loadReviews, 'ReviewDetailView');
+
+function PageLoading() {
+  return <div className="py-16 text-center text-xs text-slate-500">正在加载页面…</div>;
+}
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -388,7 +423,7 @@ export default function App() {
         <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
           {/* 按路由重建：切到别的页面时自动清掉上一页的出错状态 */}
           <ErrorBoundary key={route} scope="page" onHome={() => navigate('/')}>
-            {renderMainContent()}
+            <Suspense fallback={<PageLoading />}>{renderMainContent()}</Suspense>
           </ErrorBoundary>
         </main>
       </div>

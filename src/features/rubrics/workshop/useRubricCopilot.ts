@@ -1,0 +1,132 @@
+import { useRef, useState } from 'react';
+import type { HybridRubricSchemaDTO } from '../../../../packages/rubric-core/src/index.ts';
+import { apiSsePost } from '../../../lib/api.ts';
+import { errorMessage, withTraceId } from '../../../lib/errors.ts';
+
+export interface CopilotChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  appliedTools?: string[];
+  errors?: string[];
+}
+
+/** 工作台里可被 AI 修改、也可撤销回去的那部分内容。 */
+export interface RubricSnapshot {
+  name: string;
+  schemaJson: HybridRubricSchemaDTO;
+  sopMarkdown: string;
+}
+
+const GREETING: CopilotChatMessage = {
+  role: 'assistant',
+  content:
+    '我是评分模型助手。可以用一句话调整及格线、通过项、客观项公式或增删评估项。客观项我会先选公式模型再写公式，公式不做自检，请在页面上逐项检查；我的修改只应用到页面，保存才写入。',
+};
+
+/**
+ * 评分模型助手的对话状态：发送指令（SSE）、把建议应用到页面、撤销上一步。
+ * 助手的修改只改页面上的草稿，保存才写入；每次应用前把当前内容压入撤销栈。
+ */
+export function useRubricCopilot(params: {
+  copilotUrl?: string;
+  current: RubricSnapshot;
+  apply: (next: Partial<RubricSnapshot>) => void;
+}) {
+  const { copilotUrl, current, apply } = params;
+  const [undoStack, setUndoStack] = useState<RubricSnapshot[]>([]);
+  const [messages, setMessages] = useState<CopilotChatMessage[]>([GREETING]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [stageText, setStageText] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prompt = input.trim();
+    if (!prompt || busy || !copilotUrl) return;
+    setInput('');
+    setBusy(true);
+    setStageText('正在调度规则校准助手...');
+    const history = messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+    setMessages((prev) => [...prev, { role: 'user', content: prompt }]);
+    // 以发出指令时的内容为撤销点，与发给助手的内容一致。
+    const before = current;
+
+    try {
+      await apiSsePost(
+        copilotUrl,
+        {
+          message: prompt,
+          historyMessages: history,
+          currentSchemaJson: before.schemaJson,
+          currentSopMarkdown: before.sopMarkdown,
+        },
+        {
+          onStage: (st) => {
+            setStageText(st.detail || st.stage);
+          },
+          onDone: (payload) => {
+            if (payload.schemaJson) {
+              setUndoStack((prev) => [...prev, before]);
+              apply({
+                schemaJson: payload.schemaJson,
+                ...(typeof payload.sopMarkdown === 'string'
+                  ? { sopMarkdown: payload.sopMarkdown }
+                  : {}),
+              });
+            }
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: 'assistant',
+                content: `${payload.assistantMessage || '已按指令调整。'}（尚未保存，检查后点保存）`,
+                appliedTools: payload.appliedTools,
+                errors: payload.errors,
+              },
+            ]);
+          },
+          onError: (msg, traceId) => {
+            setMessages((prev) => [
+              ...prev,
+              { role: 'assistant', content: `处理失败：${withTraceId(msg, traceId)}` },
+            ]);
+          },
+        },
+      );
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', content: errorMessage(err, '对话请求异常') },
+      ]);
+    } finally {
+      setBusy(false);
+      setStageText(null);
+      window.setTimeout(() => {
+        scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+      }, 60);
+    }
+  };
+
+  /** 撤销上一步 AI 修改；返回是否有可撤销的内容。 */
+  const undo = (): boolean => {
+    const prev = undoStack[undoStack.length - 1];
+    if (!prev) return false;
+    setUndoStack((s) => s.slice(0, -1));
+    apply(prev);
+    return true;
+  };
+
+  return {
+    messages,
+    input,
+    setInput,
+    busy,
+    stageText,
+    scrollRef,
+    canUndo: undoStack.length > 0,
+    send,
+    undo,
+  };
+}
+
+export type RubricCopilot = ReturnType<typeof useRubricCopilot>;
