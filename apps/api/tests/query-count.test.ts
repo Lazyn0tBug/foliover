@@ -6,7 +6,7 @@ import type {
   RepositoryBundle,
   RepositoryContext,
 } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../src/app.ts';
 
 /**
@@ -143,10 +143,7 @@ describe('B 组：查询次数不随项目数增长', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-query-count-'));
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'query-count.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'query-count.sqlite'));
     app = createApiApp(
       countingRepositories(repos, () => {
         if (counting) count += 1;

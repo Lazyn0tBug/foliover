@@ -19,6 +19,7 @@
     "format:check": "oxfmt --check .",
     "test": "bun test packages/ apps/ src/",
     "test:e2e": "bun test tests/e2e/",
+    "test:pg": "TEST_DB_DRIVER=postgres bun test apps/ tests/e2e/ packages/infrastructure/tests/pg-jsonb.test.ts",
     "check:consistency": "bun run scripts/check-consistency.ts",
     "db:migrate": "bun run packages/db/src/pg/migrate.ts",
     "db:seed": "bun run packages/db/src/pg/seed.ts",

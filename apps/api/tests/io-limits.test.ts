@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'pathe';
 import ExcelJS from 'exceljs';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { pgDumpInvocation } from '../../../packages/infrastructure/src/repositories/pg/pg-dump.ts';
 import {
   inspectZipDirectory,
@@ -97,10 +97,7 @@ describe('请求体大小限制', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-io-limits-'));
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'test.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'test.sqlite'));
     app = createApiApp(repos);
     const res = await app.request(`${BASE}/auth/login`, {
       method: 'POST',

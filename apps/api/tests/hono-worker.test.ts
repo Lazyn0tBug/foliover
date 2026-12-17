@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { maybeEnqueueDailyMaintenance, runWorkerTick } from '../../worker/src/worker.ts';
 import { createApiApp } from '../src/app.ts';
 
@@ -23,7 +23,7 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
     process.env.MAINTENANCE_CRON_HOUR = '2';
 
     const dbPath = path.join(tmpDir, 'test.sqlite');
-    repos = await createRepositoryContext({ driver: 'sqlite', dbPath });
+    repos = await createTestRepositoryContext(dbPath);
     app = createApiApp(repos);
   });
 
@@ -183,7 +183,9 @@ describe('v5.3 Hono gateway & standalone Worker cron', () => {
 
     const backupDbDir = path.join(tmpDir, 'backups', 'db');
     expect(fs.existsSync(backupDbDir)).toBe(true);
-    const backupFiles = fs.readdirSync(backupDbDir).filter((f) => f.endsWith('.sqlite'));
+    const backupFiles = fs
+      .readdirSync(backupDbDir)
+      .filter((f) => f.endsWith(repos.maintenance.backupFileExtension));
     expect(backupFiles.length).toBeGreaterThanOrEqual(1);
   });
 });

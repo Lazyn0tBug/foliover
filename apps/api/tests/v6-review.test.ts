@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../src/app.ts';
 
 const PASSWORD = 'Foliover@2026';
@@ -49,10 +49,7 @@ describe('v6 step 3: cross-project reviews', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-review-'));
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'v6.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     chen = await login('chen_dev');

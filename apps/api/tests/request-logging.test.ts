@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../src/app.ts';
 import {
   acceptTraceId,
@@ -46,10 +46,7 @@ describe('请求与安全事件日志', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-logging-test-'));
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'test.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'test.sqlite'));
     app = createApiApp(repos);
   });
 

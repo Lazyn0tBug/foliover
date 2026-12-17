@@ -55,9 +55,9 @@ jobs:
         run: bun run test:e2e
 
   postgres-verify:
-    name: PostgreSQL 17 Migration & Seed
+    name: PostgreSQL 17 Migration, Seed & API Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -96,3 +96,20 @@ jobs:
           bun run db:migrate
           bun run db:seed
           bun run db:seed
+
+      # 备份测试会调用 pg_dump，主版本必须与服务器（17）一致；runner 自带的客户端版本不一定是 17
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      # 同一套 API 与端到端测试改在 PostgreSQL 上跑；每个测试文件在服务上临时建库、用完即删
+      - name: Run API and E2E tests on PostgreSQL 17
+        env:
+          APP_MASTER_KEY: >-
+            0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          TEST_PG_URL: postgres://foliover_app:foliover_ci_password@127.0.0.1:5432/foliover_core
+        run: bun run test:pg

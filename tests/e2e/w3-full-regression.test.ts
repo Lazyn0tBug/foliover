@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'pathe';
 import ExcelJS from 'exceljs';
 import type { RepositoryContext } from '../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../packages/infrastructure/tests/support/test-repos.ts';
 import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
@@ -464,7 +464,7 @@ describe('P3.3 only-review v5.3 Full-Chain E2E Regression & Security Suite', () 
     process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
 
     const dbPath = path.join(tmpDir, 'e2e.sqlite');
-    repos = await createRepositoryContext({ driver: 'sqlite', dbPath });
+    repos = await createTestRepositoryContext(dbPath);
     const app = createApiApp(repos);
     server = Bun.serve({ port: 0, fetch: app.fetch });
     baseUrl = `http://127.0.0.1:${server.port}`;

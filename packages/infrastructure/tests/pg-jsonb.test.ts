@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { SEED_REVIEW_DESIGN_ID } from '../../db/src/seed-data.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../src/repositories/factory.ts';
+import { createTestRepositoryContext, pgTestDatabaseUrl } from './support/test-repos.ts';
 
 /**
- * 只在设置了 TEST_PG_URL（指向一个可以随意写的空库，需 PG_AUTO_MIGRATE=true）时运行：
+ * 只在设置了 TEST_PG_URL（有建库权限的连接，见 support/test-repos.ts）时运行：
  * 检查 jsonb 列写入后在库里是对象（不是双重编码的字符串），顶层是字符串的系统参数能原样读回。
- * 平时的测试只跑 SQLite，这里补上两种数据库行为不同的地方。
+ * 不论 TEST_DB_DRIVER 是什么，这里都固定用 PostgreSQL 临时库，专门覆盖两种数据库行为不同的地方。
  */
 const url = process.env.TEST_PG_URL;
 
@@ -16,13 +16,13 @@ describe.skipIf(!url)('PostgreSQL jsonb 读写', () => {
   let raw: ReturnType<typeof postgres>;
 
   beforeAll(async () => {
-    repos = await createRepositoryContext({ driver: 'postgres', databaseUrl: url! });
-    raw = postgres(url!, { max: 1, onnotice: () => {} });
+    repos = await createTestRepositoryContext('', { driver: 'postgres' });
+    raw = postgres(pgTestDatabaseUrl(repos), { max: 1, onnotice: () => {} });
   });
 
   afterAll(async () => {
-    await raw.end();
-    await repos.maintenance.close();
+    await raw?.end();
+    await repos?.maintenance.close();
   });
 
   test('按补丁更新的 JSON 列在库里是对象或数组，读回与写入一致', async () => {

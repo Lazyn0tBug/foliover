@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../src/app.ts';
 
 const PASSWORD = 'Foliover@2026';
@@ -94,10 +94,7 @@ describe('v6 step 4: tasks and dispatch', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-tasks-'));
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'v6-tasks.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6-tasks.sqlite'));
     app = createApiApp(repos);
     pmo = await login('pmo');
     for (const name of [...Object.keys(EXPERTS), 'chen_dev']) tokens.set(name, await login(name));

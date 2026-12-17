@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'pathe';
 import ExcelJS from 'exceljs';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../src/app.ts';
 
 interface ApiEnvelope<T = any> {
@@ -191,10 +191,7 @@ describe('P2 v5.3 Full Integration (Users/Roles/Experts/Models + Excel Compile +
     prevBackup = process.env.BACKUP_DIR;
     process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
 
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'v5.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'v5.sqlite'));
     app = createApiApp(repos);
   });
 

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'pathe';
 import { openDashboardAnalysisDataSource } from '../../../packages/application/src/dashboard-analysis.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../src/app.ts';
 import { createPlatformServices } from '../src/platform-services.ts';
 
@@ -110,10 +110,7 @@ describe('v6 step 6: dashboard AI analysis', () => {
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foliover-v6-analysis-'));
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'v6-analysis.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'v6-analysis.sqlite'));
     app = createApiApp(repos);
     for (const name of ['pmo', 'chen_dev', 'admin', ...Object.keys(EXPERTS)]) {
       tokens.set(name, await login(name));

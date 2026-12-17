@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { createRepositoryContext } from '../../../packages/infrastructure/src/repositories/factory.ts';
+import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import {
   AI_TRACE_PURGE_RETRY_DELAY_MS,
   maybePurgeAiTraces,
@@ -35,10 +35,7 @@ describe('worker 清理 AI 执行记录', () => {
     prevEnabled = process.env.DAILY_MAINTENANCE_ENABLED;
     process.env.MAINTENANCE_CRON_HOUR = '2';
     delete process.env.DAILY_MAINTENANCE_ENABLED;
-    repos = await createRepositoryContext({
-      driver: 'sqlite',
-      dbPath: path.join(tmpDir, 'purge.sqlite'),
-    });
+    repos = await createTestRepositoryContext(path.join(tmpDir, 'purge.sqlite'));
   });
 
   afterAll(async () => {
