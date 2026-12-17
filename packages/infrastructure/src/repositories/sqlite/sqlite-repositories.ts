@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DbClient } from '../../../../db/src/schema.ts';
-import type { DatabaseMaintenancePort } from '../../../../domain/src/ports/repositories.ts';
+import type { DatabaseMaintenancePort } from '../../../../domain/src/ports/maintenance.ts';
 import type {
   RepositoryBundle,
   RepositoryContext,
 } from '../../../../domain/src/ports/repository-context.ts';
 import { createAuthRepositories } from './auth.ts';
-import { createAdminRepositories } from './admin.ts';
+import { createUserRepositories } from './users.ts';
+import { createSystemConfigRepositories } from './system-config.ts';
+import { createModelConfigRepositories } from './models.ts';
 import { createCatalogRepositories } from './catalog.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
@@ -78,7 +80,9 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   };
 
   const { auth } = createAuthRepositories(db);
-  const { admin } = createAdminRepositories(db);
+  const { users } = createUserRepositories(db);
+  const { systemConfig } = createSystemConfigRepositories(db);
+  const { models } = createModelConfigRepositories(db);
   const { stages, batches, reviewKinds } = createCatalogRepositories(db);
   const { projects } = createProjectRepositories(db);
   const { reviews, tasks } = createReviewRepositories(db);
@@ -93,6 +97,13 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     driver: 'sqlite',
     storageEngineLabel: 'SQLite (WAL) · v5.3 Single-Node',
     backupFileExtension: '.sqlite',
+
+    async pingDbLatency() {
+      const start = Date.now();
+      db.prepare(`SELECT 1 AS ok`).get();
+      return Date.now() - start;
+    },
+
     async backupDatabaseSnapshot(backupFilePath) {
       // 备份路径走参数绑定，不再手工转义单引号拼进 SQL
       db.prepare('VACUUM INTO ?').run(backupFilePath);
@@ -107,7 +118,9 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
   const bundle: RepositoryBundle = {
     auth,
-    admin,
+    users,
+    systemConfig,
+    models,
     stages,
     batches,
     reviewKinds,
@@ -126,7 +139,9 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
 
   return {
     auth: guardRepository(auth),
-    admin: guardRepository(admin),
+    users: guardRepository(users),
+    systemConfig: guardRepository(systemConfig),
+    models: guardRepository(models),
     stages: guardRepository(stages),
     batches: guardRepository(batches),
     reviewKinds: guardRepository(reviewKinds),

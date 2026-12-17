@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
-import type { AdminExecutionTodo } from '../../domain/src/ports/repository-context.ts';
+import type { AdminExecutionTodo } from '../../domain/src/ports/executions.ts';
 import type { UseCaseContext, QueryInput } from './context.ts';
 import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 

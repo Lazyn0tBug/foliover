@@ -138,7 +138,7 @@ function setup(
           return version;
         },
       },
-      admin: { findUserById: async (id) => users.get(id) },
+      users: { findUserById: async (id) => users.get(id) },
       activities: { listActivitiesByReview: async () => [{ id: 'act-1' } as never] },
       executions: {
         upsertReviewSpec: async (spec) => {

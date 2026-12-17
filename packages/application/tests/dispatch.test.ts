@@ -128,7 +128,7 @@ function setup(
         findProjectsByIds: async (ids) => ids.map((id) => projects.get(id)!).filter(Boolean),
         getProjectMemberIds: async () => ['owner'],
       },
-      admin: {
+      users: {
         findUserById: async (id) => users.get(id),
         findUsersByIds: async (ids) => ids.map((id) => users.get(id)!).filter(Boolean),
       },

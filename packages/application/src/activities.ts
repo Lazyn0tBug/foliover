@@ -186,7 +186,7 @@ async function listTaskExperts(
   const ids = await resolveItemExpertIds(repos, activity.reviewId, activity.projectId);
   const experts = [];
   for (const id of ids) {
-    const u = await repos.admin.findUserById(id);
+    const u = await repos.users.findUserById(id);
     if (u) {
       experts.push({
         userId: u.id,
@@ -388,7 +388,7 @@ export async function createExecution(
     const experts: UserRecord[] = [];
     const expertIds = review ? await resolveItemExpertIds(tx, review.id, project.id) : [];
     for (const uid of expertIds) {
-      const u = await tx.admin.findUserById(uid);
+      const u = await tx.users.findUserById(uid);
       if (u) experts.push(u);
     }
     if (startImmediately && experts.length === 0) {

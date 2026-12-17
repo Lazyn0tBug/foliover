@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import type { ModelConfigRecord } from '../../domain/src/ports/repositories.ts';
+import type { ModelConfigRecord } from '../../domain/src/ports/models.ts';
 import { onLogEvent, type LogRecord } from '../../infrastructure/src/logger.ts';
 import type { AgentTaskSpec, RegisteredTool } from '../src/contracts.ts';
 import { executeHarnessTask, type MockModelResponder } from '../src/runner.ts';
@@ -24,7 +24,7 @@ function model(id: string, priority: number): ModelConfigRecord {
 
 function fakeRepos(opts: { failTraceWrite?: boolean } = {}) {
   return {
-    admin: { listModels: async () => [model('a', 1), model('b', 2)] },
+    models: { listModels: async () => [model('a', 1), model('b', 2)] },
     traces: {
       createRunTrace: async () => undefined,
       completeRunTrace: async () => {

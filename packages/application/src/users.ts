@@ -9,9 +9,7 @@ import { parsePlatformRole, ROLE_DEFINITIONS } from '../../domain/src/common/per
 /** 角色目录：展示的能力就是实际生效的能力（定义见 domain/common/permissions.ts）。 */
 export async function listRoles(ctx: UseCaseContext) {
   const { repos } = ctx;
-  const counts: Record<PlatformRole, number> = repos.admin.countUsersByRole
-    ? await repos.admin.countUsersByRole()
-    : { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
+  const counts = await repos.users.countUsersByRole();
 
   return ROLE_DEFINITIONS.map((d) => ({
     role: d.role,
@@ -35,7 +33,7 @@ export async function listUsers(ctx: UseCaseContext, input: { query: QueryInput<
   const page = q.page;
   const pageSize = q.pageSize;
 
-  const result = await repos.admin.listUsers({
+  const result = await repos.users.listUsers({
     keyword,
     deptCode,
     industryCode,
@@ -78,7 +76,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
   if (String(initPassword).length < 8) {
     throw new DomainError('VALIDATION_ERROR', '初始密码至少 8 位');
   }
-  const existing = await repos.admin.findUserIdByUsername(String(username).trim());
+  const existing = await repos.users.findUserIdByUsername(String(username).trim());
   if (existing) {
     throw new DomainError('VALIDATION_ERROR', `账号「${username}」已存在`);
   }
@@ -88,7 +86,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
   const pwdHash = await services.hashPassword(String(initPassword));
 
   await repos.runInTx(async (tx) => {
-    await tx.admin.createUser({
+    await tx.users.createUser({
       id: userId,
       username: String(username).trim(),
       passwordHash: pwdHash,
@@ -120,7 +118,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
     });
   });
 
-  const created = await repos.admin.findUserById(userId);
+  const created = await repos.users.findUserById(userId);
   return created!;
 }
 
@@ -130,7 +128,7 @@ export async function updateUser(
 ) {
   const { repos, actor, traceId, clientIp } = ctx;
   const targetId = String(input.userId);
-  const target = await repos.admin.findUserById(targetId);
+  const target = await repos.users.findUserById(targetId);
   if (!target) {
     throw new DomainError('NOT_FOUND', '未找到指定用户');
   }
@@ -155,7 +153,7 @@ export async function updateUser(
   const nextRole = (platformRole ?? target.platformRole) as PlatformRole;
 
   await repos.runInTx(async (tx) => {
-    await tx.admin.updateUser(targetId, {
+    await tx.users.updateUser(targetId, {
       displayName: displayName ?? target.displayName,
       deptCode: deptCode ?? target.deptCode,
       industryCode: industryCode ?? target.industryCode,
@@ -198,7 +196,7 @@ export async function updateUser(
     });
   });
 
-  const updated = await repos.admin.findUserById(targetId);
+  const updated = await repos.users.findUserById(targetId);
   return updated!;
 }
 
@@ -212,14 +210,14 @@ export async function resetUserPassword(
   if (typeof newPassword !== 'string' || newPassword.length < 8) {
     throw new DomainError('VALIDATION_ERROR', '重置密码长度至少 8 位');
   }
-  const target = await repos.admin.findUserById(targetId);
+  const target = await repos.users.findUserById(targetId);
   if (!target) {
     throw new DomainError('NOT_FOUND', '未找到目标用户');
   }
 
   const pwdHash = await services.hashPassword(newPassword);
   await repos.runInTx(async (tx) => {
-    await tx.admin.resetUserPassword(targetId, pwdHash);
+    await tx.users.resetUserPassword(targetId, pwdHash);
     await tx.auth.revokeActiveSessionsForUser(targetId);
     await tx.audit.recordAuditLog({
       traceId,
@@ -265,7 +263,7 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
       });
       continue;
     }
-    const dup = await repos.admin.findUserIdByUsername(r.username);
+    const dup = await repos.users.findUserIdByUsername(r.username);
     if (dup) {
       failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
       continue;
@@ -273,7 +271,7 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
     const uid = crypto.randomUUID();
     const pwdHash = await services.hashPassword(r.initPassword);
     await repos.runInTx(async (tx) => {
-      await tx.admin.createUser({
+      await tx.users.createUser({
         id: uid,
         username: r.username,
         passwordHash: pwdHash,

@@ -1,9 +1,7 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
-import type {
-  ReviewRepository,
-  TaskRepository,
-} from '../../../../domain/src/ports/repository-context.ts';
+import type { ReviewRepository } from '../../../../domain/src/ports/reviews.ts';
+import type { TaskRepository } from '../../../../domain/src/ports/tasks.ts';
 import { mapReviewRow, mapTaskRow } from './row-mappers.ts';
 
 /** 评审与任务（任务关联项目的读取两者共用）的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */

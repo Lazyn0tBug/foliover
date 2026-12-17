@@ -1,7 +1,9 @@
 import type { DbClient } from '../../../../db/src/schema.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
-import type { NotificationRecord } from '../../../../domain/src/ports/repositories.ts';
-import type { NotificationRepository } from '../../../../domain/src/ports/repository-context.ts';
+import type {
+  NotificationRecord,
+  NotificationRepository,
+} from '../../../../domain/src/ports/notifications.ts';
 
 /** 站内通知的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createNotificationRepositories(db: DbClient): {

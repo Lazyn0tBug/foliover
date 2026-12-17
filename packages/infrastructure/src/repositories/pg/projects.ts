@@ -1,10 +1,10 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
-import type { ProjectMemberDetail } from '../../../../domain/src/ports/repositories.ts';
 import type {
+  ProjectMemberDetail,
   SkeletonProjectListItem,
   SkeletonProjectRepository,
-} from '../../../../domain/src/ports/repository-context.ts';
+} from '../../../../domain/src/ports/projects.ts';
 import crypto from 'node:crypto';
 import { mapProjectRow } from './row-mappers.ts';
 

@@ -1,6 +1,6 @@
 import type { DbClient } from '../../../../db/src/schema.ts';
 import { UpdateBuilder } from '../update-builder.ts';
-import type { ActivityRepository } from '../../../../domain/src/ports/repository-context.ts';
+import type { ActivityRepository } from '../../../../domain/src/ports/activities.ts';
 import { mapActivityRow } from './row-mappers.ts';
 
 /** 活动（评审项）的 SQLite 实现，由 sqlite-repositories.ts 组装。 */

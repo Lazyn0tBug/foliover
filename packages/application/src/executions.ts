@@ -175,7 +175,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     const assignments = await tx.executions.listExecutionAssignments(execId);
     const experts: UserRecord[] = [];
     for (const a of assignments.filter((x) => x.status === 'ASSIGNED')) {
-      const u = await tx.admin.findUserById(a.userId);
+      const u = await tx.users.findUserById(a.userId);
       if (u) experts.push(u);
     }
     if (review && experts.length === 0) {
@@ -483,7 +483,7 @@ export async function replaceExecutionExpert(
     const [assignments, oldSubmission, newExpert] = await Promise.all([
       tx.executions.listExecutionAssignments(execId),
       tx.executions.findExecutionSubmission(execId, oldUserId),
-      tx.admin.findUserById(newUserId),
+      tx.users.findUserById(newUserId),
     ]);
 
     const oldAssignment = assignments.find(

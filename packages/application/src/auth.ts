@@ -82,8 +82,8 @@ export async function login(
     );
   }
 
-  const maxAttempts = await repos.admin.getConfigValue<number>('auth.maxFailedAttempts', 5);
-  const lockMinutes = await repos.admin.getConfigValue<number>('auth.lockMinutes', 15);
+  const maxAttempts = await repos.systemConfig.getConfigValue<number>('auth.maxFailedAttempts', 5);
+  const lockMinutes = await repos.systemConfig.getConfigValue<number>('auth.lockMinutes', 15);
 
   if (!(await services.verifyPassword(password, passwordHash))) {
     const lockedUntil = new Date(Date.now() + lockMinutes * 60 * 1000).toISOString();

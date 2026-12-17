@@ -1,4 +1,4 @@
-import type { ModelConfigRecord } from '../../domain/src/ports/repositories.ts';
+import type { ModelConfigRecord } from '../../domain/src/ports/models.ts';
 
 export function toPublicModelDto(m: ModelConfigRecord) {
   return {

@@ -34,7 +34,7 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
     const failingTx = repos
       .runInTx(async (tx) => {
-        await tx.admin.upsertConfig('test.inside_tx', 'tx-value', actorId);
+        await tx.systemConfig.upsertConfig('test.inside_tx', 'tx-value', actorId);
         txStarted();
         await tick(); // the transaction is still open while another request writes
         throw new Error('boom');
@@ -44,13 +44,13 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
     await txOpen;
     // Unrelated request (e.g. a login counter or an audit row) writing outside the transaction.
     await Promise.all([
-      repos.admin.upsertConfig('test.outside_tx', 'outside-value', actorId),
+      repos.systemConfig.upsertConfig('test.outside_tx', 'outside-value', actorId),
       failingTx,
     ]);
 
     expect(await failingTx).toBe('boom');
-    expect(await repos.admin.getConfigValue('test.inside_tx', null)).toBeNull();
-    expect(await repos.admin.getConfigValue<string | null>('test.outside_tx', null)).toBe(
+    expect(await repos.systemConfig.getConfigValue('test.inside_tx', null)).toBeNull();
+    expect(await repos.systemConfig.getConfigValue<string | null>('test.outside_tx', null)).toBe(
       'outside-value',
     );
   });
@@ -63,7 +63,7 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
     const failingTx = repos
       .runInTx(async (tx) => {
-        await tx.admin.upsertConfig('test.dirty', 'uncommitted', actorId);
+        await tx.systemConfig.upsertConfig('test.dirty', 'uncommitted', actorId);
         txStarted();
         await tick();
         throw new Error('rollback');
@@ -71,7 +71,7 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
       .catch(() => undefined);
 
     await txOpen;
-    const seen = await repos.admin.getConfigValue('test.dirty', null);
+    const seen = await repos.systemConfig.getConfigValue('test.dirty', null);
     await failingTx;
     expect(seen).toBeNull();
   });
@@ -80,13 +80,13 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
     const result = await Promise.race([
       repos.runInTx(async () =>
         repos.runInTx(async (tx) => {
-          await tx.admin.upsertConfig('test.nested', 'ok', actorId);
+          await tx.systemConfig.upsertConfig('test.nested', 'ok', actorId);
           return 'done';
         }),
       ),
       new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 2000)),
     ]);
     expect(result).toBe('done');
-    expect(await repos.admin.getConfigValue<string | null>('test.nested', null)).toBe('ok');
+    expect(await repos.systemConfig.getConfigValue<string | null>('test.nested', null)).toBe('ok');
   });
 });

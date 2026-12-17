@@ -117,7 +117,7 @@ describe('worker 清理 AI 执行记录', () => {
     expect(analysis?.traceRecordId).toBeNull();
     expect(analysis?.output.summary).toBe('摘要');
 
-    const audits = await repos.admin.listAuditLogs({
+    const audits = await repos.audit.listAuditLogs({
       action: 'AI_TRACE_PURGE',
       page: 1,
       pageSize: 10,
@@ -129,7 +129,7 @@ describe('worker 清理 AI 执行记录', () => {
     const again = await purgeAiTraces({ repos, traceId: crypto.randomUUID(), log }, now);
     expect(again.purged).toBe(0);
     expect(
-      (await repos.admin.listAuditLogs({ action: 'AI_TRACE_PURGE', page: 1, pageSize: 10 })).total,
+      (await repos.audit.listAuditLogs({ action: 'AI_TRACE_PURGE', page: 1, pageSize: 10 })).total,
     ).toBe(1);
   });
 
@@ -156,7 +156,7 @@ describe('worker 清理 AI 执行记录', () => {
   test('失败记 error ai_trace.purge_failed，30 分钟内不再重试，之后再试', async () => {
     let attempts = 0;
     const failing = {
-      admin: { getConfigValue: async (_k: string, fallback: unknown) => fallback },
+      systemConfig: { getConfigValue: async (_k: string, fallback: unknown) => fallback },
       traces: {
         listRunTraceRefsBefore: async () => {
           attempts += 1;

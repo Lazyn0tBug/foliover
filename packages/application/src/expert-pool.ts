@@ -10,14 +10,11 @@ export async function listExperts(
   const includeNonExperts = q.includeNonExperts === true;
   const industryCode = q.industryCode;
   const keyword = q.keyword;
-  const items = repos.admin.listExperts
-    ? await repos.admin.listExperts({
-        includeNonExperts,
-        industryCode: industryCode || undefined,
-        keyword: keyword || undefined,
-      })
-    : [];
-  return items;
+  return repos.users.listExperts({
+    includeNonExperts,
+    industryCode: industryCode || undefined,
+    keyword: keyword || undefined,
+  });
 }
 
 export async function setExpertProfile(
@@ -30,15 +27,13 @@ export async function setExpertProfile(
   if (typeof isExpert !== 'boolean') {
     throw new DomainError('VALIDATION_ERROR', '缺少布尔字段 isExpert');
   }
-  const target = await repos.admin.findUserById(userId);
+  const target = await repos.users.findUserById(userId);
   if (!target) {
     throw new DomainError('NOT_FOUND', '未找到指定用户');
   }
 
   await repos.runInTx(async (tx) => {
-    if (tx.admin.updateExpertStatus) {
-      await tx.admin.updateExpertStatus(userId, isExpert);
-    }
+    await tx.users.updateExpertStatus(userId, isExpert);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -51,6 +46,6 @@ export async function setExpertProfile(
     });
   });
 
-  const updated = await repos.admin.findUserById(userId);
+  const updated = await repos.users.findUserById(userId);
   return updated!;
 }

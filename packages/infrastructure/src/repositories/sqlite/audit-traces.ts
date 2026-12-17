@@ -1,12 +1,12 @@
 import type { DbClient } from '../../../../db/src/schema.ts';
-import type {
-  AgentTraceRepository,
-  AuditRepository,
-} from '../../../../domain/src/ports/repositories.ts';
+import type { AgentTraceRepository } from '../../../../domain/src/ports/agent-traces.ts';
+import type { AuditLogItemRecord, AuditRepository } from '../../../../domain/src/ports/audit.ts';
 import { recordAuditLog } from '../../audit.ts';
 import { IN_CHUNK_SIZE } from './select-by-ids.ts';
+import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
+import { parseJsonColumn } from '../json-column.ts';
 
-/** 审计日志写入与 AI 执行记录的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+/** 审计日志写入、查询与 AI 执行记录的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createAuditTraceRepositories(db: DbClient): {
   audit: AuditRepository;
   traces: AgentTraceRepository;
@@ -14,6 +14,62 @@ export function createAuditTraceRepositories(db: DbClient): {
   const audit: AuditRepository = {
     async recordAuditLog(entry) {
       recordAuditLog(db, entry);
+    },
+
+    async listAuditLogs(filter) {
+      const conditions: string[] = [];
+      const args: any[] = [];
+      if (filter.action) {
+        conditions.push(`a.action = ?`);
+        args.push(filter.action);
+      }
+      if (filter.targetType) {
+        conditions.push(`a.target_type = ?`);
+        args.push(filter.targetType);
+      }
+      if (filter.targetId) {
+        conditions.push(`a.target_id = ?`);
+        args.push(filter.targetId);
+      }
+      const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+      const total = (
+        db.prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`).get(...args) as {
+          c: number;
+        }
+      ).c;
+      const rows = db
+        .prepare(
+          `SELECT a.*, u.display_name AS actor_name
+           FROM business_audit_log a
+           LEFT JOIN sys_user u ON u.id = a.actor_id
+           ${whereSql}
+           ORDER BY a.id DESC LIMIT ? OFFSET ?`,
+        )
+        .all(...args, filter.pageSize, (filter.page - 1) * filter.pageSize) as Array<
+        Record<string, any>
+      >;
+
+      return {
+        items: rows.map((r): AuditLogItemRecord => ({
+          id: Number(r.id),
+          traceId: r.trace_id,
+          actorId: r.actor_id ?? null,
+          actorName: r.actor_name ?? 'SYSTEM',
+          actorRole: r.actor_role,
+          action: r.action,
+          targetType: r.target_type,
+          targetId: r.target_id,
+          reason: r.reason ?? null,
+          diffSnapshot: parseJsonColumn<Record<string, unknown>>(
+            'diff_snapshot',
+            r.diff_snapshot,
+            {},
+          ),
+          clientIp: r.client_ip ?? null,
+          createdAt: sqliteTimeToIso(r.created_at),
+        })),
+        total,
+      };
     },
   };
 

@@ -35,7 +35,7 @@ export interface HarnessRunResult<TOutput> {
 }
 
 export async function executeHarnessTask<TInput, TOutput>(params: {
-  repos: Pick<RepositoryContext, 'admin' | 'traces'>;
+  repos: Pick<RepositoryContext, 'models' | 'traces'>;
   spec: AgentTaskSpec<TInput, TOutput>;
   input: TInput;
   ctx: HarnessContext;

@@ -74,7 +74,7 @@ export async function isDailyBackupDue(
   if (!schedule.enabled || now.getHours() < schedule.cronHour) {
     return { due: false, scheduledDate };
   }
-  const lastBackupDate = await ctx.repos.admin.getConfigValue<string>(
+  const lastBackupDate = await ctx.repos.systemConfig.getConfigValue<string>(
     LAST_AUTO_BACKUP_CONFIG_KEY,
     '',
   );
@@ -92,7 +92,7 @@ export async function runDailyBackup(
   const { repos, traceId, log } = ctx;
   const result = await performBackup(ctx);
   await repos.runInTx(async (tx) => {
-    await tx.admin.upsertConfig(LAST_AUTO_BACKUP_CONFIG_KEY, input.scheduledDate, null);
+    await tx.systemConfig.upsertConfig(LAST_AUTO_BACKUP_CONFIG_KEY, input.scheduledDate, null);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: null,
@@ -124,7 +124,10 @@ export async function isAiTracePurgeDue(
 ): Promise<boolean> {
   const { now, schedule } = input;
   if (!schedule.enabled || now.getHours() < schedule.cronHour) return false;
-  const lastRun = await ctx.repos.admin.getConfigValue<string>(AI_TRACE_PURGE_CONFIG_KEY, '');
+  const lastRun = await ctx.repos.systemConfig.getConfigValue<string>(
+    AI_TRACE_PURGE_CONFIG_KEY,
+    '',
+  );
   const lastRunMs = lastRun ? Date.parse(lastRun) : Number.NaN;
   return !(
     Number.isFinite(lastRunMs) && now.getTime() - lastRunMs < AI_TRACE_PURGE_INTERVAL_DAYS * DAY_MS
@@ -166,7 +169,7 @@ export async function purgeAiTraces(
   let purged = 0;
   await repos.runInTx(async (tx) => {
     purged = await tx.traces.deleteRunTraces(plan.ids);
-    await tx.admin.upsertConfig(AI_TRACE_PURGE_CONFIG_KEY, now.toISOString(), null);
+    await tx.systemConfig.upsertConfig(AI_TRACE_PURGE_CONFIG_KEY, now.toISOString(), null);
     if (purged > 0) {
       await tx.audit.recordAuditLog({
         traceId,

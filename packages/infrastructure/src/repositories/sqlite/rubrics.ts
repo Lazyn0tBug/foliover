@@ -1,6 +1,6 @@
 import type { DbClient } from '../../../../db/src/schema.ts';
 import { DomainError } from '../../../../domain/src/common/errors.ts';
-import type { RubricRepository } from '../../../../domain/src/ports/repository-context.ts';
+import type { RubricRepository } from '../../../../domain/src/ports/rubrics.ts';
 import { mapRubricRow, mapRubricVersionRow } from './row-mappers.ts';
 
 /** 评分模型及其版本的 SQLite 实现，由 sqlite-repositories.ts 组装。 */

@@ -9,7 +9,7 @@ import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import type {
   DashboardAnalysisRepository,
   DashboardRepository,
-} from '../../../../domain/src/ports/repository-context.ts';
+} from '../../../../domain/src/ports/dashboard.ts';
 import type { ActivityStatus } from '../../../../domain/src/skeleton/types.ts';
 import { DASHBOARD_ANALYSIS_HEAD_COLUMNS } from '../columns.ts';
 import { parseJsonColumn } from '../json-column.ts';

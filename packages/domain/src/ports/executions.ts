@@ -1,0 +1,181 @@
+import type {
+  ExpertScoreDTO,
+  HybridRubricSchemaDTO,
+  OverallScoreDTO,
+  RetryPolicyDTO,
+} from '../../../rubric-core/src/hybrid-types.ts';
+import type {
+  AbortedExecutionSummary,
+  ExecutionAssignMode,
+  ExecutionExpertAssignment,
+  ExecutionLifecycleStatus,
+  ExecutionObjectiveRowInput,
+  ExecutionObjectiveValue,
+  ExecutionSubmission,
+  ReviewActivitySpec,
+  ReviewExecution,
+  ReviewExecutionSummary,
+} from '../activities/review/types.ts';
+import type { MaterialRef } from '../skeleton/types.ts';
+
+// 评审执行节点：执行、专家指派、提交与客观数据（同一事务内一起改）的仓储接口。
+
+export interface ExecutionAssignmentWithUser extends ExecutionExpertAssignment {
+  username: string;
+  displayName: string;
+  deptCode: string;
+  industryCode: string;
+}
+
+export interface ExecutionSubmissionWithUser extends ExecutionSubmission {
+  displayName: string;
+  username: string;
+  deptCode: string;
+  industryCode: string;
+}
+
+export interface MyScoringExecutionTodo {
+  executionId: string;
+  activityId: string;
+  activityTitle: string;
+  projectId: string;
+  projectName: string;
+  projectCode: string;
+  stageName: string;
+  depth: number;
+  scoreCap: number | null;
+  /** v7：本人是否已提交评分（出分前仍可重新提交）。 */
+  submitted: boolean;
+  submittedAt: string | null;
+}
+
+export interface AdminExecutionTodo {
+  executionId: string;
+  activityId: string;
+  activityTitle: string;
+  projectId: string;
+  projectName: string;
+  stageName: string;
+  depth: number;
+  lifecycleStatus: ExecutionLifecycleStatus;
+  expertTotal: number;
+  expertSubmitted: number;
+}
+
+export interface ReviewExecutionRepository {
+  findReviewSpec(activityId: string): Promise<ReviewActivitySpec | undefined>;
+  upsertReviewSpec(spec: {
+    activityId: string;
+    rubricId?: string | null;
+    retryPolicy: RetryPolicyDTO;
+  }): Promise<void>;
+  listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
+  /**
+   * 批量取多个活动的执行节点概要（不含三份快照）；同一活动内的顺序与 listExecutionsByActivity 一致。
+   * 需要评分模型或材料快照时按单个活动或单个节点取。
+   */
+  listExecutionSummariesByActivityIds(
+    activityIds: readonly string[],
+  ): Promise<ReviewExecutionSummary[]>;
+  findExecutionById(executionId: string): Promise<ReviewExecution | undefined>;
+  findExecutionByIdForUpdate(executionId: string): Promise<ReviewExecution | undefined>;
+  createExecutionWithExperts(input: {
+    execution: Omit<ReviewExecution, 'createdAt' | 'updatedAt'>;
+    experts: Array<{
+      id: string;
+      userId: string;
+      assignMode: ExecutionAssignMode;
+      assignedBy: string;
+    }>;
+  }): Promise<void>;
+  updatePreparingExecution(
+    executionId: string,
+    patch: {
+      rubricId?: string | null;
+      rubricSnapshot?: HybridRubricSchemaDTO;
+      sopSnapshot?: string;
+      materialsSnapshot?: MaterialRef[];
+      scoreCap?: number | null;
+      experts?: Array<{
+        id: string;
+        userId: string;
+        assignMode: ExecutionAssignMode;
+        assignedBy: string;
+      }>;
+    },
+  ): Promise<void>;
+  startExecution(
+    executionId: string,
+    snapshot: {
+      rubricSnapshot: HybridRubricSchemaDTO;
+      sopSnapshot: string;
+      materialsSnapshot: MaterialRef[];
+    },
+  ): Promise<void>;
+  listExecutionAssignments(executionId: string): Promise<ExecutionExpertAssignment[]>;
+  listExecutionAssignmentsWithUsers(executionId: string): Promise<ExecutionAssignmentWithUser[]>;
+  findActiveExecutionAssignment(
+    executionId: string,
+    userId: string,
+  ): Promise<ExecutionExpertAssignment | undefined>;
+  /** 批量取多个执行节点上仍有效（ASSIGNED）的专家指派。 */
+  listActiveAssignmentsByExecutionIds(
+    executionIds: readonly string[],
+  ): Promise<ExecutionExpertAssignment[]>;
+  replaceExecutionExpert(params: {
+    oldAssignmentId: string;
+    executionId: string;
+    newAssignmentId: string;
+    newUserId: string;
+    reason: string;
+    actorId: string;
+  }): Promise<void>;
+  /** v7：执行节点上全部专家评分（每位专家至多一份，均为已提交）。 */
+  listExecutionSubmissions(executionId: string): Promise<ExecutionSubmission[]>;
+  listExecutionSubmissionsWithUsers(executionId: string): Promise<ExecutionSubmissionWithUser[]>;
+  findExecutionSubmission(
+    executionId: string,
+    expertId: string,
+  ): Promise<ExecutionSubmission | undefined>;
+  /** 批量取多个执行节点上的专家评分。 */
+  listSubmissionsByExecutionIds(executionIds: readonly string[]): Promise<ExecutionSubmission[]>;
+  /** v7：提交专家评分；同一专家已提交过则整份覆盖并更新提交时间（id 保持不变）。 */
+  upsertExecutionSubmission(input: {
+    id: string;
+    executionId: string;
+    expertId: string;
+    score: ExpertScoreDTO;
+    overallComment: string;
+  }): Promise<void>;
+  /** v7.2：执行节点上已录入的客观数据（结果在保存时已算出），按评估项排序，带录入人姓名。 */
+  listExecutionObjectiveValues(executionId: string): Promise<ExecutionObjectiveValue[]>;
+  /** v7.2：按评估项整条写入（已有则覆盖）。 */
+  upsertExecutionObjectiveValues(
+    executionId: string,
+    rows: ExecutionObjectiveRowInput[],
+  ): Promise<void>;
+  /** v7.2：删除指定评估项的录入。 */
+  deleteExecutionObjectiveValues(executionId: string, itemIds: string[]): Promise<void>;
+  completeExecution(
+    executionId: string,
+    params: {
+      submittedExpertCount: number;
+      overallScore: OverallScoreDTO;
+      summaryComment: string | null;
+      completedBy: string;
+    },
+  ): Promise<void>;
+  revokeOrAbortExecution(
+    executionId: string,
+    params: {
+      lifecycleStatus: ExecutionLifecycleStatus;
+      outcome: 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL';
+      revokedBy: string;
+      reason: string;
+      submittedExpertCount?: number;
+      overallScore?: AbortedExecutionSummary;
+    },
+  ): Promise<void>;
+  listMyScoringExecutions(userId: string): Promise<MyScoringExecutionTodo[]>;
+  listInFlightExecutionsForAdmin(): Promise<AdminExecutionTodo[]>;
+}

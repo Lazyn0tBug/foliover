@@ -1,6 +1,6 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
-import type { ActivityRepository } from '../../../../domain/src/ports/repository-context.ts';
+import type { ActivityRepository } from '../../../../domain/src/ports/activities.ts';
 import { mapActivityRow } from './row-mappers.ts';
 
 /** 活动（评审项）的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */

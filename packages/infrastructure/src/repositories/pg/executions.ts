@@ -13,7 +13,7 @@ import type {
   ExecutionSubmissionWithUser,
   MyScoringExecutionTodo,
   ReviewExecutionRepository,
-} from '../../../../domain/src/ports/repository-context.ts';
+} from '../../../../domain/src/ports/executions.ts';
 import {
   mapExecutionSummaryRow,
   mapExecutionRow,

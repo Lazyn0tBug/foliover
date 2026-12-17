@@ -66,7 +66,7 @@ describe('dashboard AI analysis', () => {
   const pmoCtx = async () => ({
     repos: api.repos,
     services: createPlatformServices(api.repos),
-    actor: (await api.repos.admin.findUserById(SEED_USER_IDS.pmo))!,
+    actor: (await api.repos.users.findUserById(SEED_USER_IDS.pmo))!,
     traceId: 'test-trace',
     clientIp: null,
     log: { info: () => {}, warn: () => {} },

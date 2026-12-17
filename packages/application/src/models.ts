@@ -5,7 +5,7 @@ import type { UseCaseContext, ReqBody } from './context.ts';
 
 export async function listModels(ctx: UseCaseContext) {
   const { repos } = ctx;
-  const rows = await repos.admin.listModels();
+  const rows = await repos.models.listModels();
   return rows.map(toPublicModelDto);
 }
 
@@ -22,7 +22,7 @@ export async function createModel(ctx: UseCaseContext, input: { body: ReqBody<'c
   const mask = services.maskApiKey(String(apiKey));
 
   await repos.runInTx(async (tx) => {
-    await tx.admin.createModel({
+    await tx.models.createModel({
       id,
       displayName: String(displayName).trim(),
       baseUrl: String(baseUrl).trim(),
@@ -45,7 +45,7 @@ export async function createModel(ctx: UseCaseContext, input: { body: ReqBody<'c
     });
   });
 
-  const created = await repos.admin.findModelById(id);
+  const created = await repos.models.findModelById(id);
   return toPublicModelDto(created!);
 }
 
@@ -55,7 +55,7 @@ export async function updateModel(
 ) {
   const { repos, services, actor, traceId, clientIp } = ctx;
   const modelId = String(input.modelId);
-  const existing = await repos.admin.findModelById(modelId);
+  const existing = await repos.models.findModelById(modelId);
   if (!existing) {
     throw new DomainError('NOT_FOUND', '未找到模型端点配置');
   }
@@ -71,7 +71,7 @@ export async function updateModel(
   const nextMask = apiKey ? services.maskApiKey(String(apiKey)) : existing.apiKeyMask;
 
   await repos.runInTx(async (tx) => {
-    await tx.admin.updateModel(modelId, {
+    await tx.models.updateModel(modelId, {
       displayName: displayName ?? existing.displayName,
       baseUrl: nextUrl,
       apiKeyEncrypted: nextEnc,
@@ -97,7 +97,7 @@ export async function updateModel(
     });
   });
 
-  const updated = await repos.admin.findModelById(modelId);
+  const updated = await repos.models.findModelById(modelId);
   return toPublicModelDto(updated!);
 }
 
@@ -107,7 +107,7 @@ export async function testModel(
 ) {
   const { repos, services } = ctx;
   const modelId = String(input.modelId);
-  const existing = await repos.admin.findModelById(modelId);
+  const existing = await repos.models.findModelById(modelId);
   if (!existing) {
     throw new DomainError('NOT_FOUND', '未找到模型端点');
   }
@@ -128,7 +128,7 @@ export async function testModel(
     timeoutMs: existing.timeoutMs,
   });
 
-  await repos.admin.recordModelTestResult(modelId, probe.status, probe.latencyMs);
+  await repos.models.recordModelTestResult(modelId, probe.status, probe.latencyMs);
 
   return probe;
 }
@@ -136,14 +136,14 @@ export async function testModel(
 export async function deleteModel(ctx: UseCaseContext, input: { modelId: string }) {
   const { repos, actor, traceId, clientIp } = ctx;
   const modelId = String(input.modelId);
-  const existing = await repos.admin.findModelById(modelId);
+  const existing = await repos.models.findModelById(modelId);
   if (!existing) {
     throw new DomainError('NOT_FOUND', '未找到模型端点');
   }
   await repos.runInTx(async (tx) => {
-    await tx.admin.deleteModel(modelId);
-    const rest = await tx.admin.listModels();
-    await tx.admin.reorderModels(
+    await tx.models.deleteModel(modelId);
+    const rest = await tx.models.listModels();
+    await tx.models.reorderModels(
       rest.map((m) => m.id),
       actor.id,
     );
@@ -171,13 +171,13 @@ export async function reorderModels(
 ) {
   const { repos, actor, traceId, clientIp } = ctx;
   const { orderedIds } = input.body;
-  const existing = await repos.admin.listModels();
+  const existing = await repos.models.listModels();
   const known = new Set(existing.map((m) => m.id));
   if (orderedIds.length !== existing.length || orderedIds.some((id) => !known.has(id))) {
     throw new DomainError('VALIDATION_ERROR', '排序需要包含全部模型，且不能有未知的模型');
   }
   await repos.runInTx(async (tx) => {
-    await tx.admin.reorderModels(orderedIds, actor.id);
+    await tx.models.reorderModels(orderedIds, actor.id);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -189,6 +189,6 @@ export async function reorderModels(
       clientIp: clientIp,
     });
   });
-  const rows = await repos.admin.listModels();
+  const rows = await repos.models.listModels();
   return rows.map(toPublicModelDto);
 }

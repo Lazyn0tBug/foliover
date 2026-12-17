@@ -42,8 +42,8 @@ describe.skipIf(!url)('PostgreSQL jsonb 读写', () => {
   });
 
   test('顶层是字符串的系统参数原样读回', async () => {
-    await repos.admin.upsertConfig('test.pgStringValue', '2026-12-17T03:00:00.000Z', null);
-    expect(await repos.admin.getConfigValue<string>('test.pgStringValue', '')).toBe(
+    await repos.systemConfig.upsertConfig('test.pgStringValue', '2026-12-17T03:00:00.000Z', null);
+    expect(await repos.systemConfig.getConfigValue<string>('test.pgStringValue', '')).toBe(
       '2026-12-17T03:00:00.000Z',
     );
   });

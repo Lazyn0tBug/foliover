@@ -101,7 +101,7 @@ async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Promise<T
   const [reviewList, stateList, userList, projectList] = await Promise.all([
     Promise.all(reviewIds.map((id) => repos.reviews.findReviewById(id))),
     Promise.all(reviewIds.map((id) => loadReviewItemStates(repos, id))),
-    repos.admin.findUsersByIds([...new Set(tasks.map((t) => t.assigneeId))]),
+    repos.users.findUsersByIds([...new Set(tasks.map((t) => t.assigneeId))]),
     repos.projects.findProjectsByIds(allProjectIds),
   ]);
   const reviews = new Map(reviewIds.map((id, i) => [id, reviewList[i]]));
@@ -290,7 +290,7 @@ export async function setTaskProjects(
     const scope = await buildDispatchProjects(tx, states, otherTasks, projectIds, {
       allowStarted: false,
     });
-    const assignee = await tx.admin.findUserById(task.assigneeId);
+    const assignee = await tx.users.findUserById(task.assigneeId);
     if (!assignee) throw new DomainError('NOT_FOUND', '承办人不存在');
     for (const t of otherTasks) {
       if (t.assigneeId !== task.assigneeId) continue;
@@ -427,14 +427,14 @@ async function loadCandidates(
   if (candidateUserIds && candidateUserIds.length > 0) {
     const users: UserRecord[] = [];
     for (const id of uniqueIds(candidateUserIds)) {
-      const u = await repos.admin.findUserById(id);
+      const u = await repos.users.findUserById(id);
       if (!u) throw new DomainError('VALIDATION_ERROR', `候选专家不存在：${id}`);
       assertDispatchableExpert(u);
       users.push(u);
     }
     return users;
   }
-  const { items } = await repos.admin.listUsers({
+  const { items } = await repos.users.listUsers({
     isExpert: true,
     status: 'ACTIVE',
     page: 1,
@@ -555,7 +555,7 @@ export async function confirmDispatch(
     for (const t of plan.tasks) {
       const id = String(t.assigneeUserId).trim();
       if (people.has(id)) continue;
-      const u = await tx.admin.findUserById(id);
+      const u = await tx.users.findUserById(id);
       if (!u) throw new DomainError('VALIDATION_ERROR', `承办人不存在：${id}`);
       assertDispatchableExpert(u);
       people.set(id, u);

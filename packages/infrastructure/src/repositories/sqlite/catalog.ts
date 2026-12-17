@@ -4,7 +4,7 @@ import type {
   ProjectBatchRepository,
   ReviewKindRepository,
   StageCatalogRepository,
-} from '../../../../domain/src/ports/repository-context.ts';
+} from '../../../../domain/src/ports/catalog.ts';
 import { mapStageRow, mapBatchRow, mapReviewKindRow } from './row-mappers.ts';
 
 /** 阶段目录、项目批次、评审种类的 SQLite 实现，由 sqlite-repositories.ts 组装。 */

@@ -11,7 +11,7 @@ import type {
 import type {
   DashboardAnalysisRepository,
   DashboardRepository,
-} from '../../../../domain/src/ports/repository-context.ts';
+} from '../../../../domain/src/ports/dashboard.ts';
 import type { ActivityStatus } from '../../../../domain/src/skeleton/types.ts';
 
 /** 看板统计与看板 AI 分析的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */

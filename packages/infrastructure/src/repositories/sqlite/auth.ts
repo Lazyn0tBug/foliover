@@ -1,6 +1,6 @@
 import type { DbClient } from '../../../../db/src/schema.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
-import type { AuthRepository } from '../../../../domain/src/ports/repositories.ts';
+import type { AuthRepository } from '../../../../domain/src/ports/auth.ts';
 import { mapUserRow } from './row-mappers.ts';
 
 /** 登录会话与账号认证的 SQLite 实现，由 sqlite-repositories.ts 组装。 */

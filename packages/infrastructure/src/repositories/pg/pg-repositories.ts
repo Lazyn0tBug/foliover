@@ -4,7 +4,9 @@ import type {
   RepositoryContext,
 } from '../../../../domain/src/ports/repository-context.ts';
 import { createAuthRepositories } from './auth.ts';
-import { createAdminRepositories } from './admin.ts';
+import { createUserRepositories } from './users.ts';
+import { createSystemConfigRepositories } from './system-config.ts';
+import { createModelConfigRepositories } from './models.ts';
 import { createCatalogRepositories } from './catalog.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
@@ -19,7 +21,9 @@ import { createPgMaintenance } from './maintenance.ts';
 export function createPgRepositoryContext(sql: Sql, databaseUrl: string): RepositoryContext {
   const buildBundle = (q: Sql): RepositoryBundle => {
     const { auth } = createAuthRepositories(q);
-    const { admin } = createAdminRepositories(q);
+    const { users } = createUserRepositories(q);
+    const { systemConfig } = createSystemConfigRepositories(q);
+    const { models } = createModelConfigRepositories(q);
     const { stages, batches, reviewKinds } = createCatalogRepositories(q);
     const { projects } = createProjectRepositories(q);
     const { reviews, tasks } = createReviewRepositories(q);
@@ -32,7 +36,9 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
 
     return {
       auth,
-      admin,
+      users,
+      systemConfig,
+      models,
       stages,
       batches,
       reviewKinds,

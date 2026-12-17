@@ -64,7 +64,7 @@ function setup(opts: {
   };
   const repos = {
     auth,
-    admin: { getConfigValue: async (_key: string, fallback: unknown) => fallback },
+    systemConfig: { getConfigValue: async (_key: string, fallback: unknown) => fallback },
     runInTx: async (fn: (tx: unknown) => Promise<unknown>) => fn({ auth }),
   };
   const services = {

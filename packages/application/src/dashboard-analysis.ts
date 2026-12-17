@@ -168,8 +168,8 @@ export function buildDashboardAnalysisDataSource(
           repos.reviews.listReviews({}),
           repos.stages.listStageDefinitions(true),
           repos.batches.listBatches(),
-          repos.admin.listDicts('DEPT', true),
-          repos.admin.listDicts('INDUSTRY', true),
+          repos.systemConfig.listDicts('DEPT', true),
+          repos.systemConfig.listDicts('INDUSTRY', true),
           repos.projects.listProjects(),
           loadProjectProgress(repos, projectIds),
         ],
@@ -471,7 +471,7 @@ function scopeFromQuery(query: QueryInput<'dashboardAnalyses'>): DashboardAnalys
 }
 
 async function hasActiveModel(ctx: UseCaseContext): Promise<boolean> {
-  return (await ctx.repos.admin.listModels()).some((m) => m.isActive);
+  return (await ctx.repos.models.listModels()).some((m) => m.isActive);
 }
 
 /** 某个范围的最新分析、历史列表、是否有可用模型，以及数据是否已在分析之后变动。 */

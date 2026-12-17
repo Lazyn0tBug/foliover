@@ -24,7 +24,7 @@ describe('自动备份失败后的重试与日志', () => {
   test('失败记 error backup.failed，30 分钟内不再重试，之后再试', async () => {
     let attempts = 0;
     const repos = {
-      admin: { getConfigValue: async (_k: string, fallback: unknown) => fallback },
+      systemConfig: { getConfigValue: async (_k: string, fallback: unknown) => fallback },
       maintenance: {
         backupFileExtension: '.sqlite',
         backupDatabaseSnapshot: async () => {

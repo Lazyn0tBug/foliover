@@ -20,7 +20,7 @@ import type {
   UserStatus,
   VisibilityScope,
 } from '../../../domain/src/common/types.ts';
-import type { ModelConfigRecord } from '../../../domain/src/ports/repositories.ts';
+import type { ModelConfigRecord } from '../../../domain/src/ports/models.ts';
 import type {
   DispatchParams,
   Task,

@@ -31,7 +31,7 @@ describe('仓储批量查询', () => {
   });
 
   test('空列表直接返回空数组', async () => {
-    expect(await repos.admin.findUsersByIds([])).toEqual([]);
+    expect(await repos.users.findUsersByIds([])).toEqual([]);
     expect(await repos.projects.findProjectsByIds([])).toEqual([]);
     expect(await repos.executions.listExecutionSummariesByActivityIds([])).toEqual([]);
     expect(await repos.executions.listActiveAssignmentsByExecutionIds([])).toEqual([]);
@@ -40,9 +40,9 @@ describe('仓储批量查询', () => {
 
   test('重复 id 只返回一次，不存在的 id 略过，结果与逐个查询一致', async () => {
     const [a, b] = [SEED_USERS[0]!.id, SEED_USERS[1]!.id];
-    const users = await repos.admin.findUsersByIds([a, b, a, crypto.randomUUID()]);
+    const users = await repos.users.findUsersByIds([a, b, a, crypto.randomUUID()]);
     expect(users.map((u) => u.id).sort()).toEqual([a, b].sort());
-    expect(users.find((u) => u.id === a)).toEqual((await repos.admin.findUserById(a))!);
+    expect(users.find((u) => u.id === a)).toEqual((await repos.users.findUserById(a))!);
 
     const projects = await repos.projects.findProjectsByIds([SEED_PROJ1_ID, SEED_PROJ1_ID]);
     expect(projects).toEqual([(await repos.projects.findProjectById(SEED_PROJ1_ID))!]);
@@ -52,7 +52,7 @@ describe('仓储批量查询', () => {
     const ids = Array.from({ length: 1200 }, () => crypto.randomUUID());
     ids[1100] = SEED_USERS[2]!.id;
     ids[3] = SEED_USERS[0]!.id;
-    const users = await repos.admin.findUsersByIds(ids);
+    const users = await repos.users.findUsersByIds(ids);
     expect(users.map((u) => u.id).sort()).toEqual([SEED_USERS[0]!.id, SEED_USERS[2]!.id].sort());
   });
 

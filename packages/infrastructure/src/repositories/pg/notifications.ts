@@ -1,7 +1,9 @@
 import type { Sql } from 'postgres';
 import { toIsoStringRequired } from '../../../../db/src/pg/converters.ts';
-import type { NotificationRecord } from '../../../../domain/src/ports/repositories.ts';
-import type { NotificationRepository } from '../../../../domain/src/ports/repository-context.ts';
+import type {
+  NotificationRecord,
+  NotificationRepository,
+} from '../../../../domain/src/ports/notifications.ts';
 
 /** 站内通知的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createNotificationRepositories(q: Sql): { notifications: NotificationRepository } {

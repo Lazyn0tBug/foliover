@@ -241,7 +241,7 @@ export const dashboardAnalysisMockResponder: MockModelResponder = async (message
 };
 
 export async function runDashboardAnalysisAgent(
-  params: { repos: Pick<RepositoryContext, 'admin' | 'traces'> } & DashboardAnalysisRunInput,
+  params: { repos: Pick<RepositoryContext, 'models' | 'traces'> } & DashboardAnalysisRunInput,
 ): Promise<DashboardAnalysisRunResult> {
   const { repos, ...input } = params;
   const ctx: HarnessContext = {

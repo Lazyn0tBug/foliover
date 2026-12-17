@@ -498,7 +498,7 @@ export async function getSysConfigValue<T>(
   key: string,
   fallback: T,
 ): Promise<T> {
-  return repos.admin.getConfigValue(key, fallback);
+  return repos.systemConfig.getConfigValue(key, fallback);
 }
 
 const servicesByRepos = new WeakMap<RepositoryContext, PlatformServices>();

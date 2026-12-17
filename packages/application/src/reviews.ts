@@ -168,7 +168,7 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
   const assigneeIds = [...new Set(tasks.map((t) => t.assigneeId))];
   // B 组：用户、项目、执行节点各一次批量查询，不随评审项数量增长。
   const [assigneeUsers, projectList, executionList] = await Promise.all([
-    repos.admin.findUsersByIds(assigneeIds),
+    repos.users.findUsersByIds(assigneeIds),
     repos.projects.findProjectsByIds(items.map((a) => a.projectId)),
     repos.executions.listExecutionSummariesByActivityIds(items.map((a) => a.id)),
   ]);

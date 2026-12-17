@@ -46,6 +46,6 @@ export async function listDictItems(
   const dictType = String(input.dictType).toUpperCase();
   const q = input.query;
   const includeInactive = q.includeInactive === true;
-  const items = await repos.admin.listDicts(dictType, includeInactive);
+  const items = await repos.systemConfig.listDicts(dictType, includeInactive);
   return items;
 }

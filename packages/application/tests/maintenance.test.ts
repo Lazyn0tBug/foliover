@@ -25,7 +25,7 @@ function fakeContext(config: Record<string, string> = {}) {
     logs: [] as string[],
     order: [] as string[],
   };
-  const admin = {
+  const systemConfig = {
     getConfigValue: async (key: string, fallback: unknown) => config[key] ?? fallback,
     upsertConfig: async (key: string, value: unknown) => {
       calls.order.push('config');
@@ -39,7 +39,7 @@ function fakeContext(config: Record<string, string> = {}) {
     },
   };
   const repos = {
-    admin,
+    systemConfig,
     audit,
     maintenance: {
       backupFileExtension: '.sqlite',
@@ -48,7 +48,7 @@ function fakeContext(config: Record<string, string> = {}) {
         calls.snapshotPaths.push(p);
       },
     },
-    runInTx: async (fn: (tx: unknown) => Promise<unknown>) => fn({ admin, audit }),
+    runInTx: async (fn: (tx: unknown) => Promise<unknown>) => fn({ systemConfig, audit }),
   };
   const ctx: MaintenanceContext = {
     repos: repos as unknown as MaintenanceContext['repos'],

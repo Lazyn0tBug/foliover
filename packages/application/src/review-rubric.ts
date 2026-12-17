@@ -115,14 +115,14 @@ export async function discardOwnedDraft(
 }
 
 async function buildEditLock(
-  repos: Pick<RepositoryBundle, 'admin'>,
+  repos: Pick<RepositoryBundle, 'users'>,
   review: Review,
   actorId: string,
   now: Date,
 ) {
   const holderId = activeRubricLockHolder(review, now);
   if (!holderId) return { heldByMe: false };
-  const holder = await repos.admin.findUserById(holderId);
+  const holder = await repos.users.findUserById(holderId);
   return {
     heldByMe: holderId === actorId,
     holder: { userId: holderId, name: holder?.displayName ?? holder?.username ?? holderId },
@@ -131,7 +131,7 @@ async function buildEditLock(
 }
 
 async function buildView(
-  repos: Pick<RepositoryBundle, 'admin'>,
+  repos: Pick<RepositoryBundle, 'users'>,
   review: Review,
   rubric: RubricRecord | undefined,
   actorId: string,

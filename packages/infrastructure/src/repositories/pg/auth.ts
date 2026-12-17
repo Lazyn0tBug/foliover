@@ -4,7 +4,7 @@ import type {
   AuthRepository,
   SessionWithUserRecord,
   UserAuthRecord,
-} from '../../../../domain/src/ports/repositories.ts';
+} from '../../../../domain/src/ports/auth.ts';
 import { mapUserRow } from './row-mappers.ts';
 
 /** 登录会话与账号认证的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */

@@ -13,7 +13,7 @@ export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody
   }
   const id = crypto.randomUUID();
   await repos.runInTx(async (tx) => {
-    await tx.admin.upsertDict({
+    await tx.systemConfig.upsertDict({
       id,
       dictType: String(dictType).toUpperCase(),
       dictCode: String(dictCode).trim(),
@@ -38,7 +38,7 @@ export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody
 
 export async function listConfigs(ctx: UseCaseContext) {
   const { repos } = ctx;
-  const rows = await repos.admin.listConfigs();
+  const rows = await repos.systemConfig.listConfigs();
   return rows;
 }
 
@@ -52,10 +52,10 @@ export async function setConfig(
   if (value === undefined) {
     throw new DomainError('VALIDATION_ERROR', '缺少配置值 value');
   }
-  const prev = await repos.admin.getConfigValue<unknown>(configKey, null);
+  const prev = await repos.systemConfig.getConfigValue<unknown>(configKey, null);
 
   await repos.runInTx(async (tx) => {
-    await tx.admin.upsertConfig(configKey, value, actor.id);
+    await tx.systemConfig.upsertConfig(configKey, value, actor.id);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -83,7 +83,7 @@ export async function listAuditLogs(
   const page = q.page;
   const pageSize = q.pageSize;
 
-  const result = await repos.admin.listAuditLogs({
+  const result = await repos.audit.listAuditLogs({
     action,
     targetType,
     targetId,
@@ -109,8 +109,8 @@ export async function listAuditLogs(
 
 export async function getSystemHealth(ctx: UseCaseContext) {
   const { repos, services, actor } = ctx;
-  const dbLatencyMs = await repos.admin.pingDbLatency();
-  const modelEndpoints = await repos.admin.listModels();
+  const dbLatencyMs = await repos.maintenance.pingDbLatency();
+  const modelEndpoints = await repos.models.listModels();
 
   if (!can(actor, 'SYSTEM_MONITOR')) {
     return {

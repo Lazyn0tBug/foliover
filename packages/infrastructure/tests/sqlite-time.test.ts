@@ -42,15 +42,17 @@ describe('SQLite 时间读出统一为 ISO 8601 UTC', () => {
 
     test('列默认值与 datetime(now) 写入的时间读出为 ISO，且就是当前的 UTC 时间', async () => {
       const before = Date.now();
-      await repos.admin.upsertConfig('test.time_probe', 1, SEED_USERS[0].id);
-      const item = (await repos.admin.listConfigs()).find((c) => c.configKey === 'test.time_probe');
+      await repos.systemConfig.upsertConfig('test.time_probe', 1, SEED_USERS[0].id);
+      const item = (await repos.systemConfig.listConfigs()).find(
+        (c) => c.configKey === 'test.time_probe',
+      );
       expect(item?.updatedAt).toMatch(ISO_UTC);
       // SQLite 只精确到秒：与写入前后的时间相差不超过 2 秒（若按本机时区解析会差几个小时）
       const t = Date.parse(item!.updatedAt);
       expect(t).toBeGreaterThanOrEqual(before - 2000);
       expect(t).toBeLessThanOrEqual(Date.now() + 2000);
 
-      const user = await repos.admin.findUserById(SEED_USERS[0].id);
+      const user = await repos.users.findUserById(SEED_USERS[0].id);
       expect(user?.createdAt).toMatch(ISO_UTC);
     });
   });

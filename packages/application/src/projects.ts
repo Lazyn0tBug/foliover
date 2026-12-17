@@ -121,7 +121,7 @@ export async function createProject(
     throw new DomainError('VALIDATION_ERROR', `项目编号「${projectCode}」已存在`);
   }
 
-  const owner = await repos.admin.findUserById(ownerId);
+  const owner = await repos.users.findUserById(ownerId);
   if (!owner || owner.status !== 'ACTIVE') {
     throw new DomainError('VALIDATION_ERROR', '项目负责人不存在或已停用');
   }
@@ -348,7 +348,7 @@ export async function setProjectMembers(
     const uid = String(m.userId ?? '').trim();
     if (!uid || seen.has(uid)) continue;
     seen.add(uid);
-    const u = await repos.admin.findUserById(uid);
+    const u = await repos.users.findUserById(uid);
     if (!u) {
       throw new DomainError('VALIDATION_ERROR', `成员 ${uid} 不存在`);
     }

@@ -6,7 +6,7 @@ import {
   parsePgDumpMajorVersion,
   parseServerMajorVersionNum,
 } from '../../../../db/src/pg/converters.ts';
-import type { DatabaseMaintenancePort } from '../../../../domain/src/ports/repositories.ts';
+import type { DatabaseMaintenancePort } from '../../../../domain/src/ports/maintenance.ts';
 import { pgDumpInvocation } from './pg-dump.ts';
 import { childProcessEnv } from '../../env.ts';
 
@@ -14,12 +14,18 @@ const execFileAsync = promisify(execFile);
 // 备份客户端检查在监控页每次打开时都会跑，同一问题一小时只记一条
 const backupCheckThrottle = createLogThrottle(60 * 60 * 1000);
 
-/** PostgreSQL 的备份（pg_dump）与连接池关闭。 */
+/** PostgreSQL 的连通延迟、备份（pg_dump）与连接池关闭。 */
 export function createPgMaintenance(sql: Sql, databaseUrl: string): DatabaseMaintenancePort {
   const maintenance: DatabaseMaintenancePort = {
     driver: 'postgres',
     storageEngineLabel: 'PostgreSQL 17 · v5.3 Dual-Engine',
     backupFileExtension: '.dump',
+
+    async pingDbLatency() {
+      const start = Date.now();
+      await sql`SELECT 1 AS ok`;
+      return Date.now() - start;
+    },
 
     async backupDatabaseSnapshot(backupFilePath) {
       const { args, env } = pgDumpInvocation(databaseUrl, backupFilePath);
