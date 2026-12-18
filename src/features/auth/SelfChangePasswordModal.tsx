@@ -3,6 +3,7 @@ import * as account from '../../api/account.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
 import { Notice } from '../../components/Notice.tsx';
+import { PASSWORD_MIN_LENGTH } from '../../../packages/domain/src/common/password.ts';
 
 /** 登录后右上角「修改密码」的弹窗（首次登录强制改密码在 LoginView 的 ForceChangePasswordView） */
 export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
@@ -16,8 +17,8 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (newPassword.length < 8) {
-      setError('新密码长度至少 8 位');
+    if (newPassword.length < PASSWORD_MIN_LENGTH) {
+      setError(`新密码长度至少 ${PASSWORD_MIN_LENGTH} 位`);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -53,7 +54,9 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
           />
         </div>
         <div>
-          <label className="block text-slate-600 mb-1">新密码（至少 8 位）</label>
+          <label className="block text-slate-600 mb-1">
+            新密码（至少 {PASSWORD_MIN_LENGTH} 位）
+          </label>
           <input
             type="password"
             required

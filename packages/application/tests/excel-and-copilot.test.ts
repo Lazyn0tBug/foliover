@@ -91,12 +91,17 @@ describe('importUsers 的口令哈希', () => {
         row(5, 'u3', 'Custom#12345'),
         row(6, 'u4', 'Foliover@2026'),
         { ...row(7, 'u5', 'Skipped#1234'), deptCode: '' },
+        row(8, 'u6', 'Short#1'),
       ],
     });
 
-    expect(result).toMatchObject({ total: 6, imported: 4 });
-    expect(result.failedRows.map((f) => f.rowNo)).toEqual([4, 7]);
-    // 默认口令算一次，自定义口令算一次；已存在与缺必填项的行不算。
+    expect(result).toMatchObject({ total: 7, imported: 4 });
+    expect(result.failedRows).toEqual([
+      { rowNo: 4, username: 'taken', reason: '账号已存在' },
+      { rowNo: 7, username: 'u5', reason: '账号、姓名、部门或行业缺失' },
+      { rowNo: 8, username: 'u6', reason: '初始密码至少 8 位' },
+    ]);
+    // 默认口令算一次，自定义口令算一次；已存在、缺必填项与口令太短的行不算。
     expect(hashed).toEqual(['Foliover@2026', 'Custom#12345']);
     expect(created).toEqual([
       { username: 'u1', passwordHash: 'hash#1' },

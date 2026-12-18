@@ -10,6 +10,7 @@ import { EditUserModal, CreateUserModal } from './UserModals.tsx';
 import { useCurrentUser } from '../../../app/session.tsx';
 import { Modal } from '../../../components/Modal.tsx';
 import { Notice, FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
+import { PASSWORD_MIN_LENGTH } from '../../../../packages/domain/src/common/password.ts';
 
 export function UsersAdminTab() {
   const currentUser = useCurrentUser();
@@ -268,7 +269,9 @@ export function UsersAdminTab() {
         >
           <form onSubmit={handleResetPwd} className="space-y-3">
             <div>
-              <label className="block text-xs text-slate-600 mb-1">临时密码（至少 8 位）</label>
+              <label className="block text-xs text-slate-600 mb-1">
+                临时密码（至少 {PASSWORD_MIN_LENGTH} 位）
+              </label>
               <input
                 type="text"
                 required

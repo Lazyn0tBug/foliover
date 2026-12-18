@@ -1,5 +1,6 @@
 export * from './common/errors.ts';
 export * from './common/types.ts';
+export * from './common/password.ts';
 export * from './ports/auth.ts';
 export * from './ports/users.ts';
 export * from './ports/system-config.ts';

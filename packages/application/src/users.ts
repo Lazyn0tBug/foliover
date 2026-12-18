@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
+import { PASSWORD_MIN_LENGTH } from '../../domain/src/common/password.ts';
 import type { PlatformRole } from '../../domain/src/common/types.ts';
 import type { ImportUserRow } from '../../domain/src/ports/services.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
@@ -73,8 +74,8 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
   if (!username || !displayName || !deptCode || !industryCode || !initPassword) {
     throw new DomainError('VALIDATION_ERROR', '账号、姓名、部门、行业与初始密码均为必填');
   }
-  if (String(initPassword).length < 8) {
-    throw new DomainError('VALIDATION_ERROR', '初始密码至少 8 位');
+  if (String(initPassword).length < PASSWORD_MIN_LENGTH) {
+    throw new DomainError('VALIDATION_ERROR', `初始密码至少 ${PASSWORD_MIN_LENGTH} 位`);
   }
   const existing = await repos.users.findUserIdByUsername(String(username).trim());
   if (existing) {
@@ -207,8 +208,8 @@ export async function resetUserPassword(
   const { repos, services, actor, traceId, clientIp } = ctx;
   const targetId = String(input.userId);
   const { newPassword } = input.body;
-  if (typeof newPassword !== 'string' || newPassword.length < 8) {
-    throw new DomainError('VALIDATION_ERROR', '重置密码长度至少 8 位');
+  if (typeof newPassword !== 'string' || newPassword.length < PASSWORD_MIN_LENGTH) {
+    throw new DomainError('VALIDATION_ERROR', `重置密码长度至少 ${PASSWORD_MIN_LENGTH} 位`);
   }
   const target = await repos.users.findUserById(targetId);
   if (!target) {
@@ -250,7 +251,9 @@ export async function importUsersFromExcel(
 }
 
 /**
- * 逐行导入用户，每行一个事务；缺必填项或账号已存在的行记入 failedRows，不影响其他行。
+ * 逐行导入用户，每行一个事务；缺必填项、初始口令太短或账号已存在的行记入 failedRows，
+ * 不影响其他行。初始口令的长度要求与单个新建相同（PASSWORD_MIN_LENGTH）；
+ * 表里不填时由解析器补默认口令，默认口令满足这个长度。
  *
  * 口令哈希（Argon2id，每次约 0.2 秒）在事务外做，并按口令原文在本次导入内复用：
  * 导入表多数行用同一个默认初始口令，原来每行都算一次，几百人的表要跑一两分钟；
@@ -278,6 +281,14 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
         rowNo: r.rowNo,
         username: r.username,
         reason: '账号、姓名、部门或行业缺失',
+      });
+      continue;
+    }
+    if (r.initPassword.length < PASSWORD_MIN_LENGTH) {
+      failedRows.push({
+        rowNo: r.rowNo,
+        username: r.username,
+        reason: `初始密码至少 ${PASSWORD_MIN_LENGTH} 位`,
       });
       continue;
     }

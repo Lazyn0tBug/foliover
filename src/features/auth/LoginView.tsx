@@ -5,6 +5,7 @@ import type { CurrentUser } from '../../app/permissions.ts';
 import { setMemorySessionToken } from '../../lib/api.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Notice } from '../../components/Notice.tsx';
+import { PASSWORD_MIN_LENGTH } from '../../../packages/domain/src/common/password.ts';
 
 interface LoginViewProps {
   onSuccess: (payload: { user: CurrentUser; mustChangePwd: boolean }) => void;
@@ -162,8 +163,8 @@ export function ForceChangePasswordView({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (newPassword.length < 8) {
-      setError('新密码长度至少 8 位');
+    if (newPassword.length < PASSWORD_MIN_LENGTH) {
+      setError(`新密码长度至少 ${PASSWORD_MIN_LENGTH} 位`);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -212,7 +213,7 @@ export function ForceChangePasswordView({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              新密码（至少 8 位）
+              新密码（至少 {PASSWORD_MIN_LENGTH} 位）
             </label>
             <input
               type="password"

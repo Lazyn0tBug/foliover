@@ -117,6 +117,17 @@ describe('users, roles and the expert pool', () => {
       'false',
       'XlsxPass@2026',
     ]);
+    // 初始口令太短（单元格是数字 1234）：与单个新建一样要求至少 8 位，这一行导入失败
+    usersWs.addRow([
+      'xlsx_user_03',
+      '王短',
+      'E3013',
+      'DEPT_QA',
+      'IND_ENERGY',
+      'USER',
+      'false',
+      1234,
+    ]);
     const usersXlsx = Buffer.from(await usersWb.xlsx.writeBuffer());
     const importForm = new FormData();
     importForm.set('file', new File([usersXlsx], 'users.xlsx'));
@@ -131,7 +142,10 @@ describe('users, roles and the expert pool', () => {
       failedRows: any[];
     }>;
     expect(importJson.data.imported).toBe(2);
-    expect(importJson.data.failedRows.length).toBe(1);
+    expect(importJson.data.failedRows).toMatchObject([
+      { username: 'new_exp_fin', reason: '账号已存在' },
+      { username: 'xlsx_user_03', reason: '初始密码至少 8 位' },
+    ]);
     for (const username of ['xlsx_user_01', 'xlsx_user_02']) {
       const session = await api.loginSession(username, 'XlsxPass@2026');
       expect(session.user.username).toBe(username);

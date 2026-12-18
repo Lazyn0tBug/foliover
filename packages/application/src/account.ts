@@ -1,4 +1,5 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
+import { PASSWORD_MIN_LENGTH } from '../../domain/src/common/password.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
 export async function getCurrentUser(ctx: UseCaseContext) {
@@ -18,9 +19,9 @@ export async function changePassword(
   if (
     typeof oldPassword !== 'string' ||
     typeof newPassword !== 'string' ||
-    newPassword.length < 8
+    newPassword.length < PASSWORD_MIN_LENGTH
   ) {
-    throw new DomainError('VALIDATION_ERROR', '新密码长度至少 8 位');
+    throw new DomainError('VALIDATION_ERROR', `新密码长度至少 ${PASSWORD_MIN_LENGTH} 位`);
   }
 
   const currentHash = await repos.auth.findUserPasswordHash(user.id);
