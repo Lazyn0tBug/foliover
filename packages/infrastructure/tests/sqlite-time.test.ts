@@ -6,6 +6,7 @@ import { sqliteTimeToIso } from '../../db/src/pg/converters.ts';
 import { SEED_USERS } from '../../db/src/seed-data.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../src/repositories/factory.ts';
+import { removeTempDir } from './support/temp-dir.ts';
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
@@ -37,7 +38,7 @@ describe('SQLite 时间读出统一为 ISO 8601 UTC', () => {
 
     afterAll(async () => {
       await repos.maintenance.close();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      removeTempDir(tmpDir);
     });
 
     test('列默认值与 datetime(now) 写入的时间读出为 ISO，且就是当前的 UTC 时间', async () => {

@@ -5,6 +5,7 @@ import path from 'pathe';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { maybeEnqueueDailyMaintenance, runWorkerTick } from '../src/worker.ts';
+import { removeTempDir } from '../../../packages/infrastructure/tests/support/temp-dir.ts';
 
 describe('每日自动备份：钟点之后每天一次', () => {
   let tmpDir: string;
@@ -29,7 +30,7 @@ describe('每日自动备份：钟点之后每天一次', () => {
     else process.env.BACKUP_DIR = prevBackup;
     if (prevCronHour === undefined) delete process.env.MAINTENANCE_CRON_HOUR;
     else process.env.MAINTENANCE_CRON_HOUR = prevCronHour;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   test('钟点之前不做；钟点之后做一次，同一天不重复；备份文件写进备份目录', async () => {

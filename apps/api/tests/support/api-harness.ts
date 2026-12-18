@@ -20,6 +20,7 @@ import type { RepositoryContext } from '../../../../packages/domain/src/ports/re
 import { createTestRepositoryContext } from '../../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../../src/app.ts';
 import { SEED_PASSWORD } from './seed.ts';
+import { removeTempDir } from '../../../../packages/infrastructure/tests/support/temp-dir.ts';
 
 export const API_BASE = 'http://localhost:3000/api/v1';
 
@@ -126,7 +127,7 @@ export async function createApiHarness(
       await repos.maintenance.close();
       if (prevBackupDir === undefined) delete process.env.BACKUP_DIR;
       else process.env.BACKUP_DIR = prevBackupDir;
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      removeTempDir(tmpDir);
     },
   };
 }

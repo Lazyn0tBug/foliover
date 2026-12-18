@@ -5,6 +5,7 @@ import path from 'pathe';
 import { SEED_USERS } from '../../db/src/seed-data.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../src/repositories/factory.ts';
+import { removeTempDir } from './support/temp-dir.ts';
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -23,7 +24,7 @@ describe('SQLite runInTx isolation on the shared DatabaseSync handle', () => {
 
   afterAll(async () => {
     await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   test('a write made by another request while a transaction is open survives that transaction rolling back', async () => {

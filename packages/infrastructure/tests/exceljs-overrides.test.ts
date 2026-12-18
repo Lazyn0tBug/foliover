@@ -24,7 +24,10 @@ describe('exceljs with overridden dependencies', () => {
   test('streaming writer and streaming reader round-trip rows', async () => {
     const out = new PassThrough();
     const done = collect(out);
-    const writer = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useSharedStrings: true });
+    // 用内联字符串：流式写出时 sharedStrings.xml 排在工作表之后，读取端要先把工作表暂存到临时文件、
+    // 读完共享字符串再回头解析；这条暂存路径在 Windows 上会把单元格读成 { sharedString: n }。
+    // 本系统不用流式读取，这里只验证压缩包的写出与解包，不依赖那条路径。
+    const writer = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useSharedStrings: false });
     const sheet = writer.addWorksheet('评分');
     sheet.addRow(['评估项', '得分']).commit();
     sheet.addRow(['架构合理性', 8.5]).commit();

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'pathe';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
 import { BACKUP_RETRY_DELAY_MS, maybeEnqueueDailyMaintenance } from '../src/worker.ts';
+import { removeTempDir } from '../../../packages/infrastructure/tests/support/temp-dir.ts';
 
 describe('自动备份失败后的重试与日志', () => {
   let tmpDir: string;
@@ -18,7 +19,7 @@ describe('自动备份失败后的重试与日志', () => {
   afterAll(() => {
     if (prevBackup === undefined) delete process.env.BACKUP_DIR;
     else process.env.BACKUP_DIR = prevBackup;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   test('失败记 error backup.failed，30 分钟内不再重试，之后再试', async () => {

@@ -11,6 +11,7 @@ import {
   EXECUTION_SUMMARY_COLUMNS,
 } from '../src/repositories/columns.ts';
 import { createRepositoryContext } from '../src/repositories/factory.ts';
+import { removeTempDir } from './support/temp-dir.ts';
 
 /** B 组：批量查询方法的边界行为（空列表、重复 id、不存在的 id、超过单块上限的 id 数）。 */
 describe('仓储批量查询', () => {
@@ -27,7 +28,7 @@ describe('仓储批量查询', () => {
 
   afterAll(async () => {
     await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   test('空列表直接返回空数组', async () => {

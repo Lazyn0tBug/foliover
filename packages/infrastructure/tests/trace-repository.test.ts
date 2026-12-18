@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { SEED_MOCK_MODEL_ID, SEED_PROJ1_ID, SEED_USERS } from '../../db/src/seed-data.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { createRepositoryContext } from '../src/repositories/factory.ts';
+import { removeTempDir } from './support/temp-dir.ts';
 
 /** AI 执行记录清理用到的仓储方法：按时间取记录、取分析范围、按 id 删除。 */
 describe('AI 执行记录清理的仓储方法', () => {
@@ -22,7 +23,7 @@ describe('AI 执行记录清理的仓储方法', () => {
 
   afterAll(async () => {
     await repos.maintenance.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   async function createTrace(agentType: string, businessRefId: string | null): Promise<string> {

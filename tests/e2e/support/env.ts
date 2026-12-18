@@ -10,6 +10,7 @@ import type { RepositoryContext } from '../../../packages/domain/src/ports/repos
 import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { createApiApp } from '../../../apps/api/src/app.ts';
 import { CookieHttpClient } from './http-client.ts';
+import { removeTempDir } from '../../../packages/infrastructure/tests/support/temp-dir.ts';
 
 export const USER_IDS = {
   admin: '11111111-1111-4111-8111-111111111101', // SYS_ADMIN, IND_GOV
@@ -77,7 +78,7 @@ export async function startE2eEnv(): Promise<E2eEnv> {
       else process.env.STORAGE_ROOT = prevStorage;
       if (prevBackup === undefined) delete process.env.BACKUP_DIR;
       else process.env.BACKUP_DIR = prevBackup;
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      removeTempDir(tmpDir);
     },
   };
 }

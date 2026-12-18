@@ -9,6 +9,7 @@ import {
   lookupStaticFile,
   serveDist,
 } from '../src/static-files.ts';
+import { removeTempDir } from '../../../packages/infrastructure/tests/support/temp-dir.ts';
 
 describe('生产模式静态文件服务', () => {
   let tmpDir: string;
@@ -25,7 +26,7 @@ describe('生产模式静态文件服务', () => {
   });
 
   afterAll(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   test('首页、静态资源与前端路由回落', () => {

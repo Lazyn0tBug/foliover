@@ -10,6 +10,7 @@ import {
   readSchemaVersion,
   runMigrations,
 } from '../src/sqlite/migrate.ts';
+import { removeTempDir } from '../../infrastructure/tests/support/temp-dir.ts';
 
 const migrations = loadSqliteMigrations();
 const baseline = migrations[0]!;
@@ -30,7 +31,7 @@ function unversionedDb(): DatabaseSync {
 
 const tmpDirs: string[] = [];
 afterEach(() => {
-  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tmpDirs.splice(0)) removeTempDir(dir);
 });
 
 function migrationDir(files: Record<string, string>): string {

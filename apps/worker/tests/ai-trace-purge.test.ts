@@ -8,6 +8,7 @@ import { log, onLogEvent, type LogRecord } from '../../../packages/infrastructur
 import { createTestRepositoryContext } from '../../../packages/infrastructure/tests/support/test-repos.ts';
 import { purgeAiTraces } from '../../../packages/application/src/maintenance.ts';
 import { AI_TRACE_PURGE_RETRY_DELAY_MS, maybePurgeAiTraces } from '../src/worker.ts';
+import { removeTempDir } from '../../../packages/infrastructure/tests/support/temp-dir.ts';
 
 // 种子数据的 id（API 测试不引用 packages/db，直接写出）
 const ADMIN_ID = '11111111-1111-4111-8111-111111111101';
@@ -41,7 +42,7 @@ describe('worker 清理 AI 执行记录', () => {
     else process.env.MAINTENANCE_CRON_HOUR = prevCronHour;
     if (prevEnabled === undefined) delete process.env.DAILY_MAINTENANCE_ENABLED;
     else process.env.DAILY_MAINTENANCE_ENABLED = prevEnabled;
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDir(tmpDir);
   });
 
   async function createTrace(agentType: string, businessRefId: string | null): Promise<string> {
