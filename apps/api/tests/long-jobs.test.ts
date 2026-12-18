@@ -3,7 +3,6 @@ import { buildSampleHybridExcelBuffer } from '../../../tests/e2e/support/sample-
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { jobFetcher, pollJobUntilDone, type PolledJob } from './support/jobs.ts';
-import { takeRubricLock } from './support/review-steps.ts';
 import { MISSING_ID, SEED_USER_IDS } from './support/seed.ts';
 
 // 本文件的用例多次登录，Argon2id 每次约 0.2 秒，单独放宽超时
@@ -28,7 +27,6 @@ describe('long jobs for rubric copilot and Excel import', () => {
     });
     expect(created.status).toBe(200);
     reviewId = created.json.data.review.id;
-    await takeRubricLock(api, pmo, reviewId);
   });
 
   afterAll(() => api.close());
@@ -66,16 +64,18 @@ describe('long jobs for rubric copilot and Excel import', () => {
     const done = await pollJobUntilDone(jobFetcher(api, pmo), job.id);
     expect(done.status).toBe('SUCCEEDED');
     expect(done.progress?.stage).toBe('SAVING');
-    const importedId = done.result.rubric.id as string;
+    expect(done.result.applied).toBe(true);
+    const importedId = done.result.rubricId as string;
 
-    // 写入已完成：评审改用了新版本，与页面是否还在轮询无关
+    // 写入已完成：新评分模型绑定本评审，内容复制为本评审的基线，与页面是否还在轮询无关
     const rubric = await api.call<any>(pmo, 'GET', `/reviews/${reviewId}/rubric`);
-    expect(rubric.json.data.rubric.id).toBe(importedId);
+    expect(rubric.json.data.boundRubricId).toBe(importedId);
+    expect(rubric.json.data.baseline.baselineId).toBe(done.result.baselineId);
 
     // 事后再查，结果仍在
     const again = await api.call<PolledJob>(pmo, 'GET', `/jobs/${job.id}`);
     expect(again.status).toBe(200);
-    expect(again.json.data.result.rubric.id).toBe(importedId);
+    expect(again.json.data.result.rubricId).toBe(importedId);
   });
 
   test('copilot result is kept on the job as a suggestion and does not change the rubric', async () => {
@@ -87,7 +87,9 @@ describe('long jobs for rubric copilot and Excel import', () => {
     expect(done.result.schemaJson).toBeTruthy();
     expect(done.result.preSnapshot).toBeTruthy();
     const after = await api.call<any>(pmo, 'GET', `/reviews/${reviewId}/rubric`);
-    expect(after.json.data.rubric.schemaJson).toEqual(before.json.data.rubric.schemaJson);
+    expect(after.json.data.baseline.schemaJson).toEqual(before.json.data.baseline.schemaJson);
+    expect(after.json.data.baseline.revision).toBe(before.json.data.baseline.revision);
+    expect(done.result.baseRevision).toBe(before.json.data.baseline.revision);
   });
 
   test('only the creator can read a job; other users and bad ids get NOT_FOUND', async () => {

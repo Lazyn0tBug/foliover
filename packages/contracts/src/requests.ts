@@ -136,6 +136,10 @@ export const Query = {
     page: queryPage,
     pageSize: queryPageSize(50),
   }),
+  /** 可选用的基线；给出评审种类时同种类的评审基线排在前面 */
+  listSelectableBaselines: z.object({
+    kindCode: queryText,
+  }),
 } as const;
 
 // ---- 路徑參數 ----
@@ -150,6 +154,7 @@ export const PathId = {
   id: { label: '通知', schema: uuidId('通知') },
   reviewId: { label: '评审', schema: uuidId('评审') },
   rubricId: { label: '评分模型', schema: uuidId('评分模型') },
+  baselineId: { label: '评分模型基线', schema: uuidId('评分模型基线') },
   batchId: { label: '项目批次', schema: uuidId('项目批次') },
   taskId: { label: '任务', schema: uuidId('任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
@@ -164,7 +169,7 @@ export const PathText = {
 
 // ---- 上傳表單欄位 ----
 export const UploadFields = {
-  /** 评审内导入 Excel 评分表，新建评分模型 v1 并由该评审选用 */
+  /** 导入 Excel 评分表（评审内或评分模型页），新建评分模型与初始基线 */
   importReviewRubricExcel: z.object({
     name: z.string().optional(),
   }),

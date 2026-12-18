@@ -117,7 +117,8 @@ describe('仓储批量查询', () => {
         }>
       ).map((r) => r.name);
       expect(indexes).toContain('idx_exec_activity');
-      expect(indexes).toContain('idx_review_rubric');
+      expect(indexes).toContain('uq_baseline_review');
+      expect(indexes).toContain('idx_baseline_rubric');
       const plan = (sql: string) =>
         (raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>)
           .map((r) => r.detail)
@@ -125,7 +126,12 @@ describe('仓储批量查询', () => {
       expect(plan('SELECT id FROM review_execution WHERE activity_id IN (?, ?)')).toContain(
         'idx_exec_activity',
       );
-      expect(plan('SELECT id FROM review WHERE rubric_id = ?')).toContain('idx_review_rubric');
+      expect(
+        plan("SELECT id FROM rubric_baseline WHERE review_id = ? AND kind = 'REVIEW'"),
+      ).toContain('uq_baseline_review');
+      expect(plan('SELECT id FROM rubric_baseline WHERE rubric_id IN (?, ?)')).toContain(
+        'idx_baseline_rubric',
+      );
     } finally {
       raw.close();
     }

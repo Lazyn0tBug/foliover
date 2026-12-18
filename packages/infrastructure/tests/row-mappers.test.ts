@@ -18,11 +18,7 @@ describe('两种数据库共用的行转换', () => {
       title: '设计评审',
       kind_code: 'DESIGN',
       stage_code: 'S1',
-      rubric_id: null,
-      rubric_owned: 1,
-      rubric_confirmed_by: null,
       derived_from_review_id: null,
-      rubric_lock_user_id: null,
       status: 'DRAFT',
       created_by: 'u1',
     };
@@ -30,8 +26,6 @@ describe('两种数据库共用的行转换', () => {
     const params = { expertsPerProject: 2 };
     const fromSqlite = sqlite.mapReviewRow({
       ...base,
-      rubric_confirmed_at: null,
-      rubric_lock_expires_at: sqliteTime,
       materials_json: JSON.stringify(materials),
       dispatch_params_json: JSON.stringify(params),
       created_at: sqliteTime,
@@ -39,9 +33,6 @@ describe('两种数据库共用的行转换', () => {
     });
     const fromPg = pg.mapReviewRow({
       ...base,
-      rubric_owned: true,
-      rubric_confirmed_at: null,
-      rubric_lock_expires_at: pgTime,
       materials_json: materials,
       dispatch_params_json: params,
       created_at: pgTime,
@@ -51,32 +42,66 @@ describe('两种数据库共用的行转换', () => {
     expect(fromSqlite.createdAt).toBe('2026-12-17T03:00:00.000Z');
     expect(fromSqlite.materials).toEqual(materials);
     expect(fromSqlite.dispatchParams).toEqual(params as never);
-    expect(fromSqlite.rubricConfirmedAt).toBeNull();
+    expect(fromSqlite.derivedFromReviewId).toBeNull();
   });
 
-  test('评分模型版本：是否完成由完成时间决定，完成后不再属于某个评审', () => {
+  test('评分模型基线：冻结与确认时间在两种数据库上转出同样的结果，确认的修订号转成数字', () => {
     const row = {
       id: 'rb1',
-      code: 'RB',
-      name: '模型',
-      version: 3,
-      owner_review_id: 'rv1',
-      source_type: 'EXCEL',
+      rubric_id: 'rm1',
+      rubric_code: 'RB',
+      rubric_name: '模型',
+      kind: 'REVIEW',
+      review_id: 'rv1',
+      revision: 3,
+      confirmed_by: 'u1',
+      copied_from_baseline_id: 'rb0',
+      source_type: 'CLONE',
+      sop_markdown: '',
+      created_by: 'u1',
     };
-    const open = { ...row, completed_at: null };
-    expect(sqlite.mapRubricVersionRow({ ...open, updated_at: sqliteTime })).toEqual(
-      pg.mapRubricVersionRow({ ...open, updated_at: pgTime }),
-    );
-    const done = sqlite.mapRubricVersionRow({
+    const schema = { dimensions: [] };
+    const fromSqlite = sqlite.mapRubricBaselineRow({
       ...row,
-      completed_at: sqliteTime,
+      frozen_at: sqliteTime,
+      confirmed_at: sqliteTime,
+      confirmed_revision: '3',
+      source_meta_json: JSON.stringify({ copiedFromKind: 'INITIAL' }),
+      schema_json: JSON.stringify(schema),
+      created_at: sqliteTime,
+      updated_at: sqliteTime,
+      review_code: 'RV-1',
+    });
+    const fromPg = pg.mapRubricBaselineRow({
+      ...row,
+      frozen_at: pgTime,
+      confirmed_at: pgTime,
+      confirmed_revision: 3,
+      source_meta_json: { copiedFromKind: 'INITIAL' },
+      schema_json: schema,
+      created_at: pgTime,
+      updated_at: pgTime,
+      review_code: 'RV-1',
+    });
+    expect(fromSqlite).toEqual(fromPg);
+    expect(fromSqlite.frozenAt).toBe('2026-12-17T03:00:00.000Z');
+    expect(fromSqlite.confirmedRevision).toBe(3);
+    // 完整基线不带评审的编码与标题（那是概要里的字段）
+    expect('reviewCode' in fromSqlite).toBe(false);
+
+    const initial = sqlite.mapRubricBaselineSummaryRow({
+      ...row,
+      kind: 'INITIAL',
+      review_id: null,
+      frozen_at: null,
+      confirmed_at: null,
+      confirmed_revision: null,
+      created_at: sqliteTime,
       updated_at: sqliteTime,
     });
-    expect(done).toEqual(
-      pg.mapRubricVersionRow({ ...row, completed_at: pgTime, updated_at: pgTime }),
-    );
-    expect(done.completed).toBe(true);
-    expect(done.ownerReviewId).toBeNull();
+    expect(initial.frozenAt).toBeNull();
+    expect(initial.confirmedRevision).toBeNull();
+    expect(initial.reviewCode).toBeNull();
   });
 
   test('SQLite 的 JSON 文本坏了时退回默认值，PostgreSQL 的 jsonb 原样返回', () => {

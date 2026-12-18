@@ -7,7 +7,7 @@ import { summarizeRubricItems, summarizeVerdictRule } from './rubric-draft.ts';
 import type { WorkshopRubric } from './RubricWorkshop.tsx';
 import { FeedbackNotice, type Feedback, Notice } from '../../../components/Notice.tsx';
 
-/** 工作台顶栏：返回、名称与版本、规则摘要、保存按钮与所在页面附加的操作。 */
+/** 工作台顶栏：返回、名称与修订号、规则摘要、保存按钮与所在页面附加的操作。 */
 export function WorkshopHeader({
   rubric,
   name,
@@ -33,9 +33,12 @@ export function WorkshopHeader({
   onSave: () => void;
   headerSlot?: React.ReactNode;
 }) {
-  const stMeta = rubric.completedAt
-    ? { label: '完成', tone: 'text-emerald-700' }
-    : { label: '编辑中', tone: 'text-amber-700' };
+  const stMeta =
+    rubric.kind === 'INITIAL'
+      ? { label: '初始基线', tone: 'text-slate-600' }
+      : rubric.frozen
+        ? { label: '评审基线（已冻结）', tone: 'text-emerald-700' }
+        : { label: '临时基线', tone: 'text-amber-700' };
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -53,7 +56,7 @@ export function WorkshopHeader({
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-semibold text-slate-900 truncate">{name}</span>
             <span className="font-mono text-xs text-slate-500">
-              {rubric.code} · v{rubric.version}
+              {rubric.code} · 修订 {rubric.revision}
             </span>
             <span className={`text-xs font-medium ${stMeta.tone}`}>{stMeta.label}</span>
           </div>

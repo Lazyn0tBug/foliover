@@ -103,17 +103,26 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       insStage.run(st.stageCode, st.name, st.sortOrder, st.projectStatusLabel, pmoId);
     }
 
+    // 评分模型与初始基线（已确认）；评审基线在评审之后写入
     const insRubric = db.prepare(
-      `INSERT INTO rubric
-        (id, code, name, version, completed_at, source_type, source_meta_json, schema_json, sop_markdown, created_by)
-       VALUES (?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?)`,
+      `INSERT INTO rubric (id, code, name, created_by) VALUES (?, ?, ?, ?)`,
+    );
+    const insBaseline = db.prepare(
+      `INSERT INTO rubric_baseline
+        (id, rubric_id, kind, review_id, frozen_at, revision, confirmed_by, confirmed_at, confirmed_revision,
+         copied_from_baseline_id, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+       VALUES (?, ?, ?, ?, ?, 1, ?, datetime('now'), 1, ?, ?, ?, ?, ?, ?)`,
     );
     for (const r of SEED_RUBRICS) {
-      insRubric.run(
-        r.id,
-        r.code,
-        r.name,
-        r.version,
+      insRubric.run(r.rubricId, r.code, r.name, pmoId);
+      insBaseline.run(
+        r.initialBaselineId,
+        r.rubricId,
+        'INITIAL',
+        null,
+        null,
+        pmoId,
+        null,
         r.sourceType,
         JSON.stringify(r.sourceMetaJson),
         JSON.stringify(r.schemaJson),
@@ -131,18 +140,33 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     }
 
     const insReview = db.prepare(
-      `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, materials_json, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+      `INSERT INTO review (id, review_code, title, kind_code, stage_code, materials_json, status, created_by)
+       VALUES (?, ?, ?, ?, ?, '[]', ?, ?)`,
     );
     for (const r of SEED_REVIEWS) {
-      insReview.run(
+      insReview.run(r.id, r.reviewCode, r.title, r.kindCode, r.stageCode, r.status, pmoId);
+      // 评审基线复制自初始基线；已开评的评审基线已冻结且已确认，筹备中的为临时基线、未确认
+      const rubric = SEED_RUBRICS.find((x) => x.reviewBaselineId === r.baselineId)!;
+      const started = r.status !== 'PLANNING';
+      db.prepare(
+        `INSERT INTO rubric_baseline
+          (id, rubric_id, kind, review_id, frozen_at, revision, confirmed_by, confirmed_at, confirmed_revision,
+           copied_from_baseline_id, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+         VALUES (?, ?, 'REVIEW', ?, ${started ? "datetime('now')" : 'NULL'}, 1, ?, ${started ? "datetime('now')" : 'NULL'}, ?, ?, 'CLONE', ?, ?, ?, ?)`,
+      ).run(
+        rubric.reviewBaselineId,
+        rubric.rubricId,
         r.id,
-        r.reviewCode,
-        r.title,
-        r.kindCode,
-        r.stageCode,
-        r.rubricId,
-        r.status,
+        started ? pmoId : null,
+        started ? 1 : null,
+        rubric.initialBaselineId,
+        JSON.stringify({
+          ...rubric.sourceMetaJson,
+          copiedFromBaselineId: rubric.initialBaselineId,
+          copiedFromKind: 'INITIAL',
+        }),
+        JSON.stringify(rubric.schemaJson),
+        rubric.sopMarkdown,
         pmoId,
       );
     }
@@ -182,17 +206,17 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       pmoId,
     );
     db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
+      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
        VALUES (?, ?, 1, 2, '[100, 90]')`,
-    ).run(SEED_ACT1_INIT_ID, initRubric.id);
+    ).run(SEED_ACT1_INIT_ID, initRubric.reviewBaselineId);
     db.prepare(
       `INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
+        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
        VALUES (?, ?, NULL, 1, 1, 'COMPLETED', 'PASSED', 0, ?, ?, ?, ?, 100, 2, ?, ?, 0, ?, '立项目标明确，通过立项评审。', ?, datetime('now', '-2 days'), ?)`,
     ).run(
       SEED_EXEC1_INIT_ID,
       SEED_ACT1_INIT_ID,
-      initRubric.id,
+      initRubric.reviewBaselineId,
       JSON.stringify(initRubric.schemaJson),
       initRubric.sopMarkdown,
       JSON.stringify([
@@ -240,17 +264,17 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       pmoId,
     );
     db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
+      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
        VALUES (?, ?, 1, 3, '[100, 90, 85]')`,
-    ).run(SEED_ACT2_DESIGN_ID, designRubric.id);
+    ).run(SEED_ACT2_DESIGN_ID, designRubric.reviewBaselineId);
     db.prepare(
       `INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
        VALUES (?, ?, NULL, 1, 1, 'SCORING', NULL, 0, ?, ?, ?, ?, 100, ?)`,
     ).run(
       SEED_EXEC2_DESIGN_ID,
       SEED_ACT2_DESIGN_ID,
-      designRubric.id,
+      designRubric.reviewBaselineId,
       JSON.stringify(designRubric.schemaJson),
       designRubric.sopMarkdown,
       JSON.stringify(SEED_DESIGN_MATERIALS),
@@ -284,9 +308,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
        VALUES (?, ?, 'REVIEW', 'PRE_ACCEPTANCE', '初验', 4, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ?, '[]', 'PENDING', ?)`,
     ).run(SEED_ACT3_PRE_ACCEPT_ID, SEED_PROJ1_ID, SEED_ACT2_DESIGN_ID, pmoId);
     db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
+      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
        VALUES (?, ?, 1, NULL, '[]')`,
-    ).run(SEED_ACT3_PRE_ACCEPT_ID, SEED_RUBRICS[2].id);
+    ).run(SEED_ACT3_PRE_ACCEPT_ID, SEED_RUBRICS[2].reviewBaselineId);
 
     // Notification for li_sec
     db.prepare(
@@ -319,9 +343,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       pmoId,
     );
     db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
+      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
        VALUES (?, ?, 1, 2, '[100, 90]')`,
-    ).run(SEED_ACT4_PROJ2_INIT_ID, initRubric.id);
+    ).run(SEED_ACT4_PROJ2_INIT_ID, initRubric.reviewBaselineId);
 
     const linkItem = db.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
     for (const r of SEED_REVIEWS) {

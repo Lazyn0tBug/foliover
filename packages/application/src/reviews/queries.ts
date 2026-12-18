@@ -4,7 +4,7 @@
 import { hasReviewItemStarted } from '../../../domain/src/activities/review/reviews.ts';
 import type { ReviewStatus } from '../../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { isReviewRubricConfirmed } from '../../../domain/src/activities/review/rubric-model.ts';
+import { isBaselineConfirmed } from '../../../domain/src/activities/review/rubric-model.ts';
 import type { QueryInput, UseCaseContext } from '../context.ts';
 import { loadReview } from '../review-shared.ts';
 import { groupBy, listActiveReviewTasks } from '../review-tasks.ts';
@@ -32,9 +32,9 @@ export async function listReviews(
 export async function getReview(ctx: UseCaseContext, input: { reviewId: string }) {
   const { repos } = ctx;
   const review = await loadReview(repos, String(input.reviewId));
-  const [kind, rubric, items, stages, batches, derivedFrom] = await Promise.all([
+  const [kind, baseline, items, stages, batches, derivedFrom] = await Promise.all([
     repos.reviewKinds.findReviewKind(review.kindCode),
-    review.rubricId ? repos.rubrics.findRubricById(review.rubricId) : undefined,
+    repos.rubrics.findReviewBaseline(review.id),
     repos.activities.listActivitiesByReview(review.id),
     repos.stages.listStageDefinitions(true),
     repos.batches.listBatches(),
@@ -106,15 +106,15 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
       ? { kindCode: kind.kindCode, name: kind.name, allowLateJoin: kind.allowLateJoin }
       : null,
     stageName: stages.find((s) => s.stageCode === review.stageCode)?.name ?? null,
-    rubricMeta: rubric
+    rubricMeta: baseline
       ? {
-          id: rubric.id,
-          code: rubric.code,
-          name: rubric.name,
-          version: rubric.version,
-          completed: !!rubric.completedAt,
-          owned: review.rubricOwned,
-          confirmed: isReviewRubricConfirmed(review, rubric),
+          baselineId: baseline.id,
+          rubricId: baseline.rubricId,
+          code: baseline.code,
+          name: baseline.name,
+          revision: baseline.revision,
+          frozen: !!baseline.frozenAt,
+          confirmed: isBaselineConfirmed(baseline),
         }
       : null,
     derivedFrom: derivedFrom

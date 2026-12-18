@@ -4,8 +4,8 @@ import {
   SEED_USER_IDS,
   SEED_EXPERT_IDS,
   SEED_USERNAME_BY_ID,
-  SEED_RUBRIC_INIT_ID,
-  SEED_RUBRIC_GATE_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_BASELINE_GATE_ID,
 } from './support/seed.ts';
 
 describe('objective data entry', () => {
@@ -35,7 +35,7 @@ describe('objective data entry', () => {
     const created = await api.call(pmo, 'POST', '/reviews', {
       title: `客观数据评审 ${prefix}`,
       kindCode: 'PRE_ACCEPT_REVIEW',
-      rubricId: SEED_RUBRIC_GATE_ID,
+      baselineId: SEED_BASELINE_GATE_ID,
       projectIds,
     });
     expect(created.status).toBe(200);
@@ -285,21 +285,24 @@ describe('objective data entry', () => {
 
     // 评审里修改评分模型（删掉一个客观项、改另一个的公式）
     const current = (await api.call(pmo, 'GET', `/reviews/${reviewId}/rubric`)).json.data;
-    const schema = structuredClone(current.rubric.schemaJson);
+    const schema = structuredClone(current.baseline.schemaJson);
     for (const dim of schema.dimensions) {
       dim.items = dim.items.filter((i: any) => i.itemId !== 'rel_open_bugs');
       for (const i of dim.items)
         if (i.itemId === 'rel_cov_threshold') i.scoring.formula = '=完成率 >= 95';
     }
-    const saved = await api.call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, { schemaJson: schema });
+    const saved = await api.call(pmo, 'PUT', `/reviews/${reviewId}/rubric`, {
+      revision: current.baseline.revision,
+      schemaJson: schema,
+    });
     expect(saved.status).toBe(200);
     expect(saved.json.data.syncedExecutionCount).toBe(1);
     expect(saved.json.data.clearedObjectiveItemIds).toEqual([
       { executionId: execId, itemIds: ['rel_open_bugs'] },
     ]);
-    // 节点快照跟着评审的新版本；保留的录入按新公式重算（90% < 95%，不达标）
+    // 节点快照跟着评审基线的新内容；保留的录入按新公式重算（90% < 95%，不达标）
     const exec = await api.call(pmo, 'GET', `/executions/${execId}`);
-    expect(exec.json.data.execution.rubricId).toBe(saved.json.data.rubricId);
+    expect(exec.json.data.execution.rubricBaselineId).toBe(saved.json.data.baselineId);
     const view = (await api.call(pmo, 'GET', `/executions/${execId}/objective`)).json.data;
     expect(view.items).toHaveLength(1);
     expect(itemOf(view, 'rel_cov_threshold').value.result.passed).toBe(false);
@@ -328,9 +331,9 @@ describe('objective data entry', () => {
     });
     expect(own.status).toBe(409);
 
-    // 评审整体换成没有客观项的评分模型 → 全部清掉
+    // 评审整体改选没有客观项的基线（内容覆盖本评审的临时基线）→ 全部清掉
     const switched = await api.call(pmo, 'PATCH', `/reviews/${reviewId}`, {
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
     });
     expect(switched.status).toBe(200);
     expect(switched.json.data.clearedObjectiveItemIds).toEqual([
@@ -338,7 +341,7 @@ describe('objective data entry', () => {
     ]);
     const none = await api.call(pmo, 'GET', `/executions/${execId}/objective`);
     expect(none.json.data.items).toHaveLength(0);
-    // 换了评分模型须重新确认
+    // 改选后修订号加一，须重新确认
     expect((await api.call(pmo, 'POST', `/executions/${execId}/start`)).json.code).toBe(
       'RUBRIC_NOT_CONFIRMED',
     );

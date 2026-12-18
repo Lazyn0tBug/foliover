@@ -10,9 +10,11 @@ import type {
   ReviewExecutionSummary,
   ReviewKind,
   ReviewStatus,
-  RubricRecord,
+  RubricBaseline,
+  RubricBaselineKind,
+  RubricBaselineSummary,
+  RubricModel,
   RubricSourceType,
-  RubricVersionSummary,
 } from '../../../domain/src/activities/review/types.ts';
 import type {
   PlatformRole,
@@ -191,13 +193,7 @@ export function createRowMappers(c: RowCodec) {
       title: r.title,
       kindCode: r.kind_code,
       stageCode: r.stage_code,
-      rubricId: r.rubric_id ?? null,
-      rubricOwned: Boolean(r.rubric_owned),
-      rubricConfirmedBy: r.rubric_confirmed_by ?? null,
-      rubricConfirmedAt: c.time(r.rubric_confirmed_at),
       derivedFromReviewId: r.derived_from_review_id ?? null,
-      rubricLockUserId: r.rubric_lock_user_id ?? null,
-      rubricLockExpiresAt: c.time(r.rubric_lock_expires_at),
       materials: c.json<MaterialRef[]>('materials_json', r.materials_json, []),
       status: r.status as ReviewStatus,
       dispatchParams: c.json<DispatchParams | null>(
@@ -228,14 +224,55 @@ export function createRowMappers(c: RowCodec) {
     };
   }
 
-  function mapRubricRow(r: Record<string, any>): RubricRecord {
+  function mapRubricModelRow(r: Record<string, any>): RubricModel {
     return {
       id: r.id,
       code: r.code,
       name: r.name,
-      version: Number(r.version),
-      completedAt: c.time(r.completed_at),
+      boundReviewId: r.bound_review_id ?? null,
+      createdBy: r.created_by,
+      createdAt: c.timeRequired(r.created_at),
+      updatedAt: c.timeRequired(r.updated_at),
+    };
+  }
+
+  /** 基线概要：基线行加上评分模型的 code、name（rubric_code、rubric_name）与评审的编码、标题、种类。 */
+  function mapRubricBaselineSummaryRow(r: Record<string, any>): RubricBaselineSummary {
+    return {
+      id: r.id,
+      rubricId: r.rubric_id,
+      code: r.rubric_code,
+      name: r.rubric_name,
+      kind: r.kind as RubricBaselineKind,
+      reviewId: r.review_id ?? null,
+      frozenAt: c.time(r.frozen_at),
+      revision: Number(r.revision),
+      confirmedBy: r.confirmed_by ?? null,
+      confirmedAt: c.time(r.confirmed_at),
+      confirmedRevision:
+        r.confirmed_revision === null || r.confirmed_revision === undefined
+          ? null
+          : Number(r.confirmed_revision),
+      copiedFromBaselineId: r.copied_from_baseline_id ?? null,
       sourceType: r.source_type as RubricSourceType,
+      createdBy: r.created_by,
+      createdAt: c.timeRequired(r.created_at),
+      updatedAt: c.timeRequired(r.updated_at),
+      reviewCode: r.review_code ?? null,
+      reviewTitle: r.review_title ?? null,
+      reviewKindCode: r.review_kind_code ?? null,
+    };
+  }
+
+  function mapRubricBaselineRow(r: Record<string, any>): RubricBaseline {
+    const {
+      reviewCode: _c,
+      reviewTitle: _t,
+      reviewKindCode: _k,
+      ...head
+    } = mapRubricBaselineSummaryRow(r);
+    return {
+      ...head,
       sourceMetaJson: c.json<Record<string, unknown>>('source_meta_json', r.source_meta_json, {}),
       schemaJson: c.json<HybridRubricSchemaDTO>(
         'schema_json',
@@ -243,25 +280,6 @@ export function createRowMappers(c: RowCodec) {
         {} as HybridRubricSchemaDTO,
       ),
       sopMarkdown: r.sop_markdown ?? '',
-      createdBy: r.created_by,
-      createdAt: c.timeRequired(r.created_at),
-      updatedAt: c.timeRequired(r.updated_at),
-    };
-  }
-
-  function mapRubricVersionRow(r: Record<string, any>): RubricVersionSummary {
-    const completedAt = c.time(r.completed_at);
-    return {
-      id: r.id,
-      code: r.code,
-      name: r.name,
-      version: Number(r.version),
-      completed: !!completedAt,
-      completedAt,
-      ownerReviewId: completedAt ? null : (r.owner_review_id ?? null),
-      sourceType: r.source_type as RubricSourceType,
-      updatedAt: c.timeRequired(r.updated_at),
-      usedByReviewCount: Number(r.used_by_review_count ?? 0),
     };
   }
 
@@ -279,7 +297,7 @@ export function createRowMappers(c: RowCodec) {
       revokeReason: r.revoke_reason ?? null,
       revokedBy: r.revoked_by ?? null,
       revokedAt: c.time(r.revoked_at),
-      rubricId: r.rubric_id ?? null,
+      rubricBaselineId: r.rubric_baseline_id ?? null,
       scoreCap: r.score_cap === null || r.score_cap === undefined ? null : Number(r.score_cap),
       submittedExpertCount:
         r.submitted_expert_count === null || r.submitted_expert_count === undefined
@@ -380,8 +398,9 @@ export function createRowMappers(c: RowCodec) {
     mapActivityRow,
     mapReviewRow,
     mapTaskRow,
-    mapRubricRow,
-    mapRubricVersionRow,
+    mapRubricModelRow,
+    mapRubricBaselineRow,
+    mapRubricBaselineSummaryRow,
     mapExecutionSummaryRow,
     mapExecutionRow,
     mapAssignmentRow,

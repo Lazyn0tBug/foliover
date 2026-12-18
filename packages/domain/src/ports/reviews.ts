@@ -29,31 +29,13 @@ export interface ReviewRepository {
   findReviewById(reviewId: string): Promise<Review | undefined>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
   createReview(
-    input: Omit<
-      Review,
-      | 'status'
-      | 'dispatchParams'
-      | 'rubricOwned'
-      | 'rubricConfirmedBy'
-      | 'rubricConfirmedAt'
-      | 'rubricLockUserId'
-      | 'rubricLockExpiresAt'
-      | 'createdAt'
-      | 'updatedAt'
-    >,
+    input: Omit<Review, 'status' | 'dispatchParams' | 'createdAt' | 'updatedAt'>,
   ): Promise<void>;
   updateReview(
     reviewId: string,
     patch: {
       title?: string;
       materials?: Review['materials'];
-      rubricId?: string | null;
-      /** 所选版本是否由本评审产生 */
-      rubricOwned?: boolean;
-      /** 记下确认（时间取当前）；null 清除确认 */
-      rubricConfirmation?: { confirmedBy: string } | null;
-      /** 评分模型修改锁；null 释放 */
-      rubricLock?: { userId: string; expiresAt: string } | null;
       status?: ReviewStatus;
       dispatchParams?: DispatchParams | null;
     },

@@ -1,4 +1,4 @@
-// 评审：列表、详情、新建与修改、纳入项目、关闭与废弃，以及评审内的评分模型（修改锁、保存、确认、Excel 导入、助手）。
+// 评审：列表、详情、新建与修改、纳入项目、关闭与废弃，以及评审的评审基线（保存、确认、Excel 导入、助手）。
 import type * as rubric from '../../packages/application/src/review-rubric.ts';
 import type * as rubricImport from '../../packages/application/src/review-rubric-import.ts';
 import type * as reviewQueries from '../../packages/application/src/reviews/queries.ts';
@@ -20,8 +20,8 @@ import type { StartedJob } from './jobs.ts';
 export type ReviewList = UseCaseResult<typeof reviewQueries.listReviews>;
 export type ReviewDetail = UseCaseResult<typeof reviewQueries.getReview>;
 export type ReviewRubricView = UseCaseResult<typeof rubric.getReviewRubric>;
-export type RubricCopilotResult = UseCaseResult<typeof rubricImport.runReviewRubricCopilot>;
-export type RubricImportResult = UseCaseResult<typeof rubricImport.importReviewRubricFromExcel>;
+export type RubricCopilotResult = UseCaseResult<typeof rubricImport.runRubricCopilot>;
+export type RubricImportResult = UseCaseResult<typeof rubricImport.importRubricFromExcel>;
 
 export const listReviews = (query: QueryParams<'listReviews'> = {}, opts?: CallOptions) =>
   getJson<ReviewList>(withQuery('/reviews', query), opts);
@@ -84,32 +84,19 @@ export const updateReviewRubric = (
     opts,
   );
 
-export const confirmReviewRubric = (reviewId: string, opts?: CallOptions) =>
+export const confirmReviewRubric = (
+  reviewId: string,
+  body: Body<'confirmRubricBaseline'>,
+  opts?: CallOptions,
+) =>
   sendJson<UseCaseResult<typeof rubric.confirmReviewRubric>>(
     'POST',
     `/reviews/${seg(reviewId)}/rubric/confirm`,
-    {},
+    body,
     opts,
   );
 
-export const takeRubricEditLock = (reviewId: string, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof rubric.takeRubricEditLock>>(
-    'POST',
-    `/reviews/${seg(reviewId)}/rubric/lock`,
-    {},
-    opts,
-  );
-
-export const releaseRubricEditLock = (reviewId: string, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof rubric.releaseRubricEditLock>>(
-    'DELETE',
-    `/reviews/${seg(reviewId)}/rubric/lock`,
-    undefined,
-    opts,
-  );
-
-/** 从 Excel 导入评分模型（表单里带 file，可带 name）。 */
-/** 发起 Excel 导入（长任务）；用 waitForJob 取结果（RubricImportResult）。 */
+/** 发起 Excel 导入（长任务，表单里带 file，可带 name）；用 waitForJob 取结果（RubricImportResult）。 */
 export const startReviewRubricExcelImport = (reviewId: string, form: FormData) =>
   sendForm<StartedJob>(`/reviews/${seg(reviewId)}/rubric/import-excel`, form);
 

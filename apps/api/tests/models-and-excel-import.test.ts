@@ -91,24 +91,34 @@ describe('AI model routes and Excel rubric import into a review', () => {
     );
     expect(compileRes1.status).toBe(200);
     const c1Json = (await compileRes1.json()) as ApiEnvelope<{
-      rubric: any;
+      rubricId: string;
+      baselineId: string;
+      applied: boolean;
       aiInferences: Array<{ itemId: string; inferredType: string; inferredRule: string }>;
       degraded: boolean;
       traceRecordId: string | null;
     }>;
     expect(c1Json.data.degraded).toBe(false);
     expect(c1Json.data.traceRecordId).toBeTruthy();
-    const compiledRubric = c1Json.data.rubric;
+    // 导入生成新的评分模型与它的初始基线（未确认），内容复制为本评审的临时基线，新模型绑定本评审
+    expect(c1Json.data.applied).toBe(true);
+    const compiledRubricId = c1Json.data.rubricId;
+    const xlState = await api.call<any>(pmoToken, 'GET', `/reviews/${xlReviewId}/rubric`);
+    expect(xlState.json.data.boundRubricId).toBe(compiledRubricId);
+    const compiledRubric = xlState.json.data.baseline;
+    expect(compiledRubric).toMatchObject({
+      rubricId: compiledRubricId,
+      kind: 'REVIEW',
+      frozen: false,
+      revision: 1,
+      sourceType: 'EXCEL_AI_COMPILED',
+    });
+    expect(compiledRubric.confirmation.current).toBe(false);
     expect(compiledRubric.schemaJson.schemaVersion).toBe('3.0');
     expect(compiledRubric.schemaJson.verdictRule).not.toHaveProperty('evaluationMode');
-    // 导入生成新模型的版本 1，编辑中，评审选用并归评审修改，尚未确认
-    expect(compiledRubric.version).toBe(1);
-    expect(compiledRubric.completedAt).toBeNull();
-    expect(compiledRubric.sourceType).toBe('EXCEL_AI_COMPILED');
-    const xlState = await api.call<any>(pmoToken, 'GET', `/reviews/${xlReviewId}/rubric`);
-    expect(xlState.json.data.rubric.id).toBe(compiledRubric.id);
-    expect(xlState.json.data.owned).toBe(true);
-    expect(xlState.json.data.confirmation.current).toBe(false);
+    const initial = await api.call<any>(pmoToken, 'GET', `/rubrics/${compiledRubricId}`);
+    expect(initial.json.data).toMatchObject({ kind: 'INITIAL', boundReviewId: xlReviewId });
+    expect(initial.json.data.confirmation.current).toBe(false);
 
     const flatItems = compiledRubric.schemaJson.dimensions.flatMap((d: any) => d.items);
     // 原「否决」伴随项 → 主观通过项
@@ -126,20 +136,22 @@ describe('AI model routes and Excel rubric import into a review', () => {
     expect(flatItems.some((it: any) => it.scoring.method === 'EXPERT_COMMENT')).toBe(true);
     expect(c1Json.data.aiInferences.length).toBeGreaterThanOrEqual(4);
 
-    // Deterministic verdict simulation on compiled rubric
+    // Deterministic verdict simulation on the review baseline
     const simRes = await api.call<{
       results: Array<{ name: string; result: { passed: boolean } }>;
-    }>(pmoToken, 'POST', `/rubrics/${compiledRubric.id}/simulate`, {});
+    }>(pmoToken, 'POST', `/rubric-baselines/${compiledRubric.baselineId}/simulate`, {});
     expect(simRes.status).toBe(200);
     expect(simRes.json.data.results.length).toBeGreaterThanOrEqual(3);
 
-    // 没有发布；业务管理员在评审里确认。确认后版本仍是编辑中，开评时才完成，
-    // 所以其他评审还不能选用
+    // 业务管理员在评审里确认；绑定本评审的评分模型的初始基线同步为已确认。
+    // 评审基线在开评前是临时基线，其他评审还不能选用
     await api.confirmReviewRubric(pmoToken, xlReviewId);
+    const syncedInitial = await api.call<any>(pmoToken, 'GET', `/rubrics/${compiledRubricId}`);
+    expect(syncedInitial.json.data.confirmation.current).toBe(true);
     const notYet = await api.call<any>(pmoToken, 'POST', '/reviews', {
-      title: '选用编辑中的版本',
+      title: '选用临时基线',
       kindCode: 'INIT_REVIEW',
-      rubricId: compiledRubric.id,
+      baselineId: compiledRubric.baselineId,
     });
     expect(notYet.status).toBe(422);
     expect(notYet.json.code).toBe('RUBRIC_NOT_COMPLETED');
@@ -164,14 +176,28 @@ describe('AI model routes and Excel rubric import into a review', () => {
       'degraded_test.xlsx',
     );
     expect(compileRes2.status).toBe(200);
-    const c2Json = (await compileRes2.json()) as ApiEnvelope<{ degraded: boolean; rubric: any }>;
+    const c2Json = (await compileRes2.json()) as ApiEnvelope<{
+      degraded: boolean;
+      applied: boolean;
+      rubricId: string;
+      baselineId: string;
+    }>;
     expect(c2Json.data.degraded).toBe(true);
-    expect(c2Json.data.rubric.schemaJson.schemaVersion).toBe('3.0');
-    // 再次导入：评审改指新模型，须重新确认；之前导入、别处没用过的版本被删除
+    expect(c2Json.data.applied).toBe(true);
+    // 再次导入：内容覆盖本评审的同一份基线（修订号加一，须重新确认），改绑新的评分模型；
+    // 之前导入的评分模型解除绑定，仍保留在目录里
     const reImported = await api.call<any>(pmoToken, 'GET', `/reviews/${xlReviewId}/rubric`);
-    expect(reImported.json.data.rubric.id).toBe(c2Json.data.rubric.id);
-    expect(reImported.json.data.confirmation.current).toBe(false);
-    expect((await api.call(pmoToken, 'GET', `/rubrics/${compiledRubric.id}`)).status).toBe(404);
+    expect(reImported.json.data.boundRubricId).toBe(c2Json.data.rubricId);
+    expect(reImported.json.data.baseline).toMatchObject({
+      baselineId: compiledRubric.baselineId,
+      rubricId: c2Json.data.rubricId,
+      revision: compiledRubric.revision + 1,
+    });
+    expect(reImported.json.data.baseline.schemaJson.schemaVersion).toBe('3.0');
+    expect(reImported.json.data.baseline.confirmation.current).toBe(false);
+    const previous = await api.call<any>(pmoToken, 'GET', `/rubrics/${compiledRubricId}`);
+    expect(previous.status).toBe(200);
+    expect(previous.json.data.boundReviewId).toBeNull();
 
     // Re-enable the seed model, then add models: new ones go to the end of the priority list
     await api.call(adminToken, 'PATCH', `/admin/models/${seedModelId}`, { isActive: true });

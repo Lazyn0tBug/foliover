@@ -14,21 +14,25 @@ import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 import { uploadFileMaxBytes } from './body-limits.ts';
 import {
+  confirmInitialBaseline,
+  createRubric,
   deleteRubric,
   getRubric,
+  getRubricBaseline,
   listRubrics,
+  listSelectableBaselines,
   simulateRubric,
+  updateInitialBaseline,
 } from '../../../packages/application/src/rubrics.ts';
 import {
   assertReviewRubricImportable,
+  startInitialBaselineCopilotJob,
   startReviewRubricCopilotJob,
-  startReviewRubricExcelImportJob,
+  startRubricExcelImportJob,
 } from '../../../packages/application/src/review-rubric-import.ts';
 import {
   confirmReviewRubric,
   getReviewRubric,
-  releaseRubricEditLock,
-  takeRubricEditLock,
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';
 import { listStages, replaceStages } from '../../../packages/application/src/stages.ts';
@@ -55,7 +59,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     }
   });
 
-  // ==================== 3.3 评分模型（只读、试算、删除） ====================
+  // ==================== 3.3 评分模型与基线 ====================
   app.get('/rubrics', requireAuth, async (c) => {
     try {
       const query = parseQuery(c, Query.listRubrics);
@@ -76,8 +80,36 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     }
   });
 
+  /** 评审可选用的基线；须注册在 /rubric-baselines/:baselineId 之前。 */
+  app.get(
+    '/rubric-baselines/selectable',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        const query = parseQuery(c, Query.listSelectableBaselines);
+        return sendOk(c, await listSelectableBaselines(useCaseContext(c, repos), { query }));
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.get('/rubric-baselines/:baselineId', requireAuth, async (c) => {
+    try {
+      return sendOk(
+        c,
+        await getRubricBaseline(useCaseContext(c, repos), {
+          baselineId: pathId(c, 'baselineId'),
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
   app.post(
-    '/rubrics/:rubricId/simulate',
+    '/rubric-baselines/:baselineId/simulate',
     requireAuth,
     requireCapability('RUBRIC_MANAGE'),
     async (c) => {
@@ -86,6 +118,57 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
         return sendOk(
           c,
           await simulateRubric(useCaseContext(c, repos), {
+            baselineId: pathId(c, 'baselineId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** 手工新建评分模型（连同未确认的初始基线）。 */
+  app.post('/rubrics', requireAuth, requireCapability('RUBRIC_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.createRubric);
+      return sendOk(c, await createRubric(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  /** 在评分模型页从 Excel 导入：长任务，结果是新的评分模型与初始基线，不涉及评审。 */
+  app.post(
+    '/rubrics/import-excel',
+    requireAuth,
+    requireCapability('RUBRIC_COMPILE_EXCEL'),
+    async (c) => {
+      try {
+        const ctx = useCaseContext(c, repos);
+        const { file, buffer, fields } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
+        const { name } = parseFormFields(fields, UploadFields.importReviewRubricExcel);
+        const job = await startRubricExcelImportJob(ctx, {
+          file: file && buffer ? { name: file.name, content: buffer } : null,
+          name,
+        });
+        return sendOk(c, { job });
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.put(
+    '/rubrics/:rubricId/initial-baseline',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateInitialBaseline);
+        return sendOk(
+          c,
+          await updateInitialBaseline(useCaseContext(c, repos), {
             rubricId: pathId(c, 'rubricId'),
             body,
           }),
@@ -96,7 +179,45 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     },
   );
 
-  /** 只提供接口，暂无界面：没有任何引用的版本才能删除。 */
+  app.post(
+    '/rubrics/:rubricId/initial-baseline/confirm',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.confirmRubricBaseline);
+        return sendOk(
+          c,
+          await confirmInitialBaseline(useCaseContext(c, repos), {
+            rubricId: pathId(c, 'rubricId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** 对话调整初始基线：长任务，结果只作为建议（附 baseRevision），页面采纳后经 PUT 保存。 */
+  app.post(
+    '/rubrics/:rubricId/copilot/chat',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        const job = await startInitialBaselineCopilotJob(useCaseContext(c, repos), {
+          rubricId: pathId(c, 'rubricId'),
+          readBody: () => parseJsonBody(c, Req.rubricCopilotChat),
+        });
+        return sendOk(c, { job });
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** 删除没有评审基线、也未绑定评审的评分模型（连同初始基线）。 */
   app.delete('/rubrics/:rubricId', requireAuth, requireCapability('RUBRIC_MANAGE'), async (c) => {
     try {
       return sendOk(
@@ -108,7 +229,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     }
   });
 
-  // ==================== 3.4 评审里的评分模型：修改、导入、AI 调整、确认 ====================
+  // ==================== 3.6 评审的评审基线：修改、导入、AI 调整、确认 ====================
   app.get(
     '/reviews/:reviewId/rubric',
     requireAuth,
@@ -151,44 +272,14 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     requireCapability('RUBRIC_MANAGE'),
     async (c) => {
       try {
+        const body = await parseJsonBody(c, Req.confirmRubricBaseline);
         return sendOk(
           c,
           await confirmReviewRubric(useCaseContext(c, repos), {
             reviewId: pathId(c, 'reviewId'),
+            body,
           }),
         );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
-  /** 打开评分模型时取锁或续期；他人持锁时返回只读视图与持有人。 */
-  app.post(
-    '/reviews/:reviewId/rubric/lock',
-    requireAuth,
-    requireCapability('RUBRIC_MANAGE'),
-    async (c) => {
-      try {
-        return sendOk(
-          c,
-          await takeRubricEditLock(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
-  /** 离开页面时释放本人持有的锁；不持有时直接成功（204）。 */
-  app.delete(
-    '/reviews/:reviewId/rubric/lock',
-    requireAuth,
-    requireCapability('RUBRIC_MANAGE'),
-    async (c) => {
-      try {
-        await releaseRubricEditLock(useCaseContext(c, repos), { reviewId: pathId(c, 'reviewId') });
-        return c.body(null, 204);
       } catch (err) {
         return sendError(c, err);
       }
@@ -212,7 +303,7 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
 
         const { file, buffer, fields } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
         const { name } = parseFormFields(fields, UploadFields.importReviewRubricExcel);
-        const job = await startReviewRubricExcelImportJob(ctx, {
+        const job = await startRubricExcelImportJob(ctx, {
           reviewId,
           file: file && buffer ? { name: file.name, content: buffer } : null,
           name,
@@ -225,8 +316,8 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
   );
 
   /**
-   * AI 调整：权限、锁与指令检查通过后发起长任务，立即返回任务（{ job }）。
-   * 结果只作为建议存在任务里（不写入评分模型）；页面轮询取回后由用户采纳，再经 PUT 保存。
+   * AI 调整：权限与指令检查通过后发起长任务，立即返回任务（{ job }）。
+   * 结果只作为建议存在任务里（附 baseRevision，不写入）；页面轮询取回后由用户采纳，再经 PUT 保存。
    */
   app.post(
     '/reviews/:reviewId/rubric/copilot/chat',

@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { UseCaseContext } from '../src/context.ts';
-import {
-  runReviewRubricCopilot,
-  type ReviewRubricCopilotRequest,
-} from '../src/review-rubric-import.ts';
+import { runRubricCopilot, type RubricCopilotRequest } from '../src/review-rubric-import.ts';
 import { assertXlsxUpload } from '../src/uploads.ts';
 import { importUsers, importUsersFromExcel } from '../src/users.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
@@ -151,11 +148,12 @@ describe('importUsersFromExcel', () => {
   });
 });
 
-describe('runReviewRubricCopilot', () => {
+describe('runRubricCopilot', () => {
   const schema = { version: 'draft' } as unknown as HybridRubricSchemaDTO;
-  const request: ReviewRubricCopilotRequest = {
-    reviewId: 'rv-1',
-    rubricId: 'r-1',
+  const request: RubricCopilotRequest = {
+    jobTargetId: 'rv-1',
+    baselineId: 'rb-1',
+    baseRevision: 4,
     message: '把及格线调到 70',
     historyMessages: [],
     currentSchemaJson: schema,
@@ -173,6 +171,8 @@ describe('runReviewRubricCopilot', () => {
       }) => {
         expect(input.actorId).toBe('admin-1');
         expect(input.traceId).toBe('t-1');
+        // AI 调整的追溯记录挂在基线上
+        expect((input as { rubricId?: string }).rubricId).toBe('rb-1');
         input.onStageProgress?.('CALLING_MODEL');
         return {
           status: 'DEGRADED',
@@ -183,7 +183,7 @@ describe('runReviewRubricCopilot', () => {
         };
       },
     });
-    const result = await runReviewRubricCopilot(ctx, request, (stage) => stages.push(stage));
+    const result = await runRubricCopilot(ctx, request, (stage) => stages.push(stage));
     expect(stages).toEqual(['CALLING_MODEL']);
     expect(result).toMatchObject({
       status: 'DEGRADED',
@@ -192,6 +192,8 @@ describe('runReviewRubricCopilot', () => {
       sopMarkdown: '# 当前 SOP',
       preSnapshot: request.preSnapshot,
       errors: ['缺少评估项'],
+      // 页面采纳时按发起时的修订号保存，期间基线被改过会得到版本冲突
+      baseRevision: 4,
     });
     expect(Array.isArray(result.formulaErrors)).toBe(true);
   });
@@ -206,7 +208,7 @@ describe('runReviewRubricCopilot', () => {
         errors: ['模型调用失败：「主模型」超时（60 秒内没有响应）'],
       }),
     });
-    const err = await domainError(runReviewRubricCopilot(ctx, request));
+    const err = await domainError(runRubricCopilot(ctx, request));
     expect(err.code).toBe('MODEL_GATEWAY_ERROR');
     expect(err.message).toBe('AI 调整失败：模型调用失败：「主模型」超时（60 秒内没有响应）');
   });
@@ -223,7 +225,7 @@ describe('runReviewRubricCopilot', () => {
         errors: [],
       }),
     });
-    const result = await runReviewRubricCopilot(ctx, request);
+    const result = await runRubricCopilot(ctx, request);
     expect(result.schemaJson).toBe(next);
     expect(result.sopMarkdown).toBe('# 新 SOP');
     expect(result.appliedTools).toEqual(['set_pass_line']);

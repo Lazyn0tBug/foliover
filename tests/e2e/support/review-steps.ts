@@ -159,41 +159,44 @@ export async function dispatchReviewTasks(
   expect(confirm.status).toBe(200);
 }
 
-/** 业务管理员打开评审的评分模型即取得修改锁；修改、导入、对话与确认都要先持有 */
+/** 读评审的评分模型：评审基线及其修订号（保存与确认都带修订号） */
 export async function openReviewRubric(client: CookieHttpClient, reviewId: string): Promise<any> {
-  const opened = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/lock`, {
-    method: 'POST',
-  });
+  const opened = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric`, { method: 'GET' });
   expect(opened.status).toBe(200);
-  expect(opened.body.data.editLock.heldByMe).toBe(true);
+  expect(opened.body.data.baseline).toBeTruthy();
   return opened.body.data;
 }
 
-/** 开评前须由业务管理员确认评审当前的评分模型（持锁确认，不带请求体） */
+/** 开评前须由业务管理员确认评审基线的当前修订 */
 export async function confirmReviewRubric(
   client: CookieHttpClient,
   reviewId: string,
 ): Promise<void> {
-  await openReviewRubric(client, reviewId);
+  const view = await openReviewRubric(client, reviewId);
   const confirmed = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric/confirm`, {
     method: 'POST',
+    jsonBody: { revision: view.baseline.revision },
   });
   expect(confirmed.status).toBe(200);
 }
 
-/** 再评规则在评分模型里；评审要不同的规则时，在评审里改评分模型的再评规则 */
+/** 再评规则在评分模型里；评审要不同的规则时，在评审里改评审基线的再评规则 */
 export async function setReviewRetryPolicy(
   client: CookieHttpClient,
   reviewId: string,
   retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] },
 ): Promise<void> {
   const view = await openReviewRubric(client, reviewId);
-  if (JSON.stringify(view.rubric.schemaJson.defaultRetryPolicy) === JSON.stringify(retryPolicy)) {
+  const schema = view.baseline.schemaJson;
+  if (JSON.stringify(schema.defaultRetryPolicy) === JSON.stringify(retryPolicy)) {
     return;
   }
   const saved = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric`, {
     method: 'PUT',
-    jsonBody: { schemaJson: { ...view.rubric.schemaJson, defaultRetryPolicy: retryPolicy } },
+    jsonBody: {
+      revision: view.baseline.revision,
+      schemaJson: { ...schema, defaultRetryPolicy: retryPolicy },
+    },
   });
   expect(saved.status).toBe(200);
 }
@@ -204,7 +207,8 @@ export async function createReviewItem(
     title: string;
     kindCode: string;
     projectId: string;
-    rubricId: string;
+    /** 选用的基线：初始基线或已冻结的评审基线 */
+    baselineId: string;
     retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
     materials?: unknown[];
     dependsOnActivityId?: string;
@@ -218,7 +222,7 @@ export async function createReviewItem(
       jsonBody: {
         title: input.title,
         kindCode: input.kindCode,
-        rubricId: input.rubricId,
+        baselineId: input.baselineId,
         projectIds: [input.projectId],
       },
     },

@@ -67,7 +67,7 @@ export const projectRequests = {
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
     sortOrder: z.number().int().optional(),
-    rubricId: optionalId('评分模型'),
+    baselineId: optionalId('评分模型基线'),
     retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
@@ -77,7 +77,7 @@ export const projectRequests = {
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
       .optional(),
-    rubricId: optionalId('评分模型'),
+    baselineId: optionalId('评分模型基线'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分模型快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
@@ -88,7 +88,7 @@ export const projectRequests = {
     materialsSnapshot: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materialsSnapshot 必须为数组' })
       .optional(),
-    rubricId: optionalId('评分模型'),
+    baselineId: optionalId('评分模型基线'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分模型快照').optional(),
     scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),

@@ -9,7 +9,7 @@ import type { Review } from '../../../domain/src/activities/review/types.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
 import type { Activity, ActivityStatus } from '../../../domain/src/skeleton/types.ts';
 import type { UseCaseContext } from '../context.ts';
-import { completeReviewRubric } from '../review-rubric.ts';
+import { freezeReviewRubric } from '../review-rubric.ts';
 import { loadReview } from '../review-shared.ts';
 import { getReview } from './queries.ts';
 
@@ -40,8 +40,8 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
 }
 
 /**
- * 评审项开评时调用：评审由筹备中转为进行中，所选评分模型版本标为完成，
- * 并清除评分模型修改锁（开评后不能再改，锁已无意义）。
+ * 评审项开评时调用：评审由筹备中转为进行中，评审基线冻结（之后不再修改，可被其他评审选用），
+ * 绑定在本评审上的评分模型解除绑定。
  */
 export async function markReviewStarted(
   tx: RepositoryBundle,
@@ -52,9 +52,9 @@ export async function markReviewStarted(
   const review = await tx.reviews.findReviewByIdForUpdate(activity.reviewId);
   if (!review) return;
   if (review.status === 'PLANNING') {
-    await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS', rubricLock: null });
+    await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS' });
   }
-  await completeReviewRubric(tx, review, ctx);
+  await freezeReviewRubric(tx, review, ctx);
 }
 
 /**

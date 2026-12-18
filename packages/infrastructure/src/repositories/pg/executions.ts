@@ -33,7 +33,7 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       if (!row) return undefined;
       return {
         activityId: row.activity_id,
-        rubricId: row.rubric_id ?? null,
+        rubricBaselineId: row.rubric_baseline_id ?? null,
         retryPolicy: {
           allowRetry: Boolean(row.allow_retry),
           maxAttempts:
@@ -48,10 +48,10 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
 
     async upsertReviewSpec(spec) {
       await q`
-        INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
-        VALUES (${spec.activityId}, ${spec.rubricId ?? null}, ${spec.retryPolicy.allowRetry}, ${spec.retryPolicy.maxAttempts ?? null}, ${q.json((spec.retryPolicy.attemptScoreCaps ?? []) as any)}, NOW())
+        INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
+        VALUES (${spec.activityId}, ${spec.rubricBaselineId ?? null}, ${spec.retryPolicy.allowRetry}, ${spec.retryPolicy.maxAttempts ?? null}, ${q.json((spec.retryPolicy.attemptScoreCaps ?? []) as any)}, NOW())
         ON CONFLICT (activity_id) DO UPDATE SET
-          rubric_id = EXCLUDED.rubric_id,
+          rubric_baseline_id = EXCLUDED.rubric_baseline_id,
           allow_retry = EXCLUDED.allow_retry,
           max_attempts = EXCLUDED.max_attempts,
           retry_score_caps_json = EXCLUDED.retry_score_caps_json,
@@ -97,8 +97,8 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       await q`
         INSERT INTO review_execution
           (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
-           rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
-        VALUES (${e.id}, ${e.activityId}, ${e.parentExecutionId}, ${e.depth}, ${e.sequenceNo}, ${e.lifecycleStatus}, ${e.outcome ?? null}, ${e.isRevoked}, ${e.rubricId ?? null}, ${q.json(e.rubricSnapshot as any)}, ${e.sopSnapshot ?? ''}, ${q.json((e.materialsSnapshot ?? []) as any)}, ${e.scoreCap ?? null}, ${e.createdBy})
+           rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+        VALUES (${e.id}, ${e.activityId}, ${e.parentExecutionId}, ${e.depth}, ${e.sequenceNo}, ${e.lifecycleStatus}, ${e.outcome ?? null}, ${e.isRevoked}, ${e.rubricBaselineId ?? null}, ${q.json(e.rubricSnapshot as any)}, ${e.sopSnapshot ?? ''}, ${q.json((e.materialsSnapshot ?? []) as any)}, ${e.scoreCap ?? null}, ${e.createdBy})
       `;
       for (const exp of input.experts) {
         await q`
@@ -110,7 +110,7 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
 
     async updatePreparingExecution(executionId, patch) {
       const update = new UpdateBuilder('postgres', 'review_execution')
-        .set('rubric_id', patch.rubricId)
+        .set('rubric_baseline_id', patch.rubricBaselineId)
         .setJson('rubric_snapshot_json', patch.rubricSnapshot)
         .set('sop_snapshot', patch.sopSnapshot)
         .setJson('materials_snapshot_json', patch.materialsSnapshot)

@@ -99,12 +99,12 @@ export function assertCanCloseReview(review: Review, items: readonly Activity[])
 }
 
 /**
- * 评审项的评分模型只在评审层设置：执行层不另选评分模型或快照。
- * 传入与评审相同的评分模型视为未改动。
+ * 评审项的评分模型只在评审层设置：执行层不另选基线或快照。
+ * 传入与评审相同的基线视为未改动。
  */
 export function assertExecutionKeepsReviewRubric(
-  review: Review,
-  requested: { rubricId?: string | null; rubricSnapshot?: unknown },
+  reviewBaselineId: string | null,
+  requested: { baselineId?: string | null; rubricSnapshot?: unknown },
 ): void {
   if (requested.rubricSnapshot !== undefined) {
     throw new DomainError(
@@ -112,7 +112,7 @@ export function assertExecutionKeepsReviewRubric(
       '评审项的评分模型在评审中统一设置，不能另传评分模型快照',
     );
   }
-  if (requested.rubricId !== undefined && (requested.rubricId || null) !== review.rubricId) {
+  if (requested.baselineId !== undefined && (requested.baselineId || null) !== reviewBaselineId) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
       '评审项的评分模型在评审中统一设置，不能在单次执行中改用其他评分模型',

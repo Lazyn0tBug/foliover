@@ -312,28 +312,7 @@ async function main(): Promise<void> {
         if (r.depends_on_activity_id) updActDep.run(r.depends_on_activity_id, r.id);
       }
 
-      // Domain C
-      const insRubric = sqliteDb.prepare(
-        `INSERT INTO rubric (id, code, name, version, completed_at, source_type, source_meta_json, schema_json, sop_markdown, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const r of rowsOf('rubric')) {
-        insRubric.run(
-          r.id,
-          r.code,
-          r.name,
-          Number(r.version),
-          pgTimestampToSqliteUtc(r.completed_at),
-          r.source_type,
-          jsonValueToSqliteText(r.source_meta_json, '{}'),
-          jsonValueToSqliteText(r.schema_json, '{}'),
-          r.sop_markdown ?? '',
-          r.created_by,
-          pgTimestampToSqliteUtc(r.created_at),
-          pgTimestampToSqliteUtc(r.updated_at),
-        );
-      }
-
+      // Domain C（评分模型与基线引用评审，评审写入后再写）
       const insKind = sqliteDb.prepare(
         `INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -354,8 +333,8 @@ async function main(): Promise<void> {
 
       // 跨项目评审，评审写入后再补上评审项的 review_id
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, rubric_owned, rubric_confirmed_by, rubric_confirmed_at, derived_from_review_id, rubric_lock_user_id, rubric_lock_expires_at, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, derived_from_review_id, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -364,13 +343,7 @@ async function main(): Promise<void> {
           r.title,
           r.kind_code,
           r.stage_code,
-          r.rubric_id ?? null,
-          booleanToSqliteInt(r.rubric_owned),
-          r.rubric_confirmed_by ?? null,
-          pgTimestampToSqliteUtc(r.rubric_confirmed_at),
           null,
-          r.rubric_lock_user_id ?? null,
-          pgTimestampToSqliteUtc(r.rubric_lock_expires_at),
           jsonValueToSqliteText(r.materials_json, '[]'),
           r.status,
           r.dispatch_params_json === null || r.dispatch_params_json === undefined
@@ -388,6 +361,54 @@ async function main(): Promise<void> {
       for (const r of rowsOf('review')) {
         if (r.derived_from_review_id) updReviewDerived.run(r.derived_from_review_id, r.id);
       }
+      // 评分模型与基线：基线的复制来源指向基线自身，全部写入后再补上
+      const insRubric = sqliteDb.prepare(
+        `INSERT INTO rubric (id, code, name, bound_review_id, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('rubric')) {
+        insRubric.run(
+          r.id,
+          r.code,
+          r.name,
+          r.bound_review_id ?? null,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insBaseline = sqliteDb.prepare(
+        `INSERT INTO rubric_baseline (id, rubric_id, kind, review_id, frozen_at, revision, confirmed_by, confirmed_at, confirmed_revision, copied_from_baseline_id, source_type, source_meta_json, schema_json, sop_markdown, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('rubric_baseline')) {
+        insBaseline.run(
+          r.id,
+          r.rubric_id,
+          r.kind,
+          r.review_id ?? null,
+          pgTimestampToSqliteUtc(r.frozen_at),
+          Number(r.revision),
+          r.confirmed_by ?? null,
+          pgTimestampToSqliteUtc(r.confirmed_at),
+          r.confirmed_revision === null || r.confirmed_revision === undefined
+            ? null
+            : Number(r.confirmed_revision),
+          r.source_type,
+          jsonValueToSqliteText(r.source_meta_json, '{}'),
+          jsonValueToSqliteText(r.schema_json, '{}'),
+          r.sop_markdown ?? '',
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const updBaselineCopied = sqliteDb.prepare(
+        `UPDATE rubric_baseline SET copied_from_baseline_id = ? WHERE id = ?`,
+      );
+      for (const r of rowsOf('rubric_baseline')) {
+        if (r.copied_from_baseline_id) updBaselineCopied.run(r.copied_from_baseline_id, r.id);
+      }
       const insCodeSeq = sqliteDb.prepare(
         `INSERT INTO review_code_seq (year, last_seq) VALUES (?, ?)`,
       );
@@ -400,13 +421,13 @@ async function main(): Promise<void> {
       }
 
       const insSpec = sqliteDb.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
+        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_activity_spec')) {
         insSpec.run(
           r.activity_id,
-          r.rubric_id ?? null,
+          r.rubric_baseline_id ?? null,
           booleanToSqliteInt(r.allow_retry),
           r.max_attempts ?? null,
           jsonValueToSqliteText(r.retry_score_caps_json, '[]'),
@@ -418,7 +439,7 @@ async function main(): Promise<void> {
         (a, b) => Number(a.depth) - Number(b.depth),
       );
       const insExec = sqliteDb.prepare(
-        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
+        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of execRows) {
@@ -434,7 +455,7 @@ async function main(): Promise<void> {
           r.revoke_reason ?? null,
           r.revoked_by ?? null,
           pgTimestampToSqliteUtc(r.revoked_at),
-          r.rubric_id ?? null,
+          r.rubric_baseline_id ?? null,
           jsonValueToSqliteText(r.rubric_snapshot_json, '{}'),
           r.sop_snapshot ?? '',
           jsonValueToSqliteText(r.materials_snapshot_json, '[]'),

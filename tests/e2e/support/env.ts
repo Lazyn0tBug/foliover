@@ -24,9 +24,10 @@ export const USER_IDS = {
 
 export const SEEDED = {
   proj1Id: '44444444-4444-4444-8444-444444444401',
-  rubricInitId: '33333333-3333-4333-8333-333333333301',
-  rubricDesignHybridId: '33333333-3333-4333-8333-333333333302',
-  rubricGateReleaseId: '33333333-3333-4333-8333-333333333303',
+  /** 种子评分模型的初始基线（已确认，可选用） */
+  baselineInitId: '33333333-3333-4333-8333-333333333321',
+  baselineDesignHybridId: '33333333-3333-4333-8333-333333333322',
+  baselineGateReleaseId: '33333333-3333-4333-8333-333333333323',
 };
 
 export interface E2eEnv {

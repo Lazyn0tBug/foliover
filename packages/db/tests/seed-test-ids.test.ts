@@ -36,7 +36,17 @@ describe('接口测试用的种子编号与种子数据一致', () => {
       testSeed.SEED_RUBRIC_INIT_ID,
       testSeed.SEED_RUBRIC_DESIGN_ID,
       testSeed.SEED_RUBRIC_GATE_ID,
-    ]).toEqual(SEED_RUBRICS.map((r) => r.id));
+    ]).toEqual(SEED_RUBRICS.map((r) => r.rubricId));
+    expect([
+      testSeed.SEED_BASELINE_INIT_ID,
+      testSeed.SEED_BASELINE_DESIGN_ID,
+      testSeed.SEED_BASELINE_GATE_ID,
+    ]).toEqual(SEED_RUBRICS.map((r) => r.initialBaselineId));
+    expect([
+      testSeed.SEED_REVIEW_BASELINE_INIT_ID,
+      testSeed.SEED_REVIEW_BASELINE_DESIGN_ID,
+      testSeed.SEED_REVIEW_BASELINE_GATE_ID,
+    ]).toEqual(SEED_RUBRICS.map((r) => r.reviewBaselineId));
     expect(testSeed.SEED_MOCK_MODEL_ID).toBe(SEED_MOCK_MODEL_ID);
     expect(testSeed.SEED_PROJ1_ID).toBe(SEED_PROJ1_ID);
     expect(testSeed.SEED_PROJ2_ID).toBe(SEED_PROJ2_ID);
@@ -53,7 +63,11 @@ describe('接口测试用的种子编号与种子数据一致', () => {
         .map(([, value]) => value as string),
     );
     for (const u of SEED_USERS) seedIds.add(u.id);
-    for (const r of SEED_RUBRICS) seedIds.add(r.id);
+    for (const r of SEED_RUBRICS) {
+      seedIds.add(r.rubricId);
+      seedIds.add(r.initialBaselineId);
+      seedIds.add(r.reviewBaselineId);
+    }
     expect(seedIds.has(testSeed.MISSING_ID)).toBe(false);
   });
 });

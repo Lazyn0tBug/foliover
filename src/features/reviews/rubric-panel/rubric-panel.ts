@@ -3,93 +3,52 @@ import type { ReviewRubricView } from '../../../api/reviews.ts';
 
 /**
  * 评审里评分模型面板的纯规则（不碰网络与界面，配单测）：
- * 修改锁失效怎么认、什么时候能接着保存、谁能改、状态与提示文字。
+ * 修订号冲突怎么认、谁能改、状态与提示文字。
+ *
+ * 不设修改锁：保存与确认都带上读到的修订号，期间有人保存过即被拒绝（409 VERSION_CONFLICT），
+ * 重新载入后再改。
  */
 
-export type RubricContent = NonNullable<ReviewRubricView['rubric']>;
-type EditLock = ReviewRubricView['editLock'];
+export type RubricContent = NonNullable<ReviewRubricView['baseline']>;
 
-/** 服务端拒绝操作是因为修改锁已失效（过期或被他人取得） */
-export const isLockLost = (err: unknown) =>
-  err instanceof ApiError && err.code === 'RUBRIC_EDIT_LOCK_REQUIRED';
+/** 服务端拒绝操作是因为期间有人保存过（修订号不符） */
+export const isVersionConflict = (err: unknown) =>
+  err instanceof ApiError && err.code === 'VERSION_CONFLICT';
 
-/** 只比较内容：第一次修改会换成新版本（id 不同），内容相同即没有别人改过。 */
-export const sameContent = (
-  a: Pick<RubricContent, 'name' | 'sopMarkdown' | 'schemaJson'> | null,
-  b: Pick<RubricContent, 'name' | 'sopMarkdown' | 'schemaJson'> | null,
-) =>
-  !!a &&
-  !!b &&
-  a.name === b.name &&
-  (a.sopMarkdown ?? '') === (b.sopMarkdown ?? '') &&
-  JSON.stringify(a.schemaJson) === JSON.stringify(b.schemaJson);
+/** 修订号冲突后重新载入时的提示 */
+export const VERSION_CONFLICT_MESSAGE =
+  '评分模型在此期间已被他人保存，你的操作没有生效。已重新载入，请检查最新内容后再操作。';
 
-/**
- * 能不能改：未开评、评审未关闭、且本人持锁。
- * heldByOther：同样条件下锁在别人手里（显示谁在改）。
- */
-export function panelAccess(view: Pick<ReviewRubricView, 'locked' | 'editLock'>, closed: boolean) {
-  const open = !view.locked && !closed;
-  return {
-    editable: open && view.editLock.heldByMe,
-    heldByOther: open && !view.editLock.heldByMe && !!view.editLock.holder,
-  };
+/** 能不能改：未开评（基线未冻结）且评审未关闭。 */
+export function panelAccess(view: Pick<ReviewRubricView, 'locked'>, closed: boolean) {
+  return { editable: !view.locked && !closed };
 }
 
 /** 选用与确认状态 */
-export function rubricStatus(
-  rubric: RubricContent | null,
-  confirmation: Pick<ReviewRubricView['confirmation'], 'current'>,
-) {
-  if (!rubric) return { label: '未选用', tone: 'text-slate-500' };
-  return confirmation.current
+export function rubricStatus(baseline: Pick<RubricContent, 'frozen' | 'confirmation'> | null) {
+  if (!baseline) return { label: '未选用', tone: 'text-slate-500' };
+  if (baseline.frozen) return { label: '已开评', tone: 'text-emerald-700' };
+  return baseline.confirmation.current
     ? { label: '已确认', tone: 'text-emerald-700' }
     : { label: '未确认', tone: 'text-amber-700' };
 }
 
-/** 版本本身的状态：完成、本评审修改中、编辑中 */
-export function versionStateLabel(
-  rubric: Pick<RubricContent, 'completedAt'>,
-  owned: boolean,
-): string {
-  if (rubric.completedAt) return '完成';
-  return owned ? '本评审修改中' : '编辑中';
+/** 基线本身的状态：开评前是临时基线，开评后冻结 */
+export function baselineStateLabel(baseline: Pick<RubricContent, 'frozen'>): string {
+  return baseline.frozen ? '评审基线（已冻结）' : '临时基线';
 }
 
-/** 锁失效后重新载入时的提示；重新取到锁时提醒先看最新内容 */
-export function lockLostMessage(reason: string, heldByMeNow: boolean | undefined): string {
-  return `${reason}。已重新载入${heldByMeNow ? '，请检查最新内容后再操作' : ''}。`;
-}
-
-/**
- * 编辑台保存时锁已失效：重新取锁后若本人持锁且内容与编辑台打开时相同，可接着保存
- * （不让长时间编辑的内容白费）；否则不覆盖，返回要提示的原因。
- */
-export function resumeSaveDecision(
-  next: Pick<ReviewRubricView, 'rubric' | 'editLock'> | null,
-  base: RubricContent | null,
-): { resume: true } | { resume: false; message: string } {
-  if (next?.editLock.heldByMe && sameContent(next.rubric, base)) return { resume: true };
-  return {
-    resume: false,
-    message:
-      next?.editLock.holder && !next.editLock.heldByMe
-        ? `${next.editLock.holder.name} 正在修改这个评审的评分模型，本次修改没有保存`
-        : '评分模型在此期间已被修改，本次修改没有保存；请返回评审页查看最新内容',
-  };
-}
-
-/** 他人持锁时的说明 */
-export function heldByOtherText(editLock: Pick<EditLock, 'holder'>, expiresAtText: string | null) {
-  return `${editLock.holder?.name} 正在修改，你只能查看${
-    expiresAtText ? `（无修改时 ${expiresAtText} 后释放）` : ''
-  }。`;
-}
-
-/** 从 Excel 导入成功后的提示 */
-export function importedMessage(name: string | undefined, formulaErrorCount: number): string {
-  return `已导入为新的评分模型「${name ?? ''}」v1${
-    formulaErrorCount > 0 ? `，有 ${formulaErrorCount} 个公式有错误，请修改` : ''
+/** 从 Excel 导入完成后的提示；applied 为 false 时说明没有替换本评审的基线 */
+export function importedMessage(result: {
+  applied: boolean;
+  formulaErrors?: readonly unknown[];
+}): string {
+  if (!result.applied) {
+    return '已导入为新的评分模型，但导入期间本评审的评分模型有人保存过或评审已开评，没有替换；需要时可改选这个新的评分模型。';
+  }
+  const count = result.formulaErrors?.length ?? 0;
+  return `已导入为新的评分模型并复制为本评审的临时基线${
+    count > 0 ? `，有 ${count} 个公式有错误，请修改` : ''
   }，请逐项检查后确认。`;
 }
 

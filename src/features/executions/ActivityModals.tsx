@@ -3,8 +3,11 @@ import { Plus, Trash2 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import { updateActivity, type ActivityDetail } from '../../api/executions.ts';
 import { getProject, type ProjectActivity } from '../../api/projects.ts';
-import type { RubricVersionOption } from '../../lib/rubric-options.ts';
-import { rubricVersionLabel } from '../../lib/rubric-options.ts';
+import {
+  rubricBaselineLabel,
+  withCurrentBaseline,
+  type RubricBaselineChoice,
+} from '../../lib/rubric-options.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
 import { Notice } from '../../components/Notice.tsx';
@@ -19,7 +22,7 @@ export function EditActivityModal({
 }: {
   activity: ActivityDetail['activity'];
   reviewSpec: ActivityDetail['reviewSpec'];
-  rubrics: RubricVersionOption[];
+  rubrics: RubricBaselineChoice[];
   projectId: string;
   onClose: () => void;
   onSaved: () => void;
@@ -29,7 +32,7 @@ export function EditActivityModal({
   const [dependsOnActivityId, setDependsOnActivityId] = useState(
     activity.dependsOnActivityId ?? '',
   );
-  const [rubricId, setRubricId] = useState(reviewSpec?.rubricId ?? '');
+  const [baselineId, setBaselineId] = useState(reviewSpec?.rubricBaselineId ?? '');
   const [materials, setMaterials] = useState<MaterialRef[]>(
     Array.isArray(activity.materials) ? activity.materials : [],
   );
@@ -52,7 +55,7 @@ export function EditActivityModal({
         title: title.trim(),
         description: description.trim() || null,
         dependsOnActivityId: dependsOnActivityId || null,
-        ...(activity.reviewId ? {} : { rubricId: rubricId || null }),
+        ...(activity.reviewId ? {} : { baselineId: baselineId || null }),
         materials: materials
           .filter((m) => m.title.trim())
           .map((m, i) => ({
@@ -90,18 +93,16 @@ export function EditActivityModal({
             </label>
             <select
               disabled={Boolean(activity.reviewId)}
-              value={rubricId}
-              onChange={(e) => setRubricId(e.target.value)}
+              value={baselineId}
+              onChange={(e) => setBaselineId(e.target.value)}
               className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
             >
               <option value="">暂不指定</option>
-              {rubrics
-                .filter((r) => r.completed || r.id === rubricId)
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {rubricVersionLabel(r)}
-                  </option>
-                ))}
+              {withCurrentBaseline(rubrics, baselineId).map((r) => (
+                <option key={r.baselineId} value={r.baselineId}>
+                  {rubricBaselineLabel(r)}
+                </option>
+              ))}
             </select>
           </div>
           <div>

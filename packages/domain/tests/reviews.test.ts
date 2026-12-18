@@ -1,17 +1,24 @@
 import { describe, expect, test } from 'bun:test';
-import type { Activity, Review, ReviewExecution, ReviewKind } from '../src/index.ts';
+import type {
+  Activity,
+  Review,
+  ReviewExecution,
+  ReviewKind,
+  RubricBaseline,
+  RubricModel,
+} from '../src/index.ts';
 import {
-  activeRubricLockHolder,
+  assertBaselineSelectable,
   assertCanCloseReview,
   assertExecutionKeepsReviewRubric,
   assertReviewRubricEditable,
-  assertRubricEditLockHeld,
-  canTakeRubricEditLock,
+  assertReviewRubricReady,
+  assertRubricNotBound,
   formatReviewCode,
   hasReviewItemStarted,
+  isBaselineConfirmed,
   normalizeReviewTitle,
   planReviewProjects,
-  rubricEditLockExpiry,
 } from '../src/index.ts';
 
 const review = (over: Partial<Review> = {}): Review => ({
@@ -20,16 +27,33 @@ const review = (over: Partial<Review> = {}): Review => ({
   title: '第一批立项评审',
   kindCode: 'INIT_REVIEW',
   stageCode: 'INITIATION',
-  rubricId: 'r1',
-  rubricOwned: false,
-  rubricConfirmedBy: null,
-  rubricConfirmedAt: null,
   derivedFromReviewId: null,
-  rubricLockUserId: null,
-  rubricLockExpiresAt: null,
   materials: [],
   dispatchParams: null,
   status: 'PLANNING',
+  createdBy: 'u1',
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  ...over,
+});
+
+const baseline = (over: Partial<RubricBaseline> = {}): RubricBaseline => ({
+  id: 'b1',
+  rubricId: 'r1',
+  code: 'RB-1',
+  name: '立项评分表',
+  kind: 'REVIEW',
+  reviewId: 'rv1',
+  frozenAt: null,
+  revision: 2,
+  confirmedBy: null,
+  confirmedAt: null,
+  confirmedRevision: null,
+  copiedFromBaselineId: null,
+  sourceType: 'CLONE',
+  sourceMetaJson: {},
+  schemaJson: { dimensions: [], verdictRule: {} } as unknown as RubricBaseline['schemaJson'],
+  sopMarkdown: '',
   createdBy: 'u1',
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
@@ -82,39 +106,46 @@ describe('review rules', () => {
     expect(() => assertReviewRubricEditable(review({ status: 'CLOSED' }))).toThrow();
   });
 
-  test('the edit lock: free, held, expired, and the same user in several pages', () => {
-    const now = new Date('2026-12-16T10:00:00Z');
-    const held = review({
-      rubricLockUserId: 'u1',
-      rubricLockExpiresAt: rubricEditLockExpiry(new Date('2026-12-16T09:45:00Z')),
-    });
-    const expired = review({
-      rubricLockUserId: 'u1',
-      rubricLockExpiresAt: '2026-12-16T09:59:59.000Z',
-    });
-    expect(rubricEditLockExpiry(now)).toBe('2026-12-16T10:30:00.000Z');
+  test('only initial or frozen baselines can be selected', () => {
+    expect(() =>
+      assertBaselineSelectable(baseline({ kind: 'INITIAL', reviewId: null })),
+    ).not.toThrow();
+    expect(() =>
+      assertBaselineSelectable(baseline({ frozenAt: '2026-02-01T00:00:00Z' })),
+    ).not.toThrow();
+    expect(() => assertBaselineSelectable(baseline())).toThrow('临时基线');
+  });
 
-    expect(activeRubricLockHolder(review(), now)).toBeNull();
-    expect(canTakeRubricEditLock(review(), 'u2', now)).toBe(true);
-    expect(() => assertRubricEditLockHeld(review(), 'u1', now)).toThrow('未取得');
+  test('a confirmation holds only for the revision it confirmed', () => {
+    expect(isBaselineConfirmed(baseline())).toBe(false);
+    expect(isBaselineConfirmed(baseline({ confirmedRevision: 2 }))).toBe(true);
+    expect(isBaselineConfirmed(baseline({ confirmedRevision: 1 }))).toBe(false);
+    expect(() => assertReviewRubricReady(review(), baseline({ confirmedRevision: 1 }))).toThrow(
+      '尚未确认',
+    );
+    expect(() => assertReviewRubricReady(review(), undefined)).toThrow('还没有选用');
+    expect(() => assertReviewRubricReady(undefined, undefined)).not.toThrow();
+  });
 
-    expect(activeRubricLockHolder(held, now)).toBe('u1');
-    expect(canTakeRubricEditLock(held, 'u1', now)).toBe(true);
-    expect(canTakeRubricEditLock(held, 'u2', now)).toBe(false);
-    expect(() => assertRubricEditLockHeld(held, 'u1', now)).not.toThrow();
-    expect(() => assertRubricEditLockHeld(held, 'u2', now)).toThrow('正在修改');
-
-    expect(activeRubricLockHolder(expired, now)).toBeNull();
-    expect(canTakeRubricEditLock(expired, 'u2', now)).toBe(true);
-    expect(() => assertRubricEditLockHeld(expired, 'u1', now)).toThrow();
+  test('a model bound to a review is read-only', () => {
+    const model: RubricModel = {
+      id: 'r1',
+      code: 'RB-1',
+      name: '立项评分表',
+      boundReviewId: null,
+      createdBy: 'u1',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    expect(() => assertRubricNotBound(model)).not.toThrow();
+    expect(() => assertRubricNotBound({ ...model, boundReviewId: 'rv1' })).toThrow('绑定');
   });
 
   test('executions keep the review rubric', () => {
-    const r = review();
-    expect(() => assertExecutionKeepsReviewRubric(r, {})).not.toThrow();
-    expect(() => assertExecutionKeepsReviewRubric(r, { rubricId: 'r1' })).not.toThrow();
-    expect(() => assertExecutionKeepsReviewRubric(r, { rubricId: 'r2' })).toThrow();
-    expect(() => assertExecutionKeepsReviewRubric(r, { rubricSnapshot: {} })).toThrow();
+    expect(() => assertExecutionKeepsReviewRubric('b1', {})).not.toThrow();
+    expect(() => assertExecutionKeepsReviewRubric('b1', { baselineId: 'b1' })).not.toThrow();
+    expect(() => assertExecutionKeepsReviewRubric('b1', { baselineId: 'b2' })).toThrow();
+    expect(() => assertExecutionKeepsReviewRubric('b1', { rubricSnapshot: {} })).toThrow();
   });
 
   test('close needs every item finished', () => {

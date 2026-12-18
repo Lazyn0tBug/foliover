@@ -1,40 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as reviews from '../../../api/reviews.ts';
-import { getRubric } from '../../../api/rubrics.ts';
-import {
-  loadSelectableRubricVersions,
-  type RubricVersionOption,
-} from '../../../lib/rubric-options.ts';
+import { loadSelectableBaselines, type RubricBaselineOption } from '../../../lib/rubric-options.ts';
 import type { RubricSavePayload } from '../../rubrics/workshop/RubricWorkshop.tsx';
 import { errorMessage } from '../../../lib/errors.ts';
 import type { Feedback } from '../../../components/Notice.tsx';
-import {
-  isLockLost,
-  lockLostMessage,
-  resumeSaveDecision,
-  type RubricContent,
-} from './rubric-panel.ts';
+import { isVersionConflict, VERSION_CONFLICT_MESSAGE, type RubricContent } from './rubric-panel.ts';
 
 /**
- * 评审里评分模型的数据读写与修改锁。
+ * 评审里评分模型（评审基线）的数据读写。
  *
- * 修改锁：wantLock（筹备中且未关闭）时打开即取锁（锁空闲、已过期或本人持有时取得），
- * 离开页面释放；他人持锁时只读。锁失效时操作被拒绝（409），重新载入并说明原因。
+ * 不设修改锁：保存与确认带上读到的修订号，期间有人保存过即被拒绝（409 VERSION_CONFLICT），
+ * 这时重新载入并说明原因。
  */
-export function useReviewRubric(reviewId: string, wantLock: boolean, onChanged: () => void) {
+export function useReviewRubric(reviewId: string, kindCode: string, onChanged: () => void) {
   const [view, setView] = useState<reviews.ReviewRubricView | null>(null);
-  const [options, setOptions] = useState<RubricVersionOption[]>([]);
+  const [options, setOptions] = useState<RubricBaselineOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
-  /** 编辑台最近一次打开或保存时的内容，用于锁失效后判断能否接着保存 */
-  const workshopBase = useRef<RubricContent | null>(null);
 
-  /** 载入最新内容；需要锁时同时取锁（他人持锁则只读）。 */
+  /** 载入最新内容 */
   const load = async (): Promise<reviews.ReviewRubricView | null> => {
     try {
-      const next = wantLock
-        ? await reviews.takeRubricEditLock(reviewId)
-        : await reviews.getReviewRubric(reviewId);
+      const next = await reviews.getReviewRubric(reviewId);
       setView(next);
       return next;
     } catch (err) {
@@ -45,20 +32,10 @@ export function useReviewRubric(reviewId: string, wantLock: boolean, onChanged: 
 
   useEffect(() => {
     void load();
-    loadSelectableRubricVersions()
+    loadSelectableBaselines(kindCode)
       .then(setOptions)
       .catch(() => setOptions([]));
-    if (!wantLock) return;
-    // 离开页面释放锁；不持锁时服务端什么也不做。keepalive 保证关闭页面时也能发出。
-    const release = () => {
-      void reviews.releaseRubricEditLock(reviewId, { keepalive: true }).catch(() => undefined);
-    };
-    window.addEventListener('pagehide', release);
-    return () => {
-      window.removeEventListener('pagehide', release);
-      release();
-    };
-  }, [reviewId, wantLock]);
+  }, [reviewId, kindCode]);
 
   /** 改动成功：重读、通知评审详情刷新、显示提示 */
   const afterChange = async (text: string) => {
@@ -67,74 +44,67 @@ export function useReviewRubric(reviewId: string, wantLock: boolean, onChanged: 
     setBanner({ type: 'ok', text });
   };
 
-  /** 锁失效：重新载入，并说明原因。 */
-  const onLockLost = async (err: unknown) => {
-    const next = await load();
-    setBanner({
-      type: 'err',
-      text: lockLostMessage(errorMessage(err, '修改锁已失效'), next?.editLock.heldByMe),
-    });
+  /** 修订号冲突：重新载入，并说明原因。 */
+  const onConflict = async () => {
+    await load();
+    setBanner({ type: 'err', text: VERSION_CONFLICT_MESSAGE });
   };
 
-  /** 执行一个改动：忙碌标记、清提示、锁失效时重新载入，其他错误显示 failText */
+  /** 执行一个改动：忙碌标记、清提示、冲突时重新载入，其他错误显示 failText */
   const guarded = async (fn: () => Promise<void>, failText: string) => {
     setBusy(true);
     setBanner(null);
     try {
       await fn();
     } catch (err) {
-      if (isLockLost(err)) await onLockLost(err);
+      if (isVersionConflict(err)) await onConflict();
       else setBanner({ type: 'err', text: errorMessage(err, failText) });
     } finally {
       setBusy(false);
     }
   };
 
-  /** 改选一个完成的版本 */
-  const reselect = (rubricId: string, onDone: () => void) =>
+  /** 改选一份基线：内容复制进本评审的临时基线 */
+  const reselect = (baselineId: string, onDone: () => void) =>
     guarded(async () => {
-      await reviews.updateReview(reviewId, { rubricId });
+      await reviews.updateReview(reviewId, { baselineId });
       onDone();
       await afterChange('已改选评分模型，请检查后确认。');
     }, '改选失败');
 
-  /** 打开编辑台时记下当时的内容 */
-  const markWorkshopBase = (rubric: RubricContent) => {
-    workshopBase.current = rubric;
-  };
-
   /**
-   * 编辑台保存。锁过期但无人改过（重新取锁后内容与编辑台打开时相同）时接着保存，
-   * 不让长时间编辑的内容白费；别人改过或正在修改时不覆盖，提示返回评审页。
+   * 编辑台保存：带上编辑台打开（或上次保存）时的修订号；期间有人保存过时不覆盖，
+   * 抛出提示由编辑台显示，返回评审页重新载入后再改。
    */
-  const saveFromWorkshop = async (payload: RubricSavePayload) => {
-    const put = async () => {
-      const res = await reviews.updateReviewRubric(reviewId, payload);
-      const saved = await getRubric(res.rubricId);
-      workshopBase.current = saved;
-      return saved;
-    };
+  const saveFromWorkshop = async (payload: RubricSavePayload): Promise<RubricContent> => {
     try {
-      return await put();
+      await reviews.updateReviewRubric(reviewId, {
+        revision: payload.revision,
+        schemaJson: payload.schemaJson,
+        sopMarkdown: payload.sopMarkdown,
+      });
     } catch (err) {
-      if (!isLockLost(err)) throw err;
-      const decision = resumeSaveDecision(await load(), workshopBase.current);
-      if (decision.resume) return put();
-      throw new Error(decision.message);
+      if (isVersionConflict(err)) {
+        throw new Error('评分模型在此期间已被他人保存，本次修改没有保存；请返回评审页查看最新内容');
+      }
+      throw err;
     }
+    const next = await load();
+    if (!next?.baseline) throw new Error('保存后读取评分模型失败');
+    return next.baseline;
   };
 
   /**
-   * 提交逐项检查后的确认。成功或锁失效时先关弹窗（close），再重读并提示；
+   * 提交逐项检查后的确认（带上检查时的修订号）。成功或冲突时先关弹窗（close），再重读并提示；
    * 其他错误抛给确认弹窗显示，弹窗保持打开。
    */
-  const confirmRubric = async (close: () => void) => {
+  const confirmRubric = async (revision: number, close: () => void) => {
     try {
-      await reviews.confirmReviewRubric(reviewId);
+      await reviews.confirmReviewRubric(reviewId, { revision });
     } catch (err) {
-      if (!isLockLost(err)) throw err;
+      if (!isVersionConflict(err)) throw err;
       close();
-      await onLockLost(err);
+      await onConflict();
       return;
     }
     close();
@@ -149,7 +119,6 @@ export function useReviewRubric(reviewId: string, wantLock: boolean, onChanged: 
     load,
     afterChange,
     reselect,
-    markWorkshopBase,
     saveFromWorkshop,
     confirmRubric,
   };

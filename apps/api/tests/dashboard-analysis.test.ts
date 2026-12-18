@@ -7,7 +7,7 @@ import {
   SEED_USER_IDS,
   SEED_EXPERT_IDS,
   SEED_USERNAME_BY_ID,
-  SEED_RUBRIC_INIT_ID,
+  SEED_BASELINE_INIT_ID,
   SEED_PROJ1_ID,
   SEED_REVIEW_DESIGN_ID,
   MISSING_ID,
@@ -148,7 +148,7 @@ describe('dashboard AI analysis', () => {
     const review = await api.call(pmo, 'POST', '/reviews', {
       title: 'AI 分析测试立项评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [project.json.data.id],
     });
     expect(review.status).toBe(200);
@@ -217,7 +217,7 @@ describe('dashboard AI analysis', () => {
     const created = await api.call(pmo, 'POST', '/reviews', {
       title: 'AI 分析明细评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [projectId],
     });
     const reviewId = created.json.data.review.id as string;

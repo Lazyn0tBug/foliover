@@ -7,11 +7,14 @@ export function RubricBasicsBar({
   schemaJson,
   onSchemaChange,
   isDraft,
+  nameEditable,
   maxScoreSum,
   hasScoreItems,
 }: {
   name: string;
   onNameChange: (name: string) => void;
+  /** 名称属于评分模型，评审里只读 */
+  nameEditable: boolean;
   schemaJson: HybridRubricSchemaDTO;
   onSchemaChange: (schema: HybridRubricSchemaDTO) => void;
   isDraft: boolean;
@@ -24,7 +27,7 @@ export function RubricBasicsBar({
         <label className="block text-[11px] font-medium text-slate-600 mb-1">体系名称</label>
         <input
           type="text"
-          disabled={!isDraft}
+          disabled={!nameEditable}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
           className="w-full rounded border border-slate-300 px-2.5 py-1.5"

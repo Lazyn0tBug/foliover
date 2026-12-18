@@ -4,7 +4,7 @@ import type {
   RepositoryContext,
 } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
-import { SEED_RUBRIC_INIT_ID, SEED_USER_IDS } from './support/seed.ts';
+import { SEED_BASELINE_INIT_ID, SEED_USER_IDS } from './support/seed.ts';
 
 /**
  * B 组回归：列表与详情接口的数据库往返次数不随项目数增长（防止逐个查询的写法回来）。
@@ -72,13 +72,14 @@ describe('B 组：查询次数不随项目数增长', () => {
     const created = await call(pmo, 'POST', '/reviews', {
       title: `查询计数 ${prefix}`,
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds,
     });
     const reviewId = created.review.id as string;
-    await call(pmo, 'GET', `/reviews/${reviewId}/rubric`);
-    await call(pmo, 'POST', `/reviews/${reviewId}/rubric/lock`);
-    await call(pmo, 'POST', `/reviews/${reviewId}/rubric/confirm`);
+    const rubric = await call(pmo, 'GET', `/reviews/${reviewId}/rubric`);
+    await call(pmo, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+      revision: rubric.baseline.revision,
+    });
     const plan = await call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },
       params: { expertsPerProject: 2, maxProjectsPerExpert: n },

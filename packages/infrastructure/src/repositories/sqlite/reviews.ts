@@ -90,7 +90,7 @@ export function createReviewRepositories(db: DbClient): {
 
     async createReview(input) {
       db.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, derived_from_review_id, materials_json, status, created_by)
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, derived_from_review_id, materials_json, status, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
       ).run(
         input.id,
@@ -98,7 +98,6 @@ export function createReviewRepositories(db: DbClient): {
         input.title,
         input.kindCode,
         input.stageCode,
-        input.rubricId ?? null,
         input.derivedFromReviewId ?? null,
         JSON.stringify(input.materials ?? []),
         input.createdBy,
@@ -108,23 +107,7 @@ export function createReviewRepositories(db: DbClient): {
     async updateReview(reviewId, patch) {
       const update = new UpdateBuilder('sqlite', 'review')
         .set('title', patch.title)
-        .setJson('materials_json', patch.materials)
-        .set('rubric_id', patch.rubricId)
-        .setBoolean('rubric_owned', patch.rubricOwned);
-      if (patch.rubricConfirmation) {
-        update
-          .set('rubric_confirmed_by', patch.rubricConfirmation.confirmedBy)
-          .setNow('rubric_confirmed_at');
-      } else if (patch.rubricConfirmation === null) {
-        update.setNull('rubric_confirmed_by').setNull('rubric_confirmed_at');
-      }
-      if (patch.rubricLock) {
-        update
-          .set('rubric_lock_user_id', patch.rubricLock.userId)
-          .setTimestamp('rubric_lock_expires_at', patch.rubricLock.expiresAt);
-      } else if (patch.rubricLock === null) {
-        update.setNull('rubric_lock_user_id').setNull('rubric_lock_expires_at');
-      }
+        .setJson('materials_json', patch.materials);
       update.set('status', patch.status).setJson('dispatch_params_json', patch.dispatchParams);
       if (!update.hasChanges) return;
       const statement = update.buildById(reviewId);

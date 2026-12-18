@@ -66,7 +66,7 @@ export interface ReviewExecutionRepository {
   findReviewSpec(activityId: string): Promise<ReviewActivitySpec | undefined>;
   upsertReviewSpec(spec: {
     activityId: string;
-    rubricId?: string | null;
+    rubricBaselineId?: string | null;
     retryPolicy: RetryPolicyDTO;
   }): Promise<void>;
   listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
@@ -91,7 +91,7 @@ export interface ReviewExecutionRepository {
   updatePreparingExecution(
     executionId: string,
     patch: {
-      rubricId?: string | null;
+      rubricBaselineId?: string | null;
       rubricSnapshot?: HybridRubricSchemaDTO;
       sopSnapshot?: string;
       materialsSnapshot?: MaterialRef[];

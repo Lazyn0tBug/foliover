@@ -3,18 +3,21 @@ import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
   SEED_USER_IDS,
   SEED_RUBRIC_INIT_ID,
-  SEED_RUBRIC_GATE_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_BASELINE_GATE_ID,
+  SEED_REVIEW_BASELINE_INIT_ID,
+  SEED_REVIEW_BASELINE_GATE_ID,
   SEED_REVIEW_INIT_ID,
   SEED_REVIEW_PRE_ACCEPT_ID,
 } from './support/seed.ts';
 
 /**
- * 评审派生、评分模型的修改锁、再评规则跟评分模型版本、废弃评审、评审编号计数。
+ * 评审派生与选用基线、多人修改评审基线（修订号冲突）、多次确认、再评规则跟随基线、
+ * 废弃评审、评审编号计数。
  */
-describe('review derive, rubric edit lock and discard', () => {
+describe('review derive, review baseline edits and discard', () => {
   let api: ApiHarness;
   let pmo: string;
-  let pmoTab2: string;
   let admin2: string;
   let expert: string;
 
@@ -24,11 +27,17 @@ describe('review derive, rubric edit lock and discard', () => {
     return res.json.data;
   };
 
-  const lock = (token: string, reviewId: string) =>
-    api.call(token, 'POST', `/reviews/${reviewId}/rubric/lock`);
+  const view = async (token: string, reviewId: string) => {
+    const res = await api.call(token, 'GET', `/reviews/${reviewId}/rubric`);
+    expect(res.status).toBe(200);
+    return res.json.data;
+  };
 
-  const save = (token: string, reviewId: string, schemaJson: unknown) =>
-    api.call(token, 'PUT', `/reviews/${reviewId}/rubric`, { schemaJson });
+  const save = (token: string, reviewId: string, revision: number, schemaJson: unknown) =>
+    api.call(token, 'PUT', `/reviews/${reviewId}/rubric`, { revision, schemaJson });
+
+  const confirm = (token: string, reviewId: string, revision: number) =>
+    api.call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, { revision });
 
   const auditCount = async (action: string, targetId: string) => {
     const res = await api.call(
@@ -80,9 +89,8 @@ describe('review derive, rubric edit lock and discard', () => {
   };
 
   beforeAll(async () => {
-    api = await createApiHarness('derive-lock');
+    api = await createApiHarness('derive-baseline');
     pmo = await api.login('pmo');
-    pmoTab2 = await api.login('pmo');
     expert = await api.login('zhang_arch');
 
     // 第二位业务管理员
@@ -110,30 +118,62 @@ describe('review derive, rubric edit lock and discard', () => {
     await api.close();
   });
 
-  test('a review is derived from a started review, picks a version, or starts without one', async () => {
+  test('a review is derived from a started review, picks a baseline, or starts without one', async () => {
     const derived = await createReview(pmo, {
       title: '27 年第一批立项评审',
       kindCode: 'INIT_REVIEW',
       derivedFromReviewId: SEED_REVIEW_INIT_ID,
     });
-    expect(derived.review.rubricId).toBe(SEED_RUBRIC_INIT_ID);
     expect(derived.review.derivedFromReviewId).toBe(SEED_REVIEW_INIT_ID);
+    // 派生：复制来源评审已冻结的基线，成为本评审的临时基线，同一个评分模型
+    expect(derived.rubricMeta).toMatchObject({
+      rubricId: SEED_RUBRIC_INIT_ID,
+      revision: 1,
+      frozen: false,
+      confirmed: false,
+    });
+    expect(derived.rubricMeta.baselineId).not.toBe(SEED_REVIEW_BASELINE_INIT_ID);
+    const derivedRubric = await view(pmo, derived.review.id);
+    expect(derivedRubric.baseline).toMatchObject({
+      kind: 'REVIEW',
+      reviewId: derived.review.id,
+      copiedFromBaselineId: SEED_REVIEW_BASELINE_INIT_ID,
+      sourceType: 'CLONE',
+    });
+    expect(derivedRubric.baseline.sourceMetaJson).toMatchObject({
+      copiedFromBaselineId: SEED_REVIEW_BASELINE_INIT_ID,
+      copiedFromKind: 'REVIEW',
+    });
     const detail = await api.call(pmo, 'GET', `/reviews/${derived.review.id}`);
     expect(detail.json.data.derivedFrom).toMatchObject({
       id: SEED_REVIEW_INIT_ID,
       reviewCode: 'RV-2026-001',
     });
+    // 复制不改动来源：来源评审的基线仍是冻结的那一份
+    const source = await api.call(pmo, 'GET', `/rubric-baselines/${SEED_REVIEW_BASELINE_INIT_ID}`);
+    expect(source.json.data).toMatchObject({ frozen: true, revision: 1 });
+
+    // 选用初始基线
+    const picked = await createReview(pmo, {
+      title: '选用初始基线',
+      kindCode: 'INIT_REVIEW',
+      baselineId: SEED_BASELINE_INIT_ID,
+    });
+    expect(picked.rubricMeta.rubricId).toBe(SEED_RUBRIC_INIT_ID);
+    expect((await view(pmo, picked.review.id)).baseline.copiedFromBaselineId).toBe(
+      SEED_BASELINE_INIT_ID,
+    );
 
     // 两种只能选一种
     const both = await api.call(pmo, 'POST', '/reviews', {
       title: 'x',
       kindCode: 'INIT_REVIEW',
       derivedFromReviewId: SEED_REVIEW_INIT_ID,
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
     });
     expect(both.status).toBe(400);
 
-    // 来源评审还没开评，所用版本未完成，不能派生
+    // 来源评审还没开评，基线未冻结，不能派生；它的临时基线也不能直接选用
     const notStarted = await api.call(pmo, 'POST', '/reviews', {
       title: 'x',
       kindCode: 'PRE_ACCEPT_REVIEW',
@@ -141,126 +181,105 @@ describe('review derive, rubric edit lock and discard', () => {
     });
     expect(notStarted.status).toBe(422);
     expect(notStarted.json.code).toBe('RUBRIC_NOT_COMPLETED');
+    const temporary = await api.call(pmo, 'POST', '/reviews', {
+      title: 'x',
+      kindCode: 'PRE_ACCEPT_REVIEW',
+      baselineId: SEED_REVIEW_BASELINE_GATE_ID,
+    });
+    expect(temporary.status).toBe(422);
+    expect(temporary.json.code).toBe('RUBRIC_NOT_COMPLETED');
 
     // 都不选：没有评分模型，种类不再带默认值
     const bare = await createReview(pmo, { title: '稍后导入', kindCode: 'INIT_REVIEW' });
-    expect(bare.review.rubricId).toBeNull();
+    expect(bare.rubricMeta).toBeNull();
     expect(bare.review.derivedFromReviewId).toBeNull();
+    expect((await view(pmo, bare.review.id)).baseline).toBeNull();
   });
 
-  test('only the lock holder edits; tabs of the same user share the lock', async () => {
+  test('two admins edit the same temporary baseline: the later stale save gets a version conflict', async () => {
     const { review } = await createReview(pmo, {
-      title: '修改锁测试评审',
+      title: '多人修改测试评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
     });
     const reviewId = review.id as string;
+    const mine = await view(pmo, reviewId);
+    const theirs = await view(admin2, reviewId);
+    expect(mine.locked).toBe(false);
+    expect(theirs.baseline.revision).toBe(mine.baseline.revision);
+    const base = mine.baseline.revision as number;
 
-    const taken = await lock(pmo, reviewId);
-    expect(taken.status).toBe(200);
-    expect(taken.json.data.editLock).toMatchObject({
-      heldByMe: true,
-      holder: { userId: SEED_USER_IDS.pmo },
+    const schema = structuredClone(mine.baseline.schemaJson);
+    schema.dimensions[0].items[0].title = '市场价值（业务管理员一）';
+    const first = await save(pmo, reviewId, base, schema);
+    expect(first.status).toBe(200);
+    expect(first.json.data.revision).toBe(base + 1);
+
+    // 第二位按打开时的修订号保存：被拒绝，内容不变
+    const stale = await save(admin2, reviewId, base, theirs.baseline.schemaJson);
+    expect(stale.status).toBe(409);
+    expect(stale.json.code).toBe('VERSION_CONFLICT');
+    expect((await view(pmo, reviewId)).baseline.schemaJson.dimensions[0].items[0].title).toBe(
+      '市场价值（业务管理员一）',
+    );
+
+    // 确认也按修订号：旧修订号被拒绝，当前修订号可以确认
+    const staleConfirm = await confirm(admin2, reviewId, base);
+    expect(staleConfirm.status).toBe(409);
+    expect(staleConfirm.json.code).toBe('VERSION_CONFLICT');
+    const confirmed = await confirm(admin2, reviewId, base + 1);
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.json.data.baseline.confirmation).toMatchObject({
+      confirmedRevision: base + 1,
+      current: true,
     });
-    expect(await auditCount('REVIEW_RUBRIC_LOCK_TAKEN', reviewId)).toBe(1);
+    expect(await auditCount('RUBRIC_BASELINE_CONFIRMED', reviewId)).toBe(1);
 
-    // 同一个人的另一个页面：仍是持锁人，不重复记审计
-    const tab2 = await lock(pmoTab2, reviewId);
-    expect(tab2.json.data.editLock.heldByMe).toBe(true);
-    expect(await auditCount('REVIEW_RUBRIC_LOCK_TAKEN', reviewId)).toBe(1);
-    const schema = structuredClone(taken.json.data.rubric.schemaJson);
-    schema.dimensions[0].items[0].title = '市场价值（页面二）';
-    expect((await save(pmoTab2, reviewId, schema)).status).toBe(200);
+    // 确认后仍可修改；修改后确认失效，可以再次确认
+    schema.dimensions[0].items[0].title = '市场价值（确认后再改）';
+    const again = await save(pmo, reviewId, base + 1, schema);
+    expect(again.status).toBe(200);
+    expect((await view(pmo, reviewId)).baseline.confirmation.current).toBe(false);
+    expect((await confirm(pmo, reviewId, base + 2)).status).toBe(200);
+    expect(await auditCount('RUBRIC_BASELINE_CONFIRMED', reviewId)).toBe(2);
 
-    // 另一位业务管理员打开：只读，能看到谁在修改
-    const other = await lock(admin2, reviewId);
-    expect(other.status).toBe(200);
-    expect(other.json.data.editLock.heldByMe).toBe(false);
-    expect(other.json.data.editLock.holder.name).toContain('林敏');
-    const expectLocked = (res: { status: number; json: { code: string } }) => {
-      expect(res.status).toBe(409);
-      expect(res.json.code).toBe('RUBRIC_EDIT_LOCK_REQUIRED');
-    };
-    expectLocked(await save(admin2, reviewId, schema));
-    expectLocked(await api.call(admin2, 'POST', `/reviews/${reviewId}/rubric/confirm`));
-    expectLocked(
-      await api.call(admin2, 'PATCH', `/reviews/${reviewId}`, { rubricId: SEED_RUBRIC_GATE_ID }),
-    );
-    const copilot = await api.app.request(
-      `http://localhost:3000/api/v1/reviews/${reviewId}/rubric/copilot/chat`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${admin2}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: '合格线改为 85 分' }),
-      },
-    );
-    expect(copilot.status).toBe(409);
-    const form = new FormData();
-    form.set('name', 'x');
-    form.set('file', new File([new Uint8Array([1, 2, 3])], 'x.xlsx'));
-    const imported = await api.app.request(
-      `http://localhost:3000/api/v1/reviews/${reviewId}/rubric/import-excel`,
-      { method: 'POST', headers: { Authorization: `Bearer ${admin2}` }, body: form },
-    );
-    expect(imported.status).toBe(409);
+    // 重复提交同一份来源基线不算改选；改选另一份基线时内容被覆盖、修订号加一、确认失效
+    expect(
+      (
+        await api.call(admin2, 'PATCH', `/reviews/${reviewId}`, {
+          baselineId: SEED_BASELINE_INIT_ID,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await view(pmo, reviewId)).baseline.revision).toBe(base + 2);
+    const reselected = await api.call(admin2, 'PATCH', `/reviews/${reviewId}`, {
+      baselineId: SEED_REVIEW_BASELINE_INIT_ID,
+    });
+    expect(reselected.status).toBe(200);
+    const after = await view(pmo, reviewId);
+    expect(after.baseline).toMatchObject({
+      revision: base + 3,
+      copiedFromBaselineId: SEED_REVIEW_BASELINE_INIT_ID,
+    });
+    expect(after.baseline.confirmation.current).toBe(false);
 
-    // 只改标题不需要锁；重复提交同一版本也不算改选
+    // 已有基线时不能清空
+    const cleared = await api.call(pmo, 'PATCH', `/reviews/${reviewId}`, { baselineId: null });
+    expect(cleared.status).toBe(400);
+
+    // 只改标题与评分模型无关
     expect(
       (await api.call(admin2, 'PATCH', `/reviews/${reviewId}`, { title: '改名' })).status,
     ).toBe(200);
-    const current = (await api.call(pmo, 'GET', `/reviews/${reviewId}/rubric`)).json.data.rubric.id;
-    expect(
-      (await api.call(admin2, 'PATCH', `/reviews/${reviewId}`, { rubricId: current })).status,
-    ).toBe(200);
-
-    // 不是持锁人，放锁不起作用
-    expect((await api.call(admin2, 'DELETE', `/reviews/${reviewId}/rubric/lock`)).status).toBe(204);
-    expect((await lock(admin2, reviewId)).json.data.editLock.heldByMe).toBe(false);
-
-    // 持锁人离开即放锁，另一位接着取得
-    expect((await api.call(pmo, 'DELETE', `/reviews/${reviewId}/rubric/lock`)).status).toBe(204);
-    const handedOver = await lock(admin2, reviewId);
-    expect(handedOver.json.data.editLock.heldByMe).toBe(true);
-    expect(await auditCount('REVIEW_RUBRIC_LOCK_TAKEN', reviewId)).toBe(2);
-    expectLocked(await save(pmo, reviewId, schema));
+    expect((await view(pmo, reviewId)).baseline.revision).toBe(base + 3);
   });
 
-  test('a lock expires 30 minutes after the last change', async () => {
-    const { review } = await createReview(pmo, {
-      title: '锁过期测试评审',
-      kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
-    });
-    const reviewId = review.id as string;
-    expect((await lock(pmo, reviewId)).json.data.editLock.heldByMe).toBe(true);
-    const expiresAt = new Date(
-      (await api.call(pmo, 'GET', `/reviews/${reviewId}/rubric`)).json.data.editLock.expiresAt,
-    );
-    const minutes = (expiresAt.getTime() - Date.now()) / 60_000;
-    expect(minutes).toBeGreaterThan(29);
-    expect(minutes).toBeLessThanOrEqual(30);
-
-    // 模拟过了 30 分钟没有修改
-    await api.repos.reviews.updateReview(reviewId, {
-      rubricLock: {
-        userId: SEED_USER_IDS.pmo,
-        expiresAt: new Date(Date.now() - 1000).toISOString(),
-      },
-    });
-    const view = (await api.call(pmo, 'GET', `/reviews/${reviewId}/rubric`)).json.data;
-    expect(view.editLock.heldByMe).toBe(false);
-    const res = await save(pmo, reviewId, view.rubric.schemaJson);
-    expect(res.status).toBe(409);
-    expect(res.json.code).toBe('RUBRIC_EDIT_LOCK_REQUIRED');
-    expect((await lock(admin2, reviewId)).json.data.editLock.heldByMe).toBe(true);
-  });
-
-  test('the retry rule lives in the rubric and follows into the review items', async () => {
+  test('the retry rule lives in the baseline and follows into the review items', async () => {
     const projectId = await createProject();
     const created = await createReview(pmo, {
       title: '再评规则测试评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [projectId],
     });
     const reviewId = created.review.id as string;
@@ -279,14 +298,14 @@ describe('review derive, rubric edit lock and discard', () => {
     });
     expect((await specOf()).maxAttempts).toBe(2);
 
-    const view = (await lock(pmo, reviewId)).json.data;
-    const schema = structuredClone(view.rubric.schemaJson);
+    const current = await view(pmo, reviewId);
+    const schema = structuredClone(current.baseline.schemaJson);
     schema.defaultRetryPolicy = {
       allowRetry: true,
       maxAttempts: 3,
       attemptScoreCaps: [100, 90, 80],
     };
-    expect((await save(pmo, reviewId, schema)).status).toBe(200);
+    expect((await save(pmo, reviewId, current.baseline.revision, schema)).status).toBe(200);
     expect(await specOf()).toEqual({
       allowRetry: true,
       maxAttempts: 3,
@@ -297,28 +316,28 @@ describe('review derive, rubric edit lock and discard', () => {
     const gate = await createReview(pmo, {
       title: '样例校验测试评审',
       kindCode: 'PRE_ACCEPT_REVIEW',
-      rubricId: SEED_RUBRIC_GATE_ID,
+      baselineId: SEED_BASELINE_GATE_ID,
     });
-    const gateView = (await lock(pmo, gate.review.id)).json.data;
-    const gateSchema = structuredClone(gateView.rubric.schemaJson);
+    const gateView = await view(pmo, gate.review.id);
+    const gateSchema = structuredClone(gateView.baseline.schemaJson);
     for (const dim of gateSchema.dimensions)
       for (const item of dim.items)
         if (item.itemId === 'rel_cov_threshold')
           item.scoring.formula = '=已完成 / (应完成 - 应完成) >= 1';
-    const savedGate = await save(pmo, gate.review.id, gateSchema);
+    const savedGate = await save(pmo, gate.review.id, gateView.baseline.revision, gateSchema);
     expect(savedGate.status).toBe(200);
     expect(savedGate.json.data.formulaErrors).toEqual([]);
-    const refused = await api.call(pmo, 'POST', `/reviews/${gate.review.id}/rubric/confirm`);
+    const refused = await confirm(pmo, gate.review.id, savedGate.json.data.revision);
     expect(refused.status).toBe(422);
     expect(refused.json.code).toBe('RUBRIC_FORMULA_INVALID');
   });
 
-  test('discarding a planning review deletes it, its items, tasks and own draft; codes are not reused', async () => {
+  test('discarding a planning review deletes it, its items, tasks and its baseline; codes are not reused', async () => {
     const projectId = await createProject();
     const created = await createReview(pmo, {
       title: '将被废弃的评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [projectId],
     });
     const reviewId = created.review.id as string;
@@ -328,12 +347,12 @@ describe('review derive, rubric edit lock and discard', () => {
     expect(
       (await api.repos.tasks.listTasks({ sourceType: 'REVIEW', sourceId: reviewId })).length,
     ).toBeGreaterThan(0);
-    const view = (await lock(pmo, reviewId)).json.data;
-    const schema = structuredClone(view.rubric.schemaJson);
+    const current = await view(pmo, reviewId);
+    const schema = structuredClone(current.baseline.schemaJson);
     schema.dimensions[0].items[0].title = '市场价值（草稿）';
-    const draft = await save(pmo, reviewId, schema);
-    const draftId = draft.json.data.rubricId as string;
-    expect(draftId).not.toBe(SEED_RUBRIC_INIT_ID);
+    const draft = await save(pmo, reviewId, current.baseline.revision, schema);
+    const draftId = draft.json.data.baselineId as string;
+    expect(draftId).not.toBe(SEED_BASELINE_INIT_ID);
 
     expect(
       (await api.call(expert, 'POST', `/reviews/${reviewId}/discard`, { reason: 'x' })).status,
@@ -346,7 +365,11 @@ describe('review derive, rubric edit lock and discard', () => {
 
     expect((await api.call(pmo, 'GET', `/reviews/${reviewId}`)).status).toBe(404);
     expect((await api.call(pmo, 'GET', `/activities/${activityId}`)).status).toBe(404);
-    expect((await api.call(pmo, 'GET', `/rubrics/${draftId}`)).status).toBe(404);
+    // 评审基线随评审删除；来源的初始基线与评分模型不受影响
+    expect((await api.call(pmo, 'GET', `/rubric-baselines/${draftId}`)).status).toBe(404);
+    expect((await api.call(pmo, 'GET', `/rubric-baselines/${SEED_BASELINE_INIT_ID}`)).status).toBe(
+      200,
+    );
     expect((await api.call(pmo, 'GET', `/rubrics/${SEED_RUBRIC_INIT_ID}`)).status).toBe(200);
     expect(await api.repos.tasks.listTasks({ sourceType: 'REVIEW', sourceId: reviewId })).toEqual(
       [],

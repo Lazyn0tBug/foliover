@@ -24,7 +24,7 @@ import { ARGON2_HEAVY_TIMEOUT_MS } from '../../packages/infrastructure/tests/sup
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
 // 评审全流程：场景 2–5 共用同一套环境，并按顺序依赖前面场景建出的评分模型、项目、评审项与执行节点
-// （compiledAndPublishedRubricId、projAId 等）；登录与账号安全（不依赖这些数据）在 auth-security.test.ts。
+// （calBaselineId、projAId 等）；登录与账号安全（不依赖这些数据）在 auth-security.test.ts。
 describe('full-chain regression and security', () => {
   let env: E2eEnv;
   let repos: RepositoryContext;
@@ -38,7 +38,8 @@ describe('full-chain regression and security', () => {
   let zhaoClient: CookieHttpClient;
 
   // Shared entities across scenarios
-  let compiledAndPublishedRubricId = '';
+  /** 场景 2 开评后冻结的评审基线，后续场景选用它 */
+  let calBaselineId = '';
   let projAId = '';
   let projBId = '';
   let actA1Id = '';
@@ -61,7 +62,7 @@ describe('full-chain regression and security', () => {
     await env.close();
   });
 
-  test('Scenario 2: Ordered stages, Excel import into a review -> Copilot job -> calibration, confirm & start completes the version', async () => {
+  test('Scenario 2: Ordered stages, Excel import into a review -> Copilot job -> calibration, confirm & start freezes the baseline', async () => {
     // Stage catalog read & reorder/save
     const stageGet = await pmoClient.json<{
       revision: number;
@@ -116,9 +117,8 @@ describe('full-chain regression and security', () => {
     const calActivityId = calReview.body.data.items[0].activity.id as string;
     await dispatchReviewTasks(pmoClient, calReviewId, [USER_IDS.wang_qa]);
 
-    // 建评审时选了“稍后导入”；导入前先打开评分模型取得修改锁
-    expect(calReview.body.data.review.rubricId).toBeNull();
-    await openReviewRubric(pmoClient, calReviewId);
+    // 建评审时选了“稍后导入”：还没有评审基线
+    expect(calReview.body.data.rubricMeta).toBeNull();
     const xlBuffer = await buildSampleHybridExcelBuffer();
     const form = new FormData();
     form.set('name', 'E2E Excel 编译混合评分模型');
@@ -139,27 +139,34 @@ describe('full-chain regression and security', () => {
     const compiledEnv = (await (
       await settleJobResponse(fetchPmoJob, compileRes)
     ).json()) as ApiEnvelope<{
-      rubric: {
-        id: string;
-        version: number;
-        completedAt: string | null;
-        schemaJson: HybridRubricSchemaDTO;
-        sopMarkdown: string;
-      };
+      rubricId: string;
+      baselineId: string;
+      applied: boolean;
       aiInferences: string[];
       warnings: string[];
       degraded: boolean;
     }>;
-    expect(compiledEnv.data.rubric.version).toBe(1);
-    expect(compiledEnv.data.rubric.completedAt).toBeNull();
-    expect(compiledEnv.data.rubric.schemaJson.schemaVersion).toBe('3.0');
+    // 导入生成新的评分模型（绑定本评审），内容复制为本评审的临时基线
+    expect(compiledEnv.data.applied).toBe(true);
     expect(compiledEnv.data.aiInferences.length).toBeGreaterThanOrEqual(1);
-    const compiledId = compiledEnv.data.rubric.id;
+    const compiledId = compiledEnv.data.rubricId;
+    const imported = await openReviewRubric(pmoClient, calReviewId);
+    expect(imported.boundRubricId).toBe(compiledId);
+    const importedBaseline = imported.baseline as {
+      baselineId: string;
+      revision: number;
+      frozen: boolean;
+      schemaJson: HybridRubricSchemaDTO;
+      sopMarkdown: string;
+    };
+    expect(importedBaseline.baselineId).toBe(compiledEnv.data.baselineId);
+    expect(importedBaseline.frozen).toBe(false);
+    expect(importedBaseline.schemaJson.schemaVersion).toBe('3.0');
 
-    // 2. Simulate verdict on compiled draft
+    // 2. Simulate verdict on the review baseline
     const simRes = await pmoClient.json<{ results: Array<{ caseName: string }> }>(
-      `/api/v1/rubrics/${compiledId}/simulate`,
-      { jsonBody: { schemaJson: compiledEnv.data.rubric.schemaJson } },
+      `/api/v1/rubric-baselines/${importedBaseline.baselineId}/simulate`,
+      { jsonBody: { schemaJson: importedBaseline.schemaJson } },
     );
     expect(simRes.status).toBe(200);
     expect(simRes.body.data.results.length).toBeGreaterThanOrEqual(2);
@@ -172,8 +179,8 @@ describe('full-chain regression and security', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: '把合格线设为 85 分，第2次再评封顶 85 分',
-          currentSchemaJson: compiledEnv.data.rubric.schemaJson,
-          currentSopMarkdown: compiledEnv.data.rubric.sopMarkdown,
+          currentSchemaJson: importedBaseline.schemaJson,
+          currentSopMarkdown: importedBaseline.sopMarkdown,
         }),
       },
     );
@@ -183,9 +190,10 @@ describe('full-chain regression and security', () => {
     const copilotJob = await pollJobUntilDone(fetchPmoJob, copilotStarted.id);
     expect(copilotJob.status).toBe('SUCCEEDED');
     expect(copilotJob.result.schemaJson).toBeTruthy();
+    expect(copilotJob.result.baseRevision).toBe(importedBaseline.revision);
 
     // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item,
-    //    then confirm and start the review: the first start completes the version.
+    //    then confirm and start the review: starting freezes the review baseline.
     //    端到端流程使用纯主观评分模型；客观数据录入由 objective-data 测试覆盖。
     const calibratedSchema: HybridRubricSchemaDTO = {
       schemaVersion: '3.0',
@@ -248,22 +256,23 @@ describe('full-chain regression and security', () => {
       ],
     };
 
-    const putRubric = await pmoClient.json<{ rubricId: string }>(
+    const putRubric = await pmoClient.json<{ baselineId: string; revision: number }>(
       `/api/v1/reviews/${calReviewId}/rubric`,
       {
         method: 'PUT',
         jsonBody: {
-          name: 'E2E 校准混合评分模型',
+          revision: importedBaseline.revision,
           schemaJson: calibratedSchema,
           sopMarkdown: '<!-- item:e2e_score_arch -->\n### 架构口径\n- 清晰完整。\n',
         },
       },
     );
     expect(putRubric.status).toBe(200);
-    // 导入的版本归本评审修改：原地保存
-    expect(putRubric.body.data.rubricId).toBe(compiledId);
+    // 保存在本评审的同一份基线上，修订号加一
+    expect(putRubric.body.data.baselineId).toBe(importedBaseline.baselineId);
+    expect(putRubric.body.data.revision).toBe(importedBaseline.revision + 1);
 
-    // 没确认不能开评；确认后开评，版本完成，其他评审才能选用
+    // 没确认不能开评；确认后开评，评审基线冻结，其他评审才能选用
     const unconfirmed = await pmoClient.json(`/api/v1/activities/${calActivityId}/executions`, {
       jsonBody: { startImmediately: true },
     });
@@ -274,11 +283,12 @@ describe('full-chain regression and security', () => {
       jsonBody: { startImmediately: true },
     });
     expect(calStart.status).toBe(200);
-    const completed = await pmoClient.json<{ completedAt: string | null }>(
-      `/api/v1/rubrics/${compiledId}`,
+    const frozen = await pmoClient.json<{ frozen: boolean; frozenAt: string | null }>(
+      `/api/v1/rubric-baselines/${importedBaseline.baselineId}`,
     );
-    expect(completed.body.data.completedAt).toBeTruthy();
-    compiledAndPublishedRubricId = compiledId;
+    expect(frozen.body.data.frozen).toBe(true);
+    expect(frozen.body.data.frozenAt).toBeTruthy();
+    calBaselineId = importedBaseline.baselineId;
 
     // 下一次评审派生自这次评审 → 改再评规则 → 确认 → 开评
     const nextProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
@@ -305,15 +315,21 @@ describe('full-chain regression and security', () => {
     expect(derived.status).toBe(200);
     const derivedId = derived.body.data.review.id as string;
     const derivedActivityId = derived.body.data.items[0].activity.id as string;
-    expect(derived.body.data.review.rubricId).toBe(compiledId);
+    // 派生：复制冻结的评审基线为新评审的临时基线
+    expect(derived.body.data.rubricMeta).toMatchObject({ rubricId: compiledId, frozen: false });
+    expect(derived.body.data.rubricMeta.baselineId).not.toBe(calBaselineId);
     expect(derived.body.data.review.derivedFromReviewId).toBe(calReviewId);
     await dispatchReviewTasks(pmoClient, derivedId, [USER_IDS.wang_qa]);
     const newRetry = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 80] };
     await setReviewRetryPolicy(pmoClient, derivedId, newRetry);
     const derivedRubric = await pmoClient.json<any>(`/api/v1/reviews/${derivedId}/rubric`);
-    // 第一次修改复制为同一模型的新版本，原完成版本不变
-    expect(derivedRubric.body.data.rubric.id).not.toBe(compiledId);
-    expect(derivedRubric.body.data.rubric.schemaJson.defaultRetryPolicy).toEqual(newRetry);
+    // 修改只改派生评审自己的基线，冻结的来源基线不变
+    expect(derivedRubric.body.data.baseline.copiedFromBaselineId).toBe(calBaselineId);
+    expect(derivedRubric.body.data.baseline.schemaJson.defaultRetryPolicy).toEqual(newRetry);
+    const source = await pmoClient.json<any>(`/api/v1/rubric-baselines/${calBaselineId}`);
+    expect(source.body.data.schemaJson.defaultRetryPolicy).toEqual(
+      calibratedSchema.defaultRetryPolicy,
+    );
     const derivedItem = await pmoClient.json<any>(`/api/v1/activities/${derivedActivityId}`);
     expect(derivedItem.body.data.reviewSpec.retryPolicy).toEqual(newRetry);
     await confirmReviewRubric(pmoClient, derivedId);
@@ -322,9 +338,15 @@ describe('full-chain regression and security', () => {
       { jsonBody: { startImmediately: true } },
     );
     expect(derivedStart.status).toBe(200);
-    // 开评后不能再取修改锁
-    const relock = await pmoClient.json<any>(`/api/v1/reviews/${derivedId}/rubric/lock`, {
-      method: 'POST',
+    // 开评后评审基线冻结，不能再保存
+    const afterStart = await openReviewRubric(pmoClient, derivedId);
+    expect(afterStart.locked).toBe(true);
+    const relock = await pmoClient.json<any>(`/api/v1/reviews/${derivedId}/rubric`, {
+      method: 'PUT',
+      jsonBody: {
+        revision: afterStart.baseline.revision,
+        schemaJson: afterStart.baseline.schemaJson,
+      },
     });
     expect(relock.status).toBe(409);
     expect(relock.body.code).toBe('REVIEW_RUBRIC_LOCKED');
@@ -375,7 +397,7 @@ describe('full-chain regression and security', () => {
       title: '立项评审活动 A1',
       kindCode: 'INIT_REVIEW',
       projectId: projAId,
-      rubricId: SEEDED.rubricInitId,
+      baselineId: SEEDED.baselineInitId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
       materials: [
         {
@@ -400,7 +422,7 @@ describe('full-chain regression and security', () => {
       title: '设计评审活动 A2（依赖 A1）',
       kindCode: 'DESIGN_REVIEW',
       projectId: projAId,
-      rubricId: compiledAndPublishedRubricId,
+      baselineId: calBaselineId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
       dependsOnActivityId: actA1Id,
       materials: [{ id: 'm_design', title: '系统设计初稿说明', isOnline: false }],
@@ -420,11 +442,10 @@ describe('full-chain regression and security', () => {
     expect(prepA2.body.data.execution.lifecycleStatus).toBe('PREPARING');
     const execA2Id = prepA2.body.data.execution.id;
 
-    // Update PREPARING execution config (change experts/scoreCap)
+    // Update PREPARING execution config (scoreCap); the review item's node keeps the review baseline
     const patchPrep = await pmoClient.json(`/api/v1/executions/${execA2Id}`, {
       method: 'PATCH',
       jsonBody: {
-        rubricId: compiledAndPublishedRubricId,
         scoreCap: 95,
       },
     });
@@ -442,7 +463,7 @@ describe('full-chain regression and security', () => {
       title: 'B 项目立项评审',
       kindCode: 'INIT_REVIEW',
       projectId: projBId,
-      rubricId: SEEDED.rubricInitId,
+      baselineId: SEEDED.baselineInitId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
       materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
@@ -548,7 +569,7 @@ describe('full-chain regression and security', () => {
       title: '制造行业回避与盲评隔离测试评审',
       kindCode: 'DESIGN_REVIEW',
       projectId: projAId,
-      rubricId: compiledAndPublishedRubricId,
+      baselineId: calBaselineId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
       materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
     });
@@ -707,7 +728,7 @@ describe('full-chain regression and security', () => {
       title: '全链路异构裁决、竞态与分支链表验证活动',
       kindCode: 'PRE_ACCEPT_REVIEW',
       projectId: projAId,
-      rubricId: compiledAndPublishedRubricId,
+      baselineId: calBaselineId,
       retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
       materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],

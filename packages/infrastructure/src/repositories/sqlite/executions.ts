@@ -35,7 +35,7 @@ export function createExecutionRepositories(db: DbClient): {
       if (!row) return undefined;
       return {
         activityId: row.activity_id,
-        rubricId: row.rubric_id ?? null,
+        rubricBaselineId: row.rubric_baseline_id ?? null,
         retryPolicy: {
           allowRetry: Boolean(row.allow_retry),
           maxAttempts:
@@ -54,17 +54,17 @@ export function createExecutionRepositories(db: DbClient): {
 
     async upsertReviewSpec(spec) {
       db.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
+        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
          VALUES (?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (activity_id) DO UPDATE SET
-           rubric_id = excluded.rubric_id,
+           rubric_baseline_id = excluded.rubric_baseline_id,
            allow_retry = excluded.allow_retry,
            max_attempts = excluded.max_attempts,
            retry_score_caps_json = excluded.retry_score_caps_json,
            updated_at = datetime('now')`,
       ).run(
         spec.activityId,
-        spec.rubricId ?? null,
+        spec.rubricBaselineId ?? null,
         spec.retryPolicy.allowRetry ? 1 : 0,
         spec.retryPolicy.maxAttempts ?? null,
         JSON.stringify(spec.retryPolicy.attemptScoreCaps ?? []),
@@ -109,7 +109,7 @@ export function createExecutionRepositories(db: DbClient): {
       db.prepare(
         `INSERT INTO review_execution
           (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
-           rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+           rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         e.id,
@@ -120,7 +120,7 @@ export function createExecutionRepositories(db: DbClient): {
         e.lifecycleStatus,
         e.outcome ?? null,
         e.isRevoked ? 1 : 0,
-        e.rubricId ?? null,
+        e.rubricBaselineId ?? null,
         JSON.stringify(e.rubricSnapshot),
         e.sopSnapshot ?? '',
         JSON.stringify(e.materialsSnapshot ?? []),
@@ -139,7 +139,7 @@ export function createExecutionRepositories(db: DbClient): {
 
     async updatePreparingExecution(executionId, patch) {
       const update = new UpdateBuilder('sqlite', 'review_execution')
-        .set('rubric_id', patch.rubricId)
+        .set('rubric_baseline_id', patch.rubricBaselineId)
         .setJson('rubric_snapshot_json', patch.rubricSnapshot)
         .set('sop_snapshot', patch.sopSnapshot)
         .setJson('materials_snapshot_json', patch.materialsSnapshot)

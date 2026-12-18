@@ -4,7 +4,7 @@ import {
   SEED_USER_IDS,
   SEED_EXPERT_IDS,
   SEED_USERNAME_BY_ID,
-  SEED_RUBRIC_INIT_ID,
+  SEED_BASELINE_INIT_ID,
   SEED_PROJ1_ID,
   SEED_BATCH1_ID,
   SEED_REVIEW_DESIGN_ID,
@@ -139,7 +139,7 @@ describe('results dashboard', () => {
     const created = await api.call(pmo, 'POST', '/reviews', {
       title: '看板测试立项评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [pA, pB],
     });
     expect(created.status).toBe(200);

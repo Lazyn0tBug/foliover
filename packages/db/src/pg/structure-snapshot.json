@@ -151,12 +151,6 @@
     "kind_code": "NOT NULL",
     "materials_json": "NOT NULL",
     "review_code": "NOT NULL",
-    "rubric_confirmed_at": "NULL",
-    "rubric_confirmed_by": "NULL",
-    "rubric_id": "NULL",
-    "rubric_lock_expires_at": "NULL",
-    "rubric_lock_user_id": "NULL",
-    "rubric_owned": "NOT NULL",
     "stage_code": "NOT NULL",
     "status": "NOT NULL",
     "title": "NOT NULL",
@@ -167,7 +161,7 @@
     "allow_retry": "NOT NULL",
     "max_attempts": "NULL",
     "retry_score_caps_json": "NOT NULL",
-    "rubric_id": "NULL",
+    "rubric_baseline_id": "NULL",
     "updated_at": "NOT NULL"
   },
   "review_code_seq": {
@@ -193,7 +187,7 @@
     "revoke_reason": "NULL",
     "revoked_at": "NULL",
     "revoked_by": "NULL",
-    "rubric_id": "NULL",
+    "rubric_baseline_id": "NULL",
     "rubric_snapshot_json": "NOT NULL",
     "score_cap": "NULL",
     "sequence_no": "NOT NULL",
@@ -246,18 +240,32 @@
     "submitted_at": "NOT NULL"
   },
   "rubric": {
+    "bound_review_id": "NULL",
     "code": "NOT NULL",
-    "completed_at": "NULL",
     "created_at": "NOT NULL",
     "created_by": "NOT NULL",
     "id": "NOT NULL",
     "name": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
+  "rubric_baseline": {
+    "confirmed_at": "NULL",
+    "confirmed_by": "NULL",
+    "confirmed_revision": "NULL",
+    "copied_from_baseline_id": "NULL",
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "frozen_at": "NULL",
+    "id": "NOT NULL",
+    "kind": "NOT NULL",
+    "review_id": "NULL",
+    "revision": "NOT NULL",
+    "rubric_id": "NOT NULL",
     "schema_json": "NOT NULL",
     "sop_markdown": "NOT NULL",
     "source_meta_json": "NOT NULL",
     "source_type": "NOT NULL",
-    "updated_at": "NOT NULL",
-    "version": "NOT NULL"
+    "updated_at": "NOT NULL"
   },
   "stage_definition": {
     "is_active": "NOT NULL",

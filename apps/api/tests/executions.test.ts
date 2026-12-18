@@ -61,15 +61,15 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(projRes.status).toBe(200);
     const projectId = projRes.json.data.id;
 
-    // 种子里混合评分模型的完成版本（目录按模型分组，每个模型列出各版本）
+    // 种子里混合评分模型的初始基线（目录按评分模型列出，每个模型带它的初始基线）
     const rubricsRes = await api.call<{ items: any[] }>(
       pmoToken,
       'GET',
       '/rubrics?keyword=RUBRIC_DESIGN_HYBRID',
     );
     const hybridModel = rubricsRes.json.data.items.find((m) => m.code === 'RUBRIC_DESIGN_HYBRID');
-    const hybridRubric = hybridModel?.versions.find((v: any) => v.completed);
-    expect(hybridRubric).toBeTruthy();
+    const hybridBaselineId = hybridModel?.initialBaseline?.baselineId as string;
+    expect(hybridBaselineId).toBeTruthy();
 
     // 评审项只能经评审创建，项目下单独新建评审活动被拒绝
     const oldEntry = await api.call<any>(pmoToken, 'POST', `/projects/${projectId}/activities`, {
@@ -79,12 +79,12 @@ describe('review stages, branching executions, export and blindness', () => {
     });
     expect(oldEntry.status).toBe(400);
 
-    // 再评规则来自所选评分模型版本（种子混合模型：最多 3 次，封顶 100/90/85）
+    // 再评规则来自所选基线（种子混合模型：最多 3 次，封顶 100/90/85）
     // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
     const reviewARes = await api.call<any>(pmoToken, 'POST', '/reviews', {
       title: 'A 阶段架构设计评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: hybridRubric.id,
+      baselineId: hybridBaselineId,
       projectIds: [projectId],
     });
     expect(reviewARes.status).toBe(200);
@@ -106,7 +106,7 @@ describe('review stages, branching executions, export and blindness', () => {
     const reviewBRes = await api.call<any>(pmoToken, 'POST', '/reviews', {
       title: 'B 阶段研发准出评审',
       kindCode: 'DESIGN_REVIEW',
-      rubricId: hybridRubric.id,
+      baselineId: hybridBaselineId,
       projectIds: [projectId],
     });
     expect(reviewBRes.status).toBe(200);

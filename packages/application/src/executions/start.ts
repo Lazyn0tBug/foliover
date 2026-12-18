@@ -21,8 +21,8 @@ import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { recomputeExecutionObjective } from '../objective.ts';
 import {
+  assertBaselineSelectable,
   assertReviewRubricReady,
-  assertRubricSelectable,
 } from '../../../domain/src/activities/review/rubric-model.ts';
 
 export async function updateExecution(
@@ -48,27 +48,29 @@ export async function updateExecution(
     const review = await findItemReview(tx, activity);
     if (review) {
       assertReviewNotClosed(review);
-      assertExecutionKeepsReviewRubric(review, {
-        rubricId: body.rubricId,
+      const reviewBaseline = await tx.rubrics.findReviewBaseline(review.id);
+      assertExecutionKeepsReviewRubric(reviewBaseline?.id ?? null, {
+        baselineId: body.baselineId,
         rubricSnapshot: body.rubricSnapshot,
       });
     }
 
-    let nextRubricId = exec.rubricId ?? null;
+    let nextBaselineId = exec.rubricBaselineId ?? null;
     let nextRubricSnapshot: HybridRubricSchemaDTO | undefined;
     let nextSopSnapshot: string | undefined =
       typeof body.sopSnapshot === 'string' ? body.sopSnapshot : undefined;
 
-    if (body.rubricId !== undefined) {
-      if (body.rubricId === null) {
-        nextRubricId = null;
+    if (body.baselineId !== undefined) {
+      if (body.baselineId === null) {
+        nextBaselineId = null;
       } else {
-        const rubric = await tx.rubrics.findRubricById(String(body.rubricId).trim());
-        if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
-        assertRubricSelectable(rubric);
-        nextRubricId = rubric.id;
-        nextRubricSnapshot = rubric.schemaJson;
-        if (nextSopSnapshot === undefined) nextSopSnapshot = rubric.sopMarkdown;
+        const baseline = await tx.rubrics.findBaselineById(String(body.baselineId).trim());
+        if (!baseline) throw new DomainError('NOT_FOUND', '指定的评分模型基线不存在');
+        // 评审项不会走到这里（上面已要求与评审基线一致且不改）；其他活动只能选可选用的基线。
+        if (!review) assertBaselineSelectable(baseline);
+        nextBaselineId = baseline.id;
+        nextRubricSnapshot = baseline.schemaJson;
+        if (nextSopSnapshot === undefined) nextSopSnapshot = baseline.sopMarkdown;
       }
     }
 
@@ -86,7 +88,7 @@ export async function updateExecution(
         : undefined;
 
     await tx.executions.updatePreparingExecution(execId, {
-      rubricId: nextRubricId,
+      rubricBaselineId: nextBaselineId,
       rubricSnapshot: nextRubricSnapshot,
       sopSnapshot: nextSopSnapshot,
       materialsSnapshot: nextMaterials,
@@ -107,7 +109,7 @@ export async function updateExecution(
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,
       diffSnapshot: {
-        rubricId: nextRubricId,
+        baselineId: nextBaselineId,
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
       clientIp: clientIp,
@@ -160,10 +162,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     }
     // 评审的评分模型须已确认当前内容，且公式没有错误。
     if (review) {
-      assertReviewRubricReady(
-        review,
-        review.rubricId ? await tx.rubrics.findRubricById(review.rubricId) : undefined,
-      );
+      assertReviewRubricReady(review, await tx.rubrics.findReviewBaseline(review.id));
     }
 
     const validSchema = assertCanStartExecution({

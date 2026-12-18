@@ -6,8 +6,11 @@ import {
   type ActivityDetail,
   type ActivityExecution,
 } from '../../api/executions.ts';
-import type { RubricVersionOption } from '../../lib/rubric-options.ts';
-import { rubricVersionLabel } from '../../lib/rubric-options.ts';
+import {
+  rubricBaselineLabel,
+  withCurrentBaseline,
+  type RubricBaselineChoice,
+} from '../../lib/rubric-options.ts';
 import { ObjectiveEntryPanel } from './ObjectiveEntryPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 
@@ -26,7 +29,7 @@ export function PreparingExecutionEditor({
   /** 评审项的评分模型在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
   dependencyPassed: boolean;
-  rubrics: RubricVersionOption[];
+  rubrics: RubricBaselineChoice[];
   /** 评审项的专家来自评审任务（含此项目的未取消任务的承办人），开评时以任务为准。 */
   taskExperts: ActivityDetail['taskExperts'];
   reviewId: string | null;
@@ -34,7 +37,7 @@ export function PreparingExecutionEditor({
   onUpdated: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
-  const [rubricId, setRubricId] = useState<string>(execution.rubricId ?? '');
+  const [baselineId, setBaselineId] = useState<string>(execution.rubricBaselineId ?? '');
   const [scoreCap, setScoreCap] = useState<string>(
     execution.scoreCap !== null && execution.scoreCap !== undefined
       ? String(execution.scoreCap)
@@ -49,7 +52,7 @@ export function PreparingExecutionEditor({
 
   const savePrep = async () => {
     const res = await updateExecution(execution.id, {
-      rubricId: rubricId || null,
+      baselineId: baselineId || null,
       scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
     });
     // 换评分模型时后端按新快照重算客观数据，不再适用的项会被清除
@@ -138,22 +141,20 @@ export function PreparingExecutionEditor({
           <label className="block font-medium text-slate-700 mb-1">
             {rubricLocked
               ? '评分模型（在评审中统一设置）'
-              : '选用完成的评分模型版本（启动后快照固化）'}
+              : '选用评分模型基线（初始基线或已冻结的评审基线，启动后快照固化）'}
           </label>
           <select
             disabled={rubricLocked}
-            value={rubricId}
-            onChange={(e) => setRubricId(e.target.value)}
+            value={baselineId}
+            onChange={(e) => setBaselineId(e.target.value)}
             className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
           >
-            <option value="">-- 请选择完成的评分模型版本 --</option>
-            {rubrics
-              .filter((r) => r.completed || r.id === rubricId)
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {rubricVersionLabel(r)}
-                </option>
-              ))}
+            <option value="">-- 请选择评分模型基线 --</option>
+            {withCurrentBaseline(rubrics, baselineId).map((r) => (
+              <option key={r.baselineId} value={r.baselineId}>
+                {rubricBaselineLabel(r)}
+              </option>
+            ))}
           </select>
         </div>
         <div>

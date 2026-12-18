@@ -6,7 +6,7 @@ import {
   type ApiEnvelope,
   type ApiHarness,
 } from './support/api-harness.ts';
-import { importReviewExcel, takeRubricLock } from './support/review-steps.ts';
+import { importReviewExcel } from './support/review-steps.ts';
 import { jobFetcher, settleJobResponse } from './support/jobs.ts';
 
 describe('multi-sheet Excel compile and copilot rule edits', () => {
@@ -183,8 +183,17 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
       'enterprise_final_review.xlsx',
     );
     expect(compileRes.status).toBe(200);
-    const compJson = (await compileRes.json()) as ApiEnvelope<{ rubric: any; warnings: string[] }>;
-    const rubric = compJson.data.rubric;
+    const compJson = (await compileRes.json()) as ApiEnvelope<{
+      rubricId: string;
+      baselineId: string;
+      applied: boolean;
+      warnings: string[];
+    }>;
+    expect(compJson.data.applied).toBe(true);
+    // 导入的内容复制为本评审的临时基线；以下都在这份基线上调整
+    const rubric = (await api.call<any>(pmoToken, 'GET', `/reviews/${reviewId}/rubric`)).json.data
+      .baseline;
+    expect(rubric.baselineId).toBe(compJson.data.baselineId);
 
     // Non-xlsx upload returns 400 VALIDATION_ERROR cleanly instead of 500
     const badRes = await importReviewExcel(
@@ -222,7 +231,7 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
     let currentSchema = rubric.schemaJson;
     let currentSop = rubric.sopMarkdown;
     let lastSaved = rubric.schemaJson;
-    await takeRubricLock(api, pmoToken, reviewId);
+    let revision = rubric.revision as number;
     const runCopilot = async (message: string) => {
       const started = await api.app.request(`${API_BASE}/reviews/${reviewId}/rubric/copilot/chat`, {
         method: 'POST',
@@ -240,22 +249,26 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
       expect(settled.status).toBe(200);
       const done = ((await settled.json()) as { data: any }).data;
       expect(done.status).toBe('SUCCEEDED');
+      expect(done.baseRevision).toBe(revision);
       currentSchema = done.schemaJson;
       currentSop = done.sopMarkdown;
       // 助手没有写入
-      const untouched = await api.call<any>(pmoToken, 'GET', `/rubrics/${rubric.id}`);
-      expect(untouched.json.data.schemaJson).toEqual(lastSaved);
+      const untouched = await api.call<any>(pmoToken, 'GET', `/reviews/${reviewId}/rubric`);
+      expect(untouched.json.data.baseline.schemaJson).toEqual(lastSaved);
+      expect(untouched.json.data.baseline.revision).toBe(revision);
+      // 采纳：带发起时的修订号保存到同一份评审基线，修订号加一
       const saveRes = await api.call<any>(pmoToken, 'PUT', `/reviews/${reviewId}/rubric`, {
+        revision: done.baseRevision,
         schemaJson: currentSchema,
         sopMarkdown: currentSop,
       });
       expect(saveRes.status).toBe(200);
-      // 导入的版本归本评审修改，原地保存，不再生成新版本
-      expect(saveRes.json.data.rubricId).toBe(rubric.id);
-      expect(saveRes.json.data.version).toBe(1);
-      const saved = await api.call<any>(pmoToken, 'GET', `/rubrics/${rubric.id}`);
-      lastSaved = saved.json.data.schemaJson;
-      return saved.json.data;
+      expect(saveRes.json.data.baselineId).toBe(rubric.baselineId);
+      expect(saveRes.json.data.revision).toBe(revision + 1);
+      revision = saveRes.json.data.revision;
+      const saved = await api.call<any>(pmoToken, 'GET', `/reviews/${reviewId}/rubric`);
+      lastSaved = saved.json.data.baseline.schemaJson;
+      return saved.json.data.baseline;
     };
 
     // Modify item scores, compare-item target, delete item, verdict/retry policy
@@ -285,8 +298,9 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
     expect(updated.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
     expect(updated.schemaJson.defaultRetryPolicy.attemptScoreCaps).toEqual([100, 90, 85]);
 
-    // 持有修改锁的业务管理员确认当前内容
+    // 业务管理员确认当前修订
     const confirmed = await api.confirmReviewRubric(pmoToken, reviewId);
-    expect(confirmed.rubric.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
+    expect(confirmed.baseline.revision).toBe(revision);
+    expect(confirmed.baseline.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
   });
 });

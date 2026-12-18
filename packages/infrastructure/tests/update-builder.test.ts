@@ -4,30 +4,30 @@ import { UpdateBuilder } from '../src/repositories/update-builder.ts';
 
 describe('UpdateBuilder', () => {
   test('SQLite：跳过 undefined，JSON 序列化、布尔转 0/1，并追加 updated_at', () => {
-    const { sql, args } = new UpdateBuilder('sqlite', 'review')
-      .set('title', '新标题')
-      .set('rubric_id', undefined)
-      .setJson('materials_json', [{ name: 'a' }])
-      .setBoolean('rubric_owned', true)
-      .setJson('dispatch_params_json', null)
-      .buildById('r1');
+    const { sql, args } = new UpdateBuilder('sqlite', 'review_execution')
+      .set('summary_comment', '新意见')
+      .set('rubric_baseline_id', undefined)
+      .setJson('materials_snapshot_json', [{ name: 'a' }])
+      .setBoolean('is_revoked', true)
+      .setJson('overall_score_json', null)
+      .buildById('e1');
     expect(sql).toBe(
-      "UPDATE review SET title = ?, materials_json = ?, rubric_owned = ?, dispatch_params_json = ?, updated_at = datetime('now') WHERE id = ?",
+      "UPDATE review_execution SET summary_comment = ?, materials_snapshot_json = ?, is_revoked = ?, overall_score_json = ?, updated_at = datetime('now') WHERE id = ?",
     );
-    expect(args).toEqual(['新标题', '[{"name":"a"}]', 1, null, 'r1']);
+    expect(args).toEqual(['新意见', '[{"name":"a"}]', 1, null, 'e1']);
   });
 
   test('PostgreSQL：$n 编号连续，JSON 与时间带类型转换，额外条件接在 id 之后', () => {
     const update = new UpdateBuilder('postgres', 'review_execution')
-      .set('rubric_id', 'rb1')
+      .set('rubric_baseline_id', 'rb1')
       .setJson('rubric_snapshot_json', { v: 1 })
-      .setTimestamp('rubric_lock_expires_at', '2026-12-17T03:00:00.000Z')
-      .setBoolean('rubric_owned', false)
-      .setNull('rubric_lock_user_id')
-      .setNow('rubric_confirmed_at');
+      .setTimestamp('completed_at', '2026-12-17T03:00:00.000Z')
+      .setBoolean('is_revoked', false)
+      .setNull('revoked_by')
+      .setNow('revoked_at');
     const first = update.buildById('e1', { extraWhereSql: "lifecycle_status = 'PREPARING'" });
     expect(first.sql).toBe(
-      "UPDATE review_execution SET rubric_id = $1, rubric_snapshot_json = $2::text::jsonb, rubric_lock_expires_at = $3::timestamptz, rubric_owned = $4, rubric_lock_user_id = NULL, rubric_confirmed_at = NOW(), updated_at = NOW() WHERE id = $5 AND lifecycle_status = 'PREPARING'",
+      "UPDATE review_execution SET rubric_baseline_id = $1, rubric_snapshot_json = $2::text::jsonb, completed_at = $3::timestamptz, is_revoked = $4, revoked_by = NULL, revoked_at = NOW(), updated_at = NOW() WHERE id = $5 AND lifecycle_status = 'PREPARING'",
     );
     expect(first.args).toEqual(['rb1', '{"v":1}', '2026-12-17T03:00:00.000Z', false, 'e1']);
     // build 不改动内部状态，重复调用结果一致

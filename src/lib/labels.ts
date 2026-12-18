@@ -50,7 +50,7 @@ export const EXECUTION_OUTCOME_META: Record<string, { label: string; tone: strin
 export const RUBRIC_SOURCE_LABELS: Record<string, string> = {
   EXCEL_AI_COMPILED: 'Excel AI 编译',
   MANUAL: '手工编排',
-  CLONE: '评审内修改',
+  CLONE: '复制自其他基线',
 };
 
 /** 评估项种类 */

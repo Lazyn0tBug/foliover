@@ -2,9 +2,9 @@
  * 跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
  * 每个项目在评审内有一个评审项（activity.review_id）。评分模型只在评审层设置，
  * 评审内所有评审项共用；专家来自评审任务分派。
- * 新建评审时明确选“派生自”往次评审（带出其已完成的版本）、选一个完成版本，
- * 或都不选（稍后导入）；评审种类不再带默认值。评审项的再评规则就是所用版本里的再评规则。
- * 筹备中的评审可以废弃（删除评审、评审项、执行节点、任务与自己的未完成版本，审计保留）。
+ * 新建评审时明确选“派生自”往次评审（复制其已冻结的评审基线）、选一份可选用的基线（初始基线或已冻结的评审基线），
+ * 或都不选（稍后导入）；所选内容复制为本评审的临时基线。评审项的再评规则就是评审基线里的再评规则。
+ * 筹备中的评审可以废弃（删除评审、评审项、执行节点、任务与评审基线，审计保留）。
  *
  * 本文件：新建、修改、调整关联项目与废弃评审。
  */
@@ -19,7 +19,7 @@ import {
 import type {
   Review,
   ReviewExecution,
-  RubricRecord,
+  RubricBaseline,
 } from '../../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
@@ -30,23 +30,22 @@ import type {
   SkeletonStageDefinition,
 } from '../../../domain/src/skeleton/types.ts';
 import {
+  assertBaselineSelectable,
   assertReviewRubricEditable,
-  assertRubricEditLockHeld,
-  assertRubricSelectable,
   retryPolicyOfRubric,
 } from '../../../domain/src/activities/review/rubric-model.ts';
 import type { ReqBody, UseCaseContext } from '../context.ts';
-import { discardOwnedDraft, renewedRubricLock, syncReviewRubricToItems } from '../review-rubric.ts';
+import { copyIntoReviewBaseline, syncReviewRubricToItems } from '../rubric-baselines.ts';
 import { detachProjectsFromReviewTasks } from '../review-tasks.ts';
 import { loadReview, uniqueIds } from '../review-shared.ts';
 import { getReview } from './queries.ts';
 
-/** 选用评分模型：只能选完成的版本。 */
-async function loadSelectableRubric(repos: RepositoryBundle, rubricId: string) {
-  const rubric = await repos.rubrics.findRubricById(rubricId);
-  if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
-  assertRubricSelectable(rubric);
-  return rubric;
+/** 选用基线：初始基线，或已冻结的评审基线（临时基线不能选）。 */
+async function loadSelectableBaseline(repos: RepositoryBundle, baselineId: string) {
+  const baseline = await repos.rubrics.findBaselineById(baselineId);
+  if (!baseline) throw new DomainError('NOT_FOUND', '指定的评分模型基线不存在');
+  assertBaselineSelectable(baseline);
+  return baseline;
 }
 
 async function assertProjectsExist(repos: RepositoryBundle, projectIds: string[]): Promise<void> {
@@ -57,18 +56,18 @@ async function assertProjectsExist(repos: RepositoryBundle, projectIds: string[]
   }
 }
 
-/** 为项目生成评审项：阶段取自评审，标题沿用评审标题，评分模型与再评规则取评审所用版本。 */
+/** 为项目生成评审项：阶段取自评审，标题沿用评审标题，评分模型与再评规则取评审基线。 */
 async function createReviewItem(
   tx: RepositoryBundle,
   params: {
     review: Review;
-    rubric: RubricRecord | undefined;
+    baseline: RubricBaseline | undefined;
     stage: SkeletonStageDefinition;
     projectId: string;
     actorId: string;
   },
 ): Promise<string> {
-  const { review, rubric, stage, projectId, actorId } = params;
+  const { review, baseline, stage, projectId, actorId } = params;
   const existing = await tx.activities.listActivitiesByProject(projectId);
   const activityId = crypto.randomUUID();
   await tx.activities.createActivity({
@@ -88,8 +87,8 @@ async function createReviewItem(
   });
   await tx.executions.upsertReviewSpec({
     activityId,
-    rubricId: review.rubricId,
-    retryPolicy: retryPolicyOfRubric(rubric),
+    rubricBaselineId: baseline?.id ?? null,
+    retryPolicy: retryPolicyOfRubric(baseline),
   });
   return activityId;
 }
@@ -119,29 +118,28 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
     );
   }
 
-  // 派生自往次评审（带出其已完成的版本）与选用版本二选一；都不传即不带评分模型。
+  // 派生自往次评审（复制其已冻结的评审基线）与选用基线二选一；都不传即暂不带评分模型。
   const derivedId = body.derivedFromReviewId?.trim() || null;
-  const requestedRubricId = body.rubricId?.trim() || null;
-  if (derivedId && requestedRubricId) {
-    throw new DomainError('VALIDATION_ERROR', '“派生自往次评审”与“选用评分模型版本”只能选一种');
+  const requestedBaselineId = body.baselineId?.trim() || null;
+  if (derivedId && requestedBaselineId) {
+    throw new DomainError('VALIDATION_ERROR', '“派生自往次评审”与“选用评分模型基线”只能选一种');
   }
-  let rubric: RubricRecord | undefined;
+  let source: RubricBaseline | undefined;
   let derivedFromReviewId: string | null = null;
   if (derivedId) {
-    const source = await loadReview(repos, derivedId);
-    rubric = source.rubricId ? await repos.rubrics.findRubricById(source.rubricId) : undefined;
-    // 被派生的评审须已开评：开评时所用版本才完成，内容不会再变
-    if (source.status === 'PLANNING' || !rubric?.completedAt) {
+    const sourceReview = await loadReview(repos, derivedId);
+    source = await repos.rubrics.findReviewBaseline(sourceReview.id);
+    // 被派生的评审须已开评：开评时评审基线才冻结，内容不会再变
+    if (!source?.frozenAt) {
       throw new DomainError(
         'RUBRIC_NOT_COMPLETED',
-        `评审「${source.title}」还没有开评，所用评分模型尚未完成，不能派生`,
+        `评审「${sourceReview.title}」还没有开评，评审基线尚未冻结，不能派生`,
       );
     }
-    derivedFromReviewId = source.id;
-  } else if (requestedRubricId) {
-    rubric = await loadSelectableRubric(repos, requestedRubricId);
+    derivedFromReviewId = sourceReview.id;
+  } else if (requestedBaselineId) {
+    source = await loadSelectableBaseline(repos, requestedBaselineId);
   }
-  const rubricId = rubric?.id ?? null;
   const materials = validateMaterialRefs(body.materials ?? []);
   const projectIds = uniqueIds(body.projectIds);
   await assertProjectsExist(repos, projectIds);
@@ -157,14 +155,16 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
       title,
       kindCode: kind.kindCode,
       stageCode: stage.stageCode,
-      rubricId,
       derivedFromReviewId,
       materials,
       createdBy: actor.id,
     });
     const review = (await tx.reviews.findReviewById(reviewId))!;
+    const baseline = source
+      ? await copyIntoReviewBaseline(tx, review, source, actor.id)
+      : undefined;
     for (const projectId of projectIds) {
-      await createReviewItem(tx, { review, rubric, stage, projectId, actorId: actor.id });
+      await createReviewItem(tx, { review, baseline, stage, projectId, actorId: actor.id });
     }
     await tx.audit.recordAuditLog({
       traceId,
@@ -177,7 +177,8 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
         reviewCode,
         title,
         kindCode: kind.kindCode,
-        rubricId,
+        sourceBaselineId: source?.id ?? null,
+        rubricId: source?.rubricId ?? null,
         derivedFromReviewId,
         projectIds,
       },
@@ -201,39 +202,34 @@ export async function updateReview(
   const title = body.title !== undefined ? normalizeReviewTitle(body.title) : undefined;
   const materials: MaterialRef[] | undefined =
     body.materials !== undefined ? validateMaterialRefs(body.materials) : undefined;
-  const requestedRubricId = body.rubricId !== undefined ? body.rubricId?.trim() || null : undefined;
-  const now = new Date();
+  const requestedBaselineId =
+    body.baselineId !== undefined ? body.baselineId?.trim() || null : undefined;
 
   let clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
-  let discardedRubricId: string | null = null;
+  let unboundRubricIds: string[] = [];
+  let reviewBaseline: RubricBaseline | undefined;
   await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
-    // 只有真的换了版本才算改选（再次提交当前版本什么也不做，也不检查是否完成），
-    // 改选须筹备中且持锁；换掉后清除确认，自有的编辑中版本若无引用则删除。
-    const reselect = requestedRubricId !== undefined && requestedRubricId !== review.rubricId;
-    let nextRubric: RubricRecord | undefined;
+    reviewBaseline = await tx.rubrics.findReviewBaseline(reviewId);
+    // 改选：把所选基线的内容复制进本评审的临时基线（修订号加一、确认失效），须筹备中。
+    // 传 null 不清除已有的评审基线（评审基线一经建立就保留，只能被覆盖）。
+    // 再次提交评审基线当前来源的同一份基线时什么也不做。
+    const reselect =
+      !!requestedBaselineId && requestedBaselineId !== reviewBaseline?.copiedFromBaselineId;
+    if (requestedBaselineId !== undefined && !requestedBaselineId && reviewBaseline) {
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        '评审已有评分模型基线，不能清空；可改选其他基线或导入新的评分模型',
+      );
+    }
+    let source: RubricBaseline | undefined;
     if (reselect) {
       assertReviewRubricEditable(review);
-      assertRubricEditLockHeld(review, actor.id, now);
-      nextRubric = requestedRubricId
-        ? await loadSelectableRubric(tx, requestedRubricId)
-        : undefined;
+      source = await loadSelectableBaseline(tx, requestedBaselineId);
     }
-    const previousOwnedId = reselect && review.rubricOwned ? review.rubricId : null;
 
-    await tx.reviews.updateReview(reviewId, {
-      title,
-      materials,
-      ...(reselect
-        ? {
-            rubricId: nextRubric?.id ?? null,
-            rubricOwned: false,
-            rubricConfirmation: null,
-            rubricLock: renewedRubricLock(actor.id, now),
-          }
-        : {}),
-    });
+    await tx.reviews.updateReview(reviewId, { title, materials });
 
     const items = await tx.activities.listActivitiesByReview(reviewId);
     for (const item of items) {
@@ -242,14 +238,13 @@ export async function updateReview(
         await tx.activities.updateActivity(item.id, { title });
       }
     }
-    if (reselect) {
-      // 评审项的评分模型与再评规则、筹备中的执行同步到新版本。
-      const updated = (await tx.reviews.findReviewById(reviewId))!;
-      clearedObjectiveItemIds = (await syncReviewRubricToItems(tx, updated, nextRubric))
+    if (reselect && source) {
+      // 评审基线复制所选内容；原先绑定在本评审上的评分模型解绑（初始基线不受影响）；
+      // 评审项的再评规则、筹备中的执行同步到新内容。
+      reviewBaseline = await copyIntoReviewBaseline(tx, review, source, actor.id);
+      unboundRubricIds = await tx.rubrics.unbindReview(reviewId);
+      clearedObjectiveItemIds = (await syncReviewRubricToItems(tx, review, reviewBaseline))
         .clearedObjectiveItemIds;
-      if (previousOwnedId && (await discardOwnedDraft(tx, previousOwnedId))) {
-        discardedRubricId = previousOwnedId;
-      }
     }
 
     await tx.audit.recordAuditLog({
@@ -261,9 +256,10 @@ export async function updateReview(
       targetId: reviewId,
       diffSnapshot: {
         title: title ?? review.title,
-        rubricId: reselect ? (nextRubric?.id ?? null) : review.rubricId,
+        baselineId: reviewBaseline?.id ?? null,
         rubricChanged: reselect,
-        ...(discardedRubricId ? { discardedRubricId } : {}),
+        ...(reselect ? { sourceBaselineId: requestedBaselineId } : {}),
+        ...(unboundRubricIds.length > 0 ? { unboundRubricIds } : {}),
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
       clientIp,
@@ -306,9 +302,9 @@ export async function setReviewProjects(
       plan.removeItems.map((i) => i.projectId),
     );
     const stage = await findReviewStage(tx, review.stageCode);
-    const rubric = review.rubricId ? await tx.rubrics.findRubricById(review.rubricId) : undefined;
+    const baseline = await tx.rubrics.findReviewBaseline(reviewId);
     for (const projectId of plan.addProjectIds) {
-      await createReviewItem(tx, { review, rubric, stage, projectId, actorId: actor.id });
+      await createReviewItem(tx, { review, baseline, stage, projectId, actorId: actor.id });
     }
 
     await tx.audit.recordAuditLog({
@@ -348,7 +344,7 @@ async function assertNoDependents(
 /**
  * 废弃筹备中的评审（物理删除，用于建错或不再需要的评审；已开评的用撤回）。
  * 删除评审的任务与分派、各评审项及其执行节点与客观数据、评审本身，
- * 以及评审自己的未完成版本；审计保留，评审编号不复用。
+ * 以及评审基线（随评审级联删除；绑定在本评审上的评分模型随之解绑，初始基线保留）；审计保留，评审编号不复用。
  */
 export async function discardReview(
   ctx: UseCaseContext,
@@ -370,9 +366,8 @@ export async function discardReview(
     for (const item of items) await assertNoDependents(tx, item, '废弃评审');
     const taskCount = await tx.tasks.deleteTasksBySource('REVIEW', reviewId);
     for (const item of items) await tx.activities.deleteUnstartedActivity(item.id);
+    const baseline = await tx.rubrics.findReviewBaseline(reviewId);
     await tx.reviews.deleteReview(reviewId);
-    const discardedRubricId =
-      review.rubricOwned && (await discardOwnedDraft(tx, review.rubricId)) ? review.rubricId : null;
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -387,7 +382,7 @@ export async function discardReview(
         itemCount: items.length,
         taskCount,
         reason,
-        ...(discardedRubricId ? { discardedRubricId } : {}),
+        ...(baseline ? { discardedBaselineId: baseline.id, rubricId: baseline.rubricId } : {}),
       },
       clientIp,
     });

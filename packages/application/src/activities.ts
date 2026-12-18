@@ -9,7 +9,7 @@ import {
   sanitizeExecutionForRole,
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
-import { assertRubricSelectable } from '../../domain/src/activities/review/rubric-model.ts';
+import { assertBaselineSelectable } from '../../domain/src/activities/review/rubric-model.ts';
 import { resolveItemExpertIds } from './review-tasks.ts';
 
 export async function createActivity(
@@ -115,8 +115,8 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
       : undefined,
   ]);
 
-  const rubric = reviewSpec?.rubricId
-    ? await repos.rubrics.findRubricById(reviewSpec.rubricId)
+  const baseline = reviewSpec?.rubricBaselineId
+    ? await repos.rubrics.findBaselineById(reviewSpec.rubricBaselineId)
     : undefined;
   const sanitizedExecutions = await Promise.all(
     rawExecutions.map(async (e) => {
@@ -148,13 +148,15 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
         }
       : null,
     reviewSpec: reviewSpec ?? null,
-    rubricMeta: rubric
+    rubricMeta: baseline
       ? {
-          id: rubric.id,
-          code: rubric.code,
-          name: rubric.name,
-          version: rubric.version,
-          completed: !!rubric.completedAt,
+          baselineId: baseline.id,
+          rubricId: baseline.rubricId,
+          code: baseline.code,
+          name: baseline.name,
+          kind: baseline.kind,
+          revision: baseline.revision,
+          frozen: !!baseline.frozenAt,
         }
       : null,
     executions: sanitizedExecutions,
@@ -197,7 +199,7 @@ export async function updateActivity(
 
   const body = input.body;
   if (existing.reviewId) {
-    if (body.rubricId !== undefined || body.retryPolicy !== undefined) {
+    if (body.baselineId !== undefined || body.retryPolicy !== undefined) {
       throw new DomainError(
         'INVALID_STATE_TRANSITION',
         '评审项的评分模型与再评约定在评审中统一设置',
@@ -242,15 +244,15 @@ export async function updateActivity(
   const materials = body.materials !== undefined ? validateMaterialRefs(body.materials) : undefined;
 
   const currentSpec = await repos.executions.findReviewSpec(activityId);
-  let nextRubricId = currentSpec?.rubricId ?? null;
-  if (body.rubricId !== undefined) {
-    if (body.rubricId === null || body.rubricId === '') {
-      nextRubricId = null;
+  let nextBaselineId = currentSpec?.rubricBaselineId ?? null;
+  if (body.baselineId !== undefined) {
+    if (body.baselineId === null || body.baselineId === '') {
+      nextBaselineId = null;
     } else {
-      const r = await repos.rubrics.findRubricById(String(body.rubricId).trim());
-      if (!r) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
-      assertRubricSelectable(r);
-      nextRubricId = r.id;
+      const b = await repos.rubrics.findBaselineById(String(body.baselineId).trim());
+      if (!b) throw new DomainError('NOT_FOUND', '指定的评分模型基线不存在');
+      assertBaselineSelectable(b);
+      nextBaselineId = b.id;
     }
   }
 
@@ -280,11 +282,11 @@ export async function updateActivity(
 
     if (
       existing.activityType === 'REVIEW' &&
-      (body.rubricId !== undefined || body.retryPolicy !== undefined)
+      (body.baselineId !== undefined || body.retryPolicy !== undefined)
     ) {
       await tx.executions.upsertReviewSpec({
         activityId,
-        rubricId: nextRubricId,
+        rubricBaselineId: nextBaselineId,
         retryPolicy: nextRetryPolicy,
       });
       if (body.retryPolicy !== undefined) {
@@ -305,7 +307,7 @@ export async function updateActivity(
       action: 'ACTIVITY_UPDATED',
       targetType: 'ACTIVITY',
       targetId: activityId,
-      diffSnapshot: { title: body.title ?? existing.title, rubricId: nextRubricId },
+      diffSnapshot: { title: body.title ?? existing.title, baselineId: nextBaselineId },
       clientIp: clientIp,
     });
   });

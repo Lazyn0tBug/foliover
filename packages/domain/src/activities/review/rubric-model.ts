@@ -6,21 +6,16 @@ import {
   type RetryPolicyDTO,
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
-import type { Review, RubricRecord } from './types.ts';
+import type { Review, RubricBaseline, RubricModel } from './types.ts';
 
 /**
- * 评分模型只有内容、版本号与是否完成；修改、锁定与确认都在评审上。
- * - 只能选用完成的版本（编辑中的版本只有产生它的评审在用）；
- * - 评审开评后不能再修改或改选；
- * - 开评前须确认，且公式没有错误。
- * - 修改用业务锁：业务管理员打开评审的评分模型即持有，30 分钟内没有修改操作即过期；
- *   修改、导入、对话调整、改选与确认都须持锁，并把到期时间延后 30 分钟；
- * - 修改、导入或改选清除确认（不再比对修订号）；
+ * 评分模型与基线的规则：
+ * - 评分模型有一份初始基线，可一直修改与确认；绑定在评审上时只读，由评审确认时同步；
+ * - 每个评审一份评审基线：开评前是临时基线，可修改、确认；开评时冻结，之后不再改动；
+ * - 选用只能选初始基线或已冻结的评审基线，选中的内容复制为本评审的临时基线；
+ * - 修改以修订号为准（不对即 409 VERSION_CONFLICT），确认记下修订号，修改后确认自然失效；
  * - 确认时除检查公式，还用自动样例逐项求值。
  */
-
-/** 修改锁的有效时长（分钟），从最近一次持锁操作算起。 */
-export const RUBRIC_EDIT_LOCK_MINUTES = 30;
 
 /** 评审还没有评分模型时评审项的再评规则（这时也不能开评，只是占位）。 */
 export const NO_RUBRIC_RETRY_POLICY: RetryPolicyDTO = {
@@ -29,52 +24,36 @@ export const NO_RUBRIC_RETRY_POLICY: RetryPolicyDTO = {
   attemptScoreCaps: [],
 };
 
-/** 评审项的再评规则就是所用评分模型版本里的再评规则。 */
-export function retryPolicyOfRubric(rubric: RubricRecord | undefined | null): RetryPolicyDTO {
-  return rubric?.schemaJson.defaultRetryPolicy ?? NO_RUBRIC_RETRY_POLICY;
+/** 评审项的再评规则就是所用基线里的再评规则。 */
+export function retryPolicyOfRubric(
+  baseline: Pick<RubricBaseline, 'schemaJson'> | undefined | null,
+): RetryPolicyDTO {
+  return baseline?.schemaJson.defaultRetryPolicy ?? NO_RUBRIC_RETRY_POLICY;
 }
 
-/** 持锁操作后的新到期时间。 */
-export function rubricEditLockExpiry(now: Date): string {
-  return new Date(now.getTime() + RUBRIC_EDIT_LOCK_MINUTES * 60_000).toISOString();
-}
-
-function lockExpired(review: Review, now: Date): boolean {
-  if (!review.rubricLockExpiresAt) return true;
-  const t = Date.parse(review.rubricLockExpiresAt);
-  return !Number.isFinite(t) || t <= now.getTime();
-}
-
-/** 修改锁当前的持有人（过期视为无人持有）。 */
-export function activeRubricLockHolder(review: Review, now: Date): string | null {
-  if (!review.rubricLockUserId || lockExpired(review, now)) return null;
-  return review.rubricLockUserId;
-}
-
-/** 修改锁空闲或已由本人持有时可以取得。 */
-export function canTakeRubricEditLock(review: Review, userId: string, now: Date): boolean {
-  const holder = activeRubricLockHolder(review, now);
-  return holder === null || holder === userId;
-}
-
-/** 需要锁的操作：本人须持有未过期的锁，否则 409 RUBRIC_EDIT_LOCK_REQUIRED。 */
-export function assertRubricEditLockHeld(review: Review, userId: string, now: Date): void {
-  const holder = activeRubricLockHolder(review, now);
-  if (holder === userId) return;
-  throw new DomainError(
-    'RUBRIC_EDIT_LOCK_REQUIRED',
-    holder
-      ? '其他业务管理员正在修改这个评审的评分模型，请稍后重新载入'
-      : '评分模型的修改锁已过期或未取得，请重新载入后再修改',
-  );
-}
-
-/** 选用评分模型：只能选完成的版本。 */
-export function assertRubricSelectable(rubric: RubricRecord): void {
-  if (!rubric.completedAt) {
+/**
+ * 选用基线：只能选初始基线或已冻结的评审基线；临时基线（评审尚未开评）不能选用。
+ */
+export function assertBaselineSelectable(baseline: RubricBaseline): void {
+  if (baseline.kind === 'REVIEW' && !baseline.frozenAt) {
     throw new DomainError(
       'RUBRIC_NOT_COMPLETED',
-      `评分模型「${rubric.name}」v${rubric.version} 正由其他评审编辑，尚未完成，不能选用`,
+      `评分模型「${baseline.name}」的这份基线属于尚未开评的评审（临时基线），不能选用`,
+    );
+  }
+}
+
+/** 基线的确认是否对当前内容有效。 */
+export function isBaselineConfirmed(baseline: RubricBaseline | undefined | null): boolean {
+  return !!baseline && baseline.confirmedRevision === baseline.revision;
+}
+
+/** 修改初始基线：评分模型绑定在评审上时只读（内容由评审确认时同步过来）。 */
+export function assertRubricNotBound(model: RubricModel): void {
+  if (model.boundReviewId) {
+    throw new DomainError(
+      'RUBRIC_BOUND_TO_REVIEW',
+      `评分模型「${model.name}」绑定在评审上，请在评审中修改与确认（评审开评后解除绑定）`,
     );
   }
 }
@@ -84,11 +63,6 @@ export function assertReviewRubricEditable(review: Review): void {
   if (review.status !== 'PLANNING') {
     throw new DomainError('REVIEW_RUBRIC_LOCKED', '评审已开评，评分模型不能再修改或改选');
   }
-}
-
-/** 评审是否已确认所选版本（修改、导入或改选都会清除确认）。 */
-export function isReviewRubricConfirmed(review: Review, rubric: RubricRecord | undefined): boolean {
-  return !!rubric && review.rubricId === rubric.id && review.rubricConfirmedAt !== null;
 }
 
 /** 各客观项公式的检查结果（保存时允许有错）。 */
@@ -151,22 +125,23 @@ export function assertRubricConfirmable(schema: HybridRubricSchemaDTO): void {
 }
 
 /**
- * 评审项开评前：评审须已确认所选评分模型的当前内容，且公式没有错误。
+ * 评审项开评前：评审基线须已确认当前修订号的内容，且公式没有错误。
  * 没有挂在评审下的评审项（旧数据）不校验确认。
  */
 export function assertReviewRubricReady(
   review: Review | undefined,
-  rubric: RubricRecord | undefined,
+  baseline: RubricBaseline | undefined,
 ): void {
   if (!review) return;
-  if (!rubric) {
+  if (!baseline) {
     throw new DomainError('RUBRIC_NOT_CONFIRMED', '评审还没有选用评分模型，请先选用并确认');
   }
-  if (!isReviewRubricConfirmed(review, rubric)) {
+  if (baseline.frozenAt) return;
+  if (!isBaselineConfirmed(baseline)) {
     throw new DomainError(
       'RUBRIC_NOT_CONFIRMED',
       '评审的评分模型尚未确认（或确认后又有修改），请在评审页逐项检查后确认',
     );
   }
-  assertNoFormulaErrors(listFormulaErrors(rubric.schemaJson), 'RUBRIC_NOT_CONFIRMED');
+  assertNoFormulaErrors(listFormulaErrors(baseline.schemaJson), 'RUBRIC_NOT_CONFIRMED');
 }

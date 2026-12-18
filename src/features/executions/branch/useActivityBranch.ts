@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
 import * as executionsApi from '../../../api/executions.ts';
-import { loadRubricVersions, type RubricVersionOption } from '../../../lib/rubric-options.ts';
+import {
+  loadSelectableBaselines,
+  withCurrentBaseline,
+  type RubricBaselineChoice,
+} from '../../../lib/rubric-options.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { createdExecutionMessage } from './activity-branch.ts';
 
 /**
- * 活动分支页的数据读写：读活动详情（能编排时连同可选的评分模型版本），创建筹备节点。
+ * 活动分支页的数据读写：读活动详情（能编排时连同可选用的评分模型基线），创建筹备节点。
  * error / banner 也由页面里的弹窗与筹备编辑器写入，所以一并给出 setter。
  */
 export function useActivityBranch(activityId: string, canOrchestrate: boolean) {
   const [data, setData] = useState<executionsApi.ActivityDetail | null>(null);
-  const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
+  const [rubrics, setRubrics] = useState<RubricBaselineChoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -23,8 +27,15 @@ export function useActivityBranch(activityId: string, canOrchestrate: boolean) {
       const detail = await executionsApi.getActivity(activityId);
       setData(detail);
       if (canOrchestrate) {
-        // 只有完成的版本可选；评审项当前用的版本（可能在评审里修改中）也要能显示
-        setRubrics(await loadRubricVersions());
+        // 只有初始基线与已冻结的评审基线可选；评审项当前用的基线（可能是临时基线）也要能显示
+        const meta = detail.rubricMeta;
+        setRubrics(
+          withCurrentBaseline(
+            await loadSelectableBaselines(),
+            meta?.baselineId,
+            meta ? { baselineId: meta.baselineId, name: meta.name, kind: meta.kind } : null,
+          ),
+        );
       }
     } catch (err) {
       setError(errorMessage(err, '加载活动详情失败'));
@@ -45,7 +56,7 @@ export function useActivityBranch(activityId: string, canOrchestrate: boolean) {
     try {
       const res = await executionsApi.createExecution(activityId, {
         startImmediately,
-        rubricId: data?.reviewSpec?.rubricId ?? undefined,
+        baselineId: data?.reviewSpec?.rubricBaselineId ?? undefined,
       });
       setBanner(createdExecutionMessage(res.execution.depth, startImmediately));
       await reload();

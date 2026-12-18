@@ -103,7 +103,8 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  默认评分模型：{rubricMeta.name} v{rubricMeta.version}
+                  默认评分模型：{rubricMeta.name}
+                  {rubricMeta.kind === 'REVIEW' && !rubricMeta.frozen ? '（临时基线）' : ''}
                 </span>
               </>
             )}

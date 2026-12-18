@@ -270,7 +270,7 @@ export function ReviewDetailView({
 
       <ReviewRubricPanel
         reviewId={reviewId}
-        planning={planning}
+        kindCode={detail.review.kindCode}
         closed={closed}
         onChanged={() => void load()}
       />

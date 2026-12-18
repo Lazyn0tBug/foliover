@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '../../components/Modal.tsx';
 import { createReview, listReviews } from '../../api/reviews.ts';
-import { rubricVersionLabel, type RubricVersionOption } from '../../lib/rubric-options.ts';
+import { rubricBaselineLabel, type RubricBaselineOption } from '../../lib/rubric-options.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { ProjectPicker } from './ReviewFormParts.tsx';
@@ -16,7 +16,7 @@ export function CreateReviewModal({
   onCreated,
 }: {
   kinds: KindOption[];
-  rubrics: RubricVersionOption[];
+  rubrics: RubricBaselineOption[];
   projects: ProjectOption[];
   batches: BatchOption[];
   onClose: () => void;
@@ -26,9 +26,9 @@ export function CreateReviewModal({
   const [title, setTitle] = useState('');
   const [kindCode, setKindCode] = useState(activeKinds[0]?.kindCode ?? '');
   // 评分模型须明确选择来源，不设默认
-  const [source, setSource] = useState<'' | 'derive' | 'version' | 'later'>('');
+  const [source, setSource] = useState<'' | 'derive' | 'baseline' | 'later'>('');
   const [derivedId, setDerivedId] = useState('');
-  const [rubricId, setRubricId] = useState('');
+  const [baselineId, setBaselineId] = useState('');
   const [pastReviews, setPastReviews] = useState<ReviewRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ export function CreateReviewModal({
       .catch(() => setPastReviews([]));
   }, []);
 
-  // 可派生的往次评审：已开评（所用版本已完成），同种类在前，再按新建时间从新到旧
+  // 可派生的往次评审：已开评（其基线已冻结），同种类在前，再按新建时间从新到旧
   const deriveOptions = useMemo(
     () =>
       [...pastReviews].sort(
@@ -54,7 +54,7 @@ export function CreateReviewModal({
   const sourceReady =
     source === 'later' ||
     (source === 'derive' && !!derivedId) ||
-    (source === 'version' && !!rubricId);
+    (source === 'baseline' && !!baselineId);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +66,7 @@ export function CreateReviewModal({
         title: title.trim(),
         kindCode,
         ...(source === 'derive' ? { derivedFromReviewId: derivedId } : {}),
-        ...(source === 'version' ? { rubricId } : {}),
+        ...(source === 'baseline' ? { baselineId } : {}),
         projectIds: [...selected],
       });
       onCreated(res.review.id);
@@ -125,7 +125,7 @@ export function CreateReviewModal({
             </div>
             <div className="flex flex-wrap gap-4">
               {radio('derive', '派生自往次评审')}
-              {radio('version', '选用一个完成的版本')}
+              {radio('baseline', '选用一份基线')}
               {radio('later', '暂不选，稍后导入或选用')}
             </div>
             {source === 'derive' && (
@@ -145,16 +145,16 @@ export function CreateReviewModal({
             {source === 'derive' && deriveOptions.length === 0 && (
               <div className="text-[11px] text-amber-700">还没有已开评的评审可以派生。</div>
             )}
-            {source === 'version' && (
+            {source === 'baseline' && (
               <select
-                value={rubricId}
-                onChange={(e) => setRubricId(e.target.value)}
+                value={baselineId}
+                onChange={(e) => setBaselineId(e.target.value)}
                 className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
               >
-                <option value="">请选择一个完成的版本</option>
+                <option value="">请选择一份基线（初始基线或往次评审的基线）</option>
                 {rubrics.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {rubricVersionLabel(r)}
+                  <option key={r.baselineId} value={r.baselineId}>
+                    {rubricBaselineLabel(r)}
                   </option>
                 ))}
               </select>

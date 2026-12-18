@@ -3,7 +3,8 @@ import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
   SEED_USER_IDS,
   SEED_RUBRIC_INIT_ID,
-  SEED_RUBRIC_DESIGN_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_BASELINE_DESIGN_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
   SEED_BATCH1_ID,
@@ -61,18 +62,25 @@ describe('cross-project reviews', () => {
     expect(res.status).toBe(400);
   });
 
-  test('a new review uses the chosen rubric version and plans freely until it starts', async () => {
+  test('a new review copies the chosen baseline and plans freely until it starts', async () => {
     const created = await api.call(pmo, 'POST', '/reviews', {
       title: '第二批立项评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [SEED_PROJ2_ID],
     });
     expect(created.status).toBe(200);
     const data = created.json.data;
     expect(data.review.reviewCode).toMatch(/^RV-\d{4}-\d{3}$/);
     expect(data.review.status).toBe('PLANNING');
-    expect(data.review.rubricId).toBe(SEED_RUBRIC_INIT_ID);
+    // 选用的基线复制为本评审的临时基线：编号不同，指回所选基线
+    expect(data.rubricMeta).toMatchObject({
+      rubricId: SEED_RUBRIC_INIT_ID,
+      revision: 1,
+      frozen: false,
+      confirmed: false,
+    });
+    expect(data.rubricMeta.baselineId).not.toBe(SEED_BASELINE_INIT_ID);
     expect(data.review.derivedFromReviewId).toBeNull();
     expect(data.items).toHaveLength(1);
     const itemId = data.items[0].activity.id as string;
@@ -89,12 +97,12 @@ describe('cross-project reviews', () => {
 
     // 评分模型只在评审层设：评审项与单次执行都不能另改
     const itemRubric = await api.call(pmo, 'PATCH', `/activities/${itemId}`, {
-      rubricId: SEED_RUBRIC_DESIGN_ID,
+      baselineId: SEED_BASELINE_DESIGN_ID,
     });
     expect(itemRubric.status).toBe(409);
     const execOverride = await api.call(pmo, 'POST', `/activities/${itemId}/executions`, {
       startImmediately: false,
-      rubricId: SEED_RUBRIC_DESIGN_ID,
+      baselineId: SEED_BASELINE_DESIGN_ID,
     });
     expect(execOverride.status).toBe(409);
     // 专家只来自评审任务，执行层不接受手工指定
@@ -123,8 +131,13 @@ describe('cross-project reviews', () => {
   });
 
   test('a started review locks its rules and its started items', async () => {
-    // 已开评：评分模型（含再评规则）不能再改，连修改锁也取不到
-    const rules = await api.call(pmo, 'POST', `/reviews/${SEED_REVIEW_DESIGN_ID}/rubric/lock`);
+    // 已开评：评审基线已冻结，评分模型（含再评规则）不能再改
+    const current = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_DESIGN_ID}/rubric`);
+    expect(current.json.data.locked).toBe(true);
+    const rules = await api.call(pmo, 'PUT', `/reviews/${SEED_REVIEW_DESIGN_ID}/rubric`, {
+      revision: current.json.data.baseline.revision,
+      schemaJson: current.json.data.baseline.schemaJson,
+    });
     expect(rules.status).toBe(409);
     expect(rules.json.code).toBe('REVIEW_RUBRIC_LOCKED');
 

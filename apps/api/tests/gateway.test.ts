@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
-import { SEED_PASSWORD, SEED_RUBRIC_INIT_ID } from './support/seed.ts';
+import { SEED_PASSWORD, SEED_BASELINE_INIT_ID } from './support/seed.ts';
 import { pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 
 describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => {
@@ -93,14 +93,14 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     const { data: authData } = (await loginRes.json()) as { data: { sessionToken: string } };
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
-    // 建评审时明确选用一个已完成的评分模型版本（种子立项评分模型 v1）
+    // 建评审时选用一份基线（种子立项评分模型的初始基线），复制为本评审的临时基线
     const createReviewRes = await app.request('http://localhost:3000/api/v1/reviews', {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: '评分模型助手任务测试',
         kindCode: 'INIT_REVIEW',
-        rubricId: SEED_RUBRIC_INIT_ID,
+        baselineId: SEED_BASELINE_INIT_ID,
       }),
     });
     expect(createReviewRes.status).toBe(200);
@@ -108,18 +108,8 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     const reviewId = reviewJson.data.review.id;
     const rubricUrl = `http://localhost:3000/api/v1/reviews/${reviewId}/rubric`;
     const before = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
-      data: { rubric: { id: string; schemaJson: unknown } };
+      data: { baseline: { baselineId: string; revision: number; schemaJson: unknown } };
     };
-
-    // 助手也要先持有修改锁
-    const noLock = await app.request(`${rubricUrl}/copilot/chat`, {
-      method: 'POST',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: '把合格线调整为 85 分' }),
-    });
-    expect(noLock.status).toBe(409);
-    const lockRes = await app.request(`${rubricUrl}/lock`, { method: 'POST', headers: authHeader });
-    expect(lockRes.status).toBe(200);
 
     // 发起后立即返回执行中的任务，结果经 GET /jobs/:jobId 取回
     const started = await app.request(`${rubricUrl}/copilot/chat`, {
@@ -139,12 +129,13 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     expect(job.result.status).toBe('SUCCEEDED');
     expect(job.result.schemaJson).toBeTruthy();
 
-    // 助手只给方案，不写入：评审仍指向原版本，内容不变
+    // 助手只给方案（附发起时的修订号），不写入：评审基线的修订号与内容都不变
+    expect(job.result.baseRevision).toBe(before.data.baseline.revision);
     const after = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
-      data: { rubric: { id: string; schemaJson: unknown }; owned: boolean };
+      data: { baseline: { baselineId: string; revision: number; schemaJson: unknown } };
     };
-    expect(after.data.rubric.id).toBe(before.data.rubric.id);
-    expect(after.data.rubric.schemaJson).toEqual(before.data.rubric.schemaJson);
-    expect(after.data.owned).toBe(false);
+    expect(after.data.baseline.baselineId).toBe(before.data.baseline.baselineId);
+    expect(after.data.baseline.revision).toBe(before.data.baseline.revision);
+    expect(after.data.baseline.schemaJson).toEqual(before.data.baseline.schemaJson);
   });
 });

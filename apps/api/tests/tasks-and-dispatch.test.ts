@@ -4,7 +4,7 @@ import {
   SEED_USER_IDS,
   SEED_EXPERT_IDS,
   SEED_USERNAME_BY_ID,
-  SEED_RUBRIC_INIT_ID,
+  SEED_BASELINE_INIT_ID,
   SEED_PROJ1_ID,
   SEED_REVIEW_DESIGN_ID,
 } from './support/seed.ts';
@@ -102,7 +102,7 @@ describe('tasks and dispatch', () => {
     const created = await api.call(pmo, 'POST', '/reviews', {
       title: '分派测试立项评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [pA, pB, pC],
     });
     expect(created.status).toBe(200);
@@ -333,7 +333,7 @@ describe('tasks and dispatch', () => {
     const created = await api.call(pmo, 'POST', '/reviews', {
       title: '上限测试立项评审',
       kindCode: 'INIT_REVIEW',
-      rubricId: SEED_RUBRIC_INIT_ID,
+      baselineId: SEED_BASELINE_INIT_ID,
       projectIds: ids.slice(0, 3),
     });
     const reviewId = created.json.data.review.id as string;

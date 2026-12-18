@@ -18,7 +18,7 @@ export const EXECUTION_SUMMARY_COLUMNS = [
   'revoke_reason',
   'revoked_by',
   'revoked_at',
-  'rubric_id',
+  'rubric_baseline_id',
   'score_cap',
   'submitted_expert_count',
   'total_score',

@@ -55,7 +55,7 @@ export interface ApiHarness {
   login(username: string, password?: string): Promise<string>;
   /** 登录并返回令牌与登录响应里的用户信息。 */
   loginSession(username: string, password?: string): Promise<{ token: string; user: any }>;
-  /** 开评前的确认：查看评审的评分模型 → 取得修改锁 → 确认（不带请求体）；返回确认后的数据。 */
+  /** 开评前的确认：读评审基线的当前修订号 → 带修订号确认；返回确认后的数据。 */
   confirmReviewRubric(token: string, reviewId: string): Promise<any>;
   /** 关库（PG 临时库一并删除）、删临时目录、还原 BACKUP_DIR。 */
   close(): Promise<void>;
@@ -116,11 +116,11 @@ export async function createApiHarness(
     async confirmReviewRubric(token, reviewId) {
       const current = await call(token, 'GET', `/reviews/${reviewId}/rubric`);
       expect(current.status).toBe(200);
-      const lock = await call(token, 'POST', `/reviews/${reviewId}/rubric/lock`);
-      expect(lock.status).toBe(200);
-      const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`);
+      const res = await call(token, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
+        revision: current.json.data.baseline.revision,
+      });
       expect(res.status).toBe(200);
-      expect(res.json.data.confirmation.current).toBe(true);
+      expect(res.json.data.baseline.confirmation.current).toBe(true);
       return res.json.data;
     },
     async close() {

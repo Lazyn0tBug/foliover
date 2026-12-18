@@ -158,9 +158,19 @@ export async function purgeAiTraces(
     traces.length > 0 ? repos.reviews.listReviews({}) : Promise.resolve([]),
     repos.dashboardAnalyses.listAnalysisScopesByTraceIds(dashboardTraceIds),
   ]);
+  const baselines = await repos.rubrics.listReviewBaselineSummaries(reviews.map((r) => r.id));
+  const baselineByReview = new Map(baselines.map((b) => [b.reviewId, b]));
   const plan = planAiTracePurge({
     traces,
-    reviews: reviews.map((r) => ({ id: r.id, rubricId: r.rubricId, status: r.status })),
+    reviews: reviews.map((r) => {
+      const b = baselineByReview.get(r.id);
+      return {
+        id: r.id,
+        baselineId: b?.id ?? null,
+        rubricId: b?.rubricId ?? null,
+        status: r.status,
+      };
+    }),
     analysisScopes: new Map<string, DashboardAnalysisScope>(
       scopes.map((s) => [s.traceRecordId, s.scope]),
     ),

@@ -4,10 +4,7 @@ import { listBatches, listReviewKinds } from '../../api/catalog.ts';
 import { listProjects } from '../../api/projects.ts';
 import { listReviews } from '../../api/reviews.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
-import {
-  loadSelectableRubricVersions,
-  type RubricVersionOption,
-} from '../../lib/rubric-options.ts';
+import { loadSelectableBaselines, type RubricBaselineOption } from '../../lib/rubric-options.ts';
 import { REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
@@ -17,7 +14,7 @@ import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 /** 跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kinds, setKinds] = useState<KindOption[]>([]);
-  const [rubrics, setRubrics] = useState<RubricVersionOption[]>([]);
+  const [rubrics, setRubrics] = useState<RubricBaselineOption[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [kindFilter, setKindFilter] = useState('');
@@ -43,7 +40,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
   useEffect(() => {
     void Promise.all([
       listReviewKinds({ includeInactive: true }),
-      loadSelectableRubricVersions(),
+      loadSelectableBaselines(),
       listBatches(),
       listProjects(),
     ])

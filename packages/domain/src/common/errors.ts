@@ -23,7 +23,7 @@ export type ErrorCode =
   | 'RUBRIC_NOT_COMPLETED'
   | 'RUBRIC_FORMULA_INVALID'
   | 'RUBRIC_NOT_CONFIRMED'
-  | 'RUBRIC_EDIT_LOCK_REQUIRED'
+  | 'RUBRIC_BOUND_TO_REVIEW'
   | 'ACCOUNT_LOCKED'
   | 'PAYLOAD_TOO_LARGE'
   | 'MODEL_GATEWAY_ERROR'
@@ -68,7 +68,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'TASK_LOCKED':
     case 'REVIEW_RUBRIC_LOCKED':
     case 'RUBRIC_IN_USE':
-    case 'RUBRIC_EDIT_LOCK_REQUIRED':
+    case 'RUBRIC_BOUND_TO_REVIEW':
     case 'JOB_IN_PROGRESS':
       return 409;
     case 'EXPERT_AVOIDANCE_CONFLICT':

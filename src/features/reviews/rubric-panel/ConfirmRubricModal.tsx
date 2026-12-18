@@ -27,7 +27,7 @@ export function ConfirmRubricModal({
     <Modal
       title={
         <>
-          确认评分模型：{rubric.name} v{rubric.version}
+          确认评分模型：{rubric.name}（修订 {rubric.revision}）
         </>
       }
       size="3xl"

@@ -19,7 +19,9 @@ export function isLongJobKind(value: unknown): value is LongJobKind {
 }
 
 /**
- * 每种任务作用的对象类型（固定对应）：评分模型两种作用于评审（targetId 为评审编号）；
+ * 每种任务作用的对象类型（固定对应）：评分模型两种仍记为 REVIEW，targetId 有三种写法：
+ *   评审编号（在评审里导入或调整）、RUBRIC:<评分模型编号>（调整初始基线）、
+ *   RUBRIC_NEW:<用户编号>（在评分模型页导入新评分模型，同一人同时只能有一个）；
  * 看板分析作用于看板范围（targetId 为范围键，如 PROJECT:<编号>）；备份作用于整个数据库（targetId 固定为 DATABASE）。
  */
 export const LONG_JOB_TARGET_TYPE: Record<LongJobKind, string> = {

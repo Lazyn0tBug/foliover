@@ -65,13 +65,51 @@ export function runMigrations(
   }
   const applied: string[] = [];
   for (const migration of migrations.slice(current)) {
-    withTransaction(db, () => {
-      db.exec(migration.sql);
-      db.exec(`PRAGMA user_version = ${migration.version};`);
-    });
+    runOneMigration(db, migration);
     applied.push(migration.filename);
   }
   return { applied };
+}
+
+/**
+ * 文件第一行是这个标记的迁移，执行期间关闭外键检查：SQLite 重建被引用的表
+ * （新建 → 复制 → 删除 → 改名）只能这样做，外键开着时删除旧表会先按外键删除或报错。
+ * PRAGMA foreign_keys 在事务里改不了，所以在事务外关闭、结束后恢复；
+ * 提交前用 PRAGMA foreign_key_check 检查全库，有任何不一致就整体撤回。
+ */
+export const FOREIGN_KEYS_OFF_MARK = '-- foliover:foreign-keys-off';
+
+function runOneMigration(db: DbClient, migration: SqliteMigration): void {
+  const keysOff = migration.sql.startsWith(FOREIGN_KEYS_OFF_MARK);
+  const keysWereOn =
+    keysOff &&
+    (db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys === 1;
+  if (keysOff) db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    withTransaction(db, () => {
+      db.exec(migration.sql);
+      if (keysOff) assertForeignKeysConsistent(db, migration.filename);
+      db.exec(`PRAGMA user_version = ${migration.version};`);
+    });
+  } finally {
+    if (keysWereOn) db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
+function assertForeignKeysConsistent(db: DbClient, filename: string): void {
+  const violations = db.prepare('PRAGMA foreign_key_check').all() as Array<{
+    table: string;
+    rowid: number | null;
+    parent: string;
+  }>;
+  if (violations.length === 0) return;
+  const shown = violations
+    .slice(0, 5)
+    .map((v) => `${v.table} 第 ${v.rowid ?? '?'} 行 → ${v.parent}`)
+    .join('；');
+  throw new Error(
+    `SQLite 迁移 ${filename} 执行后有 ${violations.length} 处外键不一致（${shown}），已整体撤回`,
+  );
 }
 
 function hasUserTables(db: DbClient): boolean {

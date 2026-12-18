@@ -22,6 +22,8 @@ import { WorkshopHeader, WorkshopNotices } from './WorkshopHeader.tsx';
 import type { Feedback } from '../../../components/Notice.tsx';
 
 export interface RubricSavePayload {
+  /** 打开或上次保存时的修订号：期间有人保存过即被拒绝（409），须重新载入 */
+  revision: number;
   name: string;
   schemaJson: HybridRubricSchemaDTO;
   sopMarkdown: string;
@@ -36,16 +38,16 @@ const RIGHT_TABS: Array<{ id: RightTab; label: string }> = [
 ];
 
 /**
- * 评分模型工作台：查看、试算；editable 时可修改（由所在评审保存）与使用 AI 调整。
+ * 评分模型工作台：查看、试算一份基线；editable 时可修改（由所在页面保存）与使用 AI 调整。
  * AI 只给出建议并应用到页面上，保存才写入。
  *
  * 本组件只管状态与保存、试算；结构修改的规则在 rubric-draft.ts（纯函数，有单测），
  * 助手对话在 useRubricCopilot.ts，各块界面在同目录的组件里。
  */
-/** 工作台用到的评分模型字段（目录里的版本与评审里的版本都满足）。 */
+/** 工作台用到的基线字段（评分模型的初始基线与评审基线都满足）。 */
 export type WorkshopRubric = Pick<
   RubricDetail,
-  'id' | 'code' | 'name' | 'version' | 'completedAt' | 'schemaJson' | 'sopMarkdown'
+  'baselineId' | 'code' | 'name' | 'kind' | 'revision' | 'frozen' | 'schemaJson' | 'sopMarkdown'
 > & { sourceMetaJson?: RubricDetail['sourceMetaJson'] };
 
 export function RubricWorkshop({
@@ -54,6 +56,7 @@ export function RubricWorkshop({
   onClose,
   closeLabel = '返回',
   onSave,
+  nameEditable = false,
   copilotReviewId,
   headerSlot,
 }: {
@@ -61,8 +64,10 @@ export function RubricWorkshop({
   editable: boolean;
   onClose: () => void;
   closeLabel?: string;
-  /** 保存：返回保存后的评分模型（第一次修改时是新版本） */
+  /** 保存：返回保存后的基线（修订号加一） */
   onSave?: (payload: RubricSavePayload) => Promise<WorkshopRubric>;
+  /** 名称属于评分模型：只有评分模型页可改，评审里只读 */
+  nameEditable?: boolean;
   /** 评审编号：给了才启用评分模型助手。 */
   copilotReviewId?: string;
   /** 头部右侧附加内容（如评审的确认按钮） */
@@ -89,7 +94,7 @@ export function RubricWorkshop({
   // 与最近一次保存（或打开时）的内容不同即为未保存
   const dirty =
     isDraft &&
-    (name !== rubric.name ||
+    ((nameEditable && name !== rubric.name) ||
       sopMarkdown !== (rubric.sopMarkdown ?? '') ||
       JSON.stringify(schemaJson) !== JSON.stringify(rubric.schemaJson));
   useUnsavedGuard(dirty);
@@ -124,11 +129,12 @@ export function RubricWorkshop({
     setSaving(true);
     setBanner(null);
     try {
-      const updated = await onSave({ name, schemaJson, sopMarkdown });
+      const updated = await onSave({ revision: rubric.revision, name, schemaJson, sopMarkdown });
       setRubric(updated);
+      setName(updated.name);
       setBanner({
         type: 'ok',
-        text: `已保存为 v${updated.version}${
+        text: `已保存（修订 ${updated.revision}）${
           schemaCheck.formulaErrors.length > 0
             ? `，还有 ${schemaCheck.formulaErrors.length} 个公式有错误，确认前须改正`
             : ''
@@ -147,7 +153,7 @@ export function RubricWorkshop({
     setSimLoading(true);
     setBanner(null);
     try {
-      const res = await simulateRubric(rubric.id, { schemaJson });
+      const res = await simulateRubric(rubric.baselineId, { schemaJson });
       setSimResults(res.results);
       setSimWarnings([
         ...(res.warnings ?? []),
@@ -238,6 +244,7 @@ export function RubricWorkshop({
               <RubricBasicsBar
                 name={name}
                 onNameChange={setName}
+                nameEditable={isDraft && nameEditable}
                 schemaJson={schemaJson}
                 onSchemaChange={setSchemaJson}
                 isDraft={isDraft}

@@ -1,40 +1,43 @@
-import { listRubrics } from '../api/rubrics.ts';
+import { listSelectableBaselines, type SelectableBaseline } from '../api/rubrics.ts';
 
-/** 评分模型目录里的一个版本 */
-export interface RubricVersionOption {
-  id: string;
-  code: string;
+/** 可选用的一份基线：评分模型的初始基线，或已冻结的评审基线 */
+export type RubricBaselineOption = SelectableBaseline;
+
+/** 读出可选用的基线（不含临时基线）；给出评审种类时同种类的评审基线排在前面 */
+export async function loadSelectableBaselines(kindCode?: string): Promise<RubricBaselineOption[]> {
+  return (await listSelectableBaselines(kindCode ? { kindCode } : {})).items;
+}
+
+/** 基线的显示名：评分模型名称，评审基线再附评审编码与标题，初始基线标「初始」 */
+export function rubricBaselineLabel(b: {
   name: string;
-  version: number;
-  completed: boolean;
+  kind: 'INITIAL' | 'REVIEW';
+  reviewCode?: string | null;
+  reviewTitle?: string | null;
+}): string {
+  if (b.kind === 'INITIAL') return `${b.name}（初始基线）`;
+  return `${b.name}（${[b.reviewCode, b.reviewTitle].filter(Boolean).join(' ')}）`;
 }
 
-/** 读出全部评分模型版本（按模型分页读取，新版本在前） */
-export async function loadRubricVersions(): Promise<RubricVersionOption[]> {
-  const out: RubricVersionOption[] = [];
-  for (let page = 1; page <= 20; page += 1) {
-    const data = await listRubrics({ page, pageSize: 50 });
-    for (const m of data.items) {
-      for (const v of m.versions) {
-        out.push({
-          id: v.id,
-          code: m.code,
-          name: m.name,
-          version: v.version,
-          completed: v.completed,
-        });
-      }
-    }
-    if (page * 50 >= data.total) break;
-  }
-  return out;
-}
+/** 下拉框里的一项：只要显示名与基线编号 */
+export type RubricBaselineChoice = Pick<RubricBaselineOption, 'baselineId' | 'name' | 'kind'> & {
+  reviewCode?: string | null;
+  reviewTitle?: string | null;
+};
 
-/** 可选用的版本：只有完成的版本 */
-export async function loadSelectableRubricVersions(): Promise<RubricVersionOption[]> {
-  return (await loadRubricVersions()).filter((v) => v.completed);
-}
-
-export function rubricVersionLabel(v: { name: string; version: number }): string {
-  return `${v.name} v${v.version}`;
+/**
+ * 可选用的基线，再补上当前所用、但不在可选范围内的基线（例如评审项用的临时基线），免得下拉框显示空白。
+ * current 只有编号、读不到名称时显示为「当前基线」。
+ */
+export function withCurrentBaseline(
+  options: readonly RubricBaselineChoice[],
+  currentId: string | null | undefined,
+  current?: RubricBaselineChoice | null,
+): RubricBaselineChoice[] {
+  if (!currentId || options.some((o) => o.baselineId === currentId)) return [...options];
+  const extra: RubricBaselineChoice =
+    current && current.baselineId === currentId
+      ? current
+      : { baselineId: currentId, name: '当前基线', kind: 'REVIEW' };
+  return [extra, ...options];
 }

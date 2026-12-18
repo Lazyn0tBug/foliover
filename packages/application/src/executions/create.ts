@@ -18,8 +18,8 @@ import { findItemReview, lockActivityChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { carryForwardObjective } from '../objective.ts';
 import {
+  assertBaselineSelectable,
   assertReviewRubricReady,
-  assertRubricSelectable,
 } from '../../../domain/src/activities/review/rubric-model.ts';
 import { resolveItemExpertIds } from '../review-tasks.ts';
 
@@ -49,32 +49,33 @@ export async function createExecution(
     ]);
 
     const review = await findItemReview(tx, activity);
+    const reviewBaseline = review ? await tx.rubrics.findReviewBaseline(review.id) : undefined;
     if (review) {
       assertReviewNotClosed(review);
-      assertExecutionKeepsReviewRubric(review, {
-        rubricId: body.rubricId,
+      assertExecutionKeepsReviewRubric(reviewBaseline?.id ?? null, {
+        baselineId: body.baselineId,
         rubricSnapshot: body.rubricSnapshot,
       });
     }
 
     const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
-    const effectiveRubricId =
-      body.rubricId !== undefined
-        ? body.rubricId
-          ? String(body.rubricId).trim()
+    const effectiveBaselineId =
+      body.baselineId !== undefined
+        ? body.baselineId
+          ? String(body.baselineId).trim()
           : null
-        : (spec?.rubricId ?? null);
+        : (spec?.rubricBaselineId ?? null);
 
     let rubricSnapshot: HybridRubricSchemaDTO | undefined = body.rubricSnapshot;
     let sopSnapshot: string = typeof body.sopSnapshot === 'string' ? body.sopSnapshot : '';
-    if (!rubricSnapshot && effectiveRubricId) {
-      const rubric = await tx.rubrics.findRubricById(effectiveRubricId);
-      if (!rubric) throw new DomainError('NOT_FOUND', '指定的评分模型不存在');
-      // 评审项用评审自己的版本（可能还在编辑中）；其他情况只能选完成的版本。
-      if (rubric.id !== review?.rubricId) assertRubricSelectable(rubric);
-      if (startImmediately) assertReviewRubricReady(review, rubric);
-      rubricSnapshot = rubric.schemaJson;
-      if (!body.sopSnapshot) sopSnapshot = rubric.sopMarkdown;
+    if (!rubricSnapshot && effectiveBaselineId) {
+      const baseline = await tx.rubrics.findBaselineById(effectiveBaselineId);
+      if (!baseline) throw new DomainError('NOT_FOUND', '指定的评分模型基线不存在');
+      // 评审项用评审自己的基线（可能还是临时基线）；其他情况只能选初始基线或已冻结的评审基线。
+      if (baseline.id !== reviewBaseline?.id) assertBaselineSelectable(baseline);
+      if (startImmediately) assertReviewRubricReady(review, baseline);
+      rubricSnapshot = baseline.schemaJson;
+      if (!body.sopSnapshot) sopSnapshot = baseline.sopMarkdown;
     }
 
     // 评审项的专家来自包含该项目的任务（首次开评带入，再评沿用同一批任务的承办人）。
@@ -91,7 +92,7 @@ export async function createExecution(
         409,
       );
     }
-    if (startImmediately && review && !effectiveRubricId) {
+    if (startImmediately && review && !effectiveBaselineId) {
       assertReviewRubricReady(review, undefined);
     }
 
@@ -124,7 +125,7 @@ export async function createExecution(
         lifecycleStatus: plan.initialLifecycleStatus,
         outcome: null,
         isRevoked: false,
-        rubricId: effectiveRubricId,
+        rubricBaselineId: effectiveBaselineId,
         rubricSnapshot: plan.validatedSchema,
         sopSnapshot,
         materialsSnapshot: plan.validatedMaterials,

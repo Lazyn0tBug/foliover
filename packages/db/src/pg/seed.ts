@@ -96,11 +96,18 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       `;
     }
 
+    // 评分模型与初始基线（已确认）；评审基线在评审之后写入
     for (const r of SEED_RUBRICS) {
       await tx`
-        INSERT INTO rubric
-          (id, code, name, version, completed_at, source_type, source_meta_json, schema_json, sop_markdown, created_by)
-        VALUES (${r.id}, ${r.code}, ${r.name}, ${r.version}, NOW(), ${r.sourceType}, ${tx.json(r.sourceMetaJson as any)}, ${tx.json(r.schemaJson as any)}, ${r.sopMarkdown}, ${pmoId})
+        INSERT INTO rubric (id, code, name, created_by)
+        VALUES (${r.rubricId}, ${r.code}, ${r.name}, ${pmoId})
+      `;
+      await tx`
+        INSERT INTO rubric_baseline
+          (id, rubric_id, kind, review_id, frozen_at, revision, confirmed_by, confirmed_at, confirmed_revision,
+           copied_from_baseline_id, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+        VALUES (${r.initialBaselineId}, ${r.rubricId}, 'INITIAL', NULL, NULL, 1, ${pmoId}, NOW(), 1,
+                NULL, ${r.sourceType}, ${tx.json(r.sourceMetaJson as any)}, ${tx.json(r.schemaJson as any)}, ${r.sopMarkdown}, ${pmoId})
       `;
     }
 
@@ -113,8 +120,24 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     for (const r of SEED_REVIEWS) {
       await tx`
-        INSERT INTO review (id, review_code, title, kind_code, stage_code, rubric_id, materials_json, status, created_by)
-        VALUES (${r.id}, ${r.reviewCode}, ${r.title}, ${r.kindCode}, ${r.stageCode}, ${r.rubricId}, ${tx.json([] as any)}, ${r.status}, ${pmoId})
+        INSERT INTO review (id, review_code, title, kind_code, stage_code, materials_json, status, created_by)
+        VALUES (${r.id}, ${r.reviewCode}, ${r.title}, ${r.kindCode}, ${r.stageCode}, ${tx.json([] as any)}, ${r.status}, ${pmoId})
+      `;
+      // 评审基线复制自初始基线；已开评的评审基线已冻结且已确认，筹备中的为临时基线、未确认
+      const rubric = SEED_RUBRICS.find((x) => x.reviewBaselineId === r.baselineId)!;
+      const started = r.status !== 'PLANNING';
+      const sourceMeta = {
+        ...rubric.sourceMetaJson,
+        copiedFromBaselineId: rubric.initialBaselineId,
+        copiedFromKind: 'INITIAL',
+      };
+      await tx`
+        INSERT INTO rubric_baseline
+          (id, rubric_id, kind, review_id, frozen_at, revision, confirmed_by, confirmed_at, confirmed_revision,
+           copied_from_baseline_id, source_type, source_meta_json, schema_json, sop_markdown, created_by)
+        VALUES (${rubric.reviewBaselineId}, ${rubric.rubricId}, 'REVIEW', ${r.id}, ${started ? new Date() : null}, 1,
+                ${started ? pmoId : null}, ${started ? new Date() : null}, ${started ? 1 : null},
+                ${rubric.initialBaselineId}, 'CLONE', ${tx.json(sourceMeta as any)}, ${tx.json(rubric.schemaJson as any)}, ${rubric.sopMarkdown}, ${pmoId})
       `;
     }
 
@@ -147,13 +170,13 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${SEED_ACT1_INIT_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'INITIATION', '立项', 1, '立项可行性评审', '评估业务痛点、技术路线与预算投入合理性。', 1, NULL, ${tx.json(initMats as any)}, 'PASSED', ${SEED_EXEC1_INIT_ID}, ${pmoId})
     `;
     await tx`
-      INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
-      VALUES (${SEED_ACT1_INIT_ID}, ${initRubric.id}, true, 2, ${tx.json([100, 90] as any)})
+      INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
+      VALUES (${SEED_ACT1_INIT_ID}, ${initRubric.reviewBaselineId}, true, 2, ${tx.json([100, 90] as any)})
     `;
     await tx`
       INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
-      VALUES (${SEED_EXEC1_INIT_ID}, ${SEED_ACT1_INIT_ID}, NULL, 1, 1, 'COMPLETED', 'PASSED', false, ${initRubric.id}, ${tx.json(initRubric.schemaJson as any)}, ${initRubric.sopMarkdown}, ${tx.json(initMats as any)}, 100, 2, ${initOverall.totalScore}, ${initOverall.finalScore}, false, ${tx.json(initOverall as any)}, '立项目标明确，通过立项评审。', ${pmoId}, NOW() - INTERVAL '2 days', ${pmoId})
+        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
+      VALUES (${SEED_EXEC1_INIT_ID}, ${SEED_ACT1_INIT_ID}, NULL, 1, 1, 'COMPLETED', 'PASSED', false, ${initRubric.reviewBaselineId}, ${tx.json(initRubric.schemaJson as any)}, ${initRubric.sopMarkdown}, ${tx.json(initMats as any)}, 100, 2, ${initOverall.totalScore}, ${initOverall.finalScore}, false, ${tx.json(initOverall as any)}, '立项目标明确，通过立项评审。', ${pmoId}, NOW() - INTERVAL '2 days', ${pmoId})
     `;
     // 立项评审的两位专家与他们的评分（打分记录表据此展示）
     for (const s of SEED_INIT_EXPERT_SCORES) {
@@ -173,13 +196,13 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${SEED_ACT2_DESIGN_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ${tx.json(SEED_DESIGN_MATERIALS as any)}, 'IN_PROGRESS', ${SEED_EXEC2_DESIGN_ID}, ${pmoId})
     `;
     await tx`
-      INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
-      VALUES (${SEED_ACT2_DESIGN_ID}, ${designRubric.id}, true, 3, ${tx.json([100, 90, 85] as any)})
+      INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
+      VALUES (${SEED_ACT2_DESIGN_ID}, ${designRubric.reviewBaselineId}, true, 3, ${tx.json([100, 90, 85] as any)})
     `;
     await tx`
       INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
-      VALUES (${SEED_EXEC2_DESIGN_ID}, ${SEED_ACT2_DESIGN_ID}, NULL, 1, 1, 'SCORING', NULL, false, ${designRubric.id}, ${tx.json(designRubric.schemaJson as any)}, ${designRubric.sopMarkdown}, ${tx.json(SEED_DESIGN_MATERIALS as any)}, 100, ${pmoId})
+        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+      VALUES (${SEED_EXEC2_DESIGN_ID}, ${SEED_ACT2_DESIGN_ID}, NULL, 1, 1, 'SCORING', NULL, false, ${designRubric.reviewBaselineId}, ${tx.json(designRubric.schemaJson as any)}, ${designRubric.sopMarkdown}, ${tx.json(SEED_DESIGN_MATERIALS as any)}, 100, ${pmoId})
     `;
     await tx`
       INSERT INTO review_execution_expert (id, execution_id, user_id, assign_mode, status, assigned_by)
@@ -218,8 +241,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${SEED_ACT3_PRE_ACCEPT_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'PRE_ACCEPTANCE', '初验', 4, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ${SEED_ACT2_DESIGN_ID}, ${tx.json([] as any)}, 'PENDING', ${pmoId})
     `;
     await tx`
-      INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
-      VALUES (${SEED_ACT3_PRE_ACCEPT_ID}, ${SEED_RUBRICS[2].id}, true, NULL, ${tx.json([] as any)})
+      INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
+      VALUES (${SEED_ACT3_PRE_ACCEPT_ID}, ${SEED_RUBRICS[2].reviewBaselineId}, true, NULL, ${tx.json([] as any)})
     `;
 
     await tx`
@@ -244,8 +267,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${SEED_ACT4_PROJ2_INIT_ID}, ${SEED_PROJ2_ID}, 'REVIEW', 'INITIATION', '立项', 1, '金融核心改造立项评审', '评估账务一致性与灾备方案立项可行性。', 1, NULL, ${tx.json(p2Mats as any)}, 'PENDING', ${pmoId})
     `;
     await tx`
-      INSERT INTO review_activity_spec (activity_id, rubric_id, allow_retry, max_attempts, retry_score_caps_json)
-      VALUES (${SEED_ACT4_PROJ2_INIT_ID}, ${initRubric.id}, true, 2, ${tx.json([100, 90] as any)})
+      INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
+      VALUES (${SEED_ACT4_PROJ2_INIT_ID}, ${initRubric.reviewBaselineId}, true, 2, ${tx.json([100, 90] as any)})
     `;
 
     for (const r of SEED_REVIEWS) {

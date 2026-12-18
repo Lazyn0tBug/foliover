@@ -131,21 +131,25 @@ export const SEED_STAGES: Array<{
  *   客观项由录入人在开评前录完，种子不录客观数据，因此只挂在未开评的初验评审上。
  */
 export const SEED_RUBRICS: Array<{
-  id: string;
+  /** 评分模型 */
+  rubricId: string;
+  /** 模型的初始基线（已确认） */
+  initialBaselineId: string;
+  /** 种子评审的评审基线，内容复制自初始基线；SEED_REVIEWS 以 baselineId 指向它，评审项与执行节点也用它 */
+  reviewBaselineId: string;
   code: string;
   name: string;
-  /** 同一编码下的整数版本号；种子版本一律视为已完成 */
-  version: number;
   sourceType: 'MANUAL' | 'EXCEL_AI_COMPILED';
   sourceMetaJson: Record<string, unknown>;
   schemaJson: HybridRubricSchemaDTO;
   sopMarkdown: string;
 }> = [
   {
-    id: '33333333-3333-4333-8333-333333333301',
+    rubricId: '33333333-3333-4333-8333-333333333311',
+    initialBaselineId: '33333333-3333-4333-8333-333333333321',
+    reviewBaselineId: '33333333-3333-4333-8333-333333333301',
     code: 'RUBRIC_INIT_SCORE',
     name: '立项可行性量化评分模型',
-    version: 1,
     sourceType: 'MANUAL',
     sourceMetaJson: {
       preset: true,
@@ -231,10 +235,11 @@ export const SEED_RUBRICS: Array<{
     ].join('\n\n'),
   },
   {
-    id: '33333333-3333-4333-8333-333333333302',
+    rubricId: '33333333-3333-4333-8333-333333333312',
+    initialBaselineId: '33333333-3333-4333-8333-333333333322',
+    reviewBaselineId: '33333333-3333-4333-8333-333333333302',
     code: 'RUBRIC_DESIGN_HYBRID',
     name: '系统设计混合评审体系（打分 + 安全通过项 + 意见）',
-    version: 1,
     sourceType: 'EXCEL_AI_COMPILED',
     sourceMetaJson: {
       sourceFileName: '研发设计混合评审表_v2.xlsx',
@@ -320,10 +325,11 @@ export const SEED_RUBRICS: Array<{
     ].join('\n\n'),
   },
   {
-    id: '33333333-3333-4333-8333-333333333303',
+    rubricId: '33333333-3333-4333-8333-333333333313',
+    initialBaselineId: '33333333-3333-4333-8333-333333333323',
+    reviewBaselineId: '33333333-3333-4333-8333-333333333303',
     code: 'RUBRIC_GATE_RELEASE',
     name: '上线准出检查表（只有通过项）',
-    version: 1,
     sourceType: 'MANUAL',
     sourceMetaJson: { preset: true, description: '只有通过项的准出检查：不打分、不设及格线' },
     schemaJson: {
@@ -476,7 +482,8 @@ export const SEED_REVIEWS: Array<{
   title: string;
   kindCode: string;
   stageCode: string;
-  rubricId: string;
+  /** 评审基线（SEED_RUBRICS 的 reviewBaselineId）；已开评的评审其基线已冻结 */
+  baselineId: string;
   status: 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
   activityIds: string[];
 }> = [
@@ -486,7 +493,7 @@ export const SEED_REVIEWS: Array<{
     title: '26 年第一批立项评审',
     kindCode: 'INIT_REVIEW',
     stageCode: 'INITIATION',
-    rubricId: '33333333-3333-4333-8333-333333333301',
+    baselineId: '33333333-3333-4333-8333-333333333301',
     status: 'IN_PROGRESS',
     activityIds: [SEED_ACT1_INIT_ID, SEED_ACT4_PROJ2_INIT_ID],
   },
@@ -496,7 +503,7 @@ export const SEED_REVIEWS: Array<{
     title: '数字孪生底座系统设计评审',
     kindCode: 'DESIGN_REVIEW',
     stageCode: 'DESIGN',
-    rubricId: '33333333-3333-4333-8333-333333333302',
+    baselineId: '33333333-3333-4333-8333-333333333302',
     status: 'IN_PROGRESS',
     activityIds: [SEED_ACT2_DESIGN_ID],
   },
@@ -506,7 +513,7 @@ export const SEED_REVIEWS: Array<{
     title: '数字孪生底座初验评审',
     kindCode: 'PRE_ACCEPT_REVIEW',
     stageCode: 'PRE_ACCEPTANCE',
-    rubricId: '33333333-3333-4333-8333-333333333303',
+    baselineId: '33333333-3333-4333-8333-333333333303',
     status: 'PLANNING',
     activityIds: [SEED_ACT3_PRE_ACCEPT_ID],
   },
