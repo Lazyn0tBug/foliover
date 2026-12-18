@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import argon2 from 'argon2';
 import { log } from './logger.ts';
 import { readEnv } from './env.ts';
 
@@ -57,6 +56,14 @@ function getMasterKey(): Buffer {
   return cachedMasterKey;
 }
 
+/**
+ * 密码哈希：一律 Argon2id（64MB 内存、3 次迭代，DOC-02 §3.1），由 Bun 内置的 `Bun.password` 计算，
+ * 存标准 PHC 字符串（`$argon2id$v=19$m=65536,t=3,p=1$…`）。
+ *
+ * 不再依赖 npm 的 `argon2` 包：服务（API、worker、Docker 镜像）一律在 Bun 下运行，那条后备分支
+ * 从未执行，却在安装时带进 cross-env → cross-spawn 的漏洞（审查 S3）。也不再兼容旧的 `scrypt$`
+ * 哈希及登录时透明升级：库里只认 `$argon2id$`，其他格式一律校验失败并记日志，由管理员重置密码。
+ */
 type BunPasswordApi = {
   hash: (
     password: string,
@@ -65,62 +72,42 @@ type BunPasswordApi = {
   verify: (password: string, hash: string) => Promise<boolean>;
 };
 
-function getBunPassword(): BunPasswordApi | undefined {
+const ARGON2ID_PREFIX = '$argon2id$';
+
+function bunPassword(): BunPasswordApi {
   const g = globalThis as { Bun?: { password?: BunPasswordApi } };
-  return g.Bun?.password;
+  const api = g.Bun?.password;
+  if (!api) {
+    // 只会在用 Node 等其他运行时启动时出现：直接失败，不悄悄换成别的算法
+    throw new Error('密码哈希需要 Bun 运行时（Bun.password）；请用 bun 启动服务。');
+  }
+  return api;
 }
 
 export async function hashPassword(plainPassword: string): Promise<string> {
-  const bunPwd = getBunPassword();
-  if (bunPwd) {
-    return bunPwd.hash(plainPassword, {
-      algorithm: 'argon2id',
-      memoryCost: 65536, // 64 MB per DOC-02 §3.1
-      timeCost: 3, // 3 iterations per DOC-02 §3.1
-    });
-  }
-  return argon2.hash(plainPassword, {
-    type: argon2.argon2id,
+  return bunPassword().hash(plainPassword, {
+    algorithm: 'argon2id',
     memoryCost: 65536, // 64 MB per DOC-02 §3.1
     timeCost: 3, // 3 iterations per DOC-02 §3.1
-    parallelism: 1,
   });
 }
 
-/** 存储的哈希不是当前算法（argon2id）时返回 true：登录成功后应以新算法重算并保存。 */
-export function passwordNeedsRehash(storedHash: string): boolean {
-  return !String(storedHash).startsWith('$argon2id$');
-}
-
+/**
+ * 校验密码。只接受 Argon2id 哈希：`Bun.password.verify` 本身也认 bcrypt 与 argon2i/argon2d，
+ * 这里先按前缀拦下，库里不应出现、也不再接受其他算法。
+ */
 export async function verifyPassword(plainPassword: string, storedHash: string): Promise<boolean> {
-  if (storedHash.startsWith('$argon2')) {
-    try {
-      const bunPwd = getBunPassword();
-      if (bunPwd) {
-        return await bunPwd.verify(plainPassword, storedHash);
-      }
-      return await argon2.verify(storedHash, plainPassword);
-    } catch (err) {
-      // 存储的哈希本身损坏或格式不对：按校验失败处理，但要留下记录（不是用户输错密码）
-      log.warn('security.password_hash_invalid', { err });
-      return false;
-    }
-  }
-  // Backwards-compatible verification for legacy scrypt rows before transparent upgrade
-  const parts = storedHash.split('$');
-  if (parts.length !== 6 || parts[0] !== 'scrypt') {
-    log.warn('security.password_hash_invalid', { reason: '无法识别的密码哈希格式' });
+  if (!storedHash.startsWith(ARGON2ID_PREFIX)) {
+    log.warn('security.password_hash_invalid', { reason: '不是 Argon2id 哈希' });
     return false;
   }
-  const [, nStr, rStr, pStr, salt, expectedHex] = parts;
-  const N = Number(nStr);
-  const r = Number(rStr);
-  const p = Number(pStr);
-  if (!salt || !expectedHex) return false;
-  const derived = crypto.scryptSync(plainPassword, salt, 64, { N, r, p });
-  const expected = Buffer.from(expectedHex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
+  try {
+    return await bunPassword().verify(plainPassword, storedHash);
+  } catch (err) {
+    // 存储的哈希本身损坏：按校验失败处理，但要留下记录（不是用户输错密码）
+    log.warn('security.password_hash_invalid', { err });
+    return false;
+  }
 }
 
 export function generateSessionToken(): { rawToken: string; tokenHash: string } {

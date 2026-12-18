@@ -16,7 +16,6 @@ import {
   generateSessionToken,
   hashPassword,
   maskApiKey,
-  passwordNeedsRehash,
   verifyPassword,
 } from '../../../packages/infrastructure/src/security.ts';
 
@@ -34,7 +33,6 @@ export function createPlatformServices(repos: RepositoryContext): PlatformServic
     ...createBackupStorage(),
     hashPassword,
     verifyPassword,
-    passwordNeedsRehash,
     generateSessionToken,
     encryptSecret,
     decryptSecret,

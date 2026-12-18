@@ -60,12 +60,6 @@ export function createAuthRepositories(db: DbClient): { auth: AuthRepository } {
       return { attempts, locked: attempts >= maxAttempts };
     },
 
-    async upgradePasswordHash(userId, passwordHash) {
-      db.prepare(
-        `UPDATE sys_user SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`,
-      ).run(passwordHash, userId);
-    },
-
     async recordLoginSuccessAndCreateSession(userId, session) {
       db.prepare(
         `UPDATE sys_user SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,

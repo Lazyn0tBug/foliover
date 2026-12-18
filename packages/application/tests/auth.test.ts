@@ -24,7 +24,6 @@ function setup(opts: {
   const calls = {
     verify: [] as Array<[string, string]>,
     failed: [] as Array<[string, number, string]>,
-    upgraded: [] as Array<[string, string]>,
     sessions: [] as Array<{ userId: string; session: Record<string, unknown> }>,
     revoked: [] as string[],
   };
@@ -49,9 +48,6 @@ function setup(opts: {
       attempts += 1;
       return { attempts, locked: attempts >= max };
     },
-    upgradePasswordHash: async (userId: string, hash: string) => {
-      calls.upgraded.push([userId, hash]);
-    },
     recordLoginSuccessAndCreateSession: async (
       userId: string,
       session: Record<string, unknown>,
@@ -73,7 +69,6 @@ function setup(opts: {
       calls.verify.push([plain, hash]);
       return plain === (opts.correctPassword ?? 'secret');
     },
-    passwordNeedsRehash: (hash: string) => !hash.startsWith('$argon2id$'),
     generateSessionToken: () => ({ rawToken: 'raw-token', tokenHash: 'hashed-token' }),
   };
   const log = {
@@ -171,7 +166,6 @@ describe('login use case', () => {
     });
     expect(result.rawToken).toBe('raw-token');
     expect(result.mustChangePwd).toBe(true);
-    expect(calls.upgraded).toEqual([]);
     expect(calls.sessions).toHaveLength(1);
     const session = calls.sessions[0]!.session;
     expect(session.tokenHash).toBe('hashed-token');
@@ -179,16 +173,7 @@ describe('login use case', () => {
     expect(String(session.userAgent)).toHaveLength(250);
     const ttl = new Date(String(session.expiresAt)).getTime() - Date.now();
     expect(ttl).toBeGreaterThan(7 * 24 * 60 * 60 * 1000 - 60_000);
-    expect(logs).toMatchObject([
-      { level: 'info', event: 'auth.login_succeeded', fields: { passwordHashUpgraded: false } },
-    ]);
-  });
-
-  test('success with a legacy hash upgrades it in the same transaction', async () => {
-    const { ctx, logs, calls } = setup({ passwordHash: '$2b$legacy' });
-    await login(ctx, { username: 'alice', password: 'secret', userAgent: null });
-    expect(calls.upgraded).toEqual([['u1', '$argon2id$new:secret']]);
-    expect(logs[0]?.fields?.passwordHashUpgraded).toBe(true);
+    expect(logs).toMatchObject([{ level: 'info', event: 'auth.login_succeeded' }]);
   });
 });
 

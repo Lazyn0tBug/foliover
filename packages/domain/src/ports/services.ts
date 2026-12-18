@@ -163,8 +163,6 @@ export interface BackupStorage {
 export interface PlatformServices extends BackupStorage {
   hashPassword(plainPassword: string): Promise<string>;
   verifyPassword(plainPassword: string, storedHash: string): Promise<boolean>;
-  /** 存储的密码哈希不是当前算法时返回 true（登录成功后顺带升级）。 */
-  passwordNeedsRehash(storedHash: string): boolean;
   /** 生成新的会话令牌：原文只交给客户端，库里只存它的哈希。 */
   generateSessionToken(): { rawToken: string; tokenHash: string };
   encryptSecret(plaintext: string): string;

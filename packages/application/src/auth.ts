@@ -112,17 +112,12 @@ export async function login(
     );
   }
 
-  const upgradedHash = services.passwordNeedsRehash(passwordHash)
-    ? await services.hashPassword(password)
-    : null;
   const { rawToken, tokenHash } = services.generateSessionToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
   const sessionId = crypto.randomUUID();
 
+  // 清零失败次数与建会话是两条写入，放在同一事务里
   await repos.runInTx(async (tx) => {
-    if (upgradedHash) {
-      await tx.auth.upgradePasswordHash(user.id, upgradedHash);
-    }
     await tx.auth.recordLoginSuccessAndCreateSession(user.id, {
       id: sessionId,
       tokenHash,
@@ -136,7 +131,6 @@ export async function login(
     userId: user.id,
     ip,
     sessionId,
-    passwordHashUpgraded: Boolean(upgradedHash),
   });
   return { rawToken, user, mustChangePwd: user.mustChangePwd };
 }

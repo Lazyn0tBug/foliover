@@ -27,7 +27,6 @@ export interface AuthRepository {
     maxAttempts: number,
     lockedUntilIfReached: string,
   ): Promise<{ attempts: number; locked: boolean }>;
-  upgradePasswordHash(userId: string, passwordHash: string): Promise<void>;
   recordLoginSuccessAndCreateSession(
     userId: string,
     session: {

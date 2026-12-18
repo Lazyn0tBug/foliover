@@ -64,10 +64,6 @@ export function createAuthRepositories(q: Sql): { auth: AuthRepository } {
       return { attempts, locked: attempts >= maxAttempts };
     },
 
-    async upgradePasswordHash(userId, passwordHash) {
-      await q`UPDATE sys_user SET password_hash = ${passwordHash}, updated_at = NOW() WHERE id = ${userId}`;
-    },
-
     async recordLoginSuccessAndCreateSession(userId, session) {
       await q`
         UPDATE sys_user

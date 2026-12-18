@@ -33,7 +33,6 @@
     "db:structure:check": "bun run scripts/pg-structure-snapshot.ts --check"
   },
   "dependencies": {
-    "argon2": "^0.45.2",
     "dotenv": "^17.2.3",
     "exceljs": "^4.4.0",
     "hono": "^4.13.23",
