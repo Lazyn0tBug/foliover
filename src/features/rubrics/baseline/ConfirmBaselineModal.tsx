@@ -3,15 +3,18 @@ import { describeItemRule } from '../../../../packages/rubric-core/src/index.ts'
 import { errorMessage } from '../../../lib/errors.ts';
 import { Modal } from '../../../components/Modal.tsx';
 import { Notice } from '../../../components/Notice.tsx';
-import { confirmItems, toggleTick, type RubricContent } from './rubric-panel.ts';
+import { confirmItems, toggleTick, type BaselineContent } from './baseline.ts';
 
-/** 逐项检查：每项打勾或一次全部确认。勾选只是检查辅助，不保存。 */
-export function ConfirmRubricModal({
+/**
+ * 逐项检查后确认一份基线（评审里与评分模型页共用）：每项打勾或一次全部确认。
+ * 勾选只是检查辅助，不保存；onConfirm 出错时弹窗保持打开并显示原因。
+ */
+export function ConfirmBaselineModal({
   rubric,
   onClose,
   onConfirm,
 }: {
-  rubric: RubricContent;
+  rubric: Pick<BaselineContent, 'name' | 'revision' | 'schemaJson'>;
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }) {

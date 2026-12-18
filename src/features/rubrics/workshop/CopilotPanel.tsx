@@ -13,6 +13,7 @@ export function CopilotPanel({
   isDraft,
   editable,
   available,
+  readOnlyHint,
   onUndo,
 }: {
   copilot: RubricCopilot;
@@ -20,6 +21,8 @@ export function CopilotPanel({
   editable: boolean;
   /** 有对话地址且处于可编辑草稿时才能发指令 */
   available: boolean;
+  /** 只读时的说明；不给时用通用说明 */
+  readOnlyHint?: string;
   onUndo: () => void;
 }) {
   return (
@@ -133,7 +136,7 @@ export function CopilotPanel({
           <div className="text-xs text-slate-500 text-center py-1">
             {editable
               ? '保存后可以继续用 AI 调整。'
-              : '只读：修改请到评审页，在开评前修改评审的评分模型。'}
+              : (readOnlyHint ?? '只读：这份基线不能在这里修改。')}
           </div>
         )}
       </form>

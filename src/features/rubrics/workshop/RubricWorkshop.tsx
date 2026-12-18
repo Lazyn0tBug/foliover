@@ -17,7 +17,7 @@ import { RetryRuleTab } from './RetryRuleTab.tsx';
 import { RubricBasicsBar } from './RubricBasicsBar.tsx';
 import * as draftOps from './rubric-draft.ts';
 import type { RubricDraft } from './rubric-draft.ts';
-import { useRubricCopilot, type RubricSnapshot } from './useRubricCopilot.ts';
+import { useRubricCopilot, type CopilotTarget, type RubricSnapshot } from './useRubricCopilot.ts';
 import { WorkshopHeader, WorkshopNotices } from './WorkshopHeader.tsx';
 import type { Feedback } from '../../../components/Notice.tsx';
 
@@ -57,7 +57,8 @@ export function RubricWorkshop({
   closeLabel = '返回',
   onSave,
   nameEditable = false,
-  copilotReviewId,
+  copilot: copilotTarget,
+  readOnlyHint,
   headerSlot,
 }: {
   initialRubric: WorkshopRubric;
@@ -68,8 +69,10 @@ export function RubricWorkshop({
   onSave?: (payload: RubricSavePayload) => Promise<WorkshopRubric>;
   /** 名称属于评分模型：只有评分模型页可改，评审里只读 */
   nameEditable?: boolean;
-  /** 评审编号：给了才启用评分模型助手。 */
-  copilotReviewId?: string;
+  /** 助手作用的对象（评审或评分模型）：给了才启用评分模型助手。 */
+  copilot?: CopilotTarget;
+  /** 只读时助手位置的说明（为什么不能改、到哪里改） */
+  readOnlyHint?: string;
   /** 头部右侧附加内容（如评审的确认按钮） */
   headerSlot?: React.ReactNode;
 }) {
@@ -114,7 +117,7 @@ export function RubricWorkshop({
     if (next.sopMarkdown !== undefined) setSopMarkdown(next.sopMarkdown);
   };
   const copilot = useRubricCopilot({
-    copilotReviewId,
+    copilot: copilotTarget,
     current: { name, schemaJson, sopMarkdown },
     apply: applySnapshot,
   });
@@ -217,7 +220,8 @@ export function RubricWorkshop({
           copilot={copilot}
           isDraft={isDraft}
           editable={editable}
-          available={isDraft && !!copilotReviewId}
+          available={isDraft && !!copilotTarget}
+          readOnlyHint={readOnlyHint}
           onUndo={undoLastAi}
         />
 

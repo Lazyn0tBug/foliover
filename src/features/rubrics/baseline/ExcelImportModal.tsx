@@ -1,22 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Upload } from 'lucide-react';
-import { markJobSeen, waitForJob } from '../../api/jobs.ts';
-import { type RubricImportResult, startReviewRubricExcelImport } from '../../api/reviews.ts';
-import { errorMessage } from '../../lib/errors.ts';
-import { Modal } from '../../components/Modal.tsx';
-import { Notice } from '../../components/Notice.tsx';
+import { markJobSeen, waitForJob, type StartedJob } from '../../../api/jobs.ts';
+import type { RubricImportResult } from '../../../api/reviews.ts';
+import { errorMessage } from '../../../lib/errors.ts';
+import { Modal } from '../../../components/Modal.tsx';
+import { Notice } from '../../../components/Notice.tsx';
 
 /**
- * 上传 Excel 评审表，由 AI 编译为评分模型草稿（只在评审页里使用）。
+ * 上传 Excel 评审表，由 AI 编译为一个新的评分模型（评审里与评分模型页共用）。
  * 上传后服务端以长任务执行解析与写入，这里轮询结果；网络短暂中断会自动重试，
- * 即使离开页面，导入也会在服务端完成，重新打开评审时评分模型面板会接回结果（useResumedExcelImport）。
+ * 即使离开页面，导入也会在服务端完成，重新打开时由 useResumedExcelImport 接回结果。
+ *
+ * start 发起导入（评审里还会复制为评审的临时基线，评分模型页只新建评分模型）；
+ * description 与 submitLabel 说明这次导入会带来什么。
  */
-export function CompileExcelModal({
-  reviewId,
+export function ExcelImportModal({
+  start,
+  description,
+  submitLabel,
   onClose,
   onCompiled,
 }: {
-  reviewId: string;
+  start: (form: FormData) => Promise<StartedJob>;
+  description: string;
+  submitLabel: string;
   onClose: () => void;
   onCompiled: (result: RubricImportResult) => void;
 }) {
@@ -46,7 +53,7 @@ export function CompileExcelModal({
       const fd = new FormData();
       fd.append('file', file);
       if (name.trim()) fd.append('name', name.trim());
-      const { job } = await startReviewRubricExcelImport(reviewId, fd);
+      const { job } = await start(fd);
       jobId = job.id;
       const res = await waitForJob<RubricImportResult>(job, {
         signal: controller.signal,
@@ -87,8 +94,8 @@ export function CompileExcelModal({
         )}
 
         <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 leading-relaxed">
-          系统读取工作表、合并单元格与批注，识别打分、通过、客观项与意见项，生成一个新的评分模型（第
-          1 版，编辑中，归本评审）。客观项由 AI
+          系统读取工作表、合并单元格与批注，识别打分、通过、客观项与意见项，生成一个新的评分模型。
+          {description}客观项由 AI
           选公式模型并写出公式，请逐项检查后确认。未配置大模型时使用本地规则解析。
         </div>
 
@@ -142,7 +149,7 @@ export function CompileExcelModal({
             disabled={compiling || !file}
             className="px-4 py-2 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
           >
-            {compiling ? '正在解析...' : '导入并替换评审的评分模型'}
+            {compiling ? '正在解析...' : submitLabel}
           </button>
         </div>
       </form>

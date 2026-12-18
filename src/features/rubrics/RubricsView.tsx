@@ -1,69 +1,49 @@
-import { useEffect, useState } from 'react';
-import { GitCompare } from 'lucide-react';
-import {
-  describeItemRule,
-  type HybridRubricDimensionDTO,
-} from '../../../packages/rubric-core/src/index.ts';
+import { useState } from 'react';
+import { FileSpreadsheet, GitCompare, Loader2, Plus } from 'lucide-react';
 import { formatDateTime } from '../../lib/api.ts';
 import {
+  getRubric,
   getRubricBaseline,
   listRubrics,
+  startRubricExcelImport,
   type RubricBaselineDetail,
+  type RubricDetail,
   type RubricModel,
 } from '../../api/rubrics.ts';
+import type { RubricImportResult } from '../../api/reviews.ts';
+import { can } from '../../app/permissions.ts';
+import { useCurrentUser } from '../../app/session.tsx';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import { summarizeVerdictRule } from './workshop/rubric-draft.ts';
 import { RubricWorkshop } from './workshop/RubricWorkshop.tsx';
-import { Modal } from '../../components/Modal.tsx';
-import { Notice } from '../../components/Notice.tsx';
-
-/** 目录里的一行：一份基线（初始基线或某次评审的基线）。 */
-type BaselineRow = {
-  baselineId: string;
-  label: string;
-  status: { label: string; tone: string };
-  review: string;
-  time: string | null;
-};
-
-function baselineRows(m: RubricModel): BaselineRow[] {
-  const rows: BaselineRow[] = [];
-  if (m.initialBaseline) {
-    const b = m.initialBaseline;
-    rows.push({
-      baselineId: b.baselineId,
-      label: `初始基线 · 修订 ${b.revision}`,
-      status: b.confirmed
-        ? { label: '已确认', tone: 'text-emerald-700' }
-        : { label: '未确认', tone: 'text-amber-700' },
-      review: m.boundReview ? `${m.boundReview.reviewCode} ${m.boundReview.title}` : '',
-      time: b.confirmedAt || b.updatedAt,
-    });
-  }
-  for (const b of m.reviewBaselines) {
-    rows.push({
-      baselineId: b.baselineId,
-      label: '评审基线',
-      status: b.frozen
-        ? { label: '已冻结', tone: 'text-emerald-700' }
-        : { label: '临时基线', tone: 'text-amber-700' },
-      review: `${b.reviewCode} ${b.title}`,
-      time: b.frozenAt,
-    });
-  }
-  return rows;
-}
+import { ExcelImportModal } from './baseline/ExcelImportModal.tsx';
+import { useResumedExcelImport } from './baseline/useResumedExcelImport.ts';
+import { BaselineDiffModal } from './model/BaselineDiffModal.tsx';
+import { CreateRubricModal } from './model/CreateRubricModal.tsx';
+import { RubricModelDetail } from './model/RubricModelDetail.tsx';
+import {
+  baselineRows,
+  importedModelMessage,
+  newModelEntry,
+  rubricPageImportTarget,
+} from './model/rubric-model.ts';
+import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 
 /**
- * 评分模型目录（只看）。每个评分模型列出初始基线与各次评审的基线；
- * 本版本里修改、导入与确认都在评审页里进行（模型页的编辑另行提供）。
+ * 评分模型页：目录（每个评分模型的初始基线与各次评审的基线）、新建（手工或从 Excel 导入）、
+ * 打开一个评分模型修改、确认与删除它的初始基线，以及任两份基线的对比。
+ * 业务管理员可改；专家只看。绑定在评审上的评分模型在评审里编辑，这里只读。
  */
 export function RubricsView() {
+  const user = useCurrentUser();
+  const canManage = can(user, 'RUBRIC_MANAGE');
   const [filterKeyword, setFilterKeyword] = useState('');
   const [viewing, setViewing] = useState<RubricBaselineDetail | null>(null);
+  const [openModel, setOpenModel] = useState<RubricModel | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [banner, setBanner] = useState<Feedback | null>(null);
 
   // 关键字回车或点「查询」才加载；连续查询只认最后一次
   const list = useLatestQuery(
@@ -72,31 +52,43 @@ export function RubricsView() {
       return data.items;
     },
     [],
-    { initial: [] as RubricModelRow[], errorText: '加载评分模型目录失败' },
+    { initial: [] as RubricModel[], errorText: '加载评分模型目录失败' },
   );
   const { data: models, loading, reload: loadRubrics } = list;
+
+  /** 打开一个刚新建或导入的评分模型（目录可能还没有它） */
+  const openCreated = (detail: RubricDetail, text: string) => {
+    setOpenModel(newModelEntry(detail));
+    setBanner({ type: 'ok', text });
+    void loadRubrics();
+  };
+
+  const onImported = async (res: RubricImportResult) => {
+    try {
+      openCreated(await getRubric(res.rubricId), importedModelMessage(res));
+    } catch (err) {
+      setBanner({ type: 'err', text: errorMessage(err, '读取导入的评分模型失败') });
+      void loadRubrics();
+    }
+  };
+  // 上次在评分模型页的 Excel 导入（离开页面也会在服务端做完）：接着显示进度，或补一次结果
+  const resumedImport = useResumedExcelImport(rubricPageImportTarget(user.id), onImported);
 
   const openViewer = async (baselineId: string) => {
     try {
       setViewing(await getRubricBaseline(baselineId));
     } catch (err) {
-      setError(errorMessage(err, '读取评分模型基线失败'));
+      setBanner({ type: 'err', text: errorMessage(err, '读取评分模型基线失败') });
     }
   };
-
-  const baselineOptions = models.flatMap((m) =>
-    baselineRows(m).map((r) => ({
-      id: r.baselineId,
-      label: `${m.name}（${m.code}）${r.label}${r.review ? ` · ${r.review}` : ''}`,
-    })),
-  );
 
   if (viewing) {
     return (
       <RubricWorkshop
         initialRubric={viewing}
         editable={false}
-        closeLabel="返回目录"
+        closeLabel="返回"
+        readOnlyHint="只读：评审基线在所属评审里修改，开评后冻结。"
         onClose={() => {
           setViewing(null);
           void loadRubrics();
@@ -105,30 +97,56 @@ export function RubricsView() {
     );
   }
 
+  if (openModel) {
+    // 目录刷新后用目录里的最新一项（名称、绑定与评审基线可能变了）
+    const current = models.find((m) => m.id === openModel.id) ?? openModel;
+    return (
+      <RubricModelDetail
+        model={current}
+        canManage={canManage}
+        onBack={() => {
+          setOpenModel(null);
+          setBanner(null);
+          void loadRubrics();
+        }}
+        onChanged={() => void loadRubrics()}
+        onDeleted={() => {
+          setOpenModel(null);
+          setBanner({ type: 'ok', text: `已删除评分模型「${current.name}」。` });
+          void loadRubrics();
+        }}
+        onViewBaseline={(id) => void openViewer(id)}
+      />
+    );
+  }
+
+  const baselineOptions = models.flatMap((m) =>
+    baselineRows(m).map((r) => ({
+      id: r.baselineId,
+      label: `${m.name}（${m.code}）${r.label}${r.review ? ` · ${r.review}` : ''}`,
+    })),
+  );
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-slate-900">评分模型</h1>
         <p className="text-xs text-slate-500 mt-1">
-          每个评分模型有一份初始基线；评审选用某份基线时，内容复制为该评审的基线，开评后冻结，
-          之后可被其他评审选用。修改、从 Excel 导入与确认目前在评审页里进行。
+          每个评分模型有一份初始基线，可在这里新建、修改与确认；评审选用某份基线时，内容复制为该评审的基线，
+          开评后冻结，之后可被其他评审选用。在评审里导入的评分模型，评审开评前在评审里编辑。
         </p>
       </div>
 
-      {error && (
-        <Notice
-          action={
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-red-600 hover:text-red-800 shrink-0"
-            >
-              关闭
-            </button>
-          }
+      <FeedbackNotice feedback={banner} />
+      <FeedbackNotice feedback={resumedImport.notice} />
+      {resumedImport.stage && (
+        <div
+          role="status"
+          className="flex items-center gap-2 p-2.5 rounded border border-blue-200 bg-blue-50 text-xs text-blue-800"
         >
-          {error}
-        </Notice>
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          上次的 Excel 导入仍在进行：{resumedImport.stage}
+        </div>
       )}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
@@ -147,15 +165,38 @@ export function RubricsView() {
         >
           查询
         </button>
-        <button
-          type="button"
-          onClick={() => setDiffOpen(true)}
-          disabled={baselineOptions.length < 2}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap ml-auto"
-        >
-          <GitCompare className="w-3.5 h-3.5" />
-          基线对比
-        </button>
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
+          <button
+            type="button"
+            onClick={() => setDiffOpen(true)}
+            disabled={baselineOptions.length < 2}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+          >
+            <GitCompare className="w-3.5 h-3.5" />
+            基线对比
+          </button>
+          {canManage && (
+            <>
+              <button
+                type="button"
+                disabled={resumedImport.stage !== null}
+                onClick={() => setImportOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                从 Excel 导入
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                新建评分模型
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -201,13 +242,26 @@ export function RubricsView() {
                         {r.time ? formatDateTime(r.time) : '—'}
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void openViewer(r.baselineId)}
-                          className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                        >
-                          查看与试算
-                        </button>
+                        {r.kind === 'INITIAL' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBanner(null);
+                              setOpenModel(m);
+                            }}
+                            className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            {canManage && !m.boundReview ? '打开与修改' : '打开'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void openViewer(r.baselineId)}
+                            className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            查看与试算
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )),
@@ -221,106 +275,27 @@ export function RubricsView() {
       {diffOpen && (
         <BaselineDiffModal options={baselineOptions} onClose={() => setDiffOpen(false)} />
       )}
+      {createOpen && (
+        <CreateRubricModal
+          onClose={() => setCreateOpen(false)}
+          onCreated={(created) => {
+            setCreateOpen(false);
+            openCreated(created, `已新建评分模型「${created.name}」，请在编辑台里加维度与评估项。`);
+          }}
+        />
+      )}
+      {importOpen && (
+        <ExcelImportModal
+          start={startRubricExcelImport}
+          description="导入完成后成为一个新的评分模型与它的初始基线（未确认），不涉及任何评审。"
+          submitLabel="导入为新的评分模型"
+          onClose={() => setImportOpen(false)}
+          onCompiled={(res) => {
+            setImportOpen(false);
+            void onImported(res);
+          }}
+        />
+      )}
     </div>
-  );
-}
-
-type RubricModelRow = RubricModel;
-
-function BaselineDiffModal({
-  options,
-  onClose,
-}: {
-  options: Array<{ id: string; label: string }>;
-  onClose: () => void;
-}) {
-  const [leftId, setLeftId] = useState(options[0]?.id ?? '');
-  const [rightId, setRightId] = useState(options[1]?.id ?? options[0]?.id ?? '');
-  const [details, setDetails] = useState<Record<string, RubricBaselineDetail>>({});
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    for (const id of [leftId, rightId]) {
-      if (!id || details[id]) continue;
-      getRubricBaseline(id)
-        .then((r) => setDetails((prev) => ({ ...prev, [id]: r })))
-        .catch((err) => setError(errorMessage(err, '读取评分模型基线失败')));
-    }
-  }, [leftId, rightId]);
-
-  const left = details[leftId];
-  const right = details[rightId];
-
-  return (
-    <Modal title="评分模型基线对比" size="4xl" onClose={onClose}>
-      <div className="space-y-4">
-        {error && <Notice>{error}</Notice>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {[[leftId, setLeftId] as const, [rightId, setRightId] as const].map(
-            ([value, setter], idx) => (
-              <select
-                key={idx}
-                value={value}
-                onChange={(e) => setter(e.target.value)}
-                className="rounded-md border border-slate-300 px-3 py-2 bg-white"
-              >
-                {options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            ),
-          )}
-        </div>
-
-        {left && right && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[left, right].map((s, idx) => (
-              <div
-                key={s.baselineId + idx}
-                className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900">
-                    {s.name}（修订 {s.revision}）
-                  </span>
-                  <span className="font-mono text-slate-500">{s.code}</span>
-                </div>
-                <div className="text-slate-600 tabular-nums">
-                  {summarizeVerdictRule(s.schemaJson)}
-                </div>
-                <div className="space-y-2">
-                  {(s.schemaJson?.dimensions ?? []).map((d: HybridRubricDimensionDTO) => (
-                    <div
-                      key={d.dimensionId}
-                      className="bg-white border border-slate-200 rounded p-2.5"
-                    >
-                      <div className="font-medium text-slate-900 flex justify-between">
-                        <span>{d.title}</span>
-                        {d.maxScore !== undefined && (
-                          <span className="font-mono">{d.maxScore}分</span>
-                        )}
-                      </div>
-                      <ul className="mt-1.5 space-y-1 text-slate-600">
-                        {d.items.map((it) => (
-                          <li key={it.itemId} className="flex justify-between gap-2">
-                            <span className="truncate">
-                              {it.title}
-                              {it.bonus ? ' [加分]' : ''}
-                            </span>
-                            <span className="tabular-nums shrink-0">{describeItemRule(it)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </Modal>
   );
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HybridRubricSchemaDTO } from '../../../../packages/rubric-core/src/index.ts';
-import { findJobToResume, markJobSeen, waitForJob } from '../../../api/jobs.ts';
-import { type RubricCopilotResult, startRubricCopilot } from '../../../api/reviews.ts';
+import { findJobToResume, markJobSeen, waitForJob, type StartedJob } from '../../../api/jobs.ts';
+import type { RubricCopilotResult } from '../../../api/reviews.ts';
+import type { Body } from '../../../api/http.ts';
 import { ApiError } from '../../../lib/api.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 
@@ -26,6 +27,15 @@ const GREETING: CopilotChatMessage = {
 };
 
 /**
+ * 助手作用的对象：评审里是评审编号（调整评审基线），评分模型页是 RUBRIC:<评分模型编号>（调整初始基线）。
+ * targetId 用来找回自己上次的指令（与服务端长任务的对象一致），start 发起一次对话。
+ */
+export interface CopilotTarget {
+  targetId: string;
+  start: (body: Body<'rubricCopilotChat'>) => Promise<StartedJob>;
+}
+
+/**
  * 评分模型助手的对话状态：发送指令（发起长任务并轮询结果）、把建议应用到页面、撤销上一步。
  * 结果存在服务端，网络短暂中断时轮询自动重试；离开页面时停止轮询。
  * 助手的修改只改页面上的草稿，保存才写入；每次应用前把当前内容压入撤销栈。
@@ -35,12 +45,13 @@ const GREETING: CopilotChatMessage = {
  * 由用户点「应用建议」或「忽略」。
  */
 export function useRubricCopilot(params: {
-  /** 评审编号；不给时助手不可用（只读或非草稿）。 */
-  copilotReviewId?: string;
+  /** 助手作用的对象；不给时助手不可用（只读或非草稿）。 */
+  copilot?: CopilotTarget;
   current: RubricSnapshot;
   apply: (next: Partial<RubricSnapshot>) => void;
 }) {
-  const { copilotReviewId, current, apply } = params;
+  const { copilot: target, current, apply } = params;
+  const targetId = target?.targetId;
   const [undoStack, setUndoStack] = useState<RubricSnapshot[]>([]);
   const [messages, setMessages] = useState<CopilotChatMessage[]>([GREETING]);
   const [input, setInput] = useState('');
@@ -54,14 +65,14 @@ export function useRubricCopilot(params: {
   // 离开页面时停止轮询（任务本身在服务端继续执行完）
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  // 打开工作台时找回自己在本评审里上次的指令
+  // 打开工作台时找回自己在这份基线上次的指令
   useEffect(() => {
-    if (!copilotReviewId) return;
+    if (!targetId) return;
     const controller = new AbortController();
     abortRef.current = controller;
     void (async () => {
       try {
-        const job = await findJobToResume('RUBRIC_COPILOT', copilotReviewId, {
+        const job = await findJobToResume('RUBRIC_COPILOT', targetId, {
           signal: controller.signal,
         });
         if (!job) return;
@@ -114,7 +125,7 @@ export function useRubricCopilot(params: {
       }
     })();
     return () => controller.abort();
-  }, [copilotReviewId]);
+  }, [targetId]);
 
   /** 把离开期间处理完的建议应用到页面（压入撤销栈，可撤销）。 */
   const applyPending = () => {
@@ -136,7 +147,7 @@ export function useRubricCopilot(params: {
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     const prompt = input.trim();
-    if (!prompt || busy || !copilotReviewId) return;
+    if (!prompt || busy || !target) return;
     setInput('');
     setBusy(true);
     // 新指令以页面当前内容为准，离开期间的旧建议不再保留
@@ -151,7 +162,7 @@ export function useRubricCopilot(params: {
     abortRef.current = controller;
     let jobId: string | null = null;
     try {
-      const { job } = await startRubricCopilot(copilotReviewId, {
+      const { job } = await target.start({
         message: prompt,
         historyMessages: history,
         currentSchemaJson: before.schemaJson,

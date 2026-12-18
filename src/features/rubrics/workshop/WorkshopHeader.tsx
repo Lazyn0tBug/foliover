@@ -5,6 +5,7 @@ import type {
 } from '../../../../packages/rubric-core/src/index.ts';
 import { summarizeRubricItems, summarizeVerdictRule } from './rubric-draft.ts';
 import type { WorkshopRubric } from './RubricWorkshop.tsx';
+import { baselineKindLabel } from '../baseline/baseline.ts';
 import { FeedbackNotice, type Feedback, Notice } from '../../../components/Notice.tsx';
 
 /** 工作台顶栏：返回、名称与修订号、规则摘要、保存按钮与所在页面附加的操作。 */
@@ -33,12 +34,7 @@ export function WorkshopHeader({
   onSave: () => void;
   headerSlot?: React.ReactNode;
 }) {
-  const stMeta =
-    rubric.kind === 'INITIAL'
-      ? { label: '初始基线', tone: 'text-slate-600' }
-      : rubric.frozen
-        ? { label: '评审基线（已冻结）', tone: 'text-emerald-700' }
-        : { label: '临时基线', tone: 'text-amber-700' };
+  const stMeta = baselineKindLabel(rubric);
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">

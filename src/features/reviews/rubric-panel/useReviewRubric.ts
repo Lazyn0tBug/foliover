@@ -4,7 +4,12 @@ import { loadSelectableBaselines, type RubricBaselineOption } from '../../../lib
 import type { RubricSavePayload } from '../../rubrics/workshop/RubricWorkshop.tsx';
 import { errorMessage } from '../../../lib/errors.ts';
 import type { Feedback } from '../../../components/Notice.tsx';
-import { isVersionConflict, VERSION_CONFLICT_MESSAGE, type RubricContent } from './rubric-panel.ts';
+import {
+  isVersionConflict,
+  VERSION_CONFLICT_MESSAGE,
+  workshopConflictMessage,
+  type BaselineContent,
+} from '../../rubrics/baseline/baseline.ts';
 
 /**
  * 评审里评分模型（评审基线）的数据读写。
@@ -76,7 +81,7 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
    * 编辑台保存：带上编辑台打开（或上次保存）时的修订号；期间有人保存过时不覆盖，
    * 抛出提示由编辑台显示，返回评审页重新载入后再改。
    */
-  const saveFromWorkshop = async (payload: RubricSavePayload): Promise<RubricContent> => {
+  const saveFromWorkshop = async (payload: RubricSavePayload): Promise<BaselineContent> => {
     try {
       await reviews.updateReviewRubric(reviewId, {
         revision: payload.revision,
@@ -85,7 +90,7 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
       });
     } catch (err) {
       if (isVersionConflict(err)) {
-        throw new Error('评分模型在此期间已被他人保存，本次修改没有保存；请返回评审页查看最新内容');
+        throw new Error(workshopConflictMessage('返回评审页'));
       }
       throw err;
     }

@@ -1,32 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ApiError } from '../../../../lib/api.ts';
-import {
-  baselineStateLabel,
-  confirmItems,
-  importedMessage,
-  isVersionConflict,
-  panelAccess,
-  rubricStatus,
-  toggleTick,
-  type RubricContent,
-} from '../rubric-panel.ts';
-
-const baseline = (p: Partial<RubricContent> = {}) =>
-  ({
-    baselineId: 'b1',
-    frozen: false,
-    confirmation: { current: false },
-    schemaJson: { dimensions: [{ title: '维度一', items: [{ itemId: 'a' }, { itemId: 'b' }] }] },
-    ...p,
-  }) as unknown as RubricContent;
-
-describe('isVersionConflict', () => {
-  test('只认修订号冲突的错误码', () => {
-    expect(isVersionConflict(new ApiError('VERSION_CONFLICT', 'x', 409))).toBe(true);
-    expect(isVersionConflict(new ApiError('REVIEW_RUBRIC_LOCKED', 'x', 409))).toBe(false);
-    expect(isVersionConflict(new Error('VERSION_CONFLICT'))).toBe(false);
-  });
-});
+import { importedMessage, panelAccess, REVIEW_RUBRIC_HINT } from '../rubric-panel.ts';
 
 describe('panelAccess', () => {
   test('未开评且评审未关闭才可改', () => {
@@ -36,19 +9,7 @@ describe('panelAccess', () => {
   });
 });
 
-describe('状态与提示文字', () => {
-  test('选用、确认与开评状态', () => {
-    expect(rubricStatus(null).label).toBe('未选用');
-    expect(rubricStatus(baseline()).label).toBe('未确认');
-    expect(rubricStatus(baseline({ confirmation: { current: true } } as never)).label).toBe(
-      '已确认',
-    );
-    expect(rubricStatus(baseline({ frozen: true })).label).toBe('已开评');
-  });
-  test('基线状态', () => {
-    expect(baselineStateLabel({ frozen: false })).toBe('临时基线');
-    expect(baselineStateLabel({ frozen: true })).toBe('评审基线（已冻结）');
-  });
+describe('提示文字', () => {
   test('导入提示', () => {
     expect(importedMessage({ applied: true, formulaErrors: [] })).toBe(
       '已导入为新的评分模型并复制为本评审的临时基线，请逐项检查后确认。',
@@ -58,19 +19,9 @@ describe('状态与提示文字', () => {
     );
     expect(importedMessage({ applied: false })).toContain('没有替换');
   });
-});
-
-describe('逐项检查', () => {
-  test('条目带维度名', () => {
-    expect(confirmItems(baseline()).map((x) => [x.dimension, x.item.itemId])).toEqual([
-      ['维度一', 'a'],
-      ['维度一', 'b'],
-    ]);
-  });
-  test('勾选切换不改原集合', () => {
-    const prev = new Set(['a']);
-    expect([...toggleTick(prev, 'b')].sort()).toEqual(['a', 'b']);
-    expect([...toggleTick(prev, 'a')]).toEqual([]);
-    expect([...prev]).toEqual(['a']);
+  test('面板说明提到临时基线、多次确认与修订号冲突', () => {
+    expect(REVIEW_RUBRIC_HINT).toContain('临时基线');
+    expect(REVIEW_RUBRIC_HINT).toContain('可以多次确认');
+    expect(REVIEW_RUBRIC_HINT).toContain('后保存的会被拒绝');
   });
 });
