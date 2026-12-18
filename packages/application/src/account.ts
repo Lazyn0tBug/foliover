@@ -25,7 +25,9 @@ export async function changePassword(
 
   const currentHash = await repos.auth.findUserPasswordHash(user.id);
   if (!currentHash || !(await services.verifyPassword(oldPassword, currentHash))) {
-    throw new DomainError('UNAUTHORIZED', '原密码校验失败');
+    // 原密码不对是填错了，不是会话失效：回 400 而不是 401。前端把 401 当作登录失效、
+    // 直接切回登录页，回 401 会让用户在改密码页输错一次就被登出。
+    throw new DomainError('VALIDATION_ERROR', '原密码不正确');
   }
 
   const nextHash = await services.hashPassword(newPassword);

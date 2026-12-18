@@ -53,6 +53,36 @@ export function getMemorySessionToken(): string | null {
   return memorySessionToken;
 }
 
+/**
+ * 会话失效通知。
+ *
+ * 服务端对过期、被注销（他处退出、改密码、管理员重置或禁用）的会话一律回 401。
+ * 以前每个页面各自把 401 当普通错误显示，用户停在原页面、看不出要重新登录。
+ * 现在 apiFetch / apiDownload / apiSsePost 收到 401 时先通知订阅者（App 据此切回登录页），
+ * 再照常抛 ApiError，调用方原有的错误处理不变。
+ *
+ * 登录与退出接口不算：登录的 401 是「账号或密码错误」，退出时会话本来就要结束。
+ */
+type SessionExpiredListener = (message: string) => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+const SESSION_EXPIRY_EXEMPT_PATHS = new Set(['/auth/login', '/auth/logout']);
+
+/** 订阅会话失效；返回取消订阅的函数。 */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+/** 收到响应后调用：是 401 且不是登录、退出接口时通知订阅者。导出供测试。 */
+export function reportSessionExpiry(path: string, httpStatus: number, message: string): void {
+  if (httpStatus !== 401) return;
+  const bare = path.split('?')[0];
+  if (SESSION_EXPIRY_EXEMPT_PATHS.has(bare)) return;
+  for (const listener of sessionExpiredListeners) listener(message);
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers ?? {});
   if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -81,9 +111,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!res.ok || !json) {
+    const message = json?.message ?? `请求失败 (${res.status})`;
+    reportSessionExpiry(path, res.status, message);
     throw new ApiError(
       json?.code ?? 'HTTP_ERROR',
-      json?.message ?? `请求失败 (${res.status})`,
+      message,
       res.status,
       responseTraceId(res, json?.traceId, traceId),
       (json?.data as { details?: unknown } | null)?.details,
@@ -127,9 +159,11 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   }
   if (!res.ok) {
     const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    const message = json?.message ?? `下载失败 (${res.status})`;
+    reportSessionExpiry(path, res.status, message);
     throw new ApiError(
       json?.code ?? 'HTTP_ERROR',
-      json?.message ?? `下载失败 (${res.status})`,
+      message,
       res.status,
       responseTraceId(res, json?.traceId, traceId),
     );
@@ -189,9 +223,11 @@ export async function apiSsePost<TDone>(
 
   if (!res.ok || !res.body) {
     const errJson = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    const message = errJson?.message ?? '流式请求失败';
+    reportSessionExpiry(path, res.status, message);
     throw new ApiError(
       errJson?.code ?? 'SSE_ERROR',
-      errJson?.message ?? '流式请求失败',
+      message,
       res.status,
       responseTraceId(res, errJson?.traceId, traceId),
     );

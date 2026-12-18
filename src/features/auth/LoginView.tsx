@@ -8,6 +8,10 @@ import { Notice } from '../../components/Notice.tsx';
 
 interface LoginViewProps {
   onSuccess: (payload: { user: CurrentUser; mustChangePwd: boolean }) => void;
+  /** 因登录失效回到登录页时的说明 */
+  notice?: string | null;
+  /** 登录失效前的账号：预填账号、密码留空 */
+  presetUsername?: string | null;
 }
 
 const DEMO_ACCOUNTS = [
@@ -18,9 +22,10 @@ const DEMO_ACCOUNTS = [
   { username: 'admin', label: '系统管理员', role: '用户/字典/模型配置/健康探针' },
 ];
 
-export function LoginView({ onSuccess }: LoginViewProps) {
-  const [username, setUsername] = useState('pmo');
-  const [password, setPassword] = useState('Foliover@2026');
+export function LoginView({ onSuccess, notice, presetUsername }: LoginViewProps) {
+  // 演示账号与默认口令的预填按约定留到版本发布时再改（审查 S1）；登录失效时预填原账号、密码留空
+  const [username, setUsername] = useState(presetUsername ?? 'pmo');
+  const [password, setPassword] = useState(presetUsername ? '' : 'Foliover@2026');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,6 +98,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               <p className="text-xs text-slate-500 mt-1">连续输错 5 次将自动锁定账号 15 分钟</p>
             </div>
 
+            {notice && !error && <Notice tone="warning">{notice}</Notice>}
             {error && <Notice>{error}</Notice>}
 
             <form onSubmit={handleSubmit} className="space-y-4">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Send } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
 import type {
@@ -11,6 +11,13 @@ import { getMySubmission, submitMySubmission, type MySubmission } from '../../ap
 import { EXECUTION_LIFECYCLE_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Notice } from '../../components/Notice.tsx';
+import { useCurrentUser } from '../../app/session.tsx';
+import {
+  clearScoringDraft,
+  loadScoringDraft,
+  saveScoringDraft,
+  sessionDraftStore,
+} from '../../lib/scoring-draft.ts';
 
 interface ExecutionScoringViewProps {
   execId: string;
@@ -19,6 +26,7 @@ interface ExecutionScoringViewProps {
 }
 
 export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionScoringViewProps) {
+  const userId = useCurrentUser().id;
   const [execution, setExecution] = useState<MySubmission['execution'] | null>(null);
   const [activity, setActivity] = useState<MySubmission['activity'] | null>(null);
   const [project, setProject] = useState<MySubmission['project'] | null>(null);
@@ -30,6 +38,14 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  // 用户改过、尚未提交：只有这时才写暂存（加载服务端内容不算修改）
+  const [dirty, setDirty] = useState(false);
+  // 恢复了暂存时记下暂存时间，用来提示；服务端原来的内容留着，供「放弃暂存」还原
+  const [restoredAt, setRestoredAt] = useState<string | null>(null);
+  const serverState = useRef<{ items: ItemScoreDTO[]; overallComment: string }>({
+    items: [],
+    overallComment: '',
+  });
 
   useEffect(() => {
     setLoading(true);
@@ -40,13 +56,59 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         setActivity(res.activity);
         setProject(res.project);
         setSubmission(res.submission);
-        setScoreItems(res.submission?.score?.items ?? []);
-        setOverallComment(res.submission?.overallComment ?? '');
         setObjectiveItems(res.objectiveItems);
+        const items = res.submission?.score?.items ?? [];
+        const comment = res.submission?.overallComment ?? '';
+        serverState.current = { items, overallComment: comment };
+        const store = sessionDraftStore();
+        const editable = !res.execution.isRevoked && res.execution.lifecycleStatus === 'SCORING';
+        // 已出分或撤回的轮次不能再改，暂存没用了
+        const draft = editable
+          ? loadScoringDraft(store, userId, execId, res.submission?.submittedAt ?? null)
+          : null;
+        if (!editable) clearScoringDraft(store, userId, execId);
+        if (draft) {
+          setScoreItems(draft.items);
+          setOverallComment(draft.overallComment);
+          setDirty(true);
+          setRestoredAt(draft.savedAt);
+        } else {
+          setScoreItems(items);
+          setOverallComment(comment);
+          setDirty(false);
+          setRestoredAt(null);
+        }
       })
       .catch((err) => setError(errorMessage(err, '加载评分表失败')))
       .finally(() => setLoading(false));
-  }, [execId]);
+  }, [execId, userId]);
+
+  // 每次修改都写暂存：登录失效时页面会立即切走，等不及防抖
+  useEffect(() => {
+    if (!dirty || !execution) return;
+    saveScoringDraft(sessionDraftStore(), userId, execId, {
+      items: scoreItems,
+      overallComment,
+      savedAt: new Date().toISOString(),
+      basedOnSubmittedAt: submission?.submittedAt ?? null,
+    });
+  }, [dirty, scoreItems, overallComment, execution, submission, userId, execId]);
+
+  const changeScoreItems = (next: ItemScoreDTO[]) => {
+    setScoreItems(next);
+    setDirty(true);
+  };
+  const changeOverallComment = (next: string) => {
+    setOverallComment(next);
+    setDirty(true);
+  };
+  const discardDraft = () => {
+    clearScoringDraft(sessionDraftStore(), userId, execId);
+    setScoreItems(serverState.current.items);
+    setOverallComment(serverState.current.overallComment);
+    setDirty(false);
+    setRestoredAt(null);
+  };
 
   const handleSubmit = async () => {
     setError(null);
@@ -55,6 +117,10 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
     try {
       const resubmit = Boolean(submission);
       const submitted = await submitMySubmission(execId, { items: scoreItems, overallComment });
+      clearScoringDraft(sessionDraftStore(), userId, execId);
+      serverState.current = { items: scoreItems, overallComment };
+      setDirty(false);
+      setRestoredAt(null);
       setSubmission(submitted);
       setSuccessMsg(
         resubmit
@@ -164,9 +230,28 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         </div>
       </div>
 
-      {!isReadOnly && !submission && (
+      {!isReadOnly && restoredAt !== null && (
+        <Notice
+          tone="info"
+          action={
+            <button
+              type="button"
+              onClick={discardDraft}
+              className="shrink-0 text-blue-700 underline hover:text-blue-900"
+            >
+              放弃暂存，恢复为{submission ? '上次提交的内容' : '空白评分表'}
+            </button>
+          }
+        >
+          已恢复本标签页暂存的未提交评分（暂存于 {formatDateTime(restoredAt, { seconds: true })}
+          ），核对后请提交。
+        </Notice>
+      )}
+
+      {!isReadOnly && !submission && restoredAt === null && (
         <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-600">
-          评分不会自动保存，请填完后提交。出分前可以修改后重新提交。
+          评分只在提交后保存到系统。未提交的内容会暂存在本浏览器标签页，刷新或重新登录后可恢复，
+          关闭标签页即清除，请填完后及时提交。出分前可以修改后重新提交。
         </div>
       )}
 
@@ -234,8 +319,8 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
         overallComment={overallComment}
         objectiveItems={objectiveItems}
         readOnly={isReadOnly}
-        onChangeScoreItems={setScoreItems}
-        onChangeOverallComment={setOverallComment}
+        onChangeScoreItems={changeScoreItems}
+        onChangeOverallComment={changeOverallComment}
       />
     </div>
   );
