@@ -18,6 +18,7 @@ import { createExecutionRepositories } from './executions.ts';
 import { createNotificationRepositories } from './notifications.ts';
 import { createAuditTraceRepositories } from './audit-traces.ts';
 import { createDashboardRepositories } from './dashboard.ts';
+import { createLongJobRepositories } from './long-jobs.ts';
 
 export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   // A single DatabaseSync handle is shared by every request. While an explicit transaction is open
@@ -92,6 +93,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   const { notifications } = createNotificationRepositories(db);
   const { audit, traces } = createAuditTraceRepositories(db);
   const { dashboard, dashboardAnalyses } = createDashboardRepositories(db);
+  const { longJobs } = createLongJobRepositories(db);
 
   const maintenance: DatabaseMaintenancePort = {
     driver: 'sqlite',
@@ -135,6 +137,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     traces,
     dashboard,
     dashboardAnalyses,
+    longJobs,
   };
 
   return {
@@ -156,6 +159,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     traces: guardRepository(traces),
     dashboard: guardRepository(dashboard),
     dashboardAnalyses: guardRepository(dashboardAnalyses),
+    longJobs: guardRepository(longJobs),
     maintenance: guardRepository(maintenance),
     runInTx,
   };

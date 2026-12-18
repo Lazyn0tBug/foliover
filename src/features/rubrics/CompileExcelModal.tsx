@@ -1,11 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Upload } from 'lucide-react';
-import { importReviewRubricExcel, type RubricImportResult } from '../../api/reviews.ts';
+import { waitForJob } from '../../api/jobs.ts';
+import { type RubricImportResult, startReviewRubricExcelImport } from '../../api/reviews.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
 import { Notice } from '../../components/Notice.tsx';
 
-/** 上传 Excel 评审表，由 AI 编译为评分模型草稿（只在评审页里使用）。 */
+/**
+ * 上传 Excel 评审表，由 AI 编译为评分模型草稿（只在评审页里使用）。
+ * 上传后服务端以长任务执行解析与写入，这里轮询结果；网络短暂中断会自动重试，
+ * 即使关掉页面，导入也会在服务端完成，重新打开评审即可看到新的评分模型。
+ */
 export function CompileExcelModal({
   reviewId,
   onClose,
@@ -18,7 +23,12 @@ export function CompileExcelModal({
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
   const [compiling, setCompiling] = useState(false);
+  const [stageText, setStageText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // 关闭弹窗或离开页面时停止轮询（导入本身在服务端继续执行完）
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,16 +38,30 @@ export function CompileExcelModal({
     }
     setCompiling(true);
     setError(null);
+    setStageText(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       const fd = new FormData();
       fd.append('file', file);
       if (name.trim()) fd.append('name', name.trim());
-      const res = await importReviewRubricExcel(reviewId, fd);
+      const { job } = await startReviewRubricExcelImport(reviewId, fd);
+      const res = await waitForJob<RubricImportResult>(job, {
+        signal: controller.signal,
+        onProgress: (p) => setStageText(p.detail || p.stage),
+        onConnectionChange: (lost) => {
+          if (lost) setStageText('连接中断，正在重试...');
+        },
+      });
       onCompiled(res);
     } catch (err) {
+      if (controller.signal.aborted) return;
+      // 任务失败的消息带上追踪号（errorMessage 对 httpStatus 0 的错误会补上）
       setError(errorMessage(err, 'Excel AI 编译失败'));
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setCompiling(false);
+      setStageText(null);
     }
   };
 
@@ -51,6 +75,11 @@ export function CompileExcelModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && <Notice>{error}</Notice>}
+        {compiling && stageText && (
+          <div className="text-slate-600" role="status">
+            {stageText}
+          </div>
+        )}
 
         <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 leading-relaxed">
           系统读取工作表、合并单元格与批注，识别打分、通过、客观项与意见项，生成一个新的评分模型（第

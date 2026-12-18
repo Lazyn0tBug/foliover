@@ -69,7 +69,7 @@ describe('dashboard AI analysis', () => {
     actor: (await api.repos.users.findUserById(SEED_USER_IDS.pmo))!,
     traceId: 'test-trace',
     clientIp: null,
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {} },
   });
 
   beforeAll(async () => {

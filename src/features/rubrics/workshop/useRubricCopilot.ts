@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HybridRubricSchemaDTO } from '../../../../packages/rubric-core/src/index.ts';
-import { runRubricCopilot } from '../../../api/reviews.ts';
-import { errorMessage, withTraceId } from '../../../lib/errors.ts';
+import { waitForJob } from '../../../api/jobs.ts';
+import { type RubricCopilotResult, startRubricCopilot } from '../../../api/reviews.ts';
+import { ApiError } from '../../../lib/api.ts';
+import { errorMessage } from '../../../lib/errors.ts';
 
 export interface CopilotChatMessage {
   role: 'user' | 'assistant';
@@ -24,7 +26,8 @@ const GREETING: CopilotChatMessage = {
 };
 
 /**
- * 评分模型助手的对话状态：发送指令（SSE）、把建议应用到页面、撤销上一步。
+ * 评分模型助手的对话状态：发送指令（发起长任务并轮询结果）、把建议应用到页面、撤销上一步。
+ * 结果存在服务端，网络短暂中断时轮询自动重试；离开页面时停止轮询。
  * 助手的修改只改页面上的草稿，保存才写入；每次应用前把当前内容压入撤销栈。
  */
 export function useRubricCopilot(params: {
@@ -40,6 +43,10 @@ export function useRubricCopilot(params: {
   const [busy, setBusy] = useState(false);
   const [stageText, setStageText] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // 离开页面时停止轮询（任务本身在服务端继续执行完）
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,53 +60,47 @@ export function useRubricCopilot(params: {
     // 以发出指令时的内容为撤销点，与发给助手的内容一致。
     const before = current;
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      await runRubricCopilot(
-        copilotReviewId,
-        {
-          message: prompt,
-          historyMessages: history,
-          currentSchemaJson: before.schemaJson,
-          currentSopMarkdown: before.sopMarkdown,
+      const { job } = await startRubricCopilot(copilotReviewId, {
+        message: prompt,
+        historyMessages: history,
+        currentSchemaJson: before.schemaJson,
+        currentSopMarkdown: before.sopMarkdown,
+      });
+      const payload = await waitForJob<RubricCopilotResult>(job, {
+        signal: controller.signal,
+        onProgress: (p) => setStageText(p.detail || p.stage),
+        onConnectionChange: (lost) => {
+          if (lost) setStageText('连接中断，正在重试...');
         },
-        {
-          onStage: (st) => {
-            setStageText(st.detail || st.stage);
-          },
-          onDone: (payload) => {
-            if (payload.schemaJson) {
-              setUndoStack((prev) => [...prev, before]);
-              apply({
-                schemaJson: payload.schemaJson,
-                ...(typeof payload.sopMarkdown === 'string'
-                  ? { sopMarkdown: payload.sopMarkdown }
-                  : {}),
-              });
-            }
-            setMessages((prev) => [
-              ...prev,
-              {
-                role: 'assistant',
-                content: `${payload.assistantMessage || '已按指令调整。'}（尚未保存，检查后点保存）`,
-                appliedTools: payload.appliedTools,
-                errors: payload.errors,
-              },
-            ]);
-          },
-          onError: (msg, traceId) => {
-            setMessages((prev) => [
-              ...prev,
-              { role: 'assistant', content: `处理失败：${withTraceId(msg, traceId)}` },
-            ]);
-          },
-        },
-      );
-    } catch (err) {
+      });
+      if (payload.schemaJson) {
+        setUndoStack((prev) => [...prev, before]);
+        apply({
+          schemaJson: payload.schemaJson,
+          ...(typeof payload.sopMarkdown === 'string' ? { sopMarkdown: payload.sopMarkdown } : {}),
+        });
+      }
       setMessages((prev) => [
         ...prev,
-        { role: 'assistant', content: errorMessage(err, '对话请求异常') },
+        {
+          role: 'assistant',
+          content: `${payload.assistantMessage || '已按指令调整。'}（尚未保存，检查后点保存）`,
+          appliedTools: payload.appliedTools,
+          errors: payload.errors,
+        },
       ]);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const content =
+        err instanceof ApiError && err.code === 'JOB_FAILED'
+          ? `处理失败：${errorMessage(err, '任务执行失败')}`
+          : errorMessage(err, '对话请求异常');
+      setMessages((prev) => [...prev, { role: 'assistant', content }]);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
       setStageText(null);
       window.setTimeout(() => {

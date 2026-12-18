@@ -135,12 +135,13 @@ export interface RubricCopilotResult {
 }
 
 /**
- * 用例层写结构化日志的端口（只用到 info / warn 两级）。
+ * 用例层写结构化日志的端口（info / warn；后台长任务出了意外的异常用 error）。
  * 接口层传入带 traceId 的请求日志器；事件名规则见 DOC-02 日志约定。
  */
 export interface UseCaseLog {
   info(event: string, fields?: Record<string, unknown>): void;
   warn(event: string, fields?: Record<string, unknown>): void;
+  error(event: string, fields?: Record<string, unknown>): void;
 }
 
 /**

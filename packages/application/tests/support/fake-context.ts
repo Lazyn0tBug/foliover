@@ -97,7 +97,7 @@ export function fakeUseCaseContext(options: { actor: UserRecord; repos?: Partial
     actor: options.actor,
     traceId: 'trace-test',
     clientIp: null,
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {} },
   };
   return { ctx, recorded };
 }

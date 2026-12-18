@@ -16,6 +16,7 @@ import { createExecutionRepositories } from './executions.ts';
 import { createNotificationRepositories } from './notifications.ts';
 import { createAuditTraceRepositories } from './audit-traces.ts';
 import { createDashboardRepositories } from './dashboard.ts';
+import { createLongJobRepositories } from './long-jobs.ts';
 import { createPgMaintenance } from './maintenance.ts';
 
 export function createPgRepositoryContext(sql: Sql, databaseUrl: string): RepositoryContext {
@@ -33,6 +34,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     const { notifications } = createNotificationRepositories(q);
     const { audit, traces } = createAuditTraceRepositories(q);
     const { dashboard, dashboardAnalyses } = createDashboardRepositories(q);
+    const { longJobs } = createLongJobRepositories(q);
 
     return {
       auth,
@@ -53,6 +55,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       traces,
       dashboard,
       dashboardAnalyses,
+      longJobs,
     };
   };
 

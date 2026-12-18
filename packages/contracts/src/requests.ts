@@ -143,6 +143,7 @@ export const PathId = {
   batchId: { label: '项目批次', schema: uuidId('项目批次') },
   taskId: { label: '任务', schema: uuidId('任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
+  jobId: { label: '任务', schema: uuidId('任务') },
 } as const;
 
 /** 路径上的编码（不是编号）。 */

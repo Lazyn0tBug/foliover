@@ -7,6 +7,7 @@ import {
   type ApiHarness,
 } from './support/api-harness.ts';
 import { importReviewExcel, takeRubricLock } from './support/review-steps.ts';
+import { jobFetcher, settleJobResponse } from './support/jobs.ts';
 
 describe('multi-sheet Excel compile and copilot rule edits', () => {
   let api: ApiHarness;
@@ -217,13 +218,13 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
     ).toBe(true);
     expect(rubric.schemaJson.schemaVersion).toBe('3.0');
 
-    // Helper for Copilot SSE chat + persist：助手只给方案，页面经 PUT 保存到评审
+    // Helper for Copilot chat（长任务，轮询取结果）+ persist：助手只给方案，页面经 PUT 保存到评审
     let currentSchema = rubric.schemaJson;
     let currentSop = rubric.sopMarkdown;
     let lastSaved = rubric.schemaJson;
     await takeRubricLock(api, pmoToken, reviewId);
     const runCopilot = async (message: string) => {
-      const sseRes = await api.app.request(`${API_BASE}/reviews/${reviewId}/rubric/copilot/chat`, {
+      const started = await api.app.request(`${API_BASE}/reviews/${reviewId}/rubric/copilot/chat`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${pmoToken}`,
@@ -235,12 +236,9 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
           currentSopMarkdown: currentSop,
         }),
       });
-      expect(sseRes.status).toBe(200);
-      const sseText = await sseRes.text();
-      const doneBlock = sseText.split(/\n\n+/).find((b) => b.includes('event: done'));
-      expect(doneBlock).toBeTruthy();
-      const dataLine = doneBlock!.split('\n').find((l) => l.startsWith('data:'));
-      const done = JSON.parse(dataLine!.slice(5).trim());
+      const settled = await settleJobResponse(jobFetcher(api, pmoToken), started);
+      expect(settled.status).toBe(200);
+      const done = ((await settled.json()) as { data: any }).data;
       expect(done.status).toBe('SUCCEEDED');
       currentSchema = done.schemaJson;
       currentSop = done.sopMarkdown;

@@ -583,6 +583,31 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.created_at),
         );
       }
+
+      // 长任务（评分模型 AI 调整、Excel 导入的进度与结果）
+      const insLongJob = sqliteDb.prepare(
+        `INSERT INTO long_job (id, kind, status, target_type, target_id, progress_json, result_json, error_message, trace_id, created_by, created_at, heartbeat_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const jsonTextOrNull = (raw: unknown) =>
+        raw == null ? null : jsonValueToSqliteText(raw, 'null');
+      for (const r of rowsOf('long_job')) {
+        insLongJob.run(
+          r.id,
+          r.kind,
+          r.status,
+          r.target_type,
+          r.target_id,
+          jsonTextOrNull(r.progress_json),
+          jsonTextOrNull(r.result_json),
+          r.error_message ?? null,
+          r.trace_id,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.heartbeat_at),
+          pgTimestampToSqliteUtc(r.finished_at),
+        );
+      }
     });
 
     const integrity = sqliteDb.prepare('PRAGMA integrity_check;').get() as {

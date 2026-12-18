@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
 import { SEED_PASSWORD, SEED_RUBRIC_INIT_ID } from './support/seed.ts';
+import { pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 
 describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
   let api: ApiHarness;
@@ -120,16 +121,23 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
     const lockRes = await app.request(`${rubricUrl}/lock`, { method: 'POST', headers: authHeader });
     expect(lockRes.status).toBe(200);
 
-    const sseRes = await app.request(`${rubricUrl}/copilot/chat`, {
+    // 发起后立即返回执行中的任务，结果经 GET /jobs/:jobId 取回
+    const started = await app.request(`${rubricUrl}/copilot/chat`, {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: '把合格线调整为 85 分，最多允许 3 次评审' }),
     });
-    expect(sseRes.status).toBe(200);
-    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
-    const sseText = await sseRes.text();
-    expect(sseText).toContain('event: progress');
-    expect(sseText).toContain('event: done');
+    expect(started.status).toBe(200);
+    const startedJob = ((await started.json()) as { data: { job: PolledJob } }).data.job;
+    expect(startedJob.kind).toBe('RUBRIC_COPILOT');
+    expect(startedJob.status).toBe('RUNNING');
+    const job = await pollJobUntilDone(
+      (jobId) => app.request(`http://localhost:3000/api/v1/jobs/${jobId}`, { headers: authHeader }),
+      startedJob.id,
+    );
+    expect(job.status).toBe('SUCCEEDED');
+    expect(job.result.status).toBe('SUCCEEDED');
+    expect(job.result.schemaJson).toBeTruthy();
 
     // 助手只给方案，不写入：评审仍指向原版本，内容不变
     const after = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {

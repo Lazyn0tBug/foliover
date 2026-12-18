@@ -303,6 +303,16 @@ async function main(): Promise<void> {
         `;
       }
 
+      // 长任务（评分模型 AI 调整、Excel 导入的进度与结果）
+      const jsonOrNull = (raw: unknown) =>
+        raw == null ? null : tx.json(parseJsonSafe(raw, null) as any);
+      for (const r of allRows('long_job')) {
+        await tx`
+          INSERT INTO long_job (id, kind, status, target_type, target_id, progress_json, result_json, error_message, trace_id, created_by, created_at, heartbeat_at, finished_at)
+          VALUES (${r.id}, ${r.kind}, ${r.status}, ${r.target_type}, ${r.target_id}, ${jsonOrNull(r.progress_json)}, ${jsonOrNull(r.result_json)}, ${r.error_message}, ${r.trace_id}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.heartbeat_at)}, ${sqliteTextToPgTimestamp(r.finished_at)})
+        `;
+      }
+
       for (const seqTbl of SERIAL_IDENTITY_TABLES) {
         await tx.unsafe(
           `SELECT setval(pg_get_serial_sequence('${seqTbl}', 'id'), COALESCE((SELECT MAX(id) FROM ${seqTbl}), 1), (SELECT COUNT(*) > 0 FROM ${seqTbl}))`,

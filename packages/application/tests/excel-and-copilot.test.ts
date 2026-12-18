@@ -20,7 +20,7 @@ function ctxWith(services: Record<string, unknown>): UseCaseContext {
     actor: { id: 'admin-1', platformRole: 'SYS_ADMIN' } as UseCaseContext['actor'],
     traceId: 't-1',
     clientIp: null,
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {} },
   };
 }
 
@@ -83,6 +83,7 @@ describe('importUsersFromExcel', () => {
 describe('runReviewRubricCopilot', () => {
   const schema = { version: 'draft' } as unknown as HybridRubricSchemaDTO;
   const request: ReviewRubricCopilotRequest = {
+    reviewId: 'rv-1',
     rubricId: 'r-1',
     message: '把及格线调到 70',
     historyMessages: [],

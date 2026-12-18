@@ -93,6 +93,21 @@
     "scope_type": "NOT NULL",
     "trace_record_id": "NULL"
   },
+  "long_job": {
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "error_message": "NULL",
+    "finished_at": "NULL",
+    "heartbeat_at": "NOT NULL",
+    "id": "NOT NULL",
+    "kind": "NOT NULL",
+    "progress_json": "NULL",
+    "result_json": "NULL",
+    "status": "NOT NULL",
+    "target_id": "NOT NULL",
+    "target_type": "NOT NULL",
+    "trace_id": "NOT NULL"
+  },
   "project": {
     "batch_id": "NULL",
     "created_at": "NOT NULL",

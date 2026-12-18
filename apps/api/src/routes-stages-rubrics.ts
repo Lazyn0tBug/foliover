@@ -1,9 +1,8 @@
 import type { Hono } from 'hono';
-import { streamSSE } from 'hono/streaming';
 import { Query, Req, UploadFields } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import type { AppEnv } from './http/context.ts';
-import { sendError, sendOk, reportStreamError } from './http/responses.ts';
+import { sendError, sendOk } from './http/responses.ts';
 import {
   parseFormFields,
   parseJsonBody,
@@ -22,9 +21,8 @@ import {
 } from '../../../packages/application/src/rubrics.ts';
 import {
   assertReviewRubricImportable,
-  importReviewRubricFromExcel,
-  prepareReviewRubricCopilot,
-  runReviewRubricCopilot,
+  startReviewRubricCopilotJob,
+  startReviewRubricExcelImportJob,
 } from '../../../packages/application/src/review-rubric-import.ts';
 import {
   confirmReviewRubric,
@@ -197,6 +195,10 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     },
   );
 
+  /**
+   * 从 Excel 导入：校验通过后发起长任务，立即返回任务（{ job }）；解析、AI 编译与写入在后台完成，
+   * 页面用 GET /jobs/:jobId 轮询结果。断线或刷新不影响导入结果。
+   */
   app.post(
     '/reviews/:reviewId/rubric/import-excel',
     requireAuth,
@@ -210,21 +212,22 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
 
         const { file, buffer, fields } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
         const { name } = parseFormFields(fields, UploadFields.importReviewRubricExcel);
-        return sendOk(
-          c,
-          await importReviewRubricFromExcel(ctx, {
-            reviewId,
-            file: file && buffer ? { name: file.name, content: buffer } : null,
-            name,
-          }),
-        );
+        const job = await startReviewRubricExcelImportJob(ctx, {
+          reviewId,
+          file: file && buffer ? { name: file.name, content: buffer } : null,
+          name,
+        });
+        return sendOk(c, { job });
       } catch (err) {
         return sendError(c, err);
       }
     },
   );
 
-  /** AI 调整：只返回建议（不写入）；页面采纳后经 PUT 保存。 */
+  /**
+   * AI 调整：权限、锁与指令检查通过后发起长任务，立即返回任务（{ job }）。
+   * 结果只作为建议存在任务里（不写入评分模型）；页面轮询取回后由用户采纳，再经 PUT 保存。
+   */
   app.post(
     '/reviews/:reviewId/rubric/copilot/chat',
     requireAuth,
@@ -232,33 +235,11 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
     async (c) => {
       try {
         const ctx = useCaseContext(c, repos);
-        // 权限、锁与指令的错误在开始推送之前按普通响应返回。
-        const request = await prepareReviewRubricCopilot(ctx, {
+        const job = await startReviewRubricCopilotJob(ctx, {
           reviewId: pathId(c, 'reviewId'),
           readBody: () => parseJsonBody(c, Req.rubricCopilotChat),
         });
-
-        return streamSSE(c, async (stream) => {
-          try {
-            await stream.writeSSE({
-              event: 'progress',
-              data: JSON.stringify({ stage: 'ANALYZING', detail: '正在解析评分模型调整指令' }),
-            });
-            const result = await runReviewRubricCopilot(ctx, request, (stage, detail) => {
-              void stream.writeSSE({
-                event: 'progress',
-                data: JSON.stringify({ stage, detail }),
-              });
-            });
-            await stream.writeSSE({ event: 'done', data: JSON.stringify(result) });
-          } catch (err) {
-            const msg = reportStreamError(c, err, '智能体执行失败');
-            await stream.writeSSE({
-              event: 'error',
-              data: JSON.stringify({ message: msg, traceId: c.get('traceId') }),
-            });
-          }
-        });
+        return sendOk(c, { job });
       } catch (err) {
         return sendError(c, err);
       }

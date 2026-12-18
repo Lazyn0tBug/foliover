@@ -26,7 +26,8 @@ export type ErrorCode =
   | 'RUBRIC_EDIT_LOCK_REQUIRED'
   | 'ACCOUNT_LOCKED'
   | 'PAYLOAD_TOO_LARGE'
-  | 'MODEL_GATEWAY_ERROR';
+  | 'MODEL_GATEWAY_ERROR'
+  | 'JOB_IN_PROGRESS';
 
 export class DomainError extends Error {
   readonly code: ErrorCode;
@@ -68,6 +69,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'REVIEW_RUBRIC_LOCKED':
     case 'RUBRIC_IN_USE':
     case 'RUBRIC_EDIT_LOCK_REQUIRED':
+    case 'JOB_IN_PROGRESS':
       return 409;
     case 'EXPERT_AVOIDANCE_CONFLICT':
     case 'OBJECTIVE_DATA_INCOMPLETE':

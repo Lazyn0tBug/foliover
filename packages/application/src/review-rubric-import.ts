@@ -8,6 +8,7 @@ import type { Review, RubricRecord } from '../../domain/src/activities/review/ty
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { startLongJob, type LongJobReporter, type LongJobView } from './long-jobs.ts';
 import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
 import {
   assertBizAdmin,
@@ -120,24 +121,37 @@ export async function assertReviewRubricImportable(
   assertCanWriteRubric(ctx, review, new Date());
 }
 
-/**
- * 从上传的 Excel 评分表导入：检查评审可改 → 校验文件 → 由平台服务解析并（有模型时）调用 AI 编译 →
- * 按 importReviewRubric 建新版本并让评审改用它。
- * 接口层在读取上传内容之前可以先调用 assertReviewRubricImportable，免得白读文件；这里仍会再查一次。
- */
-export async function importReviewRubricFromExcel(
+/** 校验后的 Excel 导入输入。 */
+interface ExcelImportInput {
+  reviewId: string;
+  file: UploadedFile;
+  name: string;
+}
+
+/** 检查评审可改、校验上传文件；这些错误按普通响应返回，不进入长任务。 */
+async function prepareExcelImport(
   ctx: UseCaseContext,
   input: { reviewId: string; file: UploadedFile | null; name?: string },
-) {
+): Promise<ExcelImportInput> {
   // 先检查评审可改，避免白白调用 AI。
   await assertReviewRubricImportable(ctx, { reviewId: input.reviewId });
   const file = assertXlsxUpload(input.file, {
     missing: '请上传 .xlsx 评分表文件',
     wrongType: '仅支持 .xlsx 格式的 Excel 评分表文件',
   });
-
-  const rubricId = crypto.randomUUID();
   const name = input.name?.trim() || file.name.replace(/\.xlsx$/i, '');
+  return { reviewId: input.reviewId, file, name };
+}
+
+/** 解析与 AI 编译，再按 importReviewRubric 写入新版本。report 用于长任务报告阶段。 */
+async function compileAndImportExcel(
+  ctx: UseCaseContext,
+  input: ExcelImportInput,
+  report?: LongJobReporter,
+) {
+  const { file, name } = input;
+  const rubricId = crypto.randomUUID();
+  report?.('COMPILING', '正在读取 Excel 并编译评分模型');
   const compiled = await ctx.services.compileRubricFromExcel({
     rubricId,
     traceId: ctx.traceId,
@@ -147,6 +161,7 @@ export async function importReviewRubricFromExcel(
     rubricName: name,
   });
 
+  report?.('SAVING', '正在保存新的评分模型版本');
   const imported = await importReviewRubric(ctx, {
     reviewId: input.reviewId,
     rubricId,
@@ -174,8 +189,39 @@ export async function importReviewRubricFromExcel(
   };
 }
 
+/**
+ * 从上传的 Excel 评分表导入（同步完成）：检查评审可改 → 校验文件 → 由平台服务解析并（有模型时）调用 AI 编译 →
+ * 按 importReviewRubric 建新版本并让评审改用它。接口走 startReviewRubricExcelImportJob，这里供用例测试与类型推导使用。
+ */
+export async function importReviewRubricFromExcel(
+  ctx: UseCaseContext,
+  input: { reviewId: string; file: UploadedFile | null; name?: string },
+) {
+  return compileAndImportExcel(ctx, await prepareExcelImport(ctx, input));
+}
+
+/**
+ * 以长任务发起 Excel 导入：检查与校验同步完成（出错按普通响应返回），解析、编译、写入在后台执行，
+ * 结果（同 importReviewRubricFromExcel 的返回）写入任务行。同一评审同时只能有一个导入任务。
+ * 接口层在读取上传内容之前可以先调用 assertReviewRubricImportable，免得白读文件；这里仍会再查一次。
+ */
+export async function startReviewRubricExcelImportJob(
+  ctx: UseCaseContext,
+  input: { reviewId: string; file: UploadedFile | null; name?: string },
+): Promise<LongJobView> {
+  const prepared = await prepareExcelImport(ctx, input);
+  return startLongJob(ctx, {
+    kind: 'RUBRIC_EXCEL_IMPORT',
+    targetType: 'REVIEW',
+    targetId: prepared.reviewId,
+    initialProgress: { stage: 'QUEUED', detail: '已收到文件，准备解析' },
+    run: (report) => compileAndImportExcel(ctx, prepared, report),
+  });
+}
+
 /** AI 调整一次对话的输入（已检查权限与锁、补齐当前草稿）。 */
 export interface ReviewRubricCopilotRequest {
+  reviewId: string;
   rubricId: string;
   message: string;
   historyMessages: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -190,7 +236,7 @@ const COPILOT_HISTORY_LIMIT = 12;
 
 /**
  * AI 调整的准备步骤：检查本人可改评分模型、校验指令，并以页面上的草稿（没有则用已保存的版本）为起点。
- * 与 runReviewRubricCopilot 分开，是因为接口层要在开始推送进度之前把这些错误按普通响应返回。
+ * 与 runReviewRubricCopilot 分开，是因为这些错误要在发起长任务之前按普通响应返回。
  */
 export async function prepareReviewRubricCopilot(
   ctx: UseCaseContext,
@@ -213,6 +259,7 @@ export async function prepareReviewRubricCopilot(
     ? body.historyMessages.slice(-COPILOT_HISTORY_LIMIT)
     : [];
   return {
+    reviewId: String(input.reviewId),
     rubricId: rubric.id,
     message,
     historyMessages,
@@ -256,4 +303,23 @@ export async function runReviewRubricCopilot(
     appliedTools: res.appliedTools,
     errors: res.errors,
   };
+}
+
+/**
+ * 以长任务发起一次 AI 调整：权限、锁与指令的检查同步完成，调用模型在后台执行。
+ * 结果（同 runReviewRubricCopilot 的返回）只作为建议保存在任务行里，不改评分模型；页面采纳后经 PUT 保存。
+ * 同一评审同时只能有一个 AI 调整任务。
+ */
+export async function startReviewRubricCopilotJob(
+  ctx: UseCaseContext,
+  input: { reviewId: string; readBody: () => Promise<ReqBody<'rubricCopilotChat'>> },
+): Promise<LongJobView> {
+  const request = await prepareReviewRubricCopilot(ctx, input);
+  return startLongJob(ctx, {
+    kind: 'RUBRIC_COPILOT',
+    targetType: 'REVIEW',
+    targetId: request.reviewId,
+    initialProgress: { stage: 'ANALYZING', detail: '正在解析评分模型调整指令' },
+    run: (report) => runReviewRubricCopilot(ctx, request, report),
+  });
 }

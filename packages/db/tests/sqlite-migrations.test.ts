@@ -44,7 +44,7 @@ function migrationDir(files: Record<string, string>): string {
 describe('SQLite 编号迁移', () => {
   test('新库执行基线并记下版本号，再次执行什么都不做', () => {
     const db = memoryDb();
-    expect(runMigrations(db).applied).toEqual(['0001_baseline.sql']);
+    expect(runMigrations(db).applied).toEqual(migrations.map((m) => m.filename));
     expect(readSchemaVersion(db)).toBe(migrations.length);
     expect(runMigrations(db).applied).toEqual([]);
   });

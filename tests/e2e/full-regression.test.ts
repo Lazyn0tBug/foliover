@@ -8,6 +8,7 @@ import type {
 import { runWorkerTick } from '../../apps/worker/src/worker.ts';
 import type { ApiEnvelope, CookieHttpClient } from './support/http-client.ts';
 import { SEEDED, USER_IDS, startE2eEnv, type E2eEnv } from './support/env.ts';
+import { pollJobUntilDone, settleJobResponse } from '../../apps/api/tests/support/jobs.ts';
 import {
   confirmReviewRubric,
   createReviewItem,
@@ -133,7 +134,11 @@ describe('full-chain regression and security', () => {
       { method: 'POST', body: form },
     );
     expect(compileRes.status).toBe(200);
-    const compiledEnv = (await compileRes.json()) as ApiEnvelope<{
+    // 导入是长任务：发起后轮询 GET /jobs/:jobId，取回的结果与原同步接口的 data 相同
+    const fetchPmoJob = (jobId: string) => pmoClient.requestRaw(`/api/v1/jobs/${jobId}`);
+    const compiledEnv = (await (
+      await settleJobResponse(fetchPmoJob, compileRes)
+    ).json()) as ApiEnvelope<{
       rubric: {
         id: string;
         version: number;
@@ -159,8 +164,8 @@ describe('full-chain regression and security', () => {
     expect(simRes.status).toBe(200);
     expect(simRes.body.data.results.length).toBeGreaterThanOrEqual(2);
 
-    // 3. Copilot SSE stream test
-    const sseRes = await pmoClient.requestRaw(
+    // 3. Copilot：发起即返回执行中的任务，轮询取回建议
+    const copilotRes = await pmoClient.requestRaw(
       `/api/v1/reviews/${calReviewId}/rubric/copilot/chat`,
       {
         method: 'POST',
@@ -172,11 +177,12 @@ describe('full-chain regression and security', () => {
         }),
       },
     );
-    expect(sseRes.status).toBe(200);
-    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
-    const sseText = await sseRes.text();
-    expect(sseText).toContain('event: progress');
-    expect(sseText).toContain('event: done');
+    expect(copilotRes.status).toBe(200);
+    const copilotStarted = ((await copilotRes.json()) as ApiEnvelope<{ job: { id: string } }>).data
+      .job;
+    const copilotJob = await pollJobUntilDone(fetchPmoJob, copilotStarted.id);
+    expect(copilotJob.status).toBe('SUCCEEDED');
+    expect(copilotJob.result.schemaJson).toBeTruthy();
 
     // 4. Calibrate a clean 3.0 rubric: score items + bonus item + pass item + comment item,
     //    then confirm and start the review: the first start completes the version.

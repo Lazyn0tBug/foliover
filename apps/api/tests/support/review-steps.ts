@@ -4,6 +4,7 @@
  */
 import { expect } from 'bun:test';
 import { API_BASE, type ApiHarness } from './api-harness.ts';
+import { jobFetcher, settleJobResponse } from './jobs.ts';
 
 /** 业务管理员取得评审评分模型的修改锁（修改、导入、确认都要先持有）。 */
 export async function takeRubricLock(api: ApiHarness, token: string, reviewId: string) {
@@ -12,7 +13,10 @@ export async function takeRubricLock(api: ApiHarness, token: string, reviewId: s
   return res.json.data;
 }
 
-/** 先取得修改锁，再把 Excel 评分表导入评审（生成新的评分模型，归该评审修改）；返回原始响应。 */
+/**
+ * 先取得修改锁，再把 Excel 评分表导入评审（生成新的评分模型，归该评审修改）。
+ * 导入是长任务：发起失败时返回原始响应；发起成功则等任务结束，成功时返回 200、data 为导入结果。
+ */
 export async function importReviewExcel(
   api: ApiHarness,
   token: string,
@@ -25,11 +29,12 @@ export async function importReviewExcel(
   const form = new FormData();
   form.set('name', name);
   form.set('file', new File([new Uint8Array(file)], fileName));
-  return api.app.request(`${API_BASE}/reviews/${reviewId}/rubric/import-excel`, {
+  const started = await api.app.request(`${API_BASE}/reviews/${reviewId}/rubric/import-excel`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
+  return settleJobResponse(jobFetcher(api, token), started);
 }
 
 /**

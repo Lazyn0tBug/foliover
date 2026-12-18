@@ -9,13 +9,13 @@ import {
   type CallOptions,
   type QueryParams,
   type UseCaseResult,
-  apiSsePost,
   getJson,
   seg,
   sendForm,
   sendJson,
   withQuery,
 } from './http.ts';
+import type { StartedJob } from './jobs.ts';
 
 export type ReviewList = UseCaseResult<typeof reviewQueries.listReviews>;
 export type ReviewDetail = UseCaseResult<typeof reviewQueries.getReview>;
@@ -109,13 +109,10 @@ export const releaseRubricEditLock = (reviewId: string, opts?: CallOptions) =>
   );
 
 /** 从 Excel 导入评分模型（表单里带 file，可带 name）。 */
-export const importReviewRubricExcel = (reviewId: string, form: FormData) =>
-  sendForm<RubricImportResult>(`/reviews/${seg(reviewId)}/rubric/import-excel`, form);
+/** 发起 Excel 导入（长任务）；用 waitForJob 取结果（RubricImportResult）。 */
+export const startReviewRubricExcelImport = (reviewId: string, form: FormData) =>
+  sendForm<StartedJob>(`/reviews/${seg(reviewId)}/rubric/import-excel`, form);
 
-/** 评分模型助手：流式返回进度，结束时给出修改后的模型。 */
-export const runRubricCopilot = (
-  reviewId: string,
-  body: Body<'rubricCopilotChat'>,
-  handlers: Parameters<typeof apiSsePost<RubricCopilotResult>>[2],
-) =>
-  apiSsePost<RubricCopilotResult>(`/reviews/${seg(reviewId)}/rubric/copilot/chat`, body, handlers);
+/** 发起一次评分模型助手对话（长任务）；用 waitForJob 取结果（RubricCopilotResult），结果只是建议。 */
+export const startRubricCopilot = (reviewId: string, body: Body<'rubricCopilotChat'>) =>
+  sendJson<StartedJob>('POST', `/reviews/${seg(reviewId)}/rubric/copilot/chat`, body);

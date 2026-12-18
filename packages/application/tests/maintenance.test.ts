@@ -61,7 +61,11 @@ function fakeContext(config: Record<string, string> = {}) {
       readStorageStatus: () => ({ lastBackupAt: null, diskFreePct: 50 }),
     },
     traceId: 'trace-1',
-    log: { info: (event) => calls.logs.push(event), warn: (event) => calls.logs.push(event) },
+    log: {
+      info: (event) => calls.logs.push(event),
+      warn: (event) => calls.logs.push(event),
+      error: (event) => calls.logs.push(event),
+    },
   };
   return { ctx, calls };
 }
