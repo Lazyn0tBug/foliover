@@ -1,4 +1,4 @@
-# foliover (`only-review` 分支) — 任务与演进清单（TODO）
+# foliover — 任务与演进清单（TODO）
 
 > 状态图例：
 >
@@ -37,9 +37,9 @@
 
 ### P3：前端工作台与全链路回归验证
 
-- [x] **动态异构评分表与评分体系工坊**：升级 `<RubricFormRenderer />` 支持 4 种条目填报，重构 `RubricsView` 聚焦“Excel 上传解析 $\rightarrow$ 人工调整项类型/聚合规则/阈值 $\rightarrow$ 即时生成评分表预览”
+- [x] **动态异构评分表与评分体系工坊**：升级 `<RubricFormRenderer />` 支持 4 种条目填报，重构 `RubricsView` 聚焦“Excel 上传解析 $\rightarrow$ 人工调整项类型/聚合规则/阈值 $\rightarrow$ 即时生成评分表预览”（P5 后已改：评分模型改为 3.0，新建、导入与修改都在评审里进行，评分模型页只看不改）
 - [x] **项目—阶段分组—活动管理与分支链表视图**：按有序阶段分组展示项目下评审活动，支持材料 `isOnline` 维护、评分表/专家并行筹备、进度监控、退回/换人、汇总出分、分支链表（主链与 `revoked` 旁枝）可视化与末端撤回/再评
-- [x] **专家打分台、操作手册同步与全链路验证**：打分台支持异构表单与自动草稿保存；同步更新 `tutorial.md`（从 v4.0 对齐至 `only-review` 演示路径）；补齐并跑通 `bun run lint`、`bun run check:consistency`、`bun run build`、`bun test`、`bun run test:e2e`
+- [x] **专家打分台、操作手册同步与全链路验证**：打分台支持异构表单与自动草稿保存（后改为不保存草稿，提交即生效，可重新提交）；同步更新 `tutorial.md`（从 v4.0 对齐至 `only-review` 演示路径）；补齐并跑通 `bun run lint`、`bun run check:consistency`、`bun run build`、`bun test`、`bun run test:e2e`
 
 ---
 

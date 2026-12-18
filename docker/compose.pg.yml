@@ -5,9 +5,12 @@
 # 而且 api、worker 的 APP_MASTER_KEY 是必填变量，docker compose 会先替换整份文件里的变量，只起 postgres 也会报错。
 #
 # 用法（在 Linux 主机上）：
-#   1. 在本文件所在目录建 .env，至少写 DB_PASSWORD；要让别的机器连进来，再写 PG_BIND（见下）。
-#   2. docker compose -f compose.pg.yml up -d --wait
-#   3. 应用主机的 .env 设 DB_DRIVER=postgres 与 DATABASE_URL，首次执行 bun run db:migrate 和 bun run db:seed。
+#   1. 在本文件所在目录建 pg.env，至少写 DB_PASSWORD；要让别的机器连进来，再写 PG_BIND（见下）。
+#      用 pg.env 而不是 .env，是为了和应用主机项目根目录的 .env 区分开：这两份文件在不同机器上，内容也不同。
+#      这份只给 docker compose 读，应用不读它。
+#   2. docker compose --env-file pg.env -f compose.pg.yml up -d --wait
+#   3. 应用主机项目根目录的 .env 设 DB_DRIVER=postgres、DATABASE_URL、APP_MASTER_KEY，
+#      首次执行 bun run db:migrate 和 bun run db:seed。
 # 详见 tutorial.md「连接远端 PostgreSQL」。
 #
 # 可设的变量：

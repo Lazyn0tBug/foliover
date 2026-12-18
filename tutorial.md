@@ -33,24 +33,32 @@ bun run dev
 bun run db:reset -- --yes
 ```
 
-### 3. 常用配置
+### 3. 配置项
 
-`.env.example` 里每一项都有注释，本机体验通常不用改。下面几项最常用：
+应用的配置都写在**项目根目录的 `.env`** 里（由 `.env.example` 复制而来），`bun run dev`、`bun run start`、以 `db:` 开头的数据库命令启动时都会读它。本机用 SQLite 体验时通常一项都不用改。
 
-| 变量                        | 默认值                   | 说明                                                                                                                                          |
-| :-------------------------- | :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_MASTER_KEY`            | 空                       | 加密模型 API Key 的主密钥（64 位十六进制）。本机开发可留空，系统改用临时密钥，重启后已保存的模型 Key 无法解密；生产环境或用 PostgreSQL 时必填 |
-| `DB_DRIVER`                 | `sqlite`                 | `sqlite` 或 `postgres`                                                                                                                        |
-| `DB_PATH`                   | `./data/foliover.sqlite` | SQLite 库文件                                                                                                                                 |
-| `DATABASE_URL`              | 空                       | `DB_DRIVER=postgres` 时的连接串                                                                                                               |
-| `STORAGE_ROOT`              | `./data/artifacts`       | 上传文件与导出文件目录                                                                                                                        |
-| `BACKUP_DIR`                | `./data/backups`         | 数据库备份目录                                                                                                                                |
-| `LOG_DIR`                   | `./data/logs`            | 运行日志目录，按天切分                                                                                                                        |
-| `COOKIE_SECURE`             | `false`                  | 内网 HTTP 保持 `false`；放在 HTTPS 反向代理后面设为 `true`                                                                                    |
-| `TRUST_PROXY_HOPS`          | `0`                      | 前面有几层反向代理；直连保持 `0`，一层 Nginx 之后设 `1`                                                                                       |
-| `DAILY_MAINTENANCE_ENABLED` | `true`                   | 是否每天自动备份数据库                                                                                                                        |
-| `MAINTENANCE_CRON_HOUR`     | `2`                      | 每天几点之后做备份；按服务进程所在的时区计算                                                                                                  |
-| `HTTP_IDLE_TIMEOUT_SECONDS` | `120`                    | 一个请求最长多久不完成就断开（秒），0 为不限，最大 255；前面有 Nginx 时，`proxy_read_timeout` 不要比它短                                      |
+下表按两种用法列出每一项要不要填。「不用」表示这种用法下程序不读它，填了也没有作用。
+
+| 变量                         | 默认值                   | 本机 SQLite       | 连远端 PostgreSQL             | 说明                                                                                                     |
+| :--------------------------- | :----------------------- | :---------------- | :---------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `DB_DRIVER`                  | `sqlite`                 | 不用改            | **填 `postgres`**             | 用哪种数据库                                                                                             |
+| `DB_PATH`                    | `./data/foliover.sqlite` | 可改              | 不用（迁移时除外，见第 5 节） | SQLite 库文件的位置                                                                                      |
+| `DATABASE_URL`               | 空                       | 不用              | **必填**                      | PostgreSQL 连接串，写法见第 5 节                                                                         |
+| `PG_AUTO_MIGRATE`            | `false`                  | 不用              | 一般不改                      | 设 `true` 时应用启动会自动建表并写入演示数据；默认关闭，改为手动执行 `db:migrate`、`db:seed`             |
+| `APP_MASTER_KEY`             | 空                       | 可留空            | **必填**                      | 加密模型 API Key 的主密钥（64 位十六进制）。留空时系统用临时密钥，重启后已保存的模型 Key 无法解密        |
+| `SEED_INITIAL_PASSWORD`      | 空                       | 可选              | 可选                          | 预置账号的初始口令，只在**写入预置账号的那一次**起作用，见下文                                           |
+| `SEED_FORCE_PASSWORD_CHANGE` | `false`                  | 可选              | 正式使用时设 `true`           | 预置账号第一次登录是否必须改口令，同样只在写入时起作用                                                   |
+| `STORAGE_ROOT`               | `./data/artifacts`       | 可改              | 可改                          | 上传与导出的文件，**存在运行应用的这台机器上**                                                           |
+| `BACKUP_DIR`                 | `./data/backups`         | 可改              | 可改                          | 数据库备份目录，也在运行应用的这台机器上                                                                 |
+| `LOG_DIR`                    | `./data/logs`            | 可改              | 可改                          | 运行日志目录，按天切分                                                                                   |
+| `PORT`                       | `3000`                   | 只对 `start` 有效 | 只对 `start` 有效             | `bun run start` 监听的端口；`bun run dev` 用 `WEB_PORT`（默认 3000）和 `API_PORT`（默认 3001）           |
+| `COOKIE_SECURE`              | `false`                  | 不用改            | 看部署                        | 内网 HTTP 保持 `false`；放在 HTTPS 反向代理后面设为 `true`                                               |
+| `TRUST_PROXY_HOPS`           | `0`                      | 不用改            | 看部署                        | 前面有几层反向代理；直连保持 `0`，一层 Nginx 之后设 `1`                                                  |
+| `DAILY_MAINTENANCE_ENABLED`  | `true`                   | 可改              | 只留一台为 `true`             | 是否每天自动备份数据库；多台机器连同一个库时只让一台备份                                                 |
+| `MAINTENANCE_CRON_HOUR`      | `2`                      | 可改              | 可改                          | 每天几点之后做备份，按运行应用的机器的时区计算                                                           |
+| `HTTP_IDLE_TIMEOUT_SECONDS`  | `120`                    | 一般不改          | 一般不改                      | 一个请求最长多久不完成就断开（秒），0 为不限，最大 255；前面有 Nginx 时，`proxy_read_timeout` 不要比它短 |
+
+其余几项（日志文件名、请求体上限、连接池大小等）见 `.env.example` 里的注释。
 
 生成主密钥：
 
@@ -58,9 +66,16 @@ bun run db:reset -- --yes
 openssl rand -hex 32
 ```
 
+**预置账号的初始口令**
+
+7 个预置账号（第二节）是在数据库**第一次写入演示数据时**建立的：用 SQLite 时是第一次启动，用 PostgreSQL 时是执行 `bun run db:seed` 的那一刻。`SEED_INITIAL_PASSWORD` 和 `SEED_FORCE_PASSWORD_CHANGE` 只在这一刻读取，账号建好以后再改这两项没有任何作用；要换口令，只能登录后在页面上改，或清空数据库重新写入。
+
+- `SEED_INITIAL_PASSWORD` 不填时用公开的演示口令 `Foliover@2026`；要填的话至少 12 位（比平时改口令要求的 8 位更严，因为 7 个账号共用这一个口令）。
+- 用 `bun run start` 第一次启动（SQLite）时总是要求改口令。在 PostgreSQL 上手动执行 `db:seed` 不算生产模式，**不会**自动要求改口令，正式使用前请在 `.env` 里写上 `SEED_FORCE_PASSWORD_CHANGE=true` 再执行。
+
 ### 4. 其他运行方式
 
-- **单进程运行构建版**：`bun run build && bun run start`。`start` 以生产模式运行，必须先在 `.env` 里填好 `APP_MASTER_KEY`，预置账号第一次登录也会被要求改密码。
+- **单进程运行构建版**：`bun run build && bun run start`。`start` 以生产模式运行，必须先在 `.env` 里填好 `APP_MASTER_KEY`。
 - **PostgreSQL、接口与后台任务分开部署、SQLite 与 PostgreSQL 之间迁移**：命令见 [`README.md`](README.md) 第 4 节，回退步骤见 [`migration-rollback.md`](migration-rollback.md)。
 - **数据库放在 Linux 容器里、应用在别的机器上跑**：见下一小节。
 - **数据库与应用全部放进容器（PG + api + worker）**：见 `docker-compose.yml` 与 `docker/Dockerfile`。
@@ -69,40 +84,63 @@ openssl rand -hex 32
 
 适用于这种拓扑：PostgreSQL 17 跑在一台 Linux 主机的容器里，应用（`bun run dev` 或 `bun run start`）跑在 Windows 或另一台 Linux 上，通过内网连数据库。
 
+**两台机器，两份配置，互不相干**
+
+|          | 数据库主机（Linux）                               | 应用主机（Windows 或 Linux）                                                 |
+| :------- | :------------------------------------------------ | :--------------------------------------------------------------------------- |
+| 跑什么   | 只跑 PostgreSQL 容器                              | 跑 foliover（`bun run dev` / `bun run start`）                               |
+| 配置文件 | `pg.env`，和 `compose.pg.yml` 放在同一目录        | 项目根目录的 `.env`                                                          |
+| 写什么   | 只有数据库自己的设置：`DB_PASSWORD`、`PG_BIND` 等 | foliover 的全部设置（第 3 节的表），其中连库的是 `DB_DRIVER`、`DATABASE_URL` |
+| 谁来读   | `docker compose`                                  | foliover                                                                     |
+
+数据库主机上**不需要** foliover 的代码，也不需要它的 `.env`；应用主机的 `.env` 里也不写 `DB_PASSWORD`、`PG_BIND`，数据库口令只出现在 `DATABASE_URL` 里。
+
 根目录 `docker-compose.yml` 不能只起数据库：它的 `postgres` 不映射宿主机端口，而且 `api`、`worker` 的 `APP_MASTER_KEY` 是必填变量，只起 `postgres` 也会报错。只起数据库请用 `docker/compose.pg.yml`。
 
-**在 Linux 主机上起数据库**
+**在数据库主机上起数据库**
 
-1. 把 `docker/compose.pg.yml` 放到一个目录里，在同一目录建 `.env`：
+1. 把 `docker/compose.pg.yml` 复制到一个目录（例如 `~/foliover-pg/`），在同一目录建 `pg.env`：
 
    ```
    DB_PASSWORD=<数据库口令>
    PG_BIND=<这台 Linux 主机的内网地址，例如 192.168.1.20>
    ```
 
-   - `PG_BIND` 不写时只绑 `127.0.0.1`，别的机器连不进来。
-   - 不建议写 `0.0.0.0`。Docker 映射出去的端口不经过 ufw、firewalld 的普通规则，靠防火墙挡不住；要再限制来源地址，需要在 iptables 的 `DOCKER-USER` 链里加规则。
+   | 变量            | 必填 | 说明                                                     |
+   | :-------------- | :--- | :------------------------------------------------------- |
+   | `DB_PASSWORD`   | 是   | 数据库口令，下面 `DATABASE_URL` 里的口令就是它           |
+   | `PG_BIND`       | 否   | 端口绑定的地址。不写时只绑 `127.0.0.1`，别的机器连不进来 |
+   | `PG_PORT`       | 否   | 宿主机端口，默认 `5432`                                  |
+   | `POSTGRES_DB`   | 否   | 库名，默认 `foliover_core`                               |
+   | `POSTGRES_USER` | 否   | 用户名，默认 `foliover_app`                              |
+   - 不建议把 `PG_BIND` 写成 `0.0.0.0`。Docker 映射出去的端口不经过 ufw、firewalld 的普通规则，靠防火墙挡不住；要再限制来源地址，需要在 iptables 的 `DOCKER-USER` 链里加规则。
+   - 文件名用 `pg.env` 而不是 `.env`，是为了不和应用的 `.env` 混淆。如果你习惯写成同目录的 `.env`，下一步去掉 `--env-file pg.env` 即可，效果相同。
 
 2. 启动并等到健康检查通过：
 
    ```bash
-   docker compose -f compose.pg.yml up -d --wait
+   docker compose --env-file pg.env -f compose.pg.yml up -d --wait
    ```
 
 **在应用主机上连接**
 
-3. 在应用主机的 `.env` 里改这三项：
+3. 应用主机项目根目录的 `.env`，在 `.env.example` 的基础上这样填（没列出的保持默认）：
 
    ```
    DB_DRIVER=postgres
-   DATABASE_URL=postgres://foliover_app:<数据库口令>@<Linux 主机地址>:5432/foliover_core
+   DATABASE_URL=postgres://foliover_app:<数据库口令>@<数据库主机地址>:5432/foliover_core
    APP_MASTER_KEY=<openssl rand -hex 32 生成的 64 位十六进制>
+
+   # 正式使用时再加这两项（只在下一步 db:seed 时起作用）
+   # SEED_INITIAL_PASSWORD=<至少 12 位>
+   # SEED_FORCE_PASSWORD_CHANGE=true
    ```
 
-   - 口令里有 `@`、`:`、`/`、`#`、`%` 等字符时，要先做 URL 编码。
-   - `APP_MASTER_KEY` 在 `DB_DRIVER=postgres` 时必填，开发模式也一样。连同一个库的所有实例必须用同一把主密钥，否则彼此解不开对方保存的模型 API Key。
+   - `DATABASE_URL` 的格式是 `postgres://用户名:口令@主机:端口/库名`，用户名、端口、库名对应数据库主机 `pg.env` 里的 `POSTGRES_USER`、`PG_PORT`、`POSTGRES_DB`（没写就是默认值）。口令里有 `@`、`:`、`/`、`#`、`%` 等字符时，要先做 URL 编码。
+   - `APP_MASTER_KEY` 在 `DB_DRIVER=postgres` 时必填，开发模式也一样。连同一个库的所有应用主机必须用同一把主密钥，否则彼此解不开对方保存的模型 API Key。
+   - `DB_PATH` 在这种用法下不起作用，留着或删掉都可以。只有下一步选择「沿用本机 SQLite 里已有的数据」时，迁移脚本会从 `DB_PATH` 指向的文件读数据。
 
-4. 第一次连接空库时，先建表并写入演示数据（之后不用再执行）：
+4. 第一次连接空库时，先建表，再写入数据（之后不用再执行）：
 
    ```bash
    bun run db:migrate
@@ -110,17 +148,18 @@ openssl rand -hex 32
    ```
 
    - `PG_AUTO_MIGRATE` 默认是 `false`，应用启动时不会自动建表，所以这一步不能省。
-   - `db:seed` 只在账号表为空时写入，重复执行不会覆盖已有数据。
-   - 想沿用本机 SQLite 里已有的数据，改为执行 `bun run db:migrate:sqlite-to-pg -- --auto-migrate`，不要再执行 `db:seed`。
+   - `db:seed` 写入演示数据和 7 个预置账号，只在账号表为空时执行，重复执行不会覆盖已有数据。预置账号的口令规则见第 3 节末尾。
+   - 想沿用本机 SQLite 里已有的数据，改为执行 `bun run db:migrate:sqlite-to-pg -- --auto-migrate`，不要再执行 `db:seed`。它读 `DB_PATH`（默认 `./data/foliover.sqlite`），写进 `DATABASE_URL` 指向的库。
 
 5. 照常启动：开发用 `bun run dev`；正式使用 `bun run build && bun run start`。
 
-**备份**
+**文件、备份与日志留在应用主机上**
 
-每日备份和「立即触发数据库备份」都在**应用所在的机器上**调用 `pg_dump`，备份文件也写到这台机器的 `BACKUP_DIR`。所以：
+数据库搬到远端以后，上传的材料、导出的文件（`STORAGE_ROOT`）、备份（`BACKUP_DIR`）和日志（`LOG_DIR`）仍然写在**应用主机**上，不在数据库里。所以：
 
-- 负责备份的机器要装 PostgreSQL 17 的命令行工具，`pg_dump --version` 应显示 17；Windows 上没有它，备份会失败。
-- 多个实例连同一个库时，只让一台负责备份，其余的设 `DAILY_MAINTENANCE_ENABLED=false`。比较省事的做法是：Windows 开发机关掉，由 Linux 上的实例负责。
+- 多台应用主机连同一个库时，在 A 机上传的材料，B 机打不开（数据库里有记录，文件却在 A 机）。正式使用请只让一台应用主机对外服务；Windows 开发机连同一个库只适合看数据、调试，不要上传正式材料。
+- 每日备份和「立即触发数据库备份」都在应用主机上调用 `pg_dump`。负责备份的机器要装 PostgreSQL 17 的命令行工具，`pg_dump --version` 应显示 17；Windows 上一般没有，备份会失败。多台应用主机时只让一台负责备份，其余的设 `DAILY_MAINTENANCE_ENABLED=false`，通常由 Linux 上的那台负责。
+- 备份文件只包含数据库，不含 `STORAGE_ROOT` 里的文件，这个目录要另外备份。
 
 **安全提示**
 
@@ -146,7 +185,7 @@ openssl rand -hex 32
 
 - 连续输错 5 次密码，账号锁定 15 分钟。
 - 登录后右上角「修改密码」可以改自己的密码。
-- 设置 `SEED_INITIAL_PASSWORD`（至少 12 位）可以换掉演示口令；设置 `SEED_FORCE_PASSWORD_CHANGE=true` 让预置账号第一次登录必须改密码。生产模式下总是要求改密码。
+- 想换掉演示口令、或要求预置账号第一次登录必须改密码，用 `SEED_INITIAL_PASSWORD`、`SEED_FORCE_PASSWORD_CHANGE` 两项，但它们只在写入预置账号的那一次起作用，账号建好后再改没有效果。规则见第一节第 3 小节「预置账号的初始口令」。
 
 ---
 
