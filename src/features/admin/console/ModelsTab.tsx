@@ -4,6 +4,10 @@ import * as admin from '../../../api/admin.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
 import { useConfirm } from '../../../components/ConfirmDialog.tsx';
+import {
+  MODEL_KEY_REENTER_MESSAGE,
+  modelKeyMustBeReentered,
+} from '../../../../packages/domain/src/common/model-endpoint.ts';
 
 type ModelRow = admin.ModelConfig;
 
@@ -28,6 +32,8 @@ export function ModelsTab() {
   const [models, setModels] = useState<ModelRow[]>([]);
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState<ModelForm>(EMPTY_MODEL_FORM);
+  /** 正在修改的模型原来的接口地址：改了地址就要重填密钥（新建时为 null）。 */
+  const [savedBaseUrl, setSavedBaseUrl] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [banner, setBanner] = useState<Feedback | null>(null);
   const { confirm, confirmDialog } = useConfirm();
@@ -64,6 +70,7 @@ export function ModelsTab() {
 
   const startCreate = () => {
     setForm(EMPTY_MODEL_FORM);
+    setSavedBaseUrl(null);
     setEditingId('new');
   };
 
@@ -75,11 +82,21 @@ export function ModelsTab() {
       apiKey: '',
       timeoutSec: String(Math.round(m.timeoutMs / 1000)),
     });
+    setSavedBaseUrl(m.baseUrl);
     setEditingId(m.id);
   };
 
+  // 新建一定要填密钥；修改时只有换了接口地址才要重填。
+  const keyRequired =
+    editingId === 'new' ||
+    (savedBaseUrl !== null && modelKeyMustBeReentered(savedBaseUrl, form.baseUrl));
+
   const saveForm = (e: React.FormEvent) => {
     e.preventDefault();
+    if (keyRequired && !form.apiKey.trim()) {
+      setBanner({ type: 'err', text: MODEL_KEY_REENTER_MESSAGE });
+      return;
+    }
     const payload = {
       displayName: form.displayName,
       baseUrl: form.baseUrl,
@@ -168,11 +185,19 @@ export function ModelsTab() {
         placeholder: 'qwen2.5-72b-instruct',
         className: 'w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono',
       })}
-      {field('apiKey', editingId === 'new' ? 'API Key' : 'API Key（留空不变）', {
-        type: 'password',
-        required: editingId === 'new',
-        className: 'w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono',
-      })}
+      {field(
+        'apiKey',
+        editingId === 'new'
+          ? 'API Key'
+          : keyRequired
+            ? 'API Key（地址已改，须重新填写）'
+            : 'API Key（留空不变）',
+        {
+          type: 'password',
+          required: keyRequired,
+          className: 'w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono',
+        },
+      )}
       <div className="flex gap-1.5 items-end">
         <div className="w-20">
           {field('timeoutSec', '超时（秒）', { type: 'number', min: 1, max: 600 })}

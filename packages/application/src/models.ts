@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
+import {
+  isMockModelUrl,
+  MODEL_KEY_REENTER_MESSAGE,
+  modelKeyMustBeReentered,
+} from '../../domain/src/common/model-endpoint.ts';
 import { toPublicModelDto } from './admin-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 
@@ -16,9 +21,7 @@ export async function createModel(ctx: UseCaseContext, input: { body: ReqBody<'c
     throw new DomainError('VALIDATION_ERROR', '显示名称、接口地址、API Key 与模型标识均不能为空');
   }
   const id = crypto.randomUUID();
-  const enc = String(baseUrl).startsWith('mock://')
-    ? 'mock'
-    : services.encryptSecret(String(apiKey));
+  const enc = isMockModelUrl(String(baseUrl)) ? 'mock' : services.encryptSecret(String(apiKey));
   const mask = services.maskApiKey(String(apiKey));
 
   await repos.runInTx(async (tx) => {
@@ -63,12 +66,18 @@ export async function updateModel(
   const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs, isActive } =
     input.body;
   const nextUrl = baseUrl ? String(baseUrl).trim() : existing.baseUrl;
-  const nextEnc = apiKey
-    ? nextUrl.startsWith('mock://')
-      ? 'mock'
-      : services.encryptSecret(String(apiKey))
-    : existing.apiKeyEncrypted;
-  const nextMask = apiKey ? services.maskApiKey(String(apiKey)) : existing.apiKeyMask;
+  const newKey = providedApiKey(apiKey);
+  // 换了地址就要重填密钥：已保存的密钥不能被带到新地址（见 model-endpoint.ts）。
+  if (!newKey && modelKeyMustBeReentered(existing.baseUrl, nextUrl)) {
+    throw new DomainError('VALIDATION_ERROR', MODEL_KEY_REENTER_MESSAGE);
+  }
+  // 内置离线模型不保存真实密钥；其余地址有新密钥就加密新密钥，否则沿用（此时地址没变）。
+  const nextEnc = isMockModelUrl(nextUrl)
+    ? 'mock'
+    : newKey
+      ? services.encryptSecret(newKey)
+      : existing.apiKeyEncrypted;
+  const nextMask = newKey ? services.maskApiKey(newKey) : existing.apiKeyMask;
 
   await repos.runInTx(async (tx) => {
     await tx.models.updateModel(modelId, {
@@ -92,6 +101,10 @@ export async function updateModel(
       diffSnapshot: {
         displayName: displayName ?? existing.displayName,
         isActive: isActive ?? existing.isActive,
+        baseUrl: nextUrl,
+        modelName: modelName ?? existing.modelName,
+        apiKeyChanged: Boolean(newKey),
+        apiKeyMask: nextMask,
       },
       clientIp: clientIp,
     });
@@ -114,11 +127,14 @@ export async function testModel(
 
   const body = input.body;
   const baseUrl = body.baseUrl ? String(body.baseUrl).trim() : existing.baseUrl;
-  const apiKey = body.apiKey
-    ? String(body.apiKey)
-    : existing.baseUrl.startsWith('mock://')
-      ? 'mock'
-      : services.decryptSecret(existing.apiKeyEncrypted);
+  const newKey = providedApiKey(body.apiKey);
+  // 与修改相同：测试别的地址必须同时给出密钥，否则就是把已保存的密钥发给那个地址。
+  if (!newKey && modelKeyMustBeReentered(existing.baseUrl, baseUrl)) {
+    throw new DomainError('VALIDATION_ERROR', MODEL_KEY_REENTER_MESSAGE);
+  }
+  const apiKey = isMockModelUrl(baseUrl)
+    ? 'mock'
+    : (newKey ?? services.decryptSecret(existing.apiKeyEncrypted));
   const modelName = body.modelName ? String(body.modelName).trim() : existing.modelName;
 
   const probe = await services.testModelEndpointConnectivity({
@@ -128,7 +144,13 @@ export async function testModel(
     timeoutMs: existing.timeoutMs,
   });
 
-  await repos.models.recordModelTestResult(modelId, probe.status, probe.latencyMs);
+  // 只有测的就是已保存的配置时，结果才记到这个模型上；试填的地址、密钥或模型标识测通了，
+  // 不代表已保存的配置能用。
+  const testedSavedConfig =
+    !newKey && baseUrl === existing.baseUrl && modelName === existing.modelName;
+  if (testedSavedConfig) {
+    await repos.models.recordModelTestResult(modelId, probe.status, probe.latencyMs);
+  }
 
   return probe;
 }
@@ -191,4 +213,9 @@ export async function reorderModels(
   });
   const rows = await repos.models.listModels();
   return rows.map(toPublicModelDto);
+}
+
+/** 请求里给了非空白的 API Key 时返回它，否则返回 null（空串与只有空白都算没给）。 */
+function providedApiKey(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
 }
