@@ -249,10 +249,28 @@ export async function importUsersFromExcel(
   return importUsers(ctx, { rows });
 }
 
+/**
+ * 逐行导入用户，每行一个事务；缺必填项或账号已存在的行记入 failedRows，不影响其他行。
+ *
+ * 口令哈希（Argon2id，每次约 0.2 秒）在事务外做，并按口令原文在本次导入内复用：
+ * 导入表多数行用同一个默认初始口令，原来每行都算一次，几百人的表要跑一两分钟；
+ * 现在相同的初始口令只算一次。复用的代价是这些账号的哈希相同（盐也相同），
+ * 但它们的口令本来就相同、且管理员知道；账号建好后必须改口令（must_change_pwd），
+ * 首次改口令时会生成新的盐与哈希。映射只活在这一次调用里，不跨导入保存。
+ */
 export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUserRow[] }) {
   const { repos, services, actor, traceId, clientIp } = ctx;
   let imported = 0;
   const failedRows: Array<{ rowNo: number; username: string; reason: string }> = [];
+  const hashByPassword = new Map<string, Promise<string>>();
+  const hashFor = (plain: string): Promise<string> => {
+    let pending = hashByPassword.get(plain);
+    if (!pending) {
+      pending = services.hashPassword(plain);
+      hashByPassword.set(plain, pending);
+    }
+    return pending;
+  };
 
   for (const r of input.rows) {
     if (!r.username || !r.displayName || !r.deptCode || !r.industryCode) {
@@ -269,7 +287,7 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
       continue;
     }
     const uid = crypto.randomUUID();
-    const pwdHash = await services.hashPassword(r.initPassword);
+    const pwdHash = await hashFor(r.initPassword);
     await repos.runInTx(async (tx) => {
       await tx.users.createUser({
         id: uid,
@@ -300,5 +318,11 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
     imported++;
   }
 
+  ctx.log.info('users.imported', {
+    total: input.rows.length,
+    imported,
+    failed: failedRows.length,
+    distinctPasswords: hashByPassword.size,
+  });
   return { total: input.rows.length, imported, failedRows };
 }

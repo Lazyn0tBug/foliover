@@ -5,9 +5,11 @@ import {
   type ReviewRubricCopilotRequest,
 } from '../src/review-rubric-import.ts';
 import { assertXlsxUpload } from '../src/uploads.ts';
-import { importUsersFromExcel } from '../src/users.ts';
+import { importUsers, importUsersFromExcel } from '../src/users.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
+import type { ImportUserRow } from '../../domain/src/ports/services.ts';
+import { fakeUseCaseContext, fakeUser } from './support/fake-context.ts';
 
 // Excel 导入与 AI 调整的用例只经平台服务端口解析文件、调用 AI；这里用假的端口验证编排逻辑。
 
@@ -41,6 +43,70 @@ describe('assertXlsxUpload', () => {
   test('reports a missing file and a wrong type with the given messages', () => {
     expect(() => assertXlsxUpload(null, messages)).toThrow('缺文件');
     expect(() => assertXlsxUpload(xlsx('表.xls'), messages)).toThrow('类型不对');
+  });
+});
+
+describe('importUsers 的口令哈希', () => {
+  const row = (rowNo: number, username: string, initPassword: string): ImportUserRow => ({
+    rowNo,
+    username,
+    displayName: username,
+    deptCode: 'DEPT_RD',
+    industryCode: 'IND_MFG',
+    platformRole: 'USER',
+    isExpert: false,
+    initPassword,
+  });
+
+  test('同一次导入里相同的初始口令只算一次哈希，失败的行不算', async () => {
+    const created: Array<{ username: string; passwordHash: string }> = [];
+    const { ctx, recorded } = fakeUseCaseContext({
+      actor: fakeUser({ id: 'admin-1', platformRole: 'SYS_ADMIN' }),
+      repos: {
+        users: {
+          findUserIdByUsername: async (username: string) =>
+            username === 'taken' ? 'existing-id' : undefined,
+          createUser: async (input) => {
+            created.push({ username: input.username, passwordHash: input.passwordHash });
+          },
+        },
+      },
+    });
+    const hashed: string[] = [];
+    const ctxWithHash: UseCaseContext = {
+      ...ctx,
+      services: {
+        hashPassword: async (plain: string) => {
+          hashed.push(plain);
+          return `hash#${hashed.length}`;
+        },
+      } as unknown as UseCaseContext['services'],
+    };
+
+    const result = await importUsers(ctxWithHash, {
+      rows: [
+        row(2, 'u1', 'Foliover@2026'),
+        row(3, 'u2', 'Foliover@2026'),
+        row(4, 'taken', 'Never#Hashed1'),
+        row(5, 'u3', 'Custom#12345'),
+        row(6, 'u4', 'Foliover@2026'),
+        { ...row(7, 'u5', 'Skipped#1234'), deptCode: '' },
+      ],
+    });
+
+    expect(result).toMatchObject({ total: 6, imported: 4 });
+    expect(result.failedRows.map((f) => f.rowNo)).toEqual([4, 7]);
+    // 默认口令算一次，自定义口令算一次；已存在与缺必填项的行不算。
+    expect(hashed).toEqual(['Foliover@2026', 'Custom#12345']);
+    expect(created).toEqual([
+      { username: 'u1', passwordHash: 'hash#1' },
+      { username: 'u2', passwordHash: 'hash#1' },
+      { username: 'u3', passwordHash: 'hash#2' },
+      { username: 'u4', passwordHash: 'hash#1' },
+    ]);
+    // 仍是每行一个事务，一行失败不影响其他行。
+    expect(recorded.transactions).toBe(4);
+    expect(recorded.audits).toHaveLength(4);
   });
 });
 

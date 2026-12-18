@@ -96,6 +96,17 @@ describe('users, roles and the expert pool', () => {
       'true',
       'XlsxPass@2026',
     ]);
+    // 与上一行同一个初始口令：同一次导入只算一次哈希，两人都应能用它登录
+    usersWs.addRow([
+      'xlsx_user_02',
+      '郑一',
+      'E3012',
+      'DEPT_QA',
+      'IND_ENERGY',
+      'USER',
+      'false',
+      'XlsxPass@2026',
+    ]);
     usersWs.addRow([
       'new_exp_fin',
       '重复账号',
@@ -119,8 +130,12 @@ describe('users, roles and the expert pool', () => {
       imported: number;
       failedRows: any[];
     }>;
-    expect(importJson.data.imported).toBe(1);
+    expect(importJson.data.imported).toBe(2);
     expect(importJson.data.failedRows.length).toBe(1);
+    for (const username of ['xlsx_user_01', 'xlsx_user_02']) {
+      const session = await api.loginSession(username, 'XlsxPass@2026');
+      expect(session.user.username).toBe(username);
+    }
     const importedUsers = await api.call<{ items: any[] }>(
       adminToken,
       'GET',
