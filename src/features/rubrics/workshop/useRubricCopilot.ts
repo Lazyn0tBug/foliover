@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HybridRubricSchemaDTO } from '../../../../packages/rubric-core/src/index.ts';
-import { waitForJob } from '../../../api/jobs.ts';
+import { findJobToResume, markJobSeen, waitForJob } from '../../../api/jobs.ts';
 import { type RubricCopilotResult, startRubricCopilot } from '../../../api/reviews.ts';
 import { ApiError } from '../../../lib/api.ts';
 import { errorMessage } from '../../../lib/errors.ts';
@@ -29,6 +29,10 @@ const GREETING: CopilotChatMessage = {
  * 评分模型助手的对话状态：发送指令（发起长任务并轮询结果）、把建议应用到页面、撤销上一步。
  * 结果存在服务端，网络短暂中断时轮询自动重试；离开页面时停止轮询。
  * 助手的修改只改页面上的草稿，保存才写入；每次应用前把当前内容压入撤销栈。
+ *
+ * 发出指令后离开或刷新页面：重新打开工作台时找回上次的指令。还在处理的接着等；
+ * 处理完的结果不自动应用（它基于发出指令时的内容，页面可能已经变了），作为待应用的建议显示，
+ * 由用户点「应用建议」或「忽略」。
  */
 export function useRubricCopilot(params: {
   /** 评审编号；不给时助手不可用（只读或非草稿）。 */
@@ -42,11 +46,92 @@ export function useRubricCopilot(params: {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [stageText, setStageText] = useState<string | null>(null);
+  /** 离开期间处理完的建议，等用户决定应用或忽略。 */
+  const [pending, setPending] = useState<RubricCopilotResult | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // 离开页面时停止轮询（任务本身在服务端继续执行完）
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // 打开工作台时找回自己在本评审里上次的指令
+  useEffect(() => {
+    if (!copilotReviewId) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    void (async () => {
+      try {
+        const job = await findJobToResume('RUBRIC_COPILOT', copilotReviewId, {
+          signal: controller.signal,
+        });
+        if (!job) return;
+        setBusy(true);
+        setStageText(
+          job.status === 'RUNNING'
+            ? '上次的指令还在处理，正在等待结果...'
+            : '正在取回上次的结果...',
+        );
+        try {
+          const payload = await waitForJob<RubricCopilotResult>(job, {
+            signal: controller.signal,
+            onProgress: (p) => setStageText(p.detail || p.stage),
+            onConnectionChange: (lost) => {
+              if (lost) setStageText('连接中断，正在重试...');
+            },
+          });
+          markJobSeen(job.id);
+          if (payload.schemaJson) setPending(payload);
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              content: payload.schemaJson
+                ? `上次的指令已处理完：${payload.assistantMessage || '已生成调整建议。'}\n这份建议基于发出指令时的内容，页面可能已经变了，所以没有自动应用；点「应用建议」会替换页面上的评分模型（可撤销），也可以忽略。`
+                : `上次的指令已处理完：${payload.assistantMessage || '没有需要调整的内容。'}`,
+              appliedTools: payload.appliedTools,
+              errors: payload.errors,
+            },
+          ]);
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          markJobSeen(job.id);
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              content: `上次的指令处理失败：${errorMessage(err, '任务执行失败')}`,
+            },
+          ]);
+        } finally {
+          if (abortRef.current === controller) {
+            abortRef.current = null;
+            setBusy(false);
+            setStageText(null);
+          }
+        }
+      } catch {
+        // 找不回上次的指令不影响使用；下次打开再试
+      }
+    })();
+    return () => controller.abort();
+  }, [copilotReviewId]);
+
+  /** 把离开期间处理完的建议应用到页面（压入撤销栈，可撤销）。 */
+  const applyPending = () => {
+    if (!pending?.schemaJson) return;
+    setUndoStack((prev) => [...prev, current]);
+    apply({
+      schemaJson: pending.schemaJson,
+      ...(typeof pending.sopMarkdown === 'string' ? { sopMarkdown: pending.sopMarkdown } : {}),
+    });
+    setPending(null);
+    setMessages((prev) => [
+      ...prev,
+      { role: 'assistant', content: '已应用上次的建议（尚未保存，检查后点保存）。' },
+    ]);
+  };
+
+  const dismissPending = () => setPending(null);
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +139,8 @@ export function useRubricCopilot(params: {
     if (!prompt || busy || !copilotReviewId) return;
     setInput('');
     setBusy(true);
+    // 新指令以页面当前内容为准，离开期间的旧建议不再保留
+    setPending(null);
     setStageText('正在调度规则校准助手...');
     const history = messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
     setMessages((prev) => [...prev, { role: 'user', content: prompt }]);
@@ -62,6 +149,7 @@ export function useRubricCopilot(params: {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let jobId: string | null = null;
     try {
       const { job } = await startRubricCopilot(copilotReviewId, {
         message: prompt,
@@ -69,6 +157,7 @@ export function useRubricCopilot(params: {
         currentSchemaJson: before.schemaJson,
         currentSopMarkdown: before.sopMarkdown,
       });
+      jobId = job.id;
       const payload = await waitForJob<RubricCopilotResult>(job, {
         signal: controller.signal,
         onProgress: (p) => setStageText(p.detail || p.stage),
@@ -76,6 +165,8 @@ export function useRubricCopilot(params: {
           if (lost) setStageText('连接中断，正在重试...');
         },
       });
+      // 结果在这里当场应用，重新打开工作台时不再补提示
+      markJobSeen(job.id);
       if (payload.schemaJson) {
         setUndoStack((prev) => [...prev, before]);
         apply({
@@ -94,6 +185,7 @@ export function useRubricCopilot(params: {
       ]);
     } catch (err) {
       if (controller.signal.aborted) return;
+      if (jobId) markJobSeen(jobId);
       const content =
         err instanceof ApiError && err.code === 'JOB_FAILED'
           ? `处理失败：${errorMessage(err, '任务执行失败')}`
@@ -126,6 +218,10 @@ export function useRubricCopilot(params: {
     stageText,
     scrollRef,
     canUndo: undoStack.length > 0,
+    /** 有离开期间处理完、等待应用的建议 */
+    hasPending: pending !== null,
+    applyPending,
+    dismissPending,
     send,
     undo,
   };

@@ -4,14 +4,20 @@
  *
  * 执行方式：任务行写入后，在同一 API 进程里以脱离请求的 Promise 执行；执行中每隔一段时间刷新心跳。
  * 进程重启等原因导致心跳长时间未刷新的任务，在下一次查询或发起时被标为失败（不做启动时清扫，多实例部署也安全）。
+ * 执行放到下一轮事件循环（setTimeout 0）才开始：任务里若有同步的重活（如 SQLite 备份），也不会拖住发起请求的响应。
+ *
+ * 保留：已结束的任务保留 7 天，在发起新任务时顺带删除更早的（不另设定时清理）。
+ * 页面重新打开时用 findLatestLongJob 找回自己最近一次同类任务，接着轮询或展示结果。
  */
 import crypto from 'node:crypto';
 import { DomainError, errorMessage } from '../../domain/src/common/errors.ts';
-import type {
-  LongJobKind,
-  LongJobProgress,
-  LongJobRecord,
-  LongJobStatus,
+import {
+  LONG_JOB_TARGET_TYPE,
+  isLongJobKind,
+  type LongJobKind,
+  type LongJobProgress,
+  type LongJobRecord,
+  type LongJobStatus,
 } from '../../domain/src/ports/long-jobs.ts';
 import type { UseCaseContext } from './context.ts';
 
@@ -19,6 +25,8 @@ import type { UseCaseContext } from './context.ts';
 export const LONG_JOB_HEARTBEAT_MS = 20_000;
 /** 心跳超过这么久未刷新，视为已中断（远大于心跳间隔，容忍偶发的写库延迟）。 */
 export const LONG_JOB_STALE_SECONDS = 90;
+/** 已结束的任务保留多久（秒）；之后在发起新任务时删除。 */
+export const LONG_JOB_RETENTION_SECONDS = 7 * 24 * 3600;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STALE_JOB_MESSAGE = '任务已中断（服务重启或进程异常），请重新发起';
 
@@ -54,8 +62,7 @@ export type LongJobReporter = (stage: string, detail?: string) => void;
 
 export interface LongJobSpec<T> {
   kind: LongJobKind;
-  /** 任务作用的对象，用于「同一对象同一种任务只能有一个在执行」。 */
-  targetType: string;
+  /** 任务作用的对象（对象类型由种类决定，见 LONG_JOB_TARGET_TYPE），用于「同一对象同一种任务只能有一个在执行」。 */
   targetId: string;
   /** 写入任务行时的初始进度。 */
   initialProgress: LongJobProgress;
@@ -71,17 +78,20 @@ export async function startLongJob<T>(
   spec: LongJobSpec<T>,
 ): Promise<LongJobView> {
   const repo = ctx.repos.longJobs;
+  if (!isLongJobKind(spec.kind)) throw new Error(`unknown long job kind: ${String(spec.kind)}`);
+  const targetType = LONG_JOB_TARGET_TYPE[spec.kind];
   await repo.failStaleJobs(LONG_JOB_STALE_SECONDS, STALE_JOB_MESSAGE);
+  await deleteExpiredJobs(ctx);
   const conflict = () =>
     new DomainError('JOB_IN_PROGRESS', '该对象已有同类任务在执行，请等它完成后再试');
-  if (await repo.findRunningJob(spec.kind, spec.targetType, spec.targetId)) throw conflict();
+  if (await repo.findRunningJob(spec.kind, targetType, spec.targetId)) throw conflict();
 
   const jobId = crypto.randomUUID();
   try {
     await repo.createJob({
       id: jobId,
       kind: spec.kind,
-      targetType: spec.targetType,
+      targetType,
       targetId: spec.targetId,
       progress: spec.initialProgress,
       traceId: ctx.traceId,
@@ -89,15 +99,26 @@ export async function startLongJob<T>(
     });
   } catch (err) {
     // 两个请求同时通过上面的检查时，由唯一索引兜底；此时按冲突返回
-    if (await repo.findRunningJob(spec.kind, spec.targetType, spec.targetId)) throw conflict();
+    if (await repo.findRunningJob(spec.kind, targetType, spec.targetId)) throw conflict();
     throw err;
   }
   const created = await repo.findJobById(jobId);
   if (!created) throw new Error(`long job ${jobId} not found after insert`);
 
   ctx.log.info('long_job.started', { jobId, kind: spec.kind, targetId: spec.targetId });
-  void executeLongJob(ctx, jobId, spec);
+  // 下一轮事件循环才开始执行：run 里同步的部分（直到第一次真正等待）不会推迟本请求的响应
+  setTimeout(() => void executeLongJob(ctx, jobId, spec), 0);
   return toView(created);
+}
+
+/** 清理过期的已结束任务；失败只记日志，不影响发起新任务。 */
+async function deleteExpiredJobs(ctx: UseCaseContext): Promise<void> {
+  try {
+    const deleted = await ctx.repos.longJobs.deleteFinishedJobs(LONG_JOB_RETENTION_SECONDS);
+    if (deleted > 0) ctx.log.info('long_job.expired_deleted', { deleted });
+  } catch (err) {
+    ctx.log.warn('long_job.expire_failed', { err });
+  }
 }
 
 async function executeLongJob<T>(
@@ -166,4 +187,24 @@ export async function getLongJob(
   const job = await repo.findJobById(jobId);
   if (!job || job.createdBy !== ctx.actor.id) throw new DomainError('NOT_FOUND', '任务不存在');
   return toView(job);
+}
+
+/**
+ * 自己对某对象发起的同一种任务里最近的一次，页面重新打开时据此接回：
+ * 执行中的继续轮询；已结束的由页面决定是否还需要提示（看过的不再提示）。
+ * 没有发起过返回 null。只看自己发起的，不暴露别人的任务。
+ */
+export async function findLatestLongJob(
+  ctx: UseCaseContext,
+  input: { kind: LongJobKind; targetId: string },
+): Promise<LongJobView | null> {
+  const repo = ctx.repos.longJobs;
+  await repo.failStaleJobs(LONG_JOB_STALE_SECONDS, STALE_JOB_MESSAGE);
+  const job = await repo.findLatestJob(
+    input.kind,
+    LONG_JOB_TARGET_TYPE[input.kind],
+    input.targetId,
+    ctx.actor.id,
+  );
+  return job ? toView(job) : null;
 }

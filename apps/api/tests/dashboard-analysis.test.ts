@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { openDashboardAnalysisDataSource } from '../../../packages/application/src/dashboard-analysis.ts';
 import { createPlatformServices } from '../src/platform-services.ts';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import { jobFetcher, pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 import {
   SEED_USER_IDS,
   SEED_EXPERT_IDS,
@@ -21,27 +22,6 @@ const SCORES = [
   { itemId: 'init_bonus_01', score: 0, comment: '' },
 ];
 
-/** 读出 SSE 文本中各事件（event + data）。 */
-function parseSse(text: string): { event: string; data: any }[] {
-  return text
-    .split('\n\n')
-    .map((block) => block.trim())
-    .filter(Boolean)
-    .map((block) => {
-      const lines = block.split('\n');
-      const event =
-        lines
-          .find((l) => l.startsWith('event:'))
-          ?.slice(6)
-          .trim() ?? 'message';
-      const data = lines
-        .filter((l) => l.startsWith('data:'))
-        .map((l) => l.slice(5).trim())
-        .join('\n');
-      return { event, data: data ? JSON.parse(data) : null };
-    });
-}
-
 describe('dashboard AI analysis', () => {
   let api: ApiHarness;
   const tokens = new Map<string, string>();
@@ -55,12 +35,16 @@ describe('dashboard AI analysis', () => {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   };
+  /** 发起分析：发起失败时给出响应；发起成功时轮询到任务结束，给出任务（started 是发起时的任务）。 */
   const generate = async (token: string, scope: unknown) => {
     const res = await request(token, 'POST', '/dashboard/analyses', { scope });
-    if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
-      return { status: res.status, json: (await res.json()) as any, events: [] as any[] };
+    const json = (await res.json()) as any;
+    if (res.status !== 200) {
+      return { status: res.status, json, started: null, job: null as PolledJob | null };
     }
-    return { status: res.status, json: null, events: parseSse(await res.text()) };
+    const started = json.data.job as PolledJob;
+    const job = await pollJobUntilDone(jobFetcher(api, token), started.id);
+    return { status: res.status, json, started, job };
   };
 
   const pmoCtx = async () => ({
@@ -83,7 +67,7 @@ describe('dashboard AI analysis', () => {
     await api.close();
   });
 
-  test('overview analysis: generate over SSE, save, list and go stale when data changes', async () => {
+  test('overview analysis: generate as a long job, save, list and go stale when data changes', async () => {
     const pmo = tokens.get('pmo')!;
     const before = await api.call(pmo, 'GET', '/dashboard/analyses?scope=OVERVIEW');
     expect(before.status).toBe(200);
@@ -94,10 +78,12 @@ describe('dashboard AI analysis', () => {
 
     const run = await generate(pmo, { type: 'OVERVIEW' });
     expect(run.status).toBe(200);
-    expect(run.events.some((e) => e.event === 'progress')).toBe(true);
-    const done = run.events.find((e) => e.event === 'done');
-    expect(done).toBeTruthy();
-    const analysis = done!.data.analysis;
+    // 发起时即返回执行中的任务与第一条进度；范围键作为任务对象
+    expect(run.started!.kind).toBe('DASHBOARD_ANALYSIS');
+    expect(run.started!.status).toBe('RUNNING');
+    expect(run.started!.progress?.stage).toBe('PREPARING');
+    expect(run.job!.status).toBe('SUCCEEDED');
+    const analysis = run.job!.result;
     expect(analysis.scopeType).toBe('OVERVIEW');
     expect(analysis.output.summary.length).toBeGreaterThan(0);
     expect(Array.isArray(analysis.output.findings)).toBe(true);
@@ -117,6 +103,23 @@ describe('dashboard AI analysis', () => {
     const after = await api.call(pmo, 'GET', '/dashboard/analyses?scope=OVERVIEW');
     expect(after.json.data.latest.id).toBe(analysis.id);
     expect(after.json.data.stale).toBe(false);
+    expect(after.json.data.scopeKey).toBe('OVERVIEW:-:-:-');
+
+    // 重新打开页面：按范围键找回自己最近一次分析任务；别人找不到
+    const latest = await api.call(
+      pmo,
+      'GET',
+      `/jobs/latest?kind=DASHBOARD_ANALYSIS&targetId=${encodeURIComponent(after.json.data.scopeKey)}`,
+    );
+    expect(latest.status).toBe(200);
+    expect(latest.json.data.job.id).toBe(run.started!.id);
+    expect(latest.json.data.job.result.id).toBe(analysis.id);
+    const others = await api.call(
+      tokens.get('admin')!,
+      'GET',
+      `/jobs/latest?kind=DASHBOARD_ANALYSIS&targetId=${encodeURIComponent(after.json.data.scopeKey)}`,
+    );
+    expect(others.json.data.job).toBeNull();
     expect(after.json.data.history).toHaveLength(1);
     const one = await api.call(pmo, 'GET', `/dashboard/analyses/${analysis.id}`);
     expect(one.status).toBe(200);
@@ -157,10 +160,10 @@ describe('dashboard AI analysis', () => {
   test('single-project analysis and its history', async () => {
     const pmo = tokens.get('pmo')!;
     const run = await generate(pmo, { type: 'PROJECT', projectId: SEED_PROJ1_ID });
-    const done = run.events.find((e) => e.event === 'done');
-    expect(done).toBeTruthy();
-    expect(done!.data.analysis.scopeType).toBe('PROJECT');
-    expect(done!.data.analysis.scopeLabel).toContain('项目');
+    expect(run.job!.status).toBe('SUCCEEDED');
+    const analysis = run.job!.result;
+    expect(analysis.scopeType).toBe('PROJECT');
+    expect(analysis.scopeLabel).toContain('项目');
 
     const list = await api.call(
       pmo,
@@ -168,7 +171,8 @@ describe('dashboard AI analysis', () => {
       `/dashboard/analyses?scope=PROJECT&projectId=${SEED_PROJ1_ID}`,
     );
     expect(list.status).toBe(200);
-    expect(list.json.data.latest.id).toBe(done!.data.analysis.id);
+    expect(list.json.data.latest.id).toBe(analysis.id);
+    expect(list.json.data.scopeKey).toBe(`PROJECT:${SEED_PROJ1_ID}`);
     expect(list.json.data.stale).toBe(false);
   });
 

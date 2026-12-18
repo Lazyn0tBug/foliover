@@ -48,7 +48,7 @@ export function acceptTraceId(incoming: string | undefined): string {
  * 每个请求：确定追踪号、建立带 traceId 的日志器；结束时记一条 http.request
  * （方法、接口模板、状态码、耗时、用户、IP、错误码）。它是访问记录，一律记 info；
  * 出错的原因另由 sendError 记一条 warn / error，所以一次失败只算一条告警，不会重复计数。
- * 流式接口（SSE）的耗时只到开始推送为止，推送中的失败另由 reportStreamError 记录。
+ * 长任务（评分模型助手、Excel 导入、看板分析、手动备份）在请求之外执行，耗时与失败由任务自己记日志（long_job.*）。
  */
 export const traceMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const traceId = acceptTraceId(c.req.header('x-trace-id'));

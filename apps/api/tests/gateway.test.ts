@@ -3,7 +3,7 @@ import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-ha
 import { SEED_PASSWORD, SEED_RUBRIC_INIT_ID } from './support/seed.ts';
 import { pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 
-describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
+describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => {
   let api: ApiHarness;
   let app: ApiApp;
 
@@ -83,7 +83,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
     expect(afterLogout.status).toBe(401);
   });
 
-  test('Hono review rubric copilot SSE streams a proposal without writing', async () => {
+  test('Hono review rubric copilot job returns a proposal without writing', async () => {
     const loginRes = await app.request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -98,7 +98,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and SSE', () => {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: 'SSE 评分模型助手测试',
+        title: '评分模型助手任务测试',
         kindCode: 'INIT_REVIEW',
         rubricId: SEED_RUBRIC_INIT_ID,
       }),

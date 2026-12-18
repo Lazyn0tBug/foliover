@@ -127,11 +127,11 @@ export function checkFrontend(failures: string[]): void {
     }
   }
 
-  // 23. 页面不直接发请求（DOC-02 §3 第 9 点）：src/lib/api.ts 的 apiFetch / apiUpload / apiSsePost / apiDownload
+  // 23. 页面不直接发请求（DOC-02 §3 第 9 点）：src/lib/api.ts 的 apiFetch / apiUpload / apiDownload
   //     与浏览器的 fetch 只在 src/api/ 与 src/lib/api.ts 里用，页面一律调 src/api/ 的函数。
   //     例外：下载按钮（src/components/DownloadButton.tsx）收 src/api/ 给出的下载路径，自己调 apiDownload；
   //     前端错误回报（src/lib/error-report.ts）直接用 fetch，免得回报失败又经 apiFetch 回报自己。
-  const requestHelper = /\b(apiFetch|apiUpload|apiSsePost|apiDownload)\b/g;
+  const requestHelper = /\b(apiFetch|apiUpload|apiDownload)\b/g;
   const rawFetch = /(?:^|[^\w.$]|\b(?:window|globalThis|self)\.)(fetch)\s*\(/g;
   const requestExceptions: Record<string, string[]> = {
     'src/components/DownloadButton.tsx': ['apiDownload'],

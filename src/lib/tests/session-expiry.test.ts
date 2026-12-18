@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { ApiError, apiDownload, apiFetch, apiSsePost, onSessionExpired } from '../api.ts';
+import { ApiError, apiDownload, apiFetch, onSessionExpired } from '../api.ts';
 import { sessionExpiredNotice } from '../../app/session-expiry.ts';
 
 const realFetch = globalThis.fetch;
@@ -33,12 +33,11 @@ describe('登录失效通知', () => {
     expect(seen).toEqual(['登录会话已过期或已被注销']);
   });
 
-  test('下载与流式请求收到 401 也通知', async () => {
+  test('下载请求收到 401 也通知', async () => {
     const seen = listen();
     respondWith(401, '未登录');
     await apiDownload('/executions/x/export', 'r.xlsx').catch(() => undefined);
-    await apiSsePost('/copilot/x', {}, {}).catch(() => undefined);
-    expect(seen).toEqual(['未登录', '未登录']);
+    expect(seen).toEqual(['未登录']);
   });
 
   test('登录、退出接口的 401 不算失效；其他状态码不通知', async () => {

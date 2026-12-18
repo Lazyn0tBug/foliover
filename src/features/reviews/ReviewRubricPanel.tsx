@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, Lock, Pencil, RefreshCw } from 'lucide-react';
+import { CheckCircle2, FileSpreadsheet, Loader2, Lock, Pencil, RefreshCw } from 'lucide-react';
 import { formatDateTime } from '../../lib/api.ts';
 import { rubricVersionLabel } from '../../lib/rubric-options.ts';
 import { CompileExcelModal } from '../rubrics/CompileExcelModal.tsx';
@@ -14,6 +14,7 @@ import {
   versionStateLabel,
 } from './rubric-panel/rubric-panel.ts';
 import { useReviewRubric } from './rubric-panel/useReviewRubric.ts';
+import { useResumedExcelImport } from './rubric-panel/useResumedExcelImport.ts';
 import { ConfirmRubricModal } from './rubric-panel/ConfirmRubricModal.tsx';
 
 /**
@@ -54,6 +55,10 @@ export function ReviewRubricPanel({
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // 上次的 Excel 导入（导入中离开页面也会在服务端做完）：接着显示进度，或补一次结果
+  const resumedImport = useResumedExcelImport(reviewId, (res) =>
+    afterChange(importedMessage(res.rubric?.name, res.formulaErrors?.length ?? 0)),
+  );
 
   if (!view) {
     return (
@@ -116,6 +121,16 @@ export function ReviewRubricPanel({
       )}
 
       <FeedbackNotice feedback={banner} />
+      <FeedbackNotice feedback={resumedImport.notice} />
+      {resumedImport.stage && (
+        <div
+          role="status"
+          className="flex items-center gap-2 p-2.5 rounded border border-blue-200 bg-blue-50 text-xs text-blue-800"
+        >
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          上次的 Excel 导入仍在进行：{resumedImport.stage}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {rubric ? (
@@ -174,8 +189,9 @@ export function ReviewRubricPanel({
         {editable && (
           <button
             type="button"
+            disabled={resumedImport.stage !== null}
             onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             从 Excel 导入

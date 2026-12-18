@@ -80,6 +80,25 @@ export function createLongJobRepositories(q: Sql): { longJobs: LongJobRepository
       `;
       return rows.length;
     },
+    async findLatestJob(kind, targetType, targetId, createdBy) {
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM long_job
+        WHERE kind = ${kind} AND target_type = ${targetType} AND target_id = ${targetId}
+          AND created_by = ${createdBy}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `;
+      return rows[0] ? toJob(rows[0]) : undefined;
+    },
+    async deleteFinishedJobs(olderThanSeconds) {
+      const rows = await q`
+        DELETE FROM long_job
+        WHERE status <> 'RUNNING' AND finished_at IS NOT NULL
+          AND finished_at < NOW() - make_interval(secs => ${Math.max(0, Math.floor(olderThanSeconds))})
+        RETURNING id
+      `;
+      return rows.length;
+    },
   };
 
   return { longJobs };

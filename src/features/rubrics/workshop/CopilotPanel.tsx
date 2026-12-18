@@ -68,6 +68,26 @@ export function CopilotPanel({
           </div>
         ))}
 
+        {copilot.hasPending && isDraft && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-800">
+            <span className="flex-1">上次的调整建议等待处理</span>
+            <button
+              type="button"
+              onClick={copilot.applyPending}
+              className="px-2 py-0.5 rounded bg-violet-600 text-white text-[11px] font-medium hover:bg-violet-700"
+            >
+              应用建议
+            </button>
+            <button
+              type="button"
+              onClick={copilot.dismissPending}
+              className="px-2 py-0.5 rounded border border-violet-300 bg-white text-[11px] hover:bg-violet-100"
+            >
+              忽略
+            </button>
+          </div>
+        )}
+
         {copilot.stageText && (
           <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700">
             {copilot.stageText}

@@ -18,6 +18,7 @@ import {
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
 import { getDashboardOverview } from './dashboard.ts';
+import { startLongJob } from './long-jobs.ts';
 import { assertCan } from '../../domain/src/common/permissions.ts';
 import {
   type ResolvedScope,
@@ -165,6 +166,8 @@ export async function getDashboardAnalyses(
   return {
     scope: resolved.scope,
     scopeLabel: resolved.scopeLabel,
+    /** 范围键：页面据此找回本范围进行中或刚结束的分析任务。 */
+    scopeKey: resolved.scopeKey,
     modelAvailable,
     latest: latest ? present(latest) : null,
     stale: latest ? latest.dataFingerprint !== dashboardDataFingerprint(resolved.rows) : null,
@@ -182,7 +185,7 @@ export async function getDashboardAnalysisById(ctx: UseCaseContext, input: { ana
   return present(record);
 }
 
-/** 生成前的检查（权限、范围、模型）在开始推送进度之前完成，错误按普通接口返回。 */
+/** 生成前的检查（权限、范围、模型）在发起任务之前完成，错误按普通接口返回。 */
 export async function prepareDashboardAnalysis(
   ctx: UseCaseContext,
   input: { body: ReqBody<'dashboardAnalysisRun'> },
@@ -241,4 +244,22 @@ export async function runDashboardAnalysis(
   const saved = await ctx.repos.dashboardAnalyses.findAnalysisById(id);
   if (!saved) throw new DomainError('NOT_FOUND', '分析记录保存失败');
   return present(saved);
+}
+
+/**
+ * 发起看板分析长任务：检查在请求里同步完成（错误按普通接口返回），之后在后台生成并保存，
+ * 任务结果是保存好的分析（与 getDashboardAnalysisById 的返回相同）。
+ * 同一范围同时只能有一个分析在生成；断线或刷新后页面按范围键找回任务。
+ */
+export async function startDashboardAnalysisJob(
+  ctx: UseCaseContext,
+  input: { body: ReqBody<'dashboardAnalysisRun'> },
+) {
+  const prepared = await prepareDashboardAnalysis(ctx, input);
+  return startLongJob(ctx, {
+    kind: 'DASHBOARD_ANALYSIS',
+    targetId: prepared.resolved.scopeKey,
+    initialProgress: { stage: 'PREPARING', detail: `正在分析：${prepared.resolved.scopeLabel}` },
+    run: (report) => runDashboardAnalysis(ctx, prepared, report),
+  });
 }

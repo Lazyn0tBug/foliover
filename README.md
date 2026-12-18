@@ -36,7 +36,7 @@ bun run dev   # 浏览器打开 http://localhost:3000
 | **DOC-00** | [`docs/00_ontology.md`](docs/00_ontology.md)     | 领域本体基准：项目·阶段·评审·任务四维正交、分派与回避、AI 编译边界、分支链表状态机 |
 | **DOC-01** | [`docs/01_prd.md`](docs/01_prd.md)               | 业务需求规格：5 步评审闭环、10 条业务规则（含 v6 三条）、角色权限与工作区          |
 | **DOC-02** | [`docs/02_arch.md`](docs/02_arch.md)             | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影          |
-| **DOC-03** | [`docs/03_api.md`](docs/03_api.md)               | 接口契约：`/api/v1` REST/SSE 规范、异构 DTO 与分支链表动作契约                     |
+| **DOC-03** | [`docs/03_api.md`](docs/03_api.md)               | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                 |
 | **DOC-04** | [`docs/04_db.md`](docs/04_db.md)                 | 数据持久化：19 张现有核心表（v6 目标 24 张）、部分唯一索引约束与关键事务边界       |
 | **DOC-05** | [`docs/05_ai_harness.md`](docs/05_ai_harness.md) | 智能编译与 Harness：同步 Excel 编译、自愈护栏、离线降级与工具集                    |
 | **DOC-06** | [`docs/06_impl_plan.md`](docs/06_impl_plan.md)   | 实施规划：P0~P3 已完成，P4 四维正交与看板待实施（进度见 [`todo.md`](todo.md)）     |

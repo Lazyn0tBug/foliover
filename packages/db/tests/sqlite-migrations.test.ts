@@ -148,4 +148,71 @@ describe('没有版本号的旧 SQLite 库', () => {
       '多出触发器 trg_legacy',
     ]);
   });
+
+  test('0003 去掉 long_job.kind 的 CHECK：重建表后原有任务保留，新种类可写入，状态仍受限', () => {
+    const db = memoryDb();
+    const upTo2 = migrations.slice(0, 2);
+    expect(runMigrations(db, upTo2).applied).toEqual(upTo2.map((m) => m.filename));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');
+       INSERT INTO long_job (id, kind, status, target_type, target_id, result_json, trace_id, created_by, finished_at)
+       VALUES ('j1', 'RUBRIC_COPILOT', 'SUCCEEDED', 'REVIEW', 'r1', '{"ok":true}', 't1', 'u1', datetime('now'));`,
+    );
+    // 0002 的 CHECK 不认识新种类
+    expect(() =>
+      db.exec(
+        `INSERT INTO long_job (id, kind, status, target_type, target_id, trace_id, created_by)
+         VALUES ('j0', 'SYSTEM_BACKUP', 'RUNNING', 'SYSTEM', 'DATABASE', 't0', 'u1');`,
+      ),
+    ).toThrow(/CHECK/);
+
+    expect(runMigrations(db).applied).toEqual(migrations.slice(2).map((m) => m.filename));
+    const kept = db
+      .prepare('SELECT kind, status, result_json FROM long_job WHERE id = ?')
+      .get('j1');
+    expect(kept).toEqual({
+      kind: 'RUBRIC_COPILOT',
+      status: 'SUCCEEDED',
+      result_json: '{"ok":true}',
+    });
+    db.exec(
+      `INSERT INTO long_job (id, kind, status, target_type, target_id, trace_id, created_by)
+       VALUES ('j2', 'SYSTEM_BACKUP', 'RUNNING', 'SYSTEM', 'DATABASE', 't2', 'u1');`,
+    );
+    expect(() =>
+      db.exec(
+        `INSERT INTO long_job (id, kind, status, target_type, target_id, trace_id, created_by)
+         VALUES ('j3', 'SYSTEM_BACKUP', 'PAUSED', 'SYSTEM', 'X', 't3', 'u1');`,
+      ),
+    ).toThrow(/CHECK/);
+    // 执行中唯一与外键仍在
+    expect(() =>
+      db.exec(
+        `INSERT INTO long_job (id, kind, status, target_type, target_id, trace_id, created_by)
+         VALUES ('j4', 'SYSTEM_BACKUP', 'RUNNING', 'SYSTEM', 'DATABASE', 't4', 'u1');`,
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      db.exec(
+        `INSERT INTO long_job (id, kind, status, target_type, target_id, trace_id, created_by)
+         VALUES ('j5', 'SYSTEM_BACKUP', 'SUCCEEDED', 'SYSTEM', 'DATABASE', 't5', 'nobody');`,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    const indexes = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'long_job'")
+        .all() as Array<{
+        name: string;
+      }>
+    ).map((r) => r.name);
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        'uq_long_job_running',
+        'idx_long_job_creator',
+        'idx_long_job_target',
+        'idx_long_job_finished',
+      ]),
+    );
+  });
 });

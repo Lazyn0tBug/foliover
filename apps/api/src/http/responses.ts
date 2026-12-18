@@ -1,10 +1,10 @@
 /**
- * 统一响应与错误记录：成功响应 sendOk、错误响应 sendError（按错误性质记日志）、
- * 流式推送开始后的错误 reportStreamError，以及请求日志器与请求定位信息。
+ * 统一响应与错误记录：成功响应 sendOk、错误响应 sendError（按错误性质记日志），
+ * 以及请求日志器与请求定位信息。
  */
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { matchedRoutes } from 'hono/route';
-import { DomainError, errorMessage } from '../../../../packages/domain/src/common/errors.ts';
+import { DomainError } from '../../../../packages/domain/src/common/errors.ts';
 import {
   log as rootLog,
   type EventLogger,
@@ -90,17 +90,4 @@ export function sendError(c: AppContext, err: unknown): Response {
     },
     500,
   );
-}
-
-/**
- * 流式推送（SSE）开始后出的错不会再经过 sendError：在这里记日志，并返回给前端的提示文字。
- * 业务错误记 warn（带错误码），其他异常记 error（带堆栈）。
- */
-export function reportStreamError(c: AppContext, err: unknown, fallback: string): string {
-  if (err instanceof DomainError) {
-    requestLog(c).warn('http.stream_failed', { ...requestFields(c), code: err.code, err });
-    return err.message;
-  }
-  requestLog(c).error('http.stream_failed', { ...requestFields(c), err });
-  return errorMessage(err, fallback);
 }

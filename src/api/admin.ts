@@ -13,6 +13,7 @@ import {
   sendJson,
   withQuery,
 } from './http.ts';
+import type { StartedJob } from './jobs.ts';
 
 export type RoleSummary = UseCaseResult<typeof users.listRoles>[number];
 export type UserPage = UseCaseResult<typeof users.listUsers>;
@@ -22,6 +23,7 @@ export type ConfigItem = UseCaseResult<typeof system.listConfigs>[number];
 export type AuditLogPage = UseCaseResult<typeof system.listAuditLogs>;
 export type AuditLogEntry = AuditLogPage['items'][number];
 export type SystemHealth = UseCaseResult<typeof system.getSystemHealth>;
+/** 手动备份任务成功时的结果（备份文件名与时间）。 */
 export type BackupResult = UseCaseResult<typeof system.triggerBackup>;
 export type ModelConfig = UseCaseResult<typeof models.listModels>[number];
 export type ModelProbe = UseCaseResult<typeof models.testModel>;
@@ -79,8 +81,9 @@ export const listAuditLogs = (query: QueryParams<'auditLogs'> = {}, opts?: CallO
 
 export const getSystemHealth = (opts?: CallOptions) => getJson<SystemHealth>('/admin/health', opts);
 
-export const triggerBackup = (opts?: CallOptions) =>
-  sendJson<BackupResult>('POST', '/admin/backups/trigger', {}, opts);
+/** 发起手动备份：立即返回任务，用 waitForJob 轮询，成功时结果是 BackupResult。 */
+export const startBackup = (opts?: CallOptions) =>
+  sendJson<StartedJob>('POST', '/admin/backups/trigger', {}, opts);
 
 // ---- AI 模型 ----
 export const listModels = (opts?: CallOptions) => getJson<ModelConfig[]>('/admin/models', opts);

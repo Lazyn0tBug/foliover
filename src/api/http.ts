@@ -8,7 +8,7 @@
 // 路由里直接拼装的少数响应（登录、退出）在对应文件里手写类型。
 import type { z } from 'zod';
 import type { Query, Req } from '../../packages/contracts/src/requests.ts';
-import { apiFetch, apiSsePost, apiUpload } from '../lib/api.ts';
+import { apiFetch, apiUpload } from '../lib/api.ts';
 
 /** 请求体：与服务端入口检查用的 zod 结构相同（取输入形状）。 */
 export type Body<K extends keyof typeof Req> = z.input<(typeof Req)[K]>;
@@ -75,5 +75,3 @@ export function sendJson<T>(
 export function sendForm<T>(path: string, form: FormData): Promise<T> {
   return apiUpload<T>(path, form);
 }
-
-export { apiSsePost };

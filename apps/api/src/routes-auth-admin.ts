@@ -32,7 +32,7 @@ import {
   listAuditLogs,
   listConfigs,
   setConfig,
-  triggerBackup,
+  startBackupJob,
   upsertDictItem,
 } from '../../../packages/application/src/system.ts';
 import {
@@ -255,7 +255,8 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     requireCapability('BACKUP_TRIGGER'),
     async (c) => {
       try {
-        return sendOk(c, await triggerBackup(useCaseContext(c, repos)));
+        // 备份在后台执行，页面轮询任务取结果
+        return sendOk(c, { job: await startBackupJob(useCaseContext(c, repos)) });
       } catch (err) {
         return sendError(c, err);
       }

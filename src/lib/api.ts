@@ -58,7 +58,7 @@ export function getMemorySessionToken(): string | null {
  *
  * 服务端对过期、被注销（他处退出、改密码、管理员重置或禁用）的会话一律回 401。
  * 以前每个页面各自把 401 当普通错误显示，用户停在原页面、看不出要重新登录。
- * 现在 apiFetch / apiDownload / apiSsePost 收到 401 时先通知订阅者（App 据此切回登录页），
+ * 现在 apiFetch / apiDownload 收到 401 时先通知订阅者（App 据此切回登录页），
  * 再照常抛 ApiError，调用方原有的错误处理不变。
  *
  * 登录与退出接口不算：登录的 401 是「账号或密码错误」，退出时会话本来就要结束。
@@ -189,81 +189,6 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
     method: 'POST',
     body: formData,
   });
-}
-
-/** 流式请求（Server-Sent Events）：progress / stage 事件报进度，done 事件带结果（类型由调用处给出）。 */
-export async function apiSsePost<TDone>(
-  path: string,
-  body: unknown,
-  handlers: {
-    onStage?: (data: { stage: string; detail?: string; traceId?: string }) => void;
-    onDone?: (data: TDone) => void;
-    /** 流中途出错：message 是服务端给的提示，traceId 用于对日志（界面上用 withTraceId 附在提示后）。 */
-    onError?: (message: string, traceId?: string) => void;
-  },
-): Promise<void> {
-  const traceId = newTraceId();
-  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Trace-Id': traceId });
-  if (memorySessionToken) {
-    headers.set('Authorization', `Bearer ${memorySessionToken}`);
-  }
-
-  let res: Response;
-  try {
-    res = await fetch(`/api/v1${path}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      credentials: 'include',
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw networkError(traceId);
-  }
-
-  if (!res.ok || !res.body) {
-    const errJson = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
-    const message = errJson?.message ?? '流式请求失败';
-    reportSessionExpiry(path, res.status, message);
-    throw new ApiError(
-      errJson?.code ?? 'SSE_ERROR',
-      message,
-      res.status,
-      responseTraceId(res, errJson?.traceId, traceId),
-    );
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const chunks = buffer.split('\n\n');
-    buffer = chunks.pop() ?? '';
-
-    for (const chunk of chunks) {
-      const lines = chunk.split('\n');
-      let eventName = 'message';
-      let dataStr = '';
-      for (const line of lines) {
-        if (line.startsWith('event:')) eventName = line.slice(6).trim();
-        if (line.startsWith('data:')) dataStr += line.slice(5).trim();
-      }
-      if (!dataStr) continue;
-      const parsed: unknown = JSON.parse(dataStr);
-      if (eventName === 'stage' || eventName === 'progress') {
-        handlers.onStage?.(parsed as { stage: string; detail?: string; traceId?: string });
-      } else if (eventName === 'done') handlers.onDone?.(parsed as TDone);
-      else if (eventName === 'error') {
-        const e = parsed as { message?: string; traceId?: string };
-        handlers.onError?.(e.message ?? '执行失败', e.traceId ?? traceId);
-      }
-    }
-  }
 }
 
 /**

@@ -61,7 +61,7 @@ describe('full-chain regression and security', () => {
     await env.close();
   });
 
-  test('Scenario 2: Ordered stages, Excel import into a review -> Copilot SSE -> calibration, confirm & start completes the version', async () => {
+  test('Scenario 2: Ordered stages, Excel import into a review -> Copilot job -> calibration, confirm & start completes the version', async () => {
     // Stage catalog read & reorder/save
     const stageGet = await pmoClient.json<{
       revision: number;
@@ -901,14 +901,21 @@ describe('full-chain regression and security', () => {
 
     // Worker tick + manual backup + notifications verification
     await runWorkerTick(repos);
-    const backupRes = await adminClient.json<{ backupFile: string }>(
+    // 手动备份是长任务：发起即返回任务，轮询到结束取备份文件名
+    const backupStarted = await adminClient.json<{ job: { id: string; kind: string } }>(
       '/api/v1/admin/backups/trigger',
       {
         jsonBody: {},
       },
     );
-    expect(backupRes.status).toBe(200);
-    expect(backupRes.body.data.backupFile).toContain('foliover_');
+    expect(backupStarted.status).toBe(200);
+    expect(backupStarted.body.data.job.kind).toBe('SYSTEM_BACKUP');
+    const backupJob = await pollJobUntilDone(
+      (jobId: string) => adminClient.requestRaw(`/api/v1/jobs/${jobId}`),
+      backupStarted.body.data.job.id,
+    );
+    expect(backupJob.status).toBe('SUCCEEDED');
+    expect(backupJob.result.backupFile).toContain('foliover_');
 
     const zhangNotifs = await zhangClient.json<{ items: Array<{ refEntityId: string }> }>(
       '/api/v1/notifications?page=1&pageSize=30',

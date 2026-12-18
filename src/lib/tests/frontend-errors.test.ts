@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { ApiError, apiFetch, apiSsePost } from '../api.ts';
+import { ApiError, apiFetch } from '../api.ts';
 import {
   describeThrown,
   installGlobalErrorReporting,
@@ -51,7 +51,7 @@ describe('界面错误提示', () => {
   });
 });
 
-describe('apiFetch / apiSsePost 的追踪号', () => {
+describe('apiFetch 的追踪号', () => {
   test('每次请求带 X-Trace-Id；响应不是 JSON 时（如代理 502）用自己发出的追踪号', async () => {
     stubFetch(() => new Response('<html>Bad Gateway</html>', { status: 502 }));
     const err = await apiFetch('/reviews').catch((e: unknown) => e);
@@ -93,19 +93,6 @@ describe('apiFetch / apiSsePost 的追踪号', () => {
     });
     const aborted = await apiFetch('/x').catch((e: unknown) => e);
     expect((aborted as DOMException).name).toBe('AbortError');
-  });
-
-  test('流式接口中途出错：onError 拿到服务端的追踪号', async () => {
-    stubFetch(
-      () =>
-        new Response(
-          'event: stage\ndata: {"stage":"a"}\n\nevent: error\ndata: {"message":"模型调用失败","traceId":"sse-trace-9"}\n\n',
-          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
-        ),
-    );
-    const errors: [string, string | undefined][] = [];
-    await apiSsePost('/x', {}, { onError: (m, t) => errors.push([m, t]) });
-    expect(errors).toEqual([['模型调用失败', 'sse-trace-9']]);
   });
 });
 

@@ -212,7 +212,6 @@ export async function startReviewRubricExcelImportJob(
   const prepared = await prepareExcelImport(ctx, input);
   return startLongJob(ctx, {
     kind: 'RUBRIC_EXCEL_IMPORT',
-    targetType: 'REVIEW',
     targetId: prepared.reviewId,
     initialProgress: { stage: 'QUEUED', detail: '已收到文件，准备解析' },
     run: (report) => compileAndImportExcel(ctx, prepared, report),
@@ -317,7 +316,6 @@ export async function startReviewRubricCopilotJob(
   const request = await prepareReviewRubricCopilot(ctx, input);
   return startLongJob(ctx, {
     kind: 'RUBRIC_COPILOT',
-    targetType: 'REVIEW',
     targetId: request.reviewId,
     initialProgress: { stage: 'ANALYZING', detail: '正在解析评分模型调整指令' },
     run: (report) => runReviewRubricCopilot(ctx, request, report),

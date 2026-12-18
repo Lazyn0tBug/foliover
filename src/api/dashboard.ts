@@ -1,4 +1,4 @@
-// 结果看板：整体看板、单项目看板与 AI 分析（历史与流式生成）。
+// 结果看板：整体看板、单项目看板与 AI 分析（历史与以长任务生成）。
 import type * as analysis from '../../packages/application/src/dashboard-analysis.ts';
 import type * as uc from '../../packages/application/src/dashboard.ts';
 import {
@@ -6,20 +6,19 @@ import {
   type CallOptions,
   type QueryParams,
   type UseCaseResult,
-  apiSsePost,
   getJson,
   seg,
+  sendJson,
   withQuery,
 } from './http.ts';
+import type { StartedJob } from './jobs.ts';
 
 export type DashboardOverview = UseCaseResult<typeof uc.getDashboardOverview>;
 export type ProjectDashboard = UseCaseResult<typeof uc.getProjectDashboard>;
 export type DashboardAnalysisList = UseCaseResult<typeof analysis.getDashboardAnalyses>;
 export type DashboardAnalysis = UseCaseResult<typeof analysis.getDashboardAnalysisById>;
-/** 流式生成结束时 done 事件的内容（路由把保存好的分析包在 analysis 里）。 */
-export type DashboardAnalysisRunResult = {
-  analysis: UseCaseResult<typeof analysis.runDashboardAnalysis>;
-};
+/** 生成任务成功时的结果：保存好的分析（与按编号查询的分析相同）。 */
+export type DashboardAnalysisRunResult = UseCaseResult<typeof analysis.runDashboardAnalysis>;
 
 export const getDashboardOverview = (
   query: QueryParams<'dashboardOverview'> = {},
@@ -37,8 +36,6 @@ export const listDashboardAnalyses = (
 export const getDashboardAnalysis = (analysisId: string, opts?: CallOptions) =>
   getJson<DashboardAnalysis>(`/dashboard/analyses/${seg(analysisId)}`, opts);
 
-/** 生成一次 AI 分析：流式返回进度，结束时给出保存好的分析。 */
-export const runDashboardAnalysis = (
-  body: Body<'dashboardAnalysisRun'>,
-  handlers: Parameters<typeof apiSsePost<DashboardAnalysisRunResult>>[2],
-) => apiSsePost<DashboardAnalysisRunResult>('/dashboard/analyses', body, handlers);
+/** 发起一次 AI 分析：立即返回任务，用 waitForJob 轮询进度，成功时结果是保存好的分析。 */
+export const startDashboardAnalysis = (body: Body<'dashboardAnalysisRun'>, opts?: CallOptions) =>
+  sendJson<StartedJob>('POST', '/dashboard/analyses', body, opts);

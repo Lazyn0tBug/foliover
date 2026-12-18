@@ -95,6 +95,25 @@ export function createLongJobRepositories(db: DbClient): { longJobs: LongJobRepo
         .run(errorMessage, `-${Math.max(0, Math.floor(staleSeconds))} seconds`);
       return Number(res.changes);
     },
+    async findLatestJob(kind, targetType, targetId, createdBy) {
+      const row = db
+        .prepare(
+          `SELECT * FROM long_job
+           WHERE kind = ? AND target_type = ? AND target_id = ? AND created_by = ?
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get(kind, targetType, targetId, createdBy) as Record<string, any> | undefined;
+      return row ? toJob(row) : undefined;
+    },
+    async deleteFinishedJobs(olderThanSeconds) {
+      const res = db
+        .prepare(
+          `DELETE FROM long_job
+           WHERE status <> 'RUNNING' AND finished_at IS NOT NULL AND finished_at < datetime('now', ?)`,
+        )
+        .run(`-${Math.max(0, Math.floor(olderThanSeconds))} seconds`);
+      return Number(res.changes);
+    },
   };
 
   return { longJobs };

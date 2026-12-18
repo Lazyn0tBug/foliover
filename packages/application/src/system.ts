@@ -4,6 +4,7 @@ import { maskScoresRecursively } from './admin-shared.ts';
 import { performBackup } from './maintenance.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
+import { startLongJob } from './long-jobs.ts';
 
 export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody<'upsertDict'> }) {
   const { repos, actor, traceId, clientIp } = ctx;
@@ -154,7 +155,10 @@ export async function getSystemHealth(ctx: UseCaseContext) {
   };
 }
 
-/** 系统管理员手动备份：与每日自动备份走同一份流程（application/maintenance.ts），审计来源记 MANUAL_TRIGGER。 */
+/**
+ * 系统管理员手动备份：与每日自动备份走同一份流程（application/maintenance.ts），审计来源记 MANUAL_TRIGGER。
+ * 页面经 startBackupJob 以长任务发起；这里是任务里实际执行的部分。
+ */
 export async function triggerBackup(ctx: UseCaseContext) {
   const { repos, actor, traceId, clientIp } = ctx;
   const result = await performBackup(ctx);
@@ -171,4 +175,17 @@ export async function triggerBackup(ctx: UseCaseContext) {
   });
 
   return { backupFile: result.backupFile, createdAt: result.createdAt };
+}
+
+/**
+ * 发起手动备份长任务：数据库大时备份要几十秒，请求只发起，结果（备份文件名与时间）写在任务里。
+ * 同时只允许一个手动备份在执行（不分发起人）。
+ */
+export async function startBackupJob(ctx: UseCaseContext) {
+  return startLongJob(ctx, {
+    kind: 'SYSTEM_BACKUP',
+    targetId: 'DATABASE',
+    initialProgress: { stage: 'BACKING_UP', detail: '正在备份数据库' },
+    run: () => triggerBackup(ctx),
+  });
 }

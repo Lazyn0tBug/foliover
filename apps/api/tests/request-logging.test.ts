@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { Hono } from 'hono';
-import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
 import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import type { AppEnv } from '../src/http/context.ts';
-import { reportStreamError, sendError } from '../src/http/responses.ts';
+import { sendError } from '../src/http/responses.ts';
 import { acceptTraceId, traceMiddleware } from '../src/http/trace.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
 
@@ -114,10 +113,6 @@ describe('请求与安全事件日志', () => {
     mini.get('/boom/:id', () => {
       throw new TypeError('database exploded');
     });
-    mini.get('/stream', (c) => c.text(reportStreamError(c, new Error('stream broke'), '失败了')));
-    mini.get('/stream-domain', (c) =>
-      c.text(reportStreamError(c, new DomainError('NOT_FOUND', '评审不存在'), '失败了')),
-    );
     // 与生产一致：外层 root 挂载接口 app，后面还有 /api/* 兜底 404（method ALL），不能被当成接口模板
     const root = new Hono();
     root.route('/', mini);
@@ -148,13 +143,5 @@ describe('请求与安全事件日志', () => {
       expect((await mini.request(`${BASE}/nope`)).status).toBe(404);
     });
     expect(missRecords.find((r) => r.event === 'http.request')?.fields.route).toBe('/api/v1/nope');
-
-    const streamRecords = await capture(async () => {
-      expect(await (await mini.request(`${BASE}/stream`)).text()).toBe('stream broke');
-      expect(await (await mini.request(`${BASE}/stream-domain`)).text()).toBe('评审不存在');
-    });
-    const streamFailed = streamRecords.filter((r) => r.event === 'http.stream_failed');
-    expect(streamFailed.map((r) => r.level)).toEqual(['error', 'warn']);
-    expect(streamFailed[1].fields.code).toBe('NOT_FOUND');
   });
 });

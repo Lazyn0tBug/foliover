@@ -4,17 +4,20 @@ import { formatDateTime } from '../../lib/api.ts';
 import {
   getDashboardAnalysis,
   listDashboardAnalyses,
-  runDashboardAnalysis,
+  startDashboardAnalysis,
   type DashboardAnalysis,
   type DashboardAnalysisList,
+  type DashboardAnalysisRunResult,
 } from '../../api/dashboard.ts';
-import { errorMessage, withTraceId } from '../../lib/errors.ts';
+import { findJobToResume, markJobSeen, waitForJob, type LongJob } from '../../api/jobs.ts';
+import { errorMessage } from '../../lib/errors.ts';
 import { Notice } from '../../components/Notice.tsx';
 
 /**
  * 看板 AI 增强分析面板（仅业务管理员）。整体视图按当前筛选、单项目视图按该项目生成。
- * 手动点「生成分析」，生成中显示进度；每次结果都保存，可查看历史；底层数据变动后提示可重新生成。
- * 没有启用的模型时按钮不可用。
+ * 手动点「生成分析」，生成在服务端后台进行，页面轮询进度；每次结果都保存，可查看历史；
+ * 底层数据变动后提示可重新生成。没有启用的模型时按钮不可用。
+ * 生成中离开或刷新页面不影响生成：回到同一范围时接着显示进度；离开期间失败的，回来补一次提示。
  */
 
 export type AnalysisScope =
@@ -100,16 +103,51 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
   /** 当前范围；切换筛选后，旧范围迟到的结果不再显示。 */
   const currentQuery = useRef(query);
   currentQuery.current = query;
+  /** 正在轮询的任务；切换范围或离开页面时停止轮询（任务在服务端继续执行完）。 */
+  const pollRef = useRef<AbortController | null>(null);
 
-  const load = async (forQuery: string) => {
+  const load = async (forQuery: string): Promise<AnalysisState | null> => {
     try {
       const s = await listDashboardAnalyses(paramsOf(scope));
-      if (currentQuery.current !== forQuery) return;
+      if (currentQuery.current !== forQuery) return null;
       setState(s);
       setShown(s.latest);
+      return s;
     } catch (err) {
-      if (currentQuery.current !== forQuery) return;
+      if (currentQuery.current !== forQuery) return null;
       setError(errorMessage(err, '加载分析失败'));
+      return null;
+    }
+  };
+
+  /** 跟进一个任务直到结束（执行中的轮询；已结束的直接给出结果或错误），结束后刷新最新分析。 */
+  const follow = async (job: LongJob, forQuery: string) => {
+    pollRef.current?.abort();
+    const controller = new AbortController();
+    pollRef.current = controller;
+    setRunning(true);
+    setError(null);
+    setStage(job.progress ? stageText(job.progress) : '准备数据');
+    try {
+      await waitForJob<DashboardAnalysisRunResult>(job, {
+        signal: controller.signal,
+        onProgress: (p) => setStage(stageText(p)),
+        onConnectionChange: (lost) => {
+          if (lost) setStage('连接中断，正在重试');
+        },
+      });
+      markJobSeen(job.id);
+      if (currentQuery.current === forQuery) await load(forQuery);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      markJobSeen(job.id);
+      if (currentQuery.current === forQuery) setError(errorMessage(err, '分析未能生成'));
+    } finally {
+      if (pollRef.current === controller) {
+        pollRef.current = null;
+        setRunning(false);
+        setStage(null);
+      }
     }
   };
 
@@ -118,36 +156,43 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
     setShown(null);
     setError(null);
     setShowHistory(false);
-    void load(query);
+    setRunning(false);
+    setStage(null);
+    let cancelled = false;
+    void (async () => {
+      const s = await load(query);
+      if (!s || cancelled) return;
+      // 找回本范围里自己最近一次分析：还在生成的接着显示进度；离开期间结束且没看过的补一次结果或错误
+      try {
+        const job = await findJobToResume('DASHBOARD_ANALYSIS', s.scopeKey);
+        if (job && !cancelled && currentQuery.current === query) await follow(job, query);
+      } catch {
+        // 找不回任务不影响看板本身；下次打开再试
+      }
+    })();
+    return () => {
+      cancelled = true;
+      pollRef.current?.abort();
+      pollRef.current = null;
+    };
   }, [query]);
 
   const run = async () => {
     const forQuery = query;
-    setRunning(true);
     setError(null);
+    setRunning(true);
     setStage('准备数据');
+    let job: LongJob;
     try {
-      await runDashboardAnalysis(
-        { scope },
-        {
-          onStage: (d) => setStage(stageText(d)),
-          onDone: (d) => {
-            if (currentQuery.current === forQuery) setShown(d.analysis);
-          },
-          onError: (msg, traceId) => {
-            if (currentQuery.current === forQuery) setError(withTraceId(msg, traceId));
-          },
-        },
-      );
-      await load(forQuery);
+      ({ job } = await startDashboardAnalysis({ scope }));
     } catch (err) {
-      if (currentQuery.current === forQuery) {
-        setError(errorMessage(err, '分析未能生成'));
-      }
-    } finally {
       setRunning(false);
       setStage(null);
+      if (currentQuery.current === forQuery) setError(errorMessage(err, '分析未能生成'));
+      return;
     }
+    if (currentQuery.current === forQuery) await follow(job, forQuery);
+    else setRunning(false);
   };
 
   const openHistory = async (id: string) => {

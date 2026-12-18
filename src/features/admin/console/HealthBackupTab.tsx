@@ -1,33 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Activity, DatabaseBackup } from 'lucide-react';
 import * as admin from '../../../api/admin.ts';
+import { findJobToResume, markJobSeen, waitForJob, type LongJob } from '../../../api/jobs.ts';
 import { formatDateTime } from '../../../lib/api.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { Notice } from '../../../components/Notice.tsx';
 
+/** 手动备份任务的对象：整个数据库（与服务端 startBackupJob 一致）。 */
+const BACKUP_TARGET = 'DATABASE';
+
+/**
+ * 运行健康与手动备份。备份以长任务在服务端执行，页面轮询结果；
+ * 备份中离开或刷新页面，回来时接着等；离开期间完成或失败的，回来补一次结果。
+ */
 export function HealthBackupTab() {
   const [health, setHealth] = useState<admin.SystemHealth | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState(false);
+  const pollRef = useRef<AbortController | null>(null);
 
   const loadHealth = async () => {
     setHealth(await admin.getSystemHealth());
   };
 
+  /** 跟进备份任务直到结束，给出结果或失败原因。 */
+  const follow = async (job: LongJob) => {
+    pollRef.current?.abort();
+    const controller = new AbortController();
+    pollRef.current = controller;
+    setBackingUp(true);
+    setBackupMsg('正在执行数据库冷备份...');
+    try {
+      const res = await waitForJob<admin.BackupResult>(job, {
+        signal: controller.signal,
+        onConnectionChange: (lost) =>
+          setBackupMsg(lost ? '连接中断，正在重试...' : '正在执行数据库冷备份...'),
+      });
+      markJobSeen(job.id);
+      setBackupMsg(`备份完成：${res.backupFile}（${formatDateTime(res.createdAt)}）`);
+      await loadHealth();
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      markJobSeen(job.id);
+      setBackupMsg(`备份失败：${errorMessage(err, '未知错误')}`);
+    } finally {
+      if (pollRef.current === controller) {
+        pollRef.current = null;
+        setBackingUp(false);
+      }
+    }
+  };
+
   useEffect(() => {
     void loadHealth();
+    // 找回自己最近一次手动备份：还在执行的接着等，离开期间结束且没看过的补一次结果
+    findJobToResume('SYSTEM_BACKUP', BACKUP_TARGET)
+      .then((job) => (job ? follow(job) : undefined))
+      .catch(() => undefined);
+    return () => {
+      pollRef.current?.abort();
+      pollRef.current = null;
+    };
   }, []);
 
   const triggerBackup = async () => {
     setBackingUp(true);
     setBackupMsg('正在执行数据库冷备份...');
     try {
-      const res = await admin.triggerBackup();
-      setBackupMsg(`备份完成：${res.backupFile}（${formatDateTime(res.createdAt)}）`);
-      await loadHealth();
+      const { job } = await admin.startBackup();
+      await follow(job);
     } catch (err) {
       setBackupMsg(`备份失败：${errorMessage(err, '未知错误')}`);
-    } finally {
       setBackingUp(false);
     }
   };

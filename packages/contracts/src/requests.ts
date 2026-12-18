@@ -11,6 +11,7 @@ import { taskRequests } from './requests/tasks.ts';
 import { dashboardRequests } from './requests/dashboard.ts';
 import { clientErrorRequests } from './requests/client-errors.ts';
 import { required, UUID_RE, uuidId } from './requests/fields.ts';
+import { LONG_JOB_KINDS } from '../../domain/src/ports/long-jobs.ts';
 
 // 原先就对外导出的字段与结构，位置移到 requests/fields.ts，导出名不变
 export {
@@ -119,6 +120,15 @@ export const Query = {
     stageCode: queryText,
     reviewId: queryId('评审'),
     projectId: queryId('项目'),
+  }),
+  /** 找回自己最近一次长任务：种类 + 对象（评审编号、看板范围键或 DATABASE） */
+  latestJob: z.object({
+    kind: z.enum(LONG_JOB_KINDS, { error: '任务种类无效' }),
+    targetId: z
+      .string({ error: '缺少任务对象' })
+      .trim()
+      .min(1, { error: '缺少任务对象' })
+      .max(255, { error: '任务对象过长' }),
   }),
   notifications: z.object({ isRead: queryBool, page: queryPage, pageSize: queryPageSize(20) }),
   listRubrics: z.object({
