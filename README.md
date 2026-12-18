@@ -76,6 +76,8 @@ bun run db:structure:write
 bun run db:reset -- --yes
 SERVE_STATIC=true EMBEDDED_WORKER=false bun run api:bun
 bun run worker:bun
+# 只起 PostgreSQL 17 容器、应用在别的机器上连（用法见 tutorial.md「连接远端 PostgreSQL」）
+docker compose -f docker/compose.pg.yml up -d --wait
 ```
 
 - 预置账号与完整的使用走查见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。

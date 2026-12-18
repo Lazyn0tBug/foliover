@@ -61,7 +61,69 @@ openssl rand -hex 32
 
 - **单进程运行构建版**：`bun run build && bun run start`。`start` 以生产模式运行，必须先在 `.env` 里填好 `APP_MASTER_KEY`，预置账号第一次登录也会被要求改密码。
 - **PostgreSQL、接口与后台任务分开部署、SQLite 与 PostgreSQL 之间迁移**：命令见 [`README.md`](README.md) 第 4 节，回退步骤见 [`migration-rollback.md`](migration-rollback.md)。
-- **容器部署**：见 `docker-compose.yml` 与 `docker/Dockerfile`。
+- **数据库放在 Linux 容器里、应用在别的机器上跑**：见下一小节。
+- **数据库与应用全部放进容器（PG + api + worker）**：见 `docker-compose.yml` 与 `docker/Dockerfile`。
+
+### 5. 连接远端 PostgreSQL
+
+适用于这种拓扑：PostgreSQL 17 跑在一台 Linux 主机的容器里，应用（`bun run dev` 或 `bun run start`）跑在 Windows 或另一台 Linux 上，通过内网连数据库。
+
+根目录 `docker-compose.yml` 不能只起数据库：它的 `postgres` 不映射宿主机端口，而且 `api`、`worker` 的 `APP_MASTER_KEY` 是必填变量，只起 `postgres` 也会报错。只起数据库请用 `docker/compose.pg.yml`。
+
+**在 Linux 主机上起数据库**
+
+1. 把 `docker/compose.pg.yml` 放到一个目录里，在同一目录建 `.env`：
+
+   ```
+   DB_PASSWORD=<数据库口令>
+   PG_BIND=<这台 Linux 主机的内网地址，例如 192.168.1.20>
+   ```
+
+   - `PG_BIND` 不写时只绑 `127.0.0.1`，别的机器连不进来。
+   - 不建议写 `0.0.0.0`。Docker 映射出去的端口不经过 ufw、firewalld 的普通规则，靠防火墙挡不住；要再限制来源地址，需要在 iptables 的 `DOCKER-USER` 链里加规则。
+
+2. 启动并等到健康检查通过：
+
+   ```bash
+   docker compose -f compose.pg.yml up -d --wait
+   ```
+
+**在应用主机上连接**
+
+3. 在应用主机的 `.env` 里改这三项：
+
+   ```
+   DB_DRIVER=postgres
+   DATABASE_URL=postgres://foliover_app:<数据库口令>@<Linux 主机地址>:5432/foliover_core
+   APP_MASTER_KEY=<openssl rand -hex 32 生成的 64 位十六进制>
+   ```
+
+   - 口令里有 `@`、`:`、`/`、`#`、`%` 等字符时，要先做 URL 编码。
+   - `APP_MASTER_KEY` 在 `DB_DRIVER=postgres` 时必填，开发模式也一样。连同一个库的所有实例必须用同一把主密钥，否则彼此解不开对方保存的模型 API Key。
+
+4. 第一次连接空库时，先建表并写入演示数据（之后不用再执行）：
+
+   ```bash
+   bun run db:migrate
+   bun run db:seed
+   ```
+
+   - `PG_AUTO_MIGRATE` 默认是 `false`，应用启动时不会自动建表，所以这一步不能省。
+   - `db:seed` 只在账号表为空时写入，重复执行不会覆盖已有数据。
+   - 想沿用本机 SQLite 里已有的数据，改为执行 `bun run db:migrate:sqlite-to-pg -- --auto-migrate`，不要再执行 `db:seed`。
+
+5. 照常启动：开发用 `bun run dev`；正式使用 `bun run build && bun run start`。
+
+**备份**
+
+每日备份和「立即触发数据库备份」都在**应用所在的机器上**调用 `pg_dump`，备份文件也写到这台机器的 `BACKUP_DIR`。所以：
+
+- 负责备份的机器要装 PostgreSQL 17 的命令行工具，`pg_dump --version` 应显示 17；Windows 上没有它，备份会失败。
+- 多个实例连同一个库时，只让一台负责备份，其余的设 `DAILY_MAINTENANCE_ENABLED=false`。比较省事的做法是：Windows 开发机关掉，由 Linux 上的实例负责。
+
+**安全提示**
+
+`compose.pg.yml` 里的 `POSTGRES_USER` 是数据库的超级用户，应用直接用它连接。内网开发可以这样用；正式上线前，建议另建一个只有本库读写权限的账号给应用用。
 
 ---
 

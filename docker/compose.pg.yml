@@ -1,0 +1,46 @@
+# 只起 PostgreSQL 17，供另一台机器（Windows 或 Linux）上的应用通过网络连接。
+# 用于「数据库在 Linux 容器里，应用在别处跑」的拓扑；三容器全家桶（PG + api + worker）仍用根目录 docker-compose.yml。
+#
+# 根目录 docker-compose.yml 不能只起数据库：它的 postgres 不映射宿主机端口，
+# 而且 api、worker 的 APP_MASTER_KEY 是必填变量，docker compose 会先替换整份文件里的变量，只起 postgres 也会报错。
+#
+# 用法（在 Linux 主机上）：
+#   1. 在本文件所在目录建 .env，至少写 DB_PASSWORD；要让别的机器连进来，再写 PG_BIND（见下）。
+#   2. docker compose -f compose.pg.yml up -d --wait
+#   3. 应用主机的 .env 设 DB_DRIVER=postgres 与 DATABASE_URL，首次执行 bun run db:migrate 和 bun run db:seed。
+# 详见 tutorial.md「连接远端 PostgreSQL」。
+#
+# 可设的变量：
+#   DB_PASSWORD  必填，数据库口令
+#   POSTGRES_DB / POSTGRES_USER  默认 foliover_core / foliover_app，与根目录 docker-compose.yml 一致
+#   PG_BIND  端口绑定的宿主机地址，默认 127.0.0.1（只有本机能连）。
+#            要让应用主机连进来，设为这台 Linux 主机在内网上的网卡地址；不建议设 0.0.0.0。
+#            注意：Docker 映射出去的端口不经过 ufw/firewalld 的普通规则，限制来源要靠绑定地址或 DOCKER-USER 链。
+#   PG_PORT  宿主机端口，默认 5432
+name: foliover-pg
+
+services:
+  postgres:
+    # 与根目录 docker-compose.yml 同一镜像，扩展与版本一致
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-foliover_core}
+      POSTGRES_USER: ${POSTGRES_USER:-foliover_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+    ports:
+      - '${PG_BIND:-127.0.0.1}:${PG_PORT:-5432}:5432'
+    volumes:
+      - foliover_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-foliover_app} -d ${POSTGRES_DB:-foliover_core}',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  foliover_pgdata:
