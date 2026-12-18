@@ -42,6 +42,14 @@ export function createModelConfigRepositories(q: Sql): { models: ModelConfigRepo
             updated_at = NOW()
         WHERE id = ${modelId}
       `;
+      if (patch.resetCallHealth) {
+        await q`
+          UPDATE ai_model_config
+          SET last_call_ok_at = NULL, last_call_failed_at = NULL, last_call_error = NULL,
+              consecutive_call_failures = 0
+          WHERE id = ${modelId}
+        `;
+      }
     },
 
     async recordModelTestResult(modelId, status, latencyMs) {
@@ -50,6 +58,24 @@ export function createModelConfigRepositories(q: Sql): { models: ModelConfigRepo
         SET last_tested_at = NOW(), last_test_status = ${status}, last_test_latency_ms = ${latencyMs}, updated_at = NOW()
         WHERE id = ${modelId}
       `;
+    },
+
+    async recordModelCallOutcome(modelId, outcome) {
+      // 不改 updated_at：那是配置的修改时间，调用结果不算修改配置
+      if (outcome.ok) {
+        await q`
+          UPDATE ai_model_config
+          SET last_call_ok_at = NOW(), consecutive_call_failures = 0
+          WHERE id = ${modelId}
+        `;
+      } else {
+        await q`
+          UPDATE ai_model_config
+          SET last_call_failed_at = NOW(), last_call_error = ${outcome.error.slice(0, 300)},
+              consecutive_call_failures = consecutive_call_failures + 1
+          WHERE id = ${modelId}
+        `;
+      }
     },
 
     async deleteModel(modelId) {

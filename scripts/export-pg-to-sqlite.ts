@@ -167,8 +167,8 @@ async function main(): Promise<void> {
       }
 
       const insModel = sqliteDb.prepare(
-        `INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, priority, last_tested_at, last_test_status, last_test_latency_ms, created_by, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, priority, last_tested_at, last_test_status, last_test_latency_ms, last_call_ok_at, last_call_failed_at, last_call_error, consecutive_call_failures, created_by, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('ai_model_config')) {
         insModel.run(
@@ -187,6 +187,10 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.last_tested_at),
           r.last_test_status ?? null,
           r.last_test_latency_ms ?? null,
+          pgTimestampToSqliteUtc(r.last_call_ok_at),
+          pgTimestampToSqliteUtc(r.last_call_failed_at),
+          r.last_call_error ?? null,
+          Number(r.consecutive_call_failures ?? 0),
           r.created_by,
           r.updated_by ?? null,
           pgTimestampToSqliteUtc(r.created_at),

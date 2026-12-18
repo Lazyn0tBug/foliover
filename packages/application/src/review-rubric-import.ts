@@ -290,6 +290,14 @@ export async function runReviewRubricCopilot(
     currentSopMarkdown: request.currentSopMarkdown,
     onStageProgress,
   });
+  // 模型都调用失败（或执行出错）时没有任何建议：按失败结束任务，页面显示原因，
+  // 不能当作「已按指令调整」把原样的评分模型交回去
+  if (res.status === 'FAILED') {
+    throw new DomainError(
+      'MODEL_GATEWAY_ERROR',
+      `AI 调整失败：${res.errors[0] ?? '智能体执行异常'}`,
+    );
+  }
   const schemaJson = res.output?.schemaJson ?? request.currentSchemaJson;
   return {
     status: res.status,

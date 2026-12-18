@@ -15,6 +15,10 @@ export function toPublicModelDto(m: ModelConfigRecord) {
     lastTestedAt: m.lastTestedAt ?? null,
     lastTestStatus: m.lastTestStatus ?? null,
     lastTestLatencyMs: m.lastTestLatencyMs ?? null,
+    lastCallOkAt: m.lastCallOkAt ?? null,
+    lastCallFailedAt: m.lastCallFailedAt ?? null,
+    lastCallError: m.lastCallError ?? null,
+    consecutiveCallFailures: m.consecutiveCallFailures ?? 0,
     createdAt: m.createdAt,
   };
 }

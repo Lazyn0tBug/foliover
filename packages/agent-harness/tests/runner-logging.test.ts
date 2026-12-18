@@ -22,9 +22,21 @@ function model(id: string, priority: number): ModelConfigRecord {
   };
 }
 
-function fakeRepos(opts: { failTraceWrite?: boolean } = {}) {
+type CallOutcome = { modelId: string; ok: boolean; error?: string };
+
+function fakeRepos(opts: { failTraceWrite?: boolean; outcomes?: CallOutcome[] } = {}) {
   return {
-    models: { listModels: async () => [model('a', 1), model('b', 2)] },
+    models: {
+      listModels: async () => [model('a', 1), model('b', 2)],
+      recordModelCallOutcome: async (
+        modelId: string,
+        outcome: { ok: true } | { ok: false; error: string },
+      ) => {
+        opts.outcomes?.push(
+          outcome.ok ? { modelId, ok: true } : { modelId, ok: false, error: outcome.error },
+        );
+      },
+    },
     traces: {
       createRunTrace: async () => undefined,
       completeRunTrace: async () => {
@@ -146,11 +158,60 @@ describe('智能体执行日志', () => {
       fakeRepos({ failTraceWrite: true }),
     );
     expect(result.status).toBe('FAILED');
-    expect(result.errors).toEqual(['all down']);
+    // 每个失败过的模型与原因合成一句，告诉用户找谁
+    const summary =
+      '启用的模型都调用失败：「模型 a」all down；「模型 b」all down。请稍后再试；如持续失败，请联系系统管理员在「模型」中检查';
+    expect(result.errors).toEqual([summary]);
     const failed = records.find((r) => r.event === 'agent.run_failed');
     expect(failed?.level).toBe('error');
-    expect((failed!.fields.err as Error).message).toBe('all down');
+    expect((failed!.fields.err as Error).message).toBe(summary);
+    expect(records.filter((r) => r.event === 'model.call_failed')).toHaveLength(2);
     const traceWrite = records.find((r) => r.event === 'agent.trace_write_failed');
     expect(traceWrite?.level).toBe('error');
+  });
+
+  test('每次调用的结果记到模型上：失败的记原因，成功的每个模型只记一次', async () => {
+    const outcomes: CallOutcome[] = [];
+    let calls = 0;
+    const { result, records } = await run(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('upstream 503');
+      if (calls === 2) {
+        return {
+          content: '',
+          toolCalls: [{ id: 't1', name: 'set_note', argumentsJson: '{"text":"好"}' }],
+        };
+      }
+      return { content: '完成', toolCalls: [] };
+    }, fakeRepos({ outcomes }));
+    expect(result.status).toBe('SUCCEEDED');
+    // 模型 b 成功了两次（工具调用与收尾），只记一次
+    expect(outcomes).toEqual([
+      { modelId: 'a', ok: false, error: 'upstream 503' },
+      { modelId: 'b', ok: true },
+    ]);
+    const callFailed = records.find((r) => r.event === 'model.call_failed');
+    expect(callFailed?.level).toBe('warn');
+    expect(callFailed?.fields).toMatchObject({
+      modelId: 'a',
+      kind: 'OTHER',
+      reason: 'upstream 503',
+    });
+  });
+
+  test('记不下调用结果只记 warn，不影响执行', async () => {
+    const repos = fakeRepos();
+    repos.models.recordModelCallOutcome = async () => {
+      throw new Error('database is locked');
+    };
+    const { result, records } = await run(
+      async () => ({
+        content: '',
+        toolCalls: [{ id: 't1', name: 'set_note', argumentsJson: '{"text":"好"}' }],
+      }),
+      repos,
+    );
+    expect(result.status).toBe('SUCCEEDED');
+    expect(records.find((r) => r.event === 'model.health_write_failed')?.level).toBe('warn');
   });
 });

@@ -52,7 +52,7 @@ export async function compileExcelToRubric(params: {
       sopMarkdown: preCompiled.sopMarkdown,
       aiInferences: preCompiled.aiInferences,
       warnings: [
-        '当前没有启用的模型，已自动降级使用确定性 Excel 解析器生成草稿（degraded=true）。',
+        '当前没有启用的模型，以下是按规则解析的草稿，请逐项核对。',
         ...preCompiled.warnings,
       ],
       degraded: true,
@@ -151,7 +151,9 @@ export async function compileExcelToRubric(params: {
     sopMarkdown: preCompiled.sopMarkdown,
     aiInferences: preCompiled.aiInferences,
     warnings: [
-      `AI 模型编译未通过校验或网关不可达（${res.errors.join('；') || '降级兜底'}），已回退确定性解析草稿（degraded=true）。`,
+      res.status === 'FAILED'
+        ? `AI 未能完成编译（${res.errors.join('；') || '智能体执行异常'}），以下是按规则解析的草稿，请逐项核对。`
+        : `AI 的编译结果未通过校验（${res.errors.join('；') || '没有给出合格的结果'}），以下是按规则解析的草稿，请逐项核对。`,
       ...preCompiled.warnings,
     ],
     degraded: true,

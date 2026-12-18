@@ -55,6 +55,14 @@ export function createModelConfigRepositories(db: DbClient): { models: ModelConf
         patch.updatedBy,
         modelId,
       );
+      if (patch.resetCallHealth) {
+        db.prepare(
+          `UPDATE ai_model_config
+           SET last_call_ok_at = NULL, last_call_failed_at = NULL, last_call_error = NULL,
+               consecutive_call_failures = 0
+           WHERE id = ?`,
+        ).run(modelId);
+      }
     },
 
     async recordModelTestResult(modelId, status, latencyMs) {
@@ -63,6 +71,24 @@ export function createModelConfigRepositories(db: DbClient): { models: ModelConf
          SET last_tested_at = datetime('now'), last_test_status = ?, last_test_latency_ms = ?, updated_at = datetime('now')
          WHERE id = ?`,
       ).run(status, latencyMs, modelId);
+    },
+
+    async recordModelCallOutcome(modelId, outcome) {
+      // 不改 updated_at：那是配置的修改时间，调用结果不算修改配置
+      if (outcome.ok) {
+        db.prepare(
+          `UPDATE ai_model_config
+           SET last_call_ok_at = datetime('now'), consecutive_call_failures = 0
+           WHERE id = ?`,
+        ).run(modelId);
+      } else {
+        db.prepare(
+          `UPDATE ai_model_config
+           SET last_call_failed_at = datetime('now'), last_call_error = ?,
+               consecutive_call_failures = consecutive_call_failures + 1
+           WHERE id = ?`,
+        ).run(outcome.error.slice(0, 300), modelId);
+      }
     },
 
     async deleteModel(modelId) {

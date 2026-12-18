@@ -8,8 +8,8 @@ import type {
   RegisteredTool,
   ResolvedModelEndpoint,
 } from './contracts.ts';
-import { invokeOpenAiCompatibleChat, resolveModelChain } from './model-router.ts';
-import { errorMessage } from '../../domain/src/common/errors.ts';
+import { invokeOpenAiCompatibleChat, ModelCallError, resolveModelChain } from './model-router.ts';
+import { DomainError, errorMessage } from '../../domain/src/common/errors.ts';
 import { log } from '../../infrastructure/src/logger.ts';
 
 export type MockModelResponder = (
@@ -65,6 +65,23 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
   let chainIndex = 0;
   let activeEndpoint: ResolvedModelEndpoint = modelChain[0]!;
   let fallbackUsed = false;
+  // 本次执行里每个失败过的模型与原因，全部失败时一并告诉用户
+  const failedAttempts: Array<{ displayName: string; reason: string }> = [];
+  // 成功只在每个模型第一次成功时记一笔，避免每一步都写库
+  const okRecorded = new Set<string>();
+  const recordCallOutcome = async (
+    endpoint: ResolvedModelEndpoint,
+    outcome: { ok: true } | { ok: false; error: string },
+  ): Promise<void> => {
+    if (outcome.ok && okRecorded.has(endpoint.id)) return;
+    try {
+      await repos.models.recordModelCallOutcome(endpoint.id, outcome);
+      if (outcome.ok) okRecorded.add(endpoint.id);
+    } catch (err) {
+      // 记不下调用结果不影响本次执行
+      runLog.warn('model.health_write_failed', { modelId: endpoint.id, err });
+    }
+  };
 
   const assembled = await spec.assembleContext(input, ctx);
   const messages: CoreMessage[] = [
@@ -125,10 +142,22 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
           } else {
             modelResp = await invokeOpenAiCompatibleChat(activeEndpoint, messages, openAiToolDefs);
           }
+          await recordCallOutcome(activeEndpoint, { ok: true });
           break;
         } catch (err) {
+          const reason = errorMessage(err, '调用失败');
+          runLog.warn('model.call_failed', {
+            step,
+            modelId: activeEndpoint.id,
+            model: activeEndpoint.modelName,
+            kind: err instanceof ModelCallError ? err.kind : 'OTHER',
+            upstreamStatus: err instanceof ModelCallError ? err.upstreamStatus : undefined,
+            reason,
+          });
+          await recordCallOutcome(activeEndpoint, { ok: false, error: reason });
+          failedAttempts.push({ displayName: activeEndpoint.displayName, reason });
           const next = modelChain[chainIndex + 1];
-          if (!next) throw err;
+          if (!next) throw allModelsFailedError(failedAttempts);
           runLog.warn('model.fallback', {
             step,
             fromModelId: activeEndpoint.id,
@@ -144,7 +173,7 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
             event: 'FALLBACK_SWITCH',
             fromModelId: activeEndpoint.id,
             toModelId: next.id,
-            reason: errorMessage(err),
+            reason,
           });
           spec.onStageProgress?.(
             'ANALYZING',
@@ -324,4 +353,20 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
     appliedTools,
     modelName: activeEndpoint.modelName,
   };
+}
+
+/**
+ * 本次执行里能用的模型都失败了：把每个模型的失败原因合成一句给用户，
+ * 例如「模型「主」超时（60 秒内没有响应）；「备用」鉴权失败（HTTP 401），请检查密钥」。
+ * 已经换过的模型不在本次执行里重试（见 docs/05_ai_harness.md）。
+ */
+function allModelsFailedError(
+  attempts: Array<{ displayName: string; reason: string }>,
+): DomainError {
+  const detail = attempts.map((a) => `「${a.displayName}」${a.reason}`).join('；');
+  const head = attempts.length > 1 ? '启用的模型都调用失败' : '模型调用失败';
+  return new DomainError(
+    'MODEL_GATEWAY_ERROR',
+    `${head}：${detail}。请稍后再试；如持续失败，请联系系统管理员在「模型」中检查`,
+  );
 }

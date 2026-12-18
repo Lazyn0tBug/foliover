@@ -104,6 +104,52 @@ export async function testModelEndpointConnectivity(params: {
   }
 }
 
+/** 模型调用失败的种类：用来给出看得懂的说明，并记到模型的最近调用结果上。 */
+export type ModelCallFailureKind =
+  | 'TIMEOUT'
+  | 'NETWORK'
+  | 'AUTH'
+  | 'NOT_FOUND'
+  | 'RATE_LIMITED'
+  | 'SERVER_ERROR'
+  | 'REJECTED'
+  | 'BAD_RESPONSE';
+
+/**
+ * 一次模型调用失败。message 是给人看的归类说明（不含模型名，由调用方加上），
+ * 原始返回只截取一小段放进 detail，不把整段响应写进日志或界面。
+ */
+export class ModelCallError extends DomainError {
+  readonly kind: ModelCallFailureKind;
+  readonly upstreamStatus?: number;
+
+  constructor(kind: ModelCallFailureKind, message: string, upstreamStatus?: number) {
+    super('MODEL_GATEWAY_ERROR', message);
+    this.name = 'ModelCallError';
+    this.kind = kind;
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
+/** 按 HTTP 状态归类模型网关的错误返回。 */
+export function classifyModelHttpError(status: number, bodyText: string): ModelCallError {
+  const snippet = bodyText.replace(/\s+/g, ' ').trim().slice(0, 120);
+  const withSnippet = (text: string) => (snippet ? `${text}：${snippet}` : text);
+  if (status === 401 || status === 403) {
+    return new ModelCallError('AUTH', `鉴权失败（HTTP ${status}），请检查密钥`, status);
+  }
+  if (status === 404) {
+    return new ModelCallError('NOT_FOUND', `接口地址或模型标识不存在（HTTP ${status}）`, status);
+  }
+  if (status === 429) {
+    return new ModelCallError('RATE_LIMITED', `被限流或额度已用尽（HTTP ${status}）`, status);
+  }
+  if (status >= 500) {
+    return new ModelCallError('SERVER_ERROR', `模型服务出错（HTTP ${status}）`, status);
+  }
+  return new ModelCallError('REJECTED', withSnippet(`请求被拒绝（HTTP ${status}）`), status);
+}
+
 export interface ChatCompletionResponse {
   content: string;
   toolCalls: Array<{
@@ -126,41 +172,47 @@ export async function invokeOpenAiCompatibleChat(
 ): Promise<ChatCompletionResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), endpoint.timeoutMs);
+  // 超时会中断 fetch 或读响应体，两处抛出的都是中断错误；按 signal 判断，统一说成超时
+  const timeoutError = () =>
+    new ModelCallError('TIMEOUT', `超时（${Math.round(endpoint.timeoutMs / 1000)} 秒内没有响应）`);
 
   try {
-    const res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${endpoint.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: endpoint.modelName,
-        messages,
-        tools: tools.map((t) => ({
-          type: 'function',
-          function: {
-            name: t.name,
-            description: t.description,
-            parameters: t.parametersJsonSchema,
-          },
-        })),
-        tool_choice: 'auto',
-        temperature: endpoint.defaultParams.temperature ?? 0.1,
-        max_tokens: endpoint.defaultParams.max_tokens ?? 8192,
-      }),
-      signal: controller.signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${endpoint.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: endpoint.modelName,
+          messages,
+          tools: tools.map((t) => ({
+            type: 'function',
+            function: {
+              name: t.name,
+              description: t.description,
+              parameters: t.parametersJsonSchema,
+            },
+          })),
+          tool_choice: 'auto',
+          temperature: endpoint.defaultParams.temperature ?? 0.1,
+          max_tokens: endpoint.defaultParams.max_tokens ?? 8192,
+        }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) throw timeoutError();
+      throw new ModelCallError('NETWORK', `无法连接（${errorMessage(err, '网络错误')}）`);
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new DomainError(
-        'MODEL_GATEWAY_ERROR',
-        `模型网关返回 ${res.status}: ${errText.slice(0, 200)}`,
-      );
+      throw classifyModelHttpError(res.status, errText);
     }
 
-    const json = (await res.json()) as {
+    let json: {
       choices?: Array<{
         message?: {
           content?: string | null;
@@ -169,16 +221,25 @@ export async function invokeOpenAiCompatibleChat(
       }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    try {
+      json = (await res.json()) as typeof json;
+    } catch {
+      if (controller.signal.aborted) throw timeoutError();
+      throw new ModelCallError('BAD_RESPONSE', '返回内容不是有效的 JSON');
+    }
 
     const msg = json.choices?.[0]?.message;
-    const toolCalls = (msg?.tool_calls ?? []).map((tc, i) => ({
+    if (!msg) {
+      throw new ModelCallError('BAD_RESPONSE', '返回内容缺少 choices[0].message');
+    }
+    const toolCalls = (msg.tool_calls ?? []).map((tc, i) => ({
       id: tc.id || `call_${i}`,
       name: tc.function?.name ?? '',
       argumentsJson: tc.function?.arguments ?? '{}',
     }));
 
     return {
-      content: msg?.content ?? '',
+      content: msg.content ?? '',
       toolCalls,
       promptTokens: json.usage?.prompt_tokens ?? 0,
       completionTokens: json.usage?.completion_tokens ?? 0,

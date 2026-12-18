@@ -78,6 +78,14 @@ export async function updateModel(
       ? services.encryptSecret(newKey)
       : existing.apiKeyEncrypted;
   const nextMask = newKey ? services.maskApiKey(newKey) : existing.apiKeyMask;
+  const nextModelName = modelName ?? existing.modelName;
+  const nextTimeoutMs = timeoutMs ?? existing.timeoutMs;
+  // 影响调用结果的配置改了，最近的失败记录就不再说明问题，清掉重新累计
+  const resetCallHealth =
+    nextUrl !== existing.baseUrl ||
+    Boolean(newKey) ||
+    nextModelName !== existing.modelName ||
+    nextTimeoutMs !== existing.timeoutMs;
 
   await repos.runInTx(async (tx) => {
     await tx.models.updateModel(modelId, {
@@ -85,11 +93,12 @@ export async function updateModel(
       baseUrl: nextUrl,
       apiKeyEncrypted: nextEnc,
       apiKeyMask: nextMask,
-      modelName: modelName ?? existing.modelName,
+      modelName: nextModelName,
       defaultParams: defaultParams ?? existing.defaultParams,
-      timeoutMs: timeoutMs ?? existing.timeoutMs,
+      timeoutMs: nextTimeoutMs,
       isActive: typeof isActive === 'boolean' ? isActive : existing.isActive,
       updatedBy: actor.id,
+      resetCallHealth,
     });
     await tx.audit.recordAuditLog({
       traceId,

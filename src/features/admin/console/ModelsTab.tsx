@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Cpu, Plus } from 'lucide-react';
 import * as admin from '../../../api/admin.ts';
 import { errorMessage } from '../../../lib/errors.ts';
+import { formatDateTime } from '../../../lib/api.ts';
 import { FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
 import { useConfirm } from '../../../components/ConfirmDialog.tsx';
 import {
@@ -302,6 +303,7 @@ export function ModelsTab() {
                     <div className="font-mono text-[11px] text-slate-500">
                       {m.modelName} · {m.baseUrl} · key={m.apiKeyMask}
                     </div>
+                    <CallHealth model={m} />
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -341,4 +343,27 @@ export function ModelsTab() {
       {confirmDialog}
     </div>
   );
+}
+
+/**
+ * 智能体最近调用这个模型的结果：连续失败时标红并给出最近一次的原因，
+ * 方便判断要不要换主模型、检查密钥或调大超时；从没调用过时不显示。
+ */
+function CallHealth({ model }: { model: ModelRow }) {
+  if (model.consecutiveCallFailures > 0 && model.lastCallFailedAt) {
+    return (
+      <div className="text-[11px] text-red-600">
+        最近调用失败（连续 {model.consecutiveCallFailures} 次，
+        {formatDateTime(model.lastCallFailedAt)}）：{model.lastCallError ?? '原因未记录'}
+      </div>
+    );
+  }
+  if (model.lastCallOkAt) {
+    return (
+      <div className="text-[11px] text-emerald-700">
+        最近调用正常：{formatDateTime(model.lastCallOkAt)}
+      </div>
+    );
+  }
+  return null;
 }

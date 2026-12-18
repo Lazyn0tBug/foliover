@@ -170,25 +170,40 @@ describe('runReviewRubricCopilot', () => {
         expect(input.traceId).toBe('t-1');
         input.onStageProgress?.('CALLING_MODEL');
         return {
-          status: 'FAILED',
+          status: 'DEGRADED',
           traceRecordId: 'trace-9',
-          assistantMessage: '模型不可用',
+          assistantMessage: '没有改动',
           appliedTools: [],
-          errors: ['timeout'],
+          errors: ['缺少评估项'],
         };
       },
     });
     const result = await runReviewRubricCopilot(ctx, request, (stage) => stages.push(stage));
     expect(stages).toEqual(['CALLING_MODEL']);
     expect(result).toMatchObject({
-      status: 'FAILED',
+      status: 'DEGRADED',
       traceRecordId: 'trace-9',
       schemaJson: schema,
       sopMarkdown: '# 当前 SOP',
       preSnapshot: request.preSnapshot,
-      errors: ['timeout'],
+      errors: ['缺少评估项'],
     });
     expect(Array.isArray(result.formulaErrors)).toBe(true);
+  });
+
+  test('模型都调用失败时按失败结束，不把原样的评分模型当作调整结果交回', async () => {
+    const ctx = ctxWith({
+      runRubricCopilot: async () => ({
+        status: 'FAILED',
+        traceRecordId: 'trace-11',
+        assistantMessage: '',
+        appliedTools: [],
+        errors: ['模型调用失败：「主模型」超时（60 秒内没有响应）'],
+      }),
+    });
+    const err = await domainError(runReviewRubricCopilot(ctx, request));
+    expect(err.code).toBe('MODEL_GATEWAY_ERROR');
+    expect(err.message).toBe('AI 调整失败：模型调用失败：「主模型」超时（60 秒内没有响应）');
   });
 
   test('returns the AI draft when there is one', async () => {

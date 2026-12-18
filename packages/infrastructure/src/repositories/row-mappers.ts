@@ -102,6 +102,10 @@ export function createRowMappers(c: RowCodec) {
         m.last_test_latency_ms === null || m.last_test_latency_ms === undefined
           ? null
           : Number(m.last_test_latency_ms),
+      lastCallOkAt: c.time(m.last_call_ok_at),
+      lastCallFailedAt: c.time(m.last_call_failed_at),
+      lastCallError: m.last_call_error ?? null,
+      consecutiveCallFailures: Number(m.consecutive_call_failures ?? 0),
       createdAt: c.timeRequired(m.created_at),
     };
   }

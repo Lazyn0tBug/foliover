@@ -143,8 +143,8 @@ async function main(): Promise<void> {
 
       for (const r of allRows('ai_model_config')) {
         await tx`
-          INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, priority, last_tested_at, last_test_status, last_test_latency_ms, created_by, updated_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.display_name}, ${r.provider_type}, ${r.capability_type}, ${r.base_url}, ${r.api_key_encrypted}, ${r.api_key_mask}, ${r.model_name}, ${tx.json(parseJsonSafe(r.default_params_json, {}) as any)}, ${r.timeout_ms}, ${sqliteIntToBoolean(r.is_active)}, ${r.priority ?? 100}, ${sqliteTextToPgTimestamp(r.last_tested_at)}, ${r.last_test_status}, ${r.last_test_latency_ms}, ${r.created_by}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO ai_model_config (id, display_name, provider_type, capability_type, base_url, api_key_encrypted, api_key_mask, model_name, default_params_json, timeout_ms, is_active, priority, last_tested_at, last_test_status, last_test_latency_ms, last_call_ok_at, last_call_failed_at, last_call_error, consecutive_call_failures, created_by, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.display_name}, ${r.provider_type}, ${r.capability_type}, ${r.base_url}, ${r.api_key_encrypted}, ${r.api_key_mask}, ${r.model_name}, ${tx.json(parseJsonSafe(r.default_params_json, {}) as any)}, ${r.timeout_ms}, ${sqliteIntToBoolean(r.is_active)}, ${r.priority ?? 100}, ${sqliteTextToPgTimestamp(r.last_tested_at)}, ${r.last_test_status}, ${r.last_test_latency_ms}, ${sqliteTextToPgTimestamp(r.last_call_ok_at)}, ${sqliteTextToPgTimestamp(r.last_call_failed_at)}, ${r.last_call_error}, ${r.consecutive_call_failures ?? 0}, ${r.created_by}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
