@@ -6,7 +6,19 @@
 
 ---
 
-## 1. 核心设计亮点
+## 1. 快速开始
+
+```bash
+cp .env.example .env
+bun install
+bun run dev   # 浏览器打开 http://localhost:3000
+```
+
+第一次启动自动建库并写入演示数据。用 `pmo` / `Foliover@2026` 登录即可体验业务管理员的全部功能；预置账号、演示数据和完整的评审走查见 [`tutorial.md`](tutorial.md)。
+
+---
+
+## 2. 核心设计亮点
 
 1. **三元极简骨架 + 插件化活动（`DOC-00-ONTOLOGY`）**：
    - `Project` 为顶级工作单元，`StageDefinition` 为严格有序的阶段坐标轴，`Activity` 承载具体业务细节（本原型聚焦 `REVIEW` 评审活动，预留 `MONTHLY_AUDIT` 等研发管理活动插槽），彻底剥离僵化的阶段锁死机制。
@@ -17,7 +29,7 @@
 
 ---
 
-## 2. 设计规范文档地图（`docs/`）
+## 3. 设计规范文档地图（`docs/`）
 
 | 文档编号   | 文件                                             | 职责与核心内容                                                                     |
 | :--------- | :----------------------------------------------- | :--------------------------------------------------------------------------------- |
@@ -31,7 +43,7 @@
 
 ---
 
-## 3. 本地开发、校验与运行命令
+## 4. 本地开发、校验与运行命令
 
 ```bash
 # 1. 复制配置并安装依赖
@@ -66,4 +78,4 @@ SERVE_STATIC=true EMBEDDED_WORKER=false bun run api:bun
 bun run worker:bun
 ```
 
-- 详细部署与预置账号体验步骤见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。
+- 预置账号与完整的使用走查见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。
