@@ -10,6 +10,16 @@ describe('readEnv', () => {
     expect(env.DAILY_MAINTENANCE_ENABLED).toBe(true);
     expect(env.MAINTENANCE_CRON_HOUR).toBe(2);
     expect(env.TRUST_PROXY_HOPS).toBe(0);
+    expect(env.HTTP_IDLE_TIMEOUT_SECONDS).toBe(120);
+  });
+
+  it('accepts 0 to 255 for the request idle timeout and rejects anything above', () => {
+    expect(readEnv({ HTTP_IDLE_TIMEOUT_SECONDS: '0' }).HTTP_IDLE_TIMEOUT_SECONDS).toBe(0);
+    expect(readEnv({ HTTP_IDLE_TIMEOUT_SECONDS: '255' }).HTTP_IDLE_TIMEOUT_SECONDS).toBe(255);
+    expect(() => readEnv({ HTTP_IDLE_TIMEOUT_SECONDS: '256' })).toThrow(
+      /HTTP_IDLE_TIMEOUT_SECONDS/,
+    );
+    expect(() => readEnv({ HTTP_IDLE_TIMEOUT_SECONDS: '-1' })).toThrow(/HTTP_IDLE_TIMEOUT_SECONDS/);
   });
 
   it('parses flags, numbers and the driver case-insensitively', () => {

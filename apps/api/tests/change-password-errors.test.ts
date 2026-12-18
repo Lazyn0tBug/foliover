@@ -3,9 +3,13 @@
  * 前端把 401 一律当作登录失效并切回登录页；原密码填错若回 401，用户会被直接登出。
  * 同时确认会话没有因此失效、密码没有被改。
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
+import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
+
+// 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
+setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
 describe('change-password with a wrong old password', () => {
   let api: ApiHarness;

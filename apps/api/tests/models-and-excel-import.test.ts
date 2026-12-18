@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { createApiHarness, type ApiEnvelope, type ApiHarness } from './support/api-harness.ts';
 import { importReviewExcel } from './support/review-steps.ts';
+import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
+
+// 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
+setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
 async function buildHybridRubricWorkbook(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();

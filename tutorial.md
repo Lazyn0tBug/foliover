@@ -50,6 +50,7 @@ bun run db:reset -- --yes
 | `TRUST_PROXY_HOPS`          | `0`                      | 前面有几层反向代理；直连保持 `0`，一层 Nginx 之后设 `1`                                                                                       |
 | `DAILY_MAINTENANCE_ENABLED` | `true`                   | 是否每天自动备份数据库                                                                                                                        |
 | `MAINTENANCE_CRON_HOUR`     | `2`                      | 每天几点之后做备份；按服务进程所在的时区计算                                                                                                  |
+| `HTTP_IDLE_TIMEOUT_SECONDS` | `120`                    | 一个请求最长多久不完成就断开（秒），0 为不限，最大 255；前面有 Nginx 时，`proxy_read_timeout` 不要比它短                                      |
 
 生成主密钥：
 

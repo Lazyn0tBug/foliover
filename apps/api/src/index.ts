@@ -40,6 +40,7 @@ type BunRuntime = {
     hostname: string;
     fetch: (req: Request) => Response | Promise<Response>;
     maxRequestBodySize?: number;
+    idleTimeout?: number;
   }) => { stop: (closeActiveConnections?: boolean) => Promise<void> | void };
 };
 
@@ -69,9 +70,12 @@ async function main(): Promise<void> {
     fetch: rootApp.fetch,
     // 进程级硬上限：超过的请求体 Bun 直接拒绝，不会读进内存
     maxRequestBodySize: requestBodyMaxBytes(),
+    // Bun 默认 10 秒就断开未完成的请求，上传大文件、调用模型都会被切断
+    idleTimeout: env.HTTP_IDLE_TIMEOUT_SECONDS,
   });
   log.info('process.started', {
     port,
+    idleTimeoutSeconds: env.HTTP_IDLE_TIMEOUT_SECONDS,
     runtime: 'bun',
     driver: repos.maintenance.driver,
     embeddedWorker,

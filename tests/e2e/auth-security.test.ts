@@ -1,9 +1,13 @@
 // 登录与账号安全：会话 Cookie 属性、Origin / Referer 防跨站、角色能力表、AI 模型管理、
 // 新建用户强制改密码、改资料与重置密码后会话立即失效、连续输错 5 次锁定。
 // 不依赖其他场景的数据，单独起一套环境。
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { CookieHttpClient } from './support/http-client.ts';
 import { startE2eEnv, type E2eEnv } from './support/env.ts';
+import { ARGON2_HEAVY_TIMEOUT_MS } from '../../packages/infrastructure/tests/support/timeouts.ts';
+
+// 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
+setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
 describe('auth security and admin management', () => {
   let env: E2eEnv;

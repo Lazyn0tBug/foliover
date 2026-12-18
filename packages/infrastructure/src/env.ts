@@ -72,6 +72,12 @@ export const EnvSchema = z.object({
   LOG_RETAIN_DAYS: int('LOG_RETAIN_DAYS', 30, 1, 3650),
   /** 单个请求体的硬上限（MB），超过的请求在读取前就被拒绝；上传文件的上限不会超过它。 */
   MAX_REQUEST_BODY_MB: int('MAX_REQUEST_BODY_MB', 60, 2, 1024),
+  /**
+   * 一个连接上的请求最长可以多久不完成（秒），到点由 Bun 断开。Bun 自带默认只有 10 秒，
+   * 大文件上传、模型调用这类请求会被中途切断；这里默认 120 秒。0 表示不限制，Bun 允许的最大值是 255。
+   * 注意 Bun 按整个请求计时：响应在持续往外写数据也不会延长这个时间。
+   */
+  HTTP_IDLE_TIMEOUT_SECONDS: int('HTTP_IDLE_TIMEOUT_SECONDS', 120, 0, 255),
   LOG_LEVEL: z.preprocess(
     unset,
     z

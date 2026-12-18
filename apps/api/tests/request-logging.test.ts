@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { Hono } from 'hono';
 import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
@@ -7,6 +7,10 @@ import { SEED_PASSWORD } from './support/seed.ts';
 import type { AppEnv } from '../src/http/context.ts';
 import { reportStreamError, sendError } from '../src/http/responses.ts';
 import { acceptTraceId, traceMiddleware } from '../src/http/trace.ts';
+import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
+
+// 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
+setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
 const BASE = 'http://localhost:3000/api/v1';
 const SAME_ORIGIN = { Host: 'localhost:3000', Origin: 'http://localhost:3000' };

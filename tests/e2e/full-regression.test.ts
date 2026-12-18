@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import type { RepositoryContext } from '../../packages/domain/src/ports/repository-context.ts';
 import type {
@@ -17,6 +17,10 @@ import {
   submitHybridScore,
 } from './support/review-steps.ts';
 import { buildSampleHybridExcelBuffer } from './support/sample-excel.ts';
+import { ARGON2_HEAVY_TIMEOUT_MS } from '../../packages/infrastructure/tests/support/timeouts.ts';
+
+// 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
+setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
 // 评审全流程：场景 2–5 共用同一套环境，并按顺序依赖前面场景建出的评分模型、项目、评审项与执行节点
 // （compiledAndPublishedRubricId、projAId 等）；登录与账号安全（不依赖这些数据）在 auth-security.test.ts。
