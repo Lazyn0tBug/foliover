@@ -17,6 +17,7 @@ import { useLatestQuery } from '../../lib/latest-query.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { RubricWorkshop } from './workshop/RubricWorkshop.tsx';
 import { ExcelImportModal } from './baseline/ExcelImportModal.tsx';
+import { TEMPORARY_BADGE_CLASS } from './baseline/baseline.ts';
 import { useResumedExcelImport } from './baseline/useResumedExcelImport.ts';
 import { BaselineDiffModal } from './model/BaselineDiffModal.tsx';
 import { CreateRubricModal } from './model/CreateRubricModal.tsx';
@@ -235,7 +236,13 @@ export function RubricsView() {
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-700">{r.label}</td>
                       <td className="px-4 py-3">
-                        <span className={`font-medium ${r.status.tone}`}>{r.status.label}</span>
+                        <span
+                          className={
+                            r.temporary ? TEMPORARY_BADGE_CLASS : `font-medium ${r.status.tone}`
+                          }
+                        >
+                          {r.status.label}
+                        </span>
                       </td>
                       <td className="px-4 py-3 text-slate-600">{r.review || '—'}</td>
                       <td className="px-4 py-3 font-mono tabular-nums text-slate-500">

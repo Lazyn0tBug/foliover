@@ -2,6 +2,7 @@ import { ArrowLeft, Trash2 } from 'lucide-react';
 import { formatDateTime } from '../../../lib/api.ts';
 import { startInitialBaselineCopilot, type RubricModel } from '../../../api/rubrics.ts';
 import { BaselineWorkbench } from '../baseline/BaselineWorkbench.tsx';
+import { TEMPORARY_BADGE_CLASS } from '../baseline/baseline.ts';
 import { FeedbackNotice } from '../../../components/Notice.tsx';
 import { useConfirm } from '../../../components/ConfirmDialog.tsx';
 import { initialBaselineCopilotTarget, modelAccess } from './rubric-model.ts';
@@ -137,7 +138,7 @@ export function RubricModelDetail({
                     {b.reviewCode} {b.title}
                   </td>
                   <td className="py-2 pr-4">
-                    <span className={b.frozen ? 'text-emerald-700' : 'text-amber-700'}>
+                    <span className={b.frozen ? 'text-emerald-700' : TEMPORARY_BADGE_CLASS}>
                       {b.frozen ? '已冻结' : '临时基线'}
                     </span>
                   </td>

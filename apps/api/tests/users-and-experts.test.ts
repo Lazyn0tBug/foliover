@@ -189,4 +189,115 @@ describe('users, roles and the expert pool', () => {
     const disabledCheck = await api.call(reloginToken, 'GET', '/auth/me');
     expect(disabledCheck.status).toBe(401);
   });
+
+  test('SYS_ADMIN cannot hold expert qualification and rubric access is restricted to BIZ_ADMIN and experts', async () => {
+    const { token: adminToken, user: adminUser } = await api.loginSession('admin');
+    const { token: pmoToken } = await api.loginSession('pmo');
+    const { token: expertToken } = await api.loginSession('zhang_arch');
+    const { token: memberToken } = await api.loginSession('chen_dev');
+
+    // Creating a SYS_ADMIN with isExpert: true is rejected
+    const badCreate = await api.call(adminToken, 'POST', '/admin/users', {
+      username: 'sys_exp_blocked',
+      displayName: '违规系统管理员',
+      empNo: 'E3901',
+      deptCode: 'DEPT_PMO',
+      industryCode: 'IND_FIN',
+      platformRole: 'SYS_ADMIN',
+      isExpert: true,
+      initPassword: 'InitPass@2026',
+    });
+    expect(badCreate.status).toBe(400);
+    expect(badCreate.json.message).toContain('评审专家');
+
+    // Granting expert qualification to an existing SYS_ADMIN via expert pool is rejected
+    const badPoolGrant = await api.call(pmoToken, 'PUT', `/experts/${adminUser.id}`, {
+      isExpert: true,
+    });
+    expect(badPoolGrant.status).toBe(400);
+    expect(badPoolGrant.json.message).toContain('评审专家');
+
+    // Promoting an existing expert to SYS_ADMIN without clearing isExpert is rejected
+    const expCreate = await api.call<any>(adminToken, 'POST', '/admin/users', {
+      username: 'promote_exp_test',
+      displayName: '待升权专家',
+      empNo: 'E3902',
+      deptCode: 'DEPT_ARCH',
+      industryCode: 'IND_FIN',
+      platformRole: 'USER',
+      isExpert: true,
+      initPassword: 'InitPass@2026',
+    });
+    expect(expCreate.status).toBe(200);
+    const expUserId = expCreate.json.data.id;
+
+    const badPromote = await api.call(adminToken, 'PATCH', `/admin/users/${expUserId}`, {
+      platformRole: 'SYS_ADMIN',
+    });
+    expect(badPromote.status).toBe(400);
+    expect(badPromote.json.message).toContain('专家资格');
+
+    // Bulk import rejects SYS_ADMIN with isExpert: true in failedRows
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('人员');
+    ws.addRow([
+      'username',
+      'displayName',
+      'empNo',
+      'deptCode',
+      'industryCode',
+      'platformRole',
+      'isExpert',
+      'initPassword',
+    ]);
+    ws.addRow([
+      'xlsx_sys_exp',
+      '导入违规管理员',
+      'E3903',
+      'DEPT_PMO',
+      'IND_FIN',
+      'SYS_ADMIN',
+      'true',
+      'XlsxPass@2026',
+    ]);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const form = new FormData();
+    form.set('file', new File([buf], 'sys-exp.xlsx'));
+    const impRes = await api.app.request(`${API_BASE}/admin/users/import`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: form,
+    });
+    expect(impRes.status).toBe(200);
+    const impJson = (await impRes.json()) as ApiEnvelope<{
+      imported: number;
+      failedRows: { username: string; reason: string }[];
+    }>;
+    expect(impJson.data.imported).toBe(0);
+    expect(impJson.data.failedRows[0]?.username).toBe('xlsx_sys_exp');
+    expect(impJson.data.failedRows[0]?.reason).toContain('评审专家');
+
+    // Rubric viewing: BIZ_ADMIN and expert allowed; regular USER and SYS_ADMIN forbidden
+    const pmoRubrics = await api.call<{
+      items: { id: string; initialBaseline: { baselineId: string } | null }[];
+    }>(pmoToken, 'GET', '/rubrics');
+    expect(pmoRubrics.status).toBe(200);
+    const expRubrics = await api.call<{ items: { id: string }[] }>(expertToken, 'GET', '/rubrics');
+    expect(expRubrics.status).toBe(200);
+    const memberRubrics = await api.call(memberToken, 'GET', '/rubrics');
+    expect(memberRubrics.status).toBe(403);
+    const sysRubrics = await api.call(adminToken, 'GET', '/rubrics');
+    expect(sysRubrics.status).toBe(403);
+
+    // Rubric simulate is management-only (expert cannot call)
+    const firstBaselineId = pmoRubrics.json.data.items[0]?.initialBaseline?.baselineId;
+    expect(firstBaselineId).toBeTruthy();
+    const expSimulate = await api.call(
+      expertToken,
+      'POST',
+      `/rubric-baselines/${firstBaselineId}/simulate`,
+      {},
+    );
+    expect(expSimulate.status).toBe(403);
+  });
 });

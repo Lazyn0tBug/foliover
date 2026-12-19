@@ -102,9 +102,13 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
             {rubricMeta && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>
-                  默认评分模型：{rubricMeta.name}
-                  {rubricMeta.kind === 'REVIEW' && !rubricMeta.frozen ? '（临时基线）' : ''}
+                <span className="inline-flex items-center gap-1.5">
+                  <span>默认评分模型：{rubricMeta.name}</span>
+                  {rubricMeta.kind === 'REVIEW' && !rubricMeta.frozen && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-800">
+                      临时基线
+                    </span>
+                  )}
                 </span>
               </>
             )}

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { LOGIN_RATE_LIMIT } from '../src/routes-auth-admin.ts';
 import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
@@ -89,6 +90,54 @@ describe('security hardening', () => {
     const wrong = await login('chen_dev', 'wrong-password');
     expect(missing.status).toBe(401);
     expect(wrong.status).toBe(401);
+    const missingJson = (await missing.json()) as { code: string; message: string };
+    const wrongJson = (await wrong.json()) as { code: string; message: string };
+    expect(missingJson.code).toBe(wrongJson.code);
+    expect(missingJson.message).toBe(wrongJson.message);
+  });
+
+  test('X-Forwarded-Proto and X-Forwarded-Host are ignored unless TRUST_PROXY_HOPS > 0', async () => {
+    const prev = process.env.TRUST_PROXY_HOPS;
+    try {
+      delete process.env.TRUST_PROXY_HOPS;
+      const directRes = await login('pmo', SEED_PASSWORD, { 'X-Forwarded-Proto': 'https' });
+      expect(directRes.status).toBe(200);
+      const directCookie = (directRes.headers.get('set-cookie') ?? '').toLowerCase();
+      expect(directCookie).not.toContain('secure');
+      const cookiePair = (directRes.headers.get('set-cookie') ?? '').split(';')[0];
+
+      // Spoofed X-Forwarded-Host must not allow cross-origin write when TRUST_PROXY_HOPS=0
+      const spoofed = await app.request(`${BASE}/notifications/read-all`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookiePair,
+          Host: 'localhost:3000',
+          'X-Forwarded-Host': 'evil.example',
+          Origin: 'http://evil.example',
+        },
+      });
+      expect(spoofed.status).toBe(403);
+
+      // Behind a trusted proxy (TRUST_PROXY_HOPS=1), both forwarded headers take effect
+      process.env.TRUST_PROXY_HOPS = '1';
+      const proxiedRes = await login('pmo', SEED_PASSWORD, { 'X-Forwarded-Proto': 'https' });
+      expect(proxiedRes.status).toBe(200);
+      expect((proxiedRes.headers.get('set-cookie') ?? '').toLowerCase()).toContain('secure');
+
+      const proxiedWrite = await app.request(`${BASE}/notifications/read-all`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookiePair,
+          Host: '127.0.0.1:3000',
+          'X-Forwarded-Host': 'app.example',
+          Origin: 'https://app.example',
+        },
+      });
+      expect(proxiedWrite.status).toBe(200);
+    } finally {
+      if (prev === undefined) delete process.env.TRUST_PROXY_HOPS;
+      else process.env.TRUST_PROXY_HOPS = prev;
+    }
   });
 
   test('concurrent wrong passwords are all counted and lock the account', async () => {
@@ -124,5 +173,29 @@ describe('security hardening', () => {
       headers: { Authorization: `Bearer ${other}` },
     });
     expect(meOther.status).toBe(401);
+  });
+
+  test('login endpoint rate-limits excessive requests per client IP', async () => {
+    const isolated = await createApiHarness('security-login-rl');
+    try {
+      for (let i = 0; i < LOGIN_RATE_LIMIT.max; i++) {
+        const res = await isolated.app.request(`${BASE}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: '', password: '' }),
+        });
+        expect(res.status).toBe(400);
+      }
+      const blocked = await isolated.app.request(`${BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: '', password: '' }),
+      });
+      expect(blocked.status).toBe(429);
+      const json = (await blocked.json()) as { code: string };
+      expect(json.code).toBe('RATE_LIMITED');
+    } finally {
+      await isolated.close();
+    }
   });
 });

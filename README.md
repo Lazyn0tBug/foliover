@@ -32,15 +32,15 @@ bun run dev   # 浏览器打开 http://localhost:3000
 
 ## 3. 设计规范文档地图（`docs/`）
 
-| 文档编号   | 文件                                             | 职责与核心内容                                                                     |
-| :--------- | :----------------------------------------------- | :--------------------------------------------------------------------------------- |
-| **DOC-00** | [`docs/00_ontology.md`](docs/00_ontology.md)     | 领域本体基准：项目·阶段·评审·任务四维正交、分派与回避、AI 编译边界、分支链表状态机 |
-| **DOC-01** | [`docs/01_prd.md`](docs/01_prd.md)               | 业务需求规格：5 步评审闭环、11 条业务规则、角色权限与工作区                        |
-| **DOC-02** | [`docs/02_arch.md`](docs/02_arch.md)             | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影          |
-| **DOC-03** | [`docs/03_api.md`](docs/03_api.md)               | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                 |
-| **DOC-04** | [`docs/04_db.md`](docs/04_db.md)                 | 数据持久化：27 张表、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界     |
-| **DOC-05** | [`docs/05_ai_harness.md`](docs/05_ai_harness.md) | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析 |
-| **DOC-06** | [`docs/06_impl_plan.md`](docs/06_impl_plan.md)   | 实施规划：P0~P5 已完成，及其后的工程整理与审查修正（进度见 [`todo.md`](todo.md)）  |
+| 文档编号   | 文件                                             | 职责与核心内容                                                                        |
+| :--------- | :----------------------------------------------- | :------------------------------------------------------------------------------------ |
+| **DOC-00** | [`docs/00_ontology.md`](docs/00_ontology.md)     | 领域本体基准：项目·阶段·评审·任务四维正交、分派与回避、AI 编译边界、分支链表状态机    |
+| **DOC-01** | [`docs/01_prd.md`](docs/01_prd.md)               | 业务需求规格：5 步评审闭环、11 条业务规则、角色权限与工作区                           |
+| **DOC-02** | [`docs/02_arch.md`](docs/02_arch.md)             | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影             |
+| **DOC-03** | [`docs/03_api.md`](docs/03_api.md)               | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                    |
+| **DOC-04** | [`docs/04_db.md`](docs/04_db.md)                 | 数据持久化：28 张表、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界        |
+| **DOC-05** | [`docs/05_ai_harness.md`](docs/05_ai_harness.md) | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析    |
+| **DOC-06** | [`docs/06_impl_plan.md`](docs/06_impl_plan.md)   | 实施规划：P0~P6 已完成，及其后的工程整理与审查修正（历史进度见 [`todo.md`](todo.md)） |
 
 ---
 

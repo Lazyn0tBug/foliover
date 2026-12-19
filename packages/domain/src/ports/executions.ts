@@ -64,12 +64,16 @@ export interface AdminExecutionTodo {
 
 export interface ReviewExecutionRepository {
   findReviewSpec(activityId: string): Promise<ReviewActivitySpec | undefined>;
+  /** 批量取多个活动的评审规格（项目详情用，避免逐活动查询）。 */
+  listReviewSpecsByActivityIds(activityIds: readonly string[]): Promise<ReviewActivitySpec[]>;
   upsertReviewSpec(spec: {
     activityId: string;
     rubricBaselineId?: string | null;
     retryPolicy: RetryPolicyDTO;
   }): Promise<void>;
   listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
+  /** 批量取多个活动的完整执行节点（含快照，项目看板用）；同一活动内顺序与 listExecutionsByActivity 一致。 */
+  listExecutionsByActivityIds(activityIds: readonly string[]): Promise<ReviewExecution[]>;
   /**
    * 批量取多个活动的执行节点概要（不含三份快照）；同一活动内的顺序与 listExecutionsByActivity 一致。
    * 需要评分模型或材料快照时按单个活动或单个节点取。
@@ -118,6 +122,10 @@ export interface ReviewExecutionRepository {
     executionId: string,
     userId: string,
   ): Promise<ExecutionExpertAssignment | undefined>;
+  /** 批量取多个执行节点上的全部专家指派（含已更换，按 assigned_at 升序）。 */
+  listAssignmentsByExecutionIds(
+    executionIds: readonly string[],
+  ): Promise<ExecutionExpertAssignment[]>;
   /** 批量取多个执行节点上仍有效（ASSIGNED）的专家指派。 */
   listActiveAssignmentsByExecutionIds(
     executionIds: readonly string[],

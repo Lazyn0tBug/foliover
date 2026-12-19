@@ -6,7 +6,7 @@ import { assertCanReplaceExecutionExpert } from '../../../domain/src/activities/
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { moveProjectOnReplacement, refreshReviewTaskStatuses } from '../review-tasks.ts';
-import { findItemReview } from '../reviews/locks.ts';
+import { lockExecutionChain } from '../reviews/locks.ts';
 
 export async function replaceExecutionExpert(
   ctx: UseCaseContext,
@@ -24,11 +24,8 @@ export async function replaceExecutionExpert(
   }
 
   await repos.runInTx(async (tx) => {
-    const exec = await tx.executions.findExecutionByIdForUpdate(execId);
-    if (!exec) throw new DomainError('NOT_FOUND', '未找到评审执行记录');
-
-    const activity = await tx.activities.findActivityById(exec.activityId);
-    if (!activity) throw new DomainError('NOT_FOUND', '所属活动不存在');
+    // 统一加锁顺序：评审 → 评审项 → 执行节点，避免与分派、调整任务或关闭评审并发冲突。
+    const { exec, activity, review } = await lockExecutionChain(tx, execId);
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 
@@ -66,7 +63,6 @@ export async function replaceExecutionExpert(
     });
 
     // 更换专家是锁定任务唯一允许的调整——项目从原专家的任务移到新专家的任务。
-    const review = await findItemReview(tx, activity);
     if (review) {
       await moveProjectOnReplacement(tx, {
         review,

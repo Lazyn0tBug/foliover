@@ -22,6 +22,7 @@ export const {
   mapRubricModelRow,
   mapRubricBaselineRow,
   mapRubricBaselineSummaryRow,
+  mapReviewSpecRow,
   mapExecutionSummaryRow,
   mapExecutionRow,
   mapAssignmentRow,

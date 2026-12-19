@@ -74,11 +74,12 @@ export async function copyIntoReviewBaseline(
   review: Pick<Review, 'id'>,
   source: RubricBaseline,
   actorId: string,
+  sourceType: RubricBaseline['sourceType'] = 'CLONE',
 ): Promise<RubricBaseline> {
   const content = {
     schemaJson: structuredClone(source.schemaJson),
     sopMarkdown: source.sopMarkdown,
-    sourceType: 'CLONE' as const,
+    sourceType,
     // 保留来源的说明（如 Excel 导入的 AI 推断），再记下复制来源
     sourceMetaJson: {
       ...source.sourceMetaJson,

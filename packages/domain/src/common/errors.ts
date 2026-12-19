@@ -25,6 +25,7 @@ export type ErrorCode =
   | 'RUBRIC_NOT_CONFIRMED'
   | 'RUBRIC_BOUND_TO_REVIEW'
   | 'ACCOUNT_LOCKED'
+  | 'RATE_LIMITED'
   | 'PAYLOAD_TOO_LARGE'
   | 'MODEL_GATEWAY_ERROR'
   | 'JOB_IN_PROGRESS';
@@ -81,6 +82,8 @@ function defaultStatusForCode(code: ErrorCode): number {
       return 413;
     case 'ACCOUNT_LOCKED':
       return 423;
+    case 'RATE_LIMITED':
+      return 429;
     case 'MODEL_GATEWAY_ERROR':
       return 502;
   }

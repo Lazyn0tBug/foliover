@@ -103,8 +103,9 @@ export function requireCapability(capability: GateCapability): MiddlewareHandler
 }
 
 function resolveCookieSecurity(c: AppContext): boolean {
-  const fwdProto = c.req.header('x-forwarded-proto');
-  return fwdProto === 'https' || c.req.url.startsWith('https://') || readEnv().COOKIE_SECURE;
+  const env = readEnv();
+  const fwdProto = env.TRUST_PROXY_HOPS > 0 ? c.req.header('x-forwarded-proto') : undefined;
+  return fwdProto === 'https' || c.req.url.startsWith('https://') || env.COOKIE_SECURE;
 }
 
 export function setSessionCookie(c: AppContext, rawToken: string): void {

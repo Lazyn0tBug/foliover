@@ -192,42 +192,49 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
   ]);
 
   const sortedActivities = sortActivitiesByStageAndOrder(rawActivities);
-  const enrichedActivities = await Promise.all(
-    sortedActivities.map(async (act) => {
-      const [spec, execs] = await Promise.all([
-        repos.executions.findReviewSpec(act.id),
-        repos.executions.listExecutionsByActivity(act.id),
-      ]);
-      const currentExec = act.currentExecutionId
-        ? execs.find((e) => e.id === act.currentExecutionId)
-        : execs.find(
-            (e) =>
-              !e.isRevoked &&
-              (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
-          );
+  const activityIds = sortedActivities.map((a) => a.id);
+  const [specs, allExecs] = await Promise.all([
+    repos.executions.listReviewSpecsByActivityIds(activityIds),
+    repos.executions.listExecutionSummariesByActivityIds(activityIds),
+  ]);
+  const specByActivity = new Map(specs.map((s) => [s.activityId, s]));
+  const execsByActivity = new Map<string, typeof allExecs>();
+  for (const e of allExecs) {
+    const list = execsByActivity.get(e.activityId);
+    if (list) list.push(e);
+    else execsByActivity.set(e.activityId, [e]);
+  }
+  const enrichedActivities = sortedActivities.map((act) => {
+    const spec = specByActivity.get(act.id);
+    const execs = execsByActivity.get(act.id) ?? [];
+    const currentExec = act.currentExecutionId
+      ? execs.find((e) => e.id === act.currentExecutionId)
+      : execs.find(
+          (e) =>
+            !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
+        );
 
-      const sanitizedCurrent = currentExec ? sanitizeExecutionForRole(currentExec, actor) : null;
-      return {
-        ...act,
-        reviewSpec: spec ?? null,
-        executionCount: execs.length,
-        activeChainCount: execs.filter((e) => !e.isRevoked).length,
-        currentExecutionSummary: sanitizedCurrent
-          ? {
-              id: sanitizedCurrent.id,
-              depth: sanitizedCurrent.depth,
-              sequenceNo: sanitizedCurrent.sequenceNo,
-              lifecycleStatus: sanitizedCurrent.lifecycleStatus,
-              outcome: sanitizedCurrent.outcome,
-              isRevoked: sanitizedCurrent.isRevoked,
-              scoreCap: sanitizedCurrent.scoreCap,
-              finalScore: sanitizedCurrent.finalScore,
-              submittedExpertCount: sanitizedCurrent.submittedExpertCount,
-            }
-          : null,
-      };
-    }),
-  );
+    const sanitizedCurrent = currentExec ? sanitizeExecutionForRole(currentExec, actor) : null;
+    return {
+      ...act,
+      reviewSpec: spec ?? null,
+      executionCount: execs.length,
+      activeChainCount: execs.filter((e) => !e.isRevoked).length,
+      currentExecutionSummary: sanitizedCurrent
+        ? {
+            id: sanitizedCurrent.id,
+            depth: sanitizedCurrent.depth,
+            sequenceNo: sanitizedCurrent.sequenceNo,
+            lifecycleStatus: sanitizedCurrent.lifecycleStatus,
+            outcome: sanitizedCurrent.outcome,
+            isRevoked: sanitizedCurrent.isRevoked,
+            scoreCap: sanitizedCurrent.scoreCap,
+            finalScore: sanitizedCurrent.finalScore,
+            submittedExpertCount: sanitizedCurrent.submittedExpertCount,
+          }
+        : null,
+    };
+  });
 
   const currentStage = stages.find((s) => s.stageCode === project.currentStageCode) ?? null;
   const progress = (await loadProjectProgress(repos, [projectId]))(projectId);

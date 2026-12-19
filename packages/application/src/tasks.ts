@@ -75,12 +75,12 @@ export async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Pr
   const allProjectIds = [...new Set(tasks.flatMap((t) => t.projectIds))];
 
   const [reviewList, stateList, userList, projectList] = await Promise.all([
-    Promise.all(reviewIds.map((id) => repos.reviews.findReviewById(id))),
+    repos.reviews.findReviewsByIds(reviewIds),
     Promise.all(reviewIds.map((id) => loadReviewItemStates(repos, id))),
     repos.users.findUsersByIds([...new Set(tasks.map((t) => t.assigneeId))]),
     repos.projects.findProjectsByIds(allProjectIds),
   ]);
-  const reviews = new Map(reviewIds.map((id, i) => [id, reviewList[i]]));
+  const reviews = new Map(reviewList.map((r) => [r.id, r]));
   const statesByReview = new Map(reviewIds.map((id, i) => [id, stateList[i]!]));
   const users = new Map(userList.map((u) => [u.id, u]));
   const projects = new Map(projectList.map((p) => [p.id, p]));
@@ -338,7 +338,6 @@ export async function buildDispatchProjects(
   projectIds: readonly string[],
   opts: { allowStarted: boolean },
 ): Promise<DispatchProject[]> {
-  const result: DispatchProject[] = [];
   for (const projectId of projectIds) {
     const state = states.get(projectId);
     if (!state) throw new DomainError('VALIDATION_ERROR', `项目不在本次评审中：${projectId}`);
@@ -348,12 +347,29 @@ export async function buildDispatchProjects(
         `项目「${state.activity.title}」已开评，专家已确定，不能再分派`,
       );
     }
-    const project = await repos.projects.findProjectById(projectId);
+  }
+  const [projectRows, memberRows] = await Promise.all([
+    repos.projects.findProjectsByIds(projectIds),
+    repos.projects.listProjectMemberIdsByProjectIds(projectIds),
+  ]);
+  const projectById = new Map(projectRows.map((p) => [p.id, p]));
+  const membersByProject = new Map<string, Set<string>>();
+  for (const row of memberRows) {
+    let set = membersByProject.get(row.projectId);
+    if (!set) {
+      set = new Set<string>();
+      membersByProject.set(row.projectId, set);
+    }
+    set.add(row.userId);
+  }
+  const result: DispatchProject[] = [];
+  for (const projectId of projectIds) {
+    const project = projectById.get(projectId);
     if (!project) throw new DomainError('NOT_FOUND', `项目不存在：${projectId}`);
     result.push({
       id: projectId,
       avoidance: project,
-      memberIds: new Set(await repos.projects.getProjectMemberIds(projectId)),
+      memberIds: membersByProject.get(projectId) ?? new Set<string>(),
       lockedAssigneeIds: [
         ...new Set(
           keptTasks.filter((t) => t.projectIds.includes(projectId)).map((t) => t.assigneeId),

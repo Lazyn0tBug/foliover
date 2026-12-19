@@ -70,8 +70,8 @@ export const ROUTES: readonly RouteDef[] = [
     title: '评审进度监管与汇总出分',
   },
   { id: 'executionResult', pattern: '/executions/:execId/result', title: '评审结果明细与导出' },
-  // 进评分模型页不限角色（侧栏只给业务管理员与专家显示入口），与原来一致
-  { id: 'rubrics', pattern: '/rubrics', title: '评分模型' },
+  // 评分模型页仅业务管理员与专家可进（与侧栏入口和后端 assertCanView 一致）
+  { id: 'rubrics', pattern: '/rubrics', title: '评分模型', allow: canOpenRubrics },
   { id: 'stages', pattern: '/stages', title: '全局有序阶段目录', allow: needs('STAGE_MANAGE') },
   { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: needs('REVIEW_MANAGE') },
   { id: 'experts', pattern: '/experts', title: '专家库维护', allow: needs('EXPERT_POOL_MANAGE') },

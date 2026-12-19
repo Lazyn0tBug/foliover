@@ -137,11 +137,11 @@ export function ReviewDetailView({
     );
   };
 
-  /** 废弃未开评的评审，即删除评审及其评审项、任务与自己产生的未完成版本，只留审计。 */
+  /** 废弃未开评的评审，即删除评审及其评审项、任务与本评审的临时基线，只留审计。 */
   const discardReview = async () => {
     const reason = await confirmWithReason({
       title: '废弃评审',
-      message: `确认废弃评审「${review.title}」？评审、评审项、分派任务与本评审修改中的评分模型版本都会被删除，不能恢复。`,
+      message: `确认废弃评审「${review.title}」？评审、评审项、分派任务与本评审的临时基线都会被删除，不能恢复。`,
       reasonLabel: '废弃原因（记入审计）',
       confirmLabel: '废弃',
       danger: true,

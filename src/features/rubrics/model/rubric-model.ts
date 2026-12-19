@@ -9,6 +9,7 @@ import type { RubricModel } from '../../../api/rubrics.ts';
 export type BaselineRow = {
   baselineId: string;
   kind: 'INITIAL' | 'REVIEW';
+  temporary: boolean;
   label: string;
   status: { label: string; tone: string };
   review: string;
@@ -23,6 +24,7 @@ export function baselineRows(m: RubricModel): BaselineRow[] {
     rows.push({
       baselineId: b.baselineId,
       kind: 'INITIAL',
+      temporary: false,
       label: `初始基线 · 修订 ${b.revision}`,
       status: b.confirmed
         ? { label: '已确认', tone: 'text-emerald-700' }
@@ -35,6 +37,7 @@ export function baselineRows(m: RubricModel): BaselineRow[] {
     rows.push({
       baselineId: b.baselineId,
       kind: 'REVIEW',
+      temporary: !b.frozen,
       label: '评审基线',
       status: b.frozen
         ? { label: '已冻结', tone: 'text-emerald-700' }

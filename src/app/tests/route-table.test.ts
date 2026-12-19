@@ -87,7 +87,14 @@ describe('resolveRoute', () => {
     expect(resolveRoute('/admin', user).id).toBe('todos');
   });
 
-  test('不限角色的页面：项目、活动、评审执行、项目结果看板、评分模型', () => {
+  test('评分模型：业务管理员与专家能进，普通非专家用户与系统管理员回到工作台', () => {
+    expect(resolveRoute('/rubrics', biz).id).toBe('rubrics');
+    expect(resolveRoute('/rubrics', expert).id).toBe('rubrics');
+    expect(resolveRoute('/rubrics', user).id).toBe('todos');
+    expect(resolveRoute('/rubrics', sys).id).toBe('todos');
+  });
+
+  test('不限角色的页面：项目、活动、评审执行、项目结果看板', () => {
     for (const path of [
       '/projects',
       '/projects/p1',
@@ -95,7 +102,6 @@ describe('resolveRoute', () => {
       '/executions/e1/score',
       '/executions/e1/result',
       '/dashboard/projects/p1',
-      '/rubrics',
     ]) {
       expect(resolveRoute(path, user).id).not.toBe('todos');
     }

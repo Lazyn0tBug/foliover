@@ -1,4 +1,5 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
+import { isScoreBlind } from '../../domain/src/common/permissions.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
 export async function listExperts(
@@ -30,6 +31,9 @@ export async function setExpertProfile(
   const target = await repos.users.findUserById(userId);
   if (!target) {
     throw new DomainError('NOT_FOUND', '未找到指定用户');
+  }
+  if (isExpert && isScoreBlind(target)) {
+    throw new DomainError('VALIDATION_ERROR', '系统管理员实行分数盲视隔离，不能设为评审专家');
   }
 
   await repos.runInTx(async (tx) => {

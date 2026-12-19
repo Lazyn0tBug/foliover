@@ -12,6 +12,8 @@ import {
   canConfirm,
   confirmationStatus,
   formulaErrorSummary,
+  isTemporaryBaseline,
+  TEMPORARY_BADGE_CLASS,
   type BaselineContent,
 } from './baseline.ts';
 import { ConfirmBaselineModal } from './ConfirmBaselineModal.tsx';
@@ -63,18 +65,19 @@ export function BaselineWorkbench({
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const kind = baselineKindLabel(baseline);
+  const temporary = isTemporaryBaseline(baseline);
   const status = confirmationStatus(baseline);
   const errors = formulaErrorSummary(baseline);
   const { confirmation } = baseline;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="font-medium text-slate-900">{baseline.name}</span>
         <span className="font-mono text-slate-500">
           {baseline.code} · 修订 {baseline.revision}
         </span>
-        <span className={kind.tone}>{kind.label}</span>
+        <span className={temporary ? TEMPORARY_BADGE_CLASS : kind.tone}>{kind.label}</span>
         <span className={`font-medium ${status.tone}`}>{status.label}</span>
         {confirmation.current && confirmation.confirmedAt && (
           <span className="text-slate-500">确认于 {formatDateTime(confirmation.confirmedAt)}</span>

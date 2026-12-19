@@ -171,9 +171,11 @@ async function listTaskExperts(
 ) {
   if (!activity.reviewId) return [];
   const ids = await resolveItemExpertIds(repos, activity.reviewId, activity.projectId);
+  if (ids.length === 0) return [];
+  const byId = new Map((await repos.users.findUsersByIds(ids)).map((u) => [u.id, u]));
   const experts = [];
   for (const id of ids) {
-    const u = await repos.users.findUserById(id);
+    const u = byId.get(id);
     if (u) {
       experts.push({
         userId: u.id,
@@ -236,6 +238,17 @@ export async function updateActivity(
       const dep = await repos.activities.findActivityById(depId);
       if (!dep || dep.projectId !== existing.projectId) {
         throw new DomainError('VALIDATION_ERROR', '前置依赖活动必须属于同一个项目');
+      }
+      const projectActivities = await repos.activities.listActivitiesByProject(existing.projectId);
+      const depById = new Map(projectActivities.map((a) => [a.id, a.dependsOnActivityId ?? null]));
+      const visited = new Set<string>([activityId]);
+      let cursor: string | null = depId;
+      while (cursor) {
+        if (visited.has(cursor)) {
+          throw new DomainError('VALIDATION_ERROR', '活动之间不能形成循环依赖');
+        }
+        visited.add(cursor);
+        cursor = depById.get(cursor) ?? null;
       }
       dependsOnActivityId = depId;
     }

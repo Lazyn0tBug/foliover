@@ -25,6 +25,15 @@ export function workshopConflictMessage(backTo: string): string {
   return `评分模型在此期间已被他人保存，本次修改没有保存；请${backTo}查看最新内容`;
 }
 
+/** 是否是临时基线（评审开评前的评审基线，带「临时」标识） */
+export function isTemporaryBaseline(b: Pick<BaselineContent, 'kind' | 'frozen'>): boolean {
+  return b.kind === 'REVIEW' && !b.frozen;
+}
+
+/** 临时基线的「临时」标识样式（各处展示临时基线共用） */
+export const TEMPORARY_BADGE_CLASS =
+  'inline-flex items-center px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-800';
+
 /** 基线本身是哪一种：初始基线；评审基线开评前是临时基线，开评后冻结 */
 export function baselineKindLabel(b: Pick<BaselineContent, 'kind' | 'frozen'>): {
   label: string;

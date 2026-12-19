@@ -135,6 +135,14 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       return rows.map((r) => r.user_id);
     },
 
+    async listProjectMemberIdsByProjectIds(projectIds) {
+      return selectByIds(
+        db,
+        projectIds,
+        (ph) => `SELECT project_id, user_id FROM project_member WHERE project_id IN (${ph})`,
+      ).map((r) => ({ projectId: r.project_id as string, userId: r.user_id as string }));
+    },
+
     async isExpertAssignedOnProject(projectId, userId) {
       const row = db
         .prepare(

@@ -42,7 +42,10 @@ COPY apps ./apps
 COPY packages ./packages
 COPY scripts ./scripts
 
-RUN mkdir -p /data/foliover/artifacts /data/foliover/backups /data/foliover/logs
+RUN mkdir -p /data/foliover/artifacts /data/foliover/backups /data/foliover/logs \
+    && chown -R bun:bun /data/foliover
+
+USER bun
 
 EXPOSE 3000
 

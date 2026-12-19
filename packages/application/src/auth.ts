@@ -106,10 +106,7 @@ export async function login(
       attempts,
       maxAttempts,
     });
-    throw new DomainError(
-      'UNAUTHORIZED',
-      `账号或密码错误（连续失败 ${attempts}/${maxAttempts} 次将锁定）`,
-    );
+    throw new DomainError('UNAUTHORIZED', '账号或密码错误');
   }
 
   const { rawToken, tokenHash } = services.generateSessionToken();

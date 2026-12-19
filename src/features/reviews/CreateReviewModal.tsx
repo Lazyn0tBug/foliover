@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '../../components/Modal.tsx';
 import { createReview, listReviews } from '../../api/reviews.ts';
-import { rubricBaselineLabel, type RubricBaselineOption } from '../../lib/rubric-options.ts';
+import {
+  loadSelectableBaselines,
+  sortSelectableBaselines,
+  type RubricBaselineOption,
+} from '../../lib/rubric-options.ts';
+import { BaselineOptionGroups } from '../rubrics/baseline/BaselineOptionGroups.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { ProjectPicker } from './ReviewFormParts.tsx';
@@ -29,6 +34,7 @@ export function CreateReviewModal({
   const [source, setSource] = useState<'' | 'derive' | 'baseline' | 'later'>('');
   const [derivedId, setDerivedId] = useState('');
   const [baselineId, setBaselineId] = useState('');
+  const [baselines, setBaselines] = useState<RubricBaselineOption[]>(rubrics);
   const [pastReviews, setPastReviews] = useState<ReviewRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -38,6 +44,9 @@ export function CreateReviewModal({
     listReviews()
       .then((d) => setPastReviews(d.reviews.filter((r) => r.status !== 'PLANNING')))
       .catch(() => setPastReviews([]));
+    loadSelectableBaselines()
+      .then(setBaselines)
+      .catch(() => {});
   }, []);
 
   // 可派生的往次评审：已开评（其基线已冻结），同种类在前，再按新建时间从新到旧
@@ -49,6 +58,16 @@ export function CreateReviewModal({
           b.createdAt.localeCompare(a.createdAt),
       ),
     [pastReviews, kindCode],
+  );
+
+  // 可选用的基线：不含临时基线，同种类的已开评评审基线优先，初始基线标是否已确认
+  const selectableBaselines = useMemo(
+    () => sortSelectableBaselines(baselines, kindCode),
+    [baselines, kindCode],
+  );
+  const pickedBaseline = useMemo(
+    () => selectableBaselines.find((b) => b.baselineId === baselineId) ?? null,
+    [selectableBaselines, baselineId],
   );
 
   const sourceReady =
@@ -146,18 +165,28 @@ export function CreateReviewModal({
               <div className="text-[11px] text-amber-700">还没有已开评的评审可以派生。</div>
             )}
             {source === 'baseline' && (
-              <select
-                value={baselineId}
-                onChange={(e) => setBaselineId(e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
-              >
-                <option value="">请选择一份基线（初始基线或往次评审的基线）</option>
-                {rubrics.map((r) => (
-                  <option key={r.baselineId} value={r.baselineId}>
-                    {rubricBaselineLabel(r)}
+              <>
+                <select
+                  value={baselineId}
+                  onChange={(e) => setBaselineId(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                >
+                  <option value="">
+                    请选择一份基线（已开评评审的基线同种类在前，或评分模型初始基线）
                   </option>
-                ))}
-              </select>
+                  <BaselineOptionGroups options={baselines} kindCode={kindCode} />
+                </select>
+                {selectableBaselines.length === 0 && (
+                  <div className="text-[11px] text-amber-700">
+                    还没有可选用的基线（可先选「暂不选，稍后导入或选用」，或在评分模型页新建）。
+                  </div>
+                )}
+                {pickedBaseline?.kind === 'INITIAL' && !pickedBaseline.confirmed && (
+                  <div className="text-[11px] text-amber-700">
+                    所选初始基线尚未确认；选用后会复制为本评审的临时基线，开评前须在本评审中逐项检查并确认。
+                  </div>
+                )}
+              </>
             )}
             {source === 'later' && (
               <div className="text-[11px] text-slate-500">

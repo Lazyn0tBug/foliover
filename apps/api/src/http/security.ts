@@ -5,6 +5,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { DomainError } from '../../../../packages/domain/src/common/errors.ts';
+import { readEnv } from '../../../../packages/infrastructure/src/env.ts';
 import type { AppContext, AppEnv } from './context.ts';
 import { sendError } from './responses.ts';
 import { SESSION_COOKIE_NAME } from './session.ts';
@@ -20,7 +21,12 @@ export const originCsrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   const origin = c.req.header('origin');
   const referer = c.req.header('referer');
-  const expectedHost = (c.req.header('x-forwarded-host') || c.req.header('host') || '')
+  const trustProxy = readEnv().TRUST_PROXY_HOPS > 0;
+  const expectedHost = (
+    (trustProxy ? c.req.header('x-forwarded-host') : undefined) ||
+    c.req.header('host') ||
+    ''
+  )
     .split(',')[0]
     .trim();
 

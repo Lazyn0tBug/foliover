@@ -6,6 +6,7 @@ import {
   confirmationStatus,
   confirmItems,
   formulaErrorSummary,
+  isTemporaryBaseline,
   isVersionConflict,
   toggleTick,
   workshopConflictMessage,
@@ -44,6 +45,9 @@ describe('基线种类与确认状态', () => {
     expect(baselineKindLabel(baseline({ kind: 'INITIAL' })).label).toBe('初始基线');
     expect(baselineKindLabel(baseline()).label).toBe('临时基线');
     expect(baselineKindLabel(baseline({ frozen: true })).label).toBe('评审基线（已冻结）');
+    expect(isTemporaryBaseline(baseline({ kind: 'INITIAL' }))).toBe(false);
+    expect(isTemporaryBaseline(baseline())).toBe(true);
+    expect(isTemporaryBaseline(baseline({ frozen: true }))).toBe(false);
   });
   test('冻结的评审基线显示已开评，其余看确认是否有效', () => {
     expect(confirmationStatus(baseline()).label).toBe('未确认');

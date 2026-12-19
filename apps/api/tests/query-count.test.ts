@@ -172,4 +172,51 @@ describe('B 组：查询次数不随项目数增长', () => {
       );
     }
   });
+
+  test('项目详情与项目看板：查询次数不随活动数增长；且活动依赖禁止形成环', async () => {
+    const makeProject = async (code: string, extraActivities: number) => {
+      const p = await call(pmo, 'POST', '/projects', {
+        projectCode: code,
+        name: `项目查询计数 ${code}`,
+        deptCode: 'DEPT_RD',
+        industryCode: 'IND_HEALTH',
+        ownerId: SEED_USER_IDS.chen_dev,
+        currentStageCode: 'INITIATION',
+        visibilityScope: 'RESTRICTED',
+        memberIds: [],
+      });
+      const activityIds: string[] = [];
+      for (let i = 0; i < extraActivities; i++) {
+        const act = await call(pmo, 'POST', `/projects/${p.id}/activities`, {
+          title: `检查点 ${i}`,
+          stageCode: 'INITIATION',
+          activityType: 'CHECKPOINT',
+        });
+        activityIds.push(act.id);
+      }
+      return { projectId: p.id as string, activityIds };
+    };
+
+    const pFew = await makeProject('QC-ACT-S', 2);
+    const pMany = await makeProject('QC-ACT-L', 6);
+
+    const projFew = await countQueries(pmo, `/projects/${pFew.projectId}`);
+    const projMany = await countQueries(pmo, `/projects/${pMany.projectId}`);
+    expect(projMany.count).toBe(projFew.count);
+    expect(projMany.data.activities).toHaveLength(6);
+
+    const dashFew = await countQueries(pmo, `/dashboard/projects/${pFew.projectId}`);
+    const dashMany = await countQueries(pmo, `/dashboard/projects/${pMany.projectId}`);
+    expect(dashMany.count).toBe(dashFew.count);
+
+    // 活动循环依赖校验：A -> B -> C 后禁止 C -> A
+    const [a, b, c] = pMany.activityIds;
+    await call(pmo, 'PATCH', `/activities/${b}`, { dependsOnActivityId: a });
+    await call(pmo, 'PATCH', `/activities/${c}`, { dependsOnActivityId: b });
+    const cycleRes = await api.call(pmo, 'PATCH', `/activities/${a}`, {
+      dependsOnActivityId: c,
+    });
+    expect(cycleRes.status).toBe(400);
+    expect(cycleRes.json.message).toContain('循环依赖');
+  });
 });

@@ -1,12 +1,8 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
 import { EXECUTION_SUMMARY_COLUMNS } from '../columns.ts';
-import { readJsonbColumn } from '../json-column.ts';
-import { toIsoString, toIsoStringRequired } from '../../../../db/src/pg/converters.ts';
-import type {
-  ExecutionLifecycleStatus,
-  ReviewActivitySpec,
-} from '../../../../domain/src/activities/review/types.ts';
+import { toIsoString } from '../../../../db/src/pg/converters.ts';
+import type { ExecutionLifecycleStatus } from '../../../../domain/src/activities/review/types.ts';
 import type {
   AdminExecutionTodo,
   ExecutionAssignmentWithUser,
@@ -15,6 +11,7 @@ import type {
   ReviewExecutionRepository,
 } from '../../../../domain/src/ports/executions.ts';
 import {
+  mapReviewSpecRow,
   mapExecutionSummaryRow,
   mapExecutionRow,
   mapAssignmentRow,
@@ -29,21 +26,16 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       const rows = await q<
         Record<string, any>[]
       >`SELECT * FROM review_activity_spec WHERE activity_id = ${activityId}`;
-      const row = rows[0];
-      if (!row) return undefined;
-      return {
-        activityId: row.activity_id,
-        rubricBaselineId: row.rubric_baseline_id ?? null,
-        retryPolicy: {
-          allowRetry: Boolean(row.allow_retry),
-          maxAttempts:
-            row.max_attempts === null || row.max_attempts === undefined
-              ? null
-              : Number(row.max_attempts),
-          attemptScoreCaps: readJsonbColumn<number[]>(row.retry_score_caps_json, []),
-        },
-        updatedAt: toIsoStringRequired(row.updated_at),
-      } satisfies ReviewActivitySpec;
+      return rows[0] ? mapReviewSpecRow(rows[0]) : undefined;
+    },
+
+    async listReviewSpecsByActivityIds(activityIds) {
+      if (activityIds.length === 0) return [];
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM review_activity_spec
+        WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
+      `;
+      return rows.map(mapReviewSpecRow);
     },
 
     async upsertReviewSpec(spec) {
@@ -64,6 +56,16 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
         SELECT * FROM review_execution
         WHERE activity_id = ${activityId}
         ORDER BY sequence_no ASC, depth ASC, created_at ASC
+      `;
+      return rows.map(mapExecutionRow);
+    },
+
+    async listExecutionsByActivityIds(activityIds) {
+      if (activityIds.length === 0) return [];
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM review_execution
+        WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
+        ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC
       `;
       return rows.map(mapExecutionRow);
     },
@@ -177,6 +179,16 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       return rows[0] ? mapAssignmentRow(rows[0]) : undefined;
     },
 
+    async listAssignmentsByExecutionIds(executionIds) {
+      if (executionIds.length === 0) return [];
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM review_execution_expert
+        WHERE execution_id = ANY(${[...new Set(executionIds)]}::uuid[])
+        ORDER BY assigned_at ASC
+      `;
+      return rows.map(mapAssignmentRow);
+    },
+
     async listActiveAssignmentsByExecutionIds(executionIds) {
       if (executionIds.length === 0) return [];
       const rows = await q<Record<string, any>[]>`
@@ -243,6 +255,7 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       const rows = await q<Record<string, any>[]>`
         SELECT * FROM review_submission
         WHERE execution_id = ANY(${[...new Set(executionIds)]}::uuid[])
+        ORDER BY submitted_at ASC, id ASC
       `;
       return rows.map(mapSubmissionRow);
     },

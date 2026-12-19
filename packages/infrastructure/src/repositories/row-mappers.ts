@@ -6,6 +6,7 @@ import type {
   ExecutionOverallScore,
   ExecutionSubmission,
   Review,
+  ReviewActivitySpec,
   ReviewExecution,
   ReviewExecutionSummary,
   ReviewKind,
@@ -283,6 +284,20 @@ export function createRowMappers(c: RowCodec) {
     };
   }
 
+  function mapReviewSpecRow(r: Record<string, any>): ReviewActivitySpec {
+    return {
+      activityId: r.activity_id,
+      rubricBaselineId: r.rubric_baseline_id ?? null,
+      retryPolicy: {
+        allowRetry: Boolean(r.allow_retry),
+        maxAttempts:
+          r.max_attempts === null || r.max_attempts === undefined ? null : Number(r.max_attempts),
+        attemptScoreCaps: c.json<number[]>('retry_score_caps_json', r.retry_score_caps_json, []),
+      },
+      updatedAt: c.timeRequired(r.updated_at),
+    };
+  }
+
   /** 执行节点概要：不含三份快照（列表只读 EXECUTION_SUMMARY_COLUMNS）。 */
   function mapExecutionSummaryRow(r: Record<string, any>): ReviewExecutionSummary {
     return {
@@ -401,6 +416,7 @@ export function createRowMappers(c: RowCodec) {
     mapRubricModelRow,
     mapRubricBaselineRow,
     mapRubricBaselineSummaryRow,
+    mapReviewSpecRow,
     mapExecutionSummaryRow,
     mapExecutionRow,
     mapAssignmentRow,

@@ -5,7 +5,11 @@ import type { PlatformRole } from '../../domain/src/common/types.ts';
 import type { ImportUserRow } from '../../domain/src/ports/services.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
-import { parsePlatformRole, ROLE_DEFINITIONS } from '../../domain/src/common/permissions.ts';
+import {
+  isScoreBlind,
+  parsePlatformRole,
+  ROLE_DEFINITIONS,
+} from '../../domain/src/common/permissions.ts';
 
 /** 角色目录：展示的能力就是实际生效的能力（定义见 domain/common/permissions.ts）。 */
 export async function listRoles(ctx: UseCaseContext) {
@@ -84,6 +88,9 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
 
   const userId = crypto.randomUUID();
   const role: PlatformRole = parsePlatformRole(platformRole);
+  if (isScoreBlind({ platformRole: role }) && Boolean(isExpert)) {
+    throw new DomainError('VALIDATION_ERROR', '系统管理员实行分数盲视隔离，不能设为评审专家');
+  }
   const pwdHash = await services.hashPassword(String(initPassword));
 
   await repos.runInTx(async (tx) => {
@@ -152,6 +159,13 @@ export async function updateUser(
   const nextStatus =
     status === 'DISABLED' ? 'DISABLED' : status === 'ACTIVE' ? 'ACTIVE' : target.status;
   const nextRole = (platformRole ?? target.platformRole) as PlatformRole;
+  const nextIsExpert = typeof isExpert === 'boolean' ? isExpert : target.isExpert;
+  if (isScoreBlind({ platformRole: nextRole }) && nextIsExpert) {
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      '系统管理员实行分数盲视隔离，不能具备专家资格（切换角色前请取消专家资格）',
+    );
+  }
 
   await repos.runInTx(async (tx) => {
     await tx.users.updateUser(targetId, {
@@ -161,7 +175,7 @@ export async function updateUser(
       jobGrade: nextJobGrade,
       platformRole: nextRole,
       status: nextStatus,
-      isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
+      isExpert: nextIsExpert,
     });
 
     if (nextStatus === 'DISABLED') {
@@ -292,6 +306,14 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
       });
       continue;
     }
+    if (isScoreBlind({ platformRole: r.platformRole }) && Boolean(r.isExpert)) {
+      failedRows.push({
+        rowNo: r.rowNo,
+        username: r.username,
+        reason: '系统管理员实行分数盲视隔离，不能设为评审专家',
+      });
+      continue;
+    }
     const dup = await repos.users.findUserIdByUsername(r.username);
     if (dup) {
       failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
@@ -299,33 +321,41 @@ export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUser
     }
     const uid = crypto.randomUUID();
     const pwdHash = await hashFor(r.initPassword);
-    await repos.runInTx(async (tx) => {
-      await tx.users.createUser({
-        id: uid,
-        username: r.username,
-        passwordHash: pwdHash,
-        displayName: r.displayName,
-        empNo: r.empNo ?? null,
-        deptCode: r.deptCode,
-        industryCode: r.industryCode,
-        isExpert: Boolean(r.isExpert),
-        platformRole: r.platformRole,
-      });
-      await tx.audit.recordAuditLog({
-        traceId,
-        actorId: actor.id,
-        actorRole: actor.platformRole,
-        action: 'USER_CREATED',
-        targetType: 'SYS_USER',
-        targetId: uid,
-        diffSnapshot: {
-          source: 'BULK_IMPORT',
+    try {
+      await repos.runInTx(async (tx) => {
+        await tx.users.createUser({
+          id: uid,
           username: r.username,
+          passwordHash: pwdHash,
+          displayName: r.displayName,
+          empNo: r.empNo ?? null,
+          deptCode: r.deptCode,
+          industryCode: r.industryCode,
+          isExpert: Boolean(r.isExpert),
           platformRole: r.platformRole,
-        },
-        clientIp: clientIp,
+        });
+        await tx.audit.recordAuditLog({
+          traceId,
+          actorId: actor.id,
+          actorRole: actor.platformRole,
+          action: 'USER_CREATED',
+          targetType: 'SYS_USER',
+          targetId: uid,
+          diffSnapshot: {
+            source: 'BULK_IMPORT',
+            username: r.username,
+            platformRole: r.platformRole,
+          },
+          clientIp: clientIp,
+        });
       });
-    });
+    } catch (err) {
+      if (await repos.users.findUserIdByUsername(r.username)) {
+        failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
+        continue;
+      }
+      throw err;
+    }
     imported++;
   }
 

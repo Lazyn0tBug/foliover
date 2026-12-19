@@ -182,7 +182,10 @@ export function parseFormula(src: string): FormulaNode {
     }
     if (isOp('+')) {
       p += 1;
-      return unary();
+      enter();
+      const operand = unary();
+      depth -= 1;
+      return operand;
     }
     return primary();
   }

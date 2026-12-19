@@ -110,7 +110,7 @@ export function assertNoFormulaErrors(
  * 确认前的完整检查：先检查公式，再用自动样例逐项求值，任一出错即拒绝。
  */
 export function assertRubricConfirmable(schema: HybridRubricSchemaDTO): void {
-  const formulaErrors = listFormulaErrors(schema);
+  const { formulaErrors } = parseReviewRubricSchema(schema);
   assertNoFormulaErrors(formulaErrors);
   const sampleErrors = checkObjectiveSamples(schema);
   if (sampleErrors.length === 0) return;

@@ -27,6 +27,8 @@ export interface ReviewRepository {
    */
   allocateReviewCodeSeq(year: number): Promise<number>;
   findReviewById(reviewId: string): Promise<Review | undefined>;
+  /** 批量按 id 取评审（列表视图用，避免逐个查询）；不存在的 id 直接略过，顺序不保证。 */
+  findReviewsByIds(reviewIds: readonly string[]): Promise<Review[]>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
   createReview(
     input: Omit<Review, 'status' | 'dispatchParams' | 'createdAt' | 'updatedAt'>,

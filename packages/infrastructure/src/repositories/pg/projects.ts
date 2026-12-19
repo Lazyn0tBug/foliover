@@ -120,6 +120,15 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
       return rows.map((r) => r.user_id);
     },
 
+    async listProjectMemberIdsByProjectIds(projectIds) {
+      if (projectIds.length === 0) return [];
+      const rows = await q<{ project_id: string; user_id: string }[]>`
+        SELECT project_id, user_id FROM project_member
+        WHERE project_id = ANY(${[...new Set(projectIds)]}::uuid[])
+      `;
+      return rows.map((r) => ({ projectId: r.project_id, userId: r.user_id }));
+    },
+
     async isExpertAssignedOnProject(projectId, userId) {
       const rows = await q<{ ok: number }[]>`
         SELECT 1 AS ok

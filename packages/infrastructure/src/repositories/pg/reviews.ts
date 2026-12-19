@@ -83,6 +83,14 @@ export function createReviewRepositories(q: Sql): {
       return rows[0] ? mapReviewRow(rows[0]) : undefined;
     },
 
+    async findReviewsByIds(reviewIds) {
+      if (reviewIds.length === 0) return [];
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM review WHERE id = ANY(${[...new Set(reviewIds)]}::uuid[])
+      `;
+      return rows.map(mapReviewRow);
+    },
+
     async findReviewByIdForUpdate(reviewId) {
       const rows = await q<
         Record<string, any>[]

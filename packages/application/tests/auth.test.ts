@@ -137,15 +137,15 @@ describe('login use case', () => {
     expect(calls.verify).toEqual([]);
   });
 
-  test('wrong password counts the failure with the configured limit', async () => {
+  test('wrong password counts the failure with the configured limit and uses the generic message', async () => {
     const { ctx, logs, calls } = setup({});
     const err = await loginError(ctx, 'alice', 'wrong');
     expect(err.code).toBe('UNAUTHORIZED');
-    expect(err.message).toBe('账号或密码错误（连续失败 1/5 次将锁定）');
+    expect(err.message).toBe('账号或密码错误');
     expect(calls.failed[0]?.[1]).toBe(5);
     expect(logs[0]).toMatchObject({
       event: 'auth.login_failed',
-      fields: { reason: 'wrong_password' },
+      fields: { reason: 'wrong_password', attempts: 1, maxAttempts: 5 },
     });
   });
 

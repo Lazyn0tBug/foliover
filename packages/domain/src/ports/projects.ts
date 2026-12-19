@@ -36,6 +36,10 @@ export interface SkeletonProjectRepository {
   listProjectMembersWithUsers(projectId: string): Promise<ProjectMemberDetail[]>;
   getProjectMemberRole(projectId: string, userId: string): Promise<string | undefined>;
   getProjectMemberIds(projectId: string): Promise<string[]>;
+  /** 批量取多个项目的成员用户编号（分派组装用，避免逐项目查询）。 */
+  listProjectMemberIdsByProjectIds(
+    projectIds: readonly string[],
+  ): Promise<Array<{ projectId: string; userId: string }>>;
   isExpertAssignedOnProject(projectId: string, userId: string): Promise<boolean>;
   listActiveBizAdminIds(): Promise<string[]>;
   createProject(input: {

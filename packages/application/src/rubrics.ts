@@ -68,9 +68,7 @@ export async function listRubrics(
   const baselines = await ctx.repos.rubrics.listBaselineSummariesByRubricIds(page.map((m) => m.id));
   const boundIds = page.map((m) => m.boundReviewId).filter((id): id is string => !!id);
   const boundReviews = new Map(
-    (await Promise.all(boundIds.map((id) => ctx.repos.reviews.findReviewById(id))))
-      .filter((r) => !!r)
-      .map((r) => [r!.id, r!]),
+    (await ctx.repos.reviews.findReviewsByIds(boundIds)).map((r) => [r.id, r]),
   );
   const items = page.map((m) => {
     const mine = baselines.filter((b) => b.rubricId === m.id);
@@ -155,7 +153,9 @@ export async function listSelectableBaselines(
 export async function createRubric(ctx: UseCaseContext, input: { body: ReqBody<'createRubric'> }) {
   assertCanManage(ctx);
   const { repos, actor, traceId, clientIp } = ctx;
-  const parsed = parseReviewRubricSchema(input.body.schemaJson ?? emptyPreparingSchema());
+  const schemaJson = input.body.schemaJson
+    ? parseReviewRubricSchema(input.body.schemaJson).schema
+    : emptyPreparingSchema();
   const rubricId = crypto.randomUUID();
   const baselineId = crypto.randomUUID();
   const code = newRubricCode('RUBRIC');
@@ -174,7 +174,7 @@ export async function createRubric(ctx: UseCaseContext, input: { body: ReqBody<'
       copiedFromBaselineId: null,
       sourceType: 'MANUAL',
       sourceMetaJson: {},
-      schemaJson: parsed.schema,
+      schemaJson,
       sopMarkdown: input.body.sopMarkdown ?? '',
       createdBy: actor.id,
     });
@@ -286,7 +286,7 @@ export async function simulateRubric(
   ctx: UseCaseContext,
   input: { baselineId: string; body: ReqBody<'simulateRubric'> },
 ) {
-  assertCanView(ctx, '评分模型');
+  assertCanManage(ctx);
   const existing = await loadBaseline(ctx.repos, String(input.baselineId));
   const body = input.body;
   const check = HybridRubricSchema.safeParse(body.schemaJson ?? existing.schemaJson, {

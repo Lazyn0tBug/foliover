@@ -3,6 +3,7 @@ import { UpdateBuilder } from '../update-builder.ts';
 import type { ReviewRepository } from '../../../../domain/src/ports/reviews.ts';
 import type { TaskRepository } from '../../../../domain/src/ports/tasks.ts';
 import { mapReviewRow, mapTaskRow } from './row-mappers.ts';
+import { selectByIds } from './select-by-ids.ts';
 
 /** 评审与任务（任务关联项目的读取两者共用）的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createReviewRepositories(db: DbClient): {
@@ -84,6 +85,12 @@ export function createReviewRepositories(db: DbClient): {
       return row ? mapReviewRow(row) : undefined;
     },
 
+    async findReviewsByIds(reviewIds) {
+      return selectByIds(db, reviewIds, (ph) => `SELECT * FROM review WHERE id IN (${ph})`).map(
+        mapReviewRow,
+      );
+    },
+
     async findReviewByIdForUpdate(reviewId) {
       return reviews.findReviewById(reviewId);
     },
@@ -91,7 +98,7 @@ export function createReviewRepositories(db: DbClient): {
     async createReview(input) {
       db.prepare(
         `INSERT INTO review (id, review_code, title, kind_code, stage_code, derived_from_review_id, materials_json, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
       ).run(
         input.id,
         input.reviewCode,

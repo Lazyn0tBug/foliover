@@ -107,6 +107,7 @@ function setup(
       reviews: {
         findReviewById: async () => review,
         findReviewByIdForUpdate: async () => review,
+        findReviewsByIds: async (ids) => (ids.includes(review.id) ? [review] : []),
         updateReview: async (_id, patch) => {
           writes.push(`review:${JSON.stringify(patch)}`);
         },
@@ -121,6 +122,8 @@ function setup(
         findProjectById: async (id) => projects.get(id),
         findProjectsByIds: async (ids) => ids.map((id) => projects.get(id)!).filter(Boolean),
         getProjectMemberIds: async () => ['owner'],
+        listProjectMemberIdsByProjectIds: async (ids) =>
+          ids.map((projectId) => ({ projectId, userId: 'owner' })),
       },
       users: {
         findUserById: async (id) => users.get(id),

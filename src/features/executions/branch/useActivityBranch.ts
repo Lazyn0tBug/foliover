@@ -33,7 +33,14 @@ export function useActivityBranch(activityId: string, canOrchestrate: boolean) {
           withCurrentBaseline(
             await loadSelectableBaselines(),
             meta?.baselineId,
-            meta ? { baselineId: meta.baselineId, name: meta.name, kind: meta.kind } : null,
+            meta
+              ? {
+                  baselineId: meta.baselineId,
+                  name: meta.name,
+                  kind: meta.kind,
+                  frozen: meta.frozen,
+                }
+              : null,
           ),
         );
       }

@@ -5,7 +5,11 @@ import type {
 } from '../../../../packages/rubric-core/src/index.ts';
 import { summarizeRubricItems, summarizeVerdictRule } from './rubric-draft.ts';
 import type { WorkshopRubric } from './RubricWorkshop.tsx';
-import { baselineKindLabel } from '../baseline/baseline.ts';
+import {
+  baselineKindLabel,
+  isTemporaryBaseline,
+  TEMPORARY_BADGE_CLASS,
+} from '../baseline/baseline.ts';
 import { FeedbackNotice, type Feedback, Notice } from '../../../components/Notice.tsx';
 
 /** 工作台顶栏：返回、名称与修订号、规则摘要、保存按钮与所在页面附加的操作。 */
@@ -35,6 +39,7 @@ export function WorkshopHeader({
   headerSlot?: React.ReactNode;
 }) {
   const stMeta = baselineKindLabel(rubric);
+  const temporary = isTemporaryBaseline(rubric);
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -54,7 +59,11 @@ export function WorkshopHeader({
             <span className="font-mono text-xs text-slate-500">
               {rubric.code} · 修订 {rubric.revision}
             </span>
-            <span className={`text-xs font-medium ${stMeta.tone}`}>{stMeta.label}</span>
+            <span
+              className={temporary ? TEMPORARY_BADGE_CLASS : `text-xs font-medium ${stMeta.tone}`}
+            >
+              {stMeta.label}
+            </span>
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-2">
             <span>{summarizeVerdictRule(schemaJson)}</span>

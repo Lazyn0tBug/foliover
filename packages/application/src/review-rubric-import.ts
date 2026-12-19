@@ -103,17 +103,36 @@ export async function importRubric(
       },
       clientIp,
     });
-    if (!reviewId) return { applied: false, sync: null, unbound: [] as string[] };
+    if (!reviewId) {
+      return {
+        applied: false,
+        reviewBaselineId: null as string | null,
+        sync: null,
+        unbound: [] as string[],
+      };
+    }
 
     const review = await loadReviewForUpdate(tx, reviewId);
     const current = await tx.rubrics.findReviewBaseline(reviewId);
     const unchanged = (current?.revision ?? null) === input.baseRevision;
     if (review.status !== 'PLANNING' || !unchanged) {
-      return { applied: false, sync: null, unbound: [] as string[] };
+      return {
+        applied: false,
+        reviewBaselineId: null as string | null,
+        sync: null,
+        unbound: [] as string[],
+      };
     }
     const initial = (await tx.rubrics.findBaselineById(baselineId))!;
-    const baseline = await copyIntoReviewBaseline(tx, review, initial, actor.id);
+    // 加锁顺序统一为 评审 → 评分模型 → 基线，先解绑原评分模型再改评审基线。
     const unbound = await tx.rubrics.unbindReview(reviewId);
+    const baseline = await copyIntoReviewBaseline(
+      tx,
+      review,
+      initial,
+      actor.id,
+      'EXCEL_AI_COMPILED',
+    );
     await tx.rubrics.setBoundReview(input.rubricId, reviewId);
     const sync = await syncReviewRubricToItems(tx, review, baseline);
     await tx.audit.recordAuditLog({
@@ -135,12 +154,12 @@ export async function importRubric(
       },
       clientIp,
     });
-    return { applied: true, sync, unbound };
+    return { applied: true, reviewBaselineId: baseline.id, sync, unbound };
   });
 
   return {
     rubricId: input.rubricId,
-    baselineId,
+    baselineId: outcome.reviewBaselineId ?? baselineId,
     applied: outcome.applied,
     warnings: parsed.warnings,
     formulaErrors: parsed.formulaErrors,

@@ -197,4 +197,10 @@ describe('确认时的自动样例', () => {
       checkObjectiveSamples(schemaWith('=已完成 / (应完成 - 应完成) >= 1'), new Set(['o1'])),
     ).toEqual([]);
   });
+
+  test('过多连续一元加号会触发嵌套深度限制而非栈溢出', () => {
+    const deepPlus = `=${'+'.repeat(80)}1`;
+    const res = checkFormula(deepPlus, 'SCORE');
+    expect(res.ok).toBe(false);
+  });
 });

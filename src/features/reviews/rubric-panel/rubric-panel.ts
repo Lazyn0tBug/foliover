@@ -1,3 +1,4 @@
+import type { Feedback } from '../../../components/Notice.tsx';
 import type { ReviewRubricView } from '../../../api/reviews.ts';
 
 /**
@@ -11,17 +12,39 @@ export function panelAccess(view: Pick<ReviewRubricView, 'locked'>, closed: bool
 }
 
 /** 从 Excel 导入完成后的提示；applied 为 false 时说明没有替换本评审的基线 */
-export function importedMessage(result: {
-  applied: boolean;
-  formulaErrors?: readonly unknown[];
-}): string {
-  if (!result.applied) {
-    return '已导入为新的评分模型，但导入期间本评审的评分模型有人保存过或评审已开评，没有替换；需要时可改选这个新的评分模型。';
-  }
+export function importedMessage(
+  result: {
+    applied: boolean;
+    formulaErrors?: readonly unknown[];
+  },
+  opts?: { importedName?: string; locked?: boolean },
+): string {
   const count = result.formulaErrors?.length ?? 0;
+  if (!result.applied) {
+    const modelRef = opts?.importedName ? `新的评分模型「${opts.importedName}」` : '新的评分模型';
+    const errHint = count > 0 ? `（含 ${count} 个公式错误）` : '';
+    if (opts?.locked) {
+      return `已导入为${modelRef}${errHint}，但导入期间本评审已开评，没有替换当前评分模型；新模型已保存在「评分模型」中可供其他评审选用。`;
+    }
+    return `已导入为${modelRef}${errHint}，但导入期间本评审的评分模型有人保存过或评审已开评，没有替换；需要时可改选这个新的评分模型。`;
+  }
   return `已导入为新的评分模型并复制为本评审的临时基线${
     count > 0 ? `，有 ${count} 个公式有错误，请修改` : ''
   }，请逐项检查后确认。`;
+}
+
+/** 导入结果在面板上的提示条：已应用为成功提示，未应用为提醒提示（不误导为已替换） */
+export function importedFeedback(
+  result: {
+    applied: boolean;
+    formulaErrors?: readonly unknown[];
+  },
+  opts?: { importedName?: string; locked?: boolean },
+): Feedback {
+  return {
+    type: result.applied ? 'ok' : 'warn',
+    text: importedMessage(result, opts),
+  };
 }
 
 /** 面板底部的说明 */

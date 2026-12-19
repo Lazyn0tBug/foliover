@@ -107,7 +107,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     throw networkError(traceId);
   }
 
-  // 204 无内容（如释放修改锁、废弃评审）
+  // 204 无内容（如前端错误回报）
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!res.ok || !json) {

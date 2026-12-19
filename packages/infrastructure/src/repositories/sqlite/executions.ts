@@ -1,8 +1,5 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
-import type {
-  ExecutionLifecycleStatus,
-  ReviewActivitySpec,
-} from '../../../../domain/src/activities/review/types.ts';
+import type { ExecutionLifecycleStatus } from '../../../../domain/src/activities/review/types.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import type {
@@ -13,8 +10,8 @@ import type {
   ReviewExecutionRepository,
 } from '../../../../domain/src/ports/executions.ts';
 import { EXECUTION_SUMMARY_COLUMNS } from '../columns.ts';
-import { parseJsonColumn } from '../json-column.ts';
 import {
+  mapReviewSpecRow,
   mapExecutionSummaryRow,
   mapExecutionRow,
   mapAssignmentRow,
@@ -32,24 +29,15 @@ export function createExecutionRepositories(db: DbClient): {
       const row = db
         .prepare(`SELECT * FROM review_activity_spec WHERE activity_id = ?`)
         .get(activityId) as Record<string, any> | undefined;
-      if (!row) return undefined;
-      return {
-        activityId: row.activity_id,
-        rubricBaselineId: row.rubric_baseline_id ?? null,
-        retryPolicy: {
-          allowRetry: Boolean(row.allow_retry),
-          maxAttempts:
-            row.max_attempts === null || row.max_attempts === undefined
-              ? null
-              : Number(row.max_attempts),
-          attemptScoreCaps: parseJsonColumn<number[]>(
-            'retry_score_caps_json',
-            row.retry_score_caps_json,
-            [],
-          ),
-        },
-        updatedAt: sqliteTimeToIso(row.updated_at),
-      } satisfies ReviewActivitySpec;
+      return row ? mapReviewSpecRow(row) : undefined;
+    },
+
+    async listReviewSpecsByActivityIds(activityIds) {
+      return selectByIds(
+        db,
+        activityIds,
+        (ph) => `SELECT * FROM review_activity_spec WHERE activity_id IN (${ph})`,
+      ).map(mapReviewSpecRow);
     },
 
     async upsertReviewSpec(spec) {
@@ -80,6 +68,17 @@ export function createExecutionRepositories(db: DbClient): {
         )
         .all(activityId) as Array<Record<string, any>>;
       return rows.map(mapExecutionRow);
+    },
+
+    async listExecutionsByActivityIds(activityIds) {
+      return selectByIds(
+        db,
+        activityIds,
+        (ph) =>
+          `SELECT * FROM review_execution
+           WHERE activity_id IN (${ph})
+           ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
+      ).map(mapExecutionRow);
     },
 
     async listExecutionSummariesByActivityIds(activityIds) {
@@ -218,6 +217,16 @@ export function createExecutionRepositories(db: DbClient): {
       return row ? mapAssignmentRow(row) : undefined;
     },
 
+    async listAssignmentsByExecutionIds(executionIds) {
+      return selectByIds(
+        db,
+        executionIds,
+        (ph) =>
+          `SELECT * FROM review_execution_expert
+           WHERE execution_id IN (${ph}) ORDER BY assigned_at ASC`,
+      ).map(mapAssignmentRow);
+    },
+
     async listActiveAssignmentsByExecutionIds(executionIds) {
       return selectByIds(
         db,
@@ -287,7 +296,9 @@ export function createExecutionRepositories(db: DbClient): {
       return selectByIds(
         db,
         executionIds,
-        (ph) => `SELECT * FROM review_submission WHERE execution_id IN (${ph})`,
+        (ph) =>
+          `SELECT * FROM review_submission
+           WHERE execution_id IN (${ph}) ORDER BY submitted_at ASC, id ASC`,
       ).map(mapSubmissionRow);
     },
 

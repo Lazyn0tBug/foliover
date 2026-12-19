@@ -239,10 +239,10 @@ export async function updateReview(
       }
     }
     if (reselect && source) {
-      // 评审基线复制所选内容；原先绑定在本评审上的评分模型解绑（初始基线不受影响）；
-      // 评审项的再评规则、筹备中的执行同步到新内容。
-      reviewBaseline = await copyIntoReviewBaseline(tx, review, source, actor.id);
+      // 加锁顺序统一为 评审 → 评分模型 → 基线：先解绑原先绑定在本评审上的评分模型，
+      // 再把所选基线复制进评审基线，并把再评规则、筹备中的执行同步到新内容。
       unboundRubricIds = await tx.rubrics.unbindReview(reviewId);
+      reviewBaseline = await copyIntoReviewBaseline(tx, review, source, actor.id);
       clearedObjectiveItemIds = (await syncReviewRubricToItems(tx, review, reviewBaseline))
         .clearedObjectiveItemIds;
     }

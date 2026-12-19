@@ -142,100 +142,126 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
     if (!role) throw new DomainError('NOT_FOUND', '项目不存在或无访问权限');
   }
 
-  const [stages, batch, activities, reviews, progressOf] = await Promise.all([
+  const [stages, batch, activities, progressOf] = await Promise.all([
     repos.stages.listStageDefinitions(true),
     project.batchId ? repos.batches.findBatchById(project.batchId) : undefined,
     repos.activities.listActivitiesByProject(projectId),
-    repos.reviews.listReviews({}),
     loadProjectProgress(repos, [projectId]),
   ]);
-  const reviewById = new Map(reviews.map((r) => [r.id, r]));
   const stageByCode = new Map(stages.map((s) => [s.stageCode, s]));
 
   const reviewItems = sortActivitiesByStageAndOrder(
     activities.filter((a) => a.activityType === 'REVIEW'),
   );
+  const reviewIds = [
+    ...new Set(reviewItems.map((a) => a.reviewId).filter((id): id is string => Boolean(id))),
+  ];
+  const reviewActivityIds = reviewItems.map((a) => a.id);
 
-  const items = await Promise.all(
-    reviewItems.map(async (activity) => {
-      const executions = (await repos.executions.listExecutionsByActivity(activity.id)).sort(
-        (a, b) => a.sequenceNo - b.sequenceNo,
-      );
-      const rounds = await Promise.all(
-        executions
-          .filter((e) => e.lifecycleStatus !== 'PREPARING')
-          .map(async (e) => {
-            // 已出分的轮次给出本轮结论；打分中的轮次给出已提交专家的明细与提交人数；已废止的只给状态与原因。
-            const released = e.lifecycleStatus === 'COMPLETED' && !e.isRevoked;
-            const scoring = e.lifecycleStatus === 'SCORING';
-            const overall = released && isOverallScore(e.overallScore) ? e.overallScore : null;
-            let assignedCount: number | null = null;
-            let submittedCount = 0;
-            let details: Array<{
-              no: number;
-              totalScore: number | null;
-              comment: string;
-              submittedAt: string | null;
-            }> = [];
-            if (released || scoring) {
-              const [assignments, submitted] = await Promise.all([
-                repos.executions.listExecutionAssignments(e.id),
-                repos.executions.listExecutionSubmissionsWithUsers(e.id),
-              ]);
-              const active = new Set(
-                assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
-              );
-              if (scoring) assignedCount = active.size;
-              submittedCount = submitted.filter((s) => active.has(s.expertId)).length;
-              // 打分中的轮次，本轮的专家（含被更换的）不能经看板看到同组专家的明细。
-              const inSameGroup = scoring && assignments.some((a) => a.userId === actor.id);
-              // 只计本轮有效分配专家的提交；被更换的专家不计。不署名，按提交先后编号。
-              details = submitted
-                .filter((s) => active.has(s.expertId))
-                .filter(() => !inSameGroup)
-                .map((s, idx) => ({
-                  no: idx + 1,
-                  // 该专家主观计分项（含加分项）合计
-                  totalScore: sumExpertScore(e.rubricSnapshot, s.score),
-                  comment: s.overallComment.trim(),
-                  submittedAt: s.submittedAt ?? null,
-                }));
-            }
-            return {
-              executionId: e.id,
-              depth: e.depth,
-              lifecycleStatus: e.lifecycleStatus,
-              isRevoked: e.isRevoked,
-              revokeReason: e.isRevoked ? (e.revokeReason ?? null) : null,
-              outcome: released ? (e.outcome ?? null) : null,
-              finalScore: released ? (e.finalScore ?? null) : null,
-              passScore: overall?.passScore ?? null,
-              completedAt: e.completedAt ?? null,
-              summaryComment: released ? (e.summaryComment ?? null) : null,
-              /** 打分中的轮次：有效分配的专家人数与已提交人数（同组专家也可见人数）；其他轮次为 null。 */
-              progress: scoring
-                ? { assigned: assignedCount ?? 0, submitted: submittedCount }
-                : null,
-              /** 本轮已提交专家的明细（不署名）。 */
-              details,
-              /** 本轮意见汇编：已提交专家的总体意见。 */
-              opinions: details.map((d) => d.comment).filter((c) => c.length > 0),
-            };
-          }),
-      );
-      const review = activity.reviewId ? reviewById.get(activity.reviewId) : undefined;
-      return {
-        activityId: activity.id,
-        stageCode: activity.stageCode,
-        title: activity.title,
-        status: activity.status,
-        review: review
-          ? { id: review.id, reviewCode: review.reviewCode, title: review.title }
-          : null,
-        rounds,
-      };
-    }),
-  );
+  const [reviews, allExecutions] = await Promise.all([
+    repos.reviews.findReviewsByIds(reviewIds),
+    repos.executions.listExecutionsByActivityIds(reviewActivityIds),
+  ]);
+  const reviewById = new Map(reviews.map((r) => [r.id, r]));
+
+  const execsByActivity = new Map<string, typeof allExecutions>();
+  const detailExecIds: string[] = [];
+  for (const e of allExecutions) {
+    const list = execsByActivity.get(e.activityId);
+    if (list) list.push(e);
+    else execsByActivity.set(e.activityId, [e]);
+    if ((e.lifecycleStatus === 'COMPLETED' && !e.isRevoked) || e.lifecycleStatus === 'SCORING') {
+      detailExecIds.push(e.id);
+    }
+  }
+
+  const [allAssignments, allSubmissions] = await Promise.all([
+    repos.executions.listAssignmentsByExecutionIds(detailExecIds),
+    repos.executions.listSubmissionsByExecutionIds(detailExecIds),
+  ]);
+  const assignmentsByExec = new Map<string, typeof allAssignments>();
+  for (const a of allAssignments) {
+    const list = assignmentsByExec.get(a.executionId);
+    if (list) list.push(a);
+    else assignmentsByExec.set(a.executionId, [a]);
+  }
+  const submissionsByExec = new Map<string, typeof allSubmissions>();
+  for (const s of allSubmissions) {
+    const list = submissionsByExec.get(s.executionId);
+    if (list) list.push(s);
+    else submissionsByExec.set(s.executionId, [s]);
+  }
+
+  const items = reviewItems.map((activity) => {
+    const executions = (execsByActivity.get(activity.id) ?? []).sort(
+      (a, b) => a.sequenceNo - b.sequenceNo,
+    );
+    const rounds = executions
+      .filter((e) => e.lifecycleStatus !== 'PREPARING')
+      .map((e) => {
+        // 已出分的轮次给出本轮结论；打分中的轮次给出已提交专家的明细与提交人数；已废止的只给状态与原因。
+        const released = e.lifecycleStatus === 'COMPLETED' && !e.isRevoked;
+        const scoring = e.lifecycleStatus === 'SCORING';
+        const overall = released && isOverallScore(e.overallScore) ? e.overallScore : null;
+        let assignedCount: number | null = null;
+        let submittedCount = 0;
+        let details: Array<{
+          no: number;
+          totalScore: number | null;
+          comment: string;
+          submittedAt: string | null;
+        }> = [];
+        if (released || scoring) {
+          const assignments = assignmentsByExec.get(e.id) ?? [];
+          const submitted = submissionsByExec.get(e.id) ?? [];
+          const active = new Set(
+            assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
+          );
+          if (scoring) assignedCount = active.size;
+          submittedCount = submitted.filter((s) => active.has(s.expertId)).length;
+          // 打分中的轮次，本轮的专家（含被更换的）不能经看板看到同组专家的明细。
+          const inSameGroup = scoring && assignments.some((a) => a.userId === actor.id);
+          // 只计本轮有效分配专家的提交；被更换的专家不计。不署名，按提交先后编号。
+          details = submitted
+            .filter((s) => active.has(s.expertId))
+            .filter(() => !inSameGroup)
+            .map((s, idx) => ({
+              no: idx + 1,
+              // 该专家主观计分项（含加分项）合计
+              totalScore: sumExpertScore(e.rubricSnapshot, s.score),
+              comment: s.overallComment.trim(),
+              submittedAt: s.submittedAt ?? null,
+            }));
+        }
+        return {
+          executionId: e.id,
+          depth: e.depth,
+          lifecycleStatus: e.lifecycleStatus,
+          isRevoked: e.isRevoked,
+          revokeReason: e.isRevoked ? (e.revokeReason ?? null) : null,
+          outcome: released ? (e.outcome ?? null) : null,
+          finalScore: released ? (e.finalScore ?? null) : null,
+          passScore: overall?.passScore ?? null,
+          completedAt: e.completedAt ?? null,
+          summaryComment: released ? (e.summaryComment ?? null) : null,
+          /** 打分中的轮次：有效分配的专家人数与已提交人数（同组专家也可见人数）；其他轮次为 null。 */
+          progress: scoring ? { assigned: assignedCount ?? 0, submitted: submittedCount } : null,
+          /** 本轮已提交专家的明细（不署名）。 */
+          details,
+          /** 本轮意见汇编：已提交专家的总体意见。 */
+          opinions: details.map((d) => d.comment).filter((c) => c.length > 0),
+        };
+      });
+    const review = activity.reviewId ? reviewById.get(activity.reviewId) : undefined;
+    return {
+      activityId: activity.id,
+      stageCode: activity.stageCode,
+      title: activity.title,
+      status: activity.status,
+      review: review ? { id: review.id, reviewCode: review.reviewCode, title: review.title } : null,
+      rounds,
+    };
+  });
 
   // 按研发阶段分组成时间线（阶段顺序，阶段内按评审项顺序）。
   const stageCodes = [...new Set(reviewItems.map((a) => a.stageCode))];

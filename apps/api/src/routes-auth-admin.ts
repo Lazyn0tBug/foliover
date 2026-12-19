@@ -1,8 +1,10 @@
 import type { Hono } from 'hono';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
+import { DomainError } from '../../../packages/domain/src/common/errors.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
+import { createLogThrottle } from '../../../packages/infrastructure/src/logger.ts';
 import type { AppEnv } from './http/context.ts';
-import { sendError, sendOk } from './http/responses.ts';
+import { requestLog, sendError, sendOk } from './http/responses.ts';
 import { parseJsonBody, parseQuery, pathId, pathText, readUploadedFile } from './http/request.ts';
 import {
   authSessionMiddleware,
@@ -10,8 +12,10 @@ import {
   requireCapability,
   setSessionCookie,
 } from './http/session.ts';
+import { getClientIp } from './http/trace.ts';
 import { anonymousUseCaseContext, useCaseContext } from './http/use-case.ts';
 import { uploadFileMaxBytes } from './body-limits.ts';
+import { createRateLimiter } from './rate-limit.ts';
 import { login, logout } from '../../../packages/application/src/auth.ts';
 import {
   changePassword,
@@ -44,13 +48,29 @@ import {
   updateUser,
 } from '../../../packages/application/src/users.ts';
 
+/** 同一来源每分钟最多发起 30 次登录请求，防止无差别暴力试探与口令哈希资源耗尽。 */
+export const LOGIN_RATE_LIMIT = { windowMs: 60_000, max: 30 } as const;
+
 export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
   const requireAuthAllowPwdChange = authSessionMiddleware(repos, { allowMustChangePwd: true });
+  const loginLimiter = createRateLimiter(LOGIN_RATE_LIMIT);
+  const loginLimitLogThrottle = createLogThrottle(LOGIN_RATE_LIMIT.windowMs);
 
   // ==================== 3.1 Auth ====================
   app.post('/auth/login', async (c) => {
     try {
+      const ip = getClientIp(c);
+      if (!loginLimiter.allow(ip ?? 'unknown')) {
+        const gate = loginLimitLogThrottle(ip ?? 'unknown');
+        if (gate.emit) {
+          requestLog(c).warn('auth.login_rate_limited', {
+            ip,
+            suppressedSinceLast: gate.suppressed,
+          });
+        }
+        return sendError(c, new DomainError('RATE_LIMITED', '登录请求过于频繁，请稍后再试'));
+      }
       const body = await parseJsonBody(c, Req.login);
       const { rawToken, user, mustChangePwd } = await login(anonymousUseCaseContext(c, repos), {
         ...body,

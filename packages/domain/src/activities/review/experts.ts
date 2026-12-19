@@ -1,4 +1,5 @@
 import { DomainError } from '../../common/errors.ts';
+import { isScoreBlind } from '../../common/permissions.ts';
 import type { UserRecord } from '../../common/types.ts';
 import {
   describeAvoidance,
@@ -46,6 +47,12 @@ export function assertExpertsSatisfyAvoidance(
       throw new DomainError(
         'EXPERT_AVOIDANCE_CONFLICT',
         `人员「${exp.displayName}」账号已禁用，不能参与评审`,
+      );
+    }
+    if (isScoreBlind(exp)) {
+      throw new DomainError(
+        'EXPERT_AVOIDANCE_CONFLICT',
+        `人员「${exp.displayName}」为系统管理员，实行分数盲视隔离，不能参与评审`,
       );
     }
     if (!exp.isExpert) {

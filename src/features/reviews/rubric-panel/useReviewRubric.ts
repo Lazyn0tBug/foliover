@@ -10,6 +10,7 @@ import {
   workshopConflictMessage,
   type BaselineContent,
 } from '../../rubrics/baseline/baseline.ts';
+import { importedFeedback } from './rubric-panel.ts';
 
 /**
  * 评审里评分模型（评审基线）的数据读写。
@@ -22,6 +23,8 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
   const [options, setOptions] = useState<RubricBaselineOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
+  // 导入未自动应用时记住新建的初始基线编号，供提醒条直接「改选」
+  const [unappliedBaselineId, setUnappliedBaselineId] = useState<string | null>(null);
 
   /** 载入最新内容 */
   const load = async (): Promise<reviews.ReviewRubricView | null> => {
@@ -35,18 +38,37 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
     }
   };
 
+  /** 刷新可选用的基线列表（导入生成新评分模型后可立即改选） */
+  const loadOptions = async (): Promise<RubricBaselineOption[]> => {
+    try {
+      const next = await loadSelectableBaselines(kindCode);
+      setOptions(next);
+      return next;
+    } catch {
+      return [];
+    }
+  };
+
   useEffect(() => {
+    setUnappliedBaselineId(null);
     void load();
-    loadSelectableBaselines(kindCode)
-      .then(setOptions)
-      .catch(() => setOptions([]));
+    void loadOptions();
   }, [reviewId, kindCode]);
 
   /** 改动成功：重读、通知评审详情刷新、显示提示 */
-  const afterChange = async (text: string) => {
+  const afterChange = async (feedback: string | Feedback) => {
     await load();
     onChanged();
-    setBanner({ type: 'ok', text });
+    setBanner(typeof feedback === 'string' ? { type: 'ok', text: feedback } : feedback);
+  };
+
+  /** Excel 导入完成（弹窗内或离开后接回）：重读基线与可选列表；未应用时给提醒并记住新基线 */
+  const handleImported = async (res: reviews.RubricImportResult) => {
+    const [nextView, nextOptions] = await Promise.all([load(), loadOptions()]);
+    onChanged();
+    const importedName = nextOptions.find((o) => o.baselineId === res.baselineId)?.name;
+    setUnappliedBaselineId(res.applied ? null : res.baselineId);
+    setBanner(importedFeedback(res, { importedName, locked: nextView?.locked }));
   };
 
   /** 修订号冲突：重新载入，并说明原因。 */
@@ -59,6 +81,7 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
   const guarded = async (fn: () => Promise<void>, failText: string) => {
     setBusy(true);
     setBanner(null);
+    setUnappliedBaselineId(null);
     try {
       await fn();
     } catch (err) {
@@ -94,6 +117,7 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
       }
       throw err;
     }
+    setUnappliedBaselineId(null);
     const next = await load();
     if (!next?.baseline) throw new Error('保存后读取评分模型失败');
     return next.baseline;
@@ -112,6 +136,7 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
       await onConflict();
       return;
     }
+    setUnappliedBaselineId(null);
     close();
     await afterChange('评分模型已确认，可以开评。');
   };
@@ -121,8 +146,9 @@ export function useReviewRubric(reviewId: string, kindCode: string, onChanged: (
     options,
     busy,
     banner,
+    unappliedBaselineId,
     load,
-    afterChange,
+    handleImported,
     reselect,
     saveFromWorkshop,
     confirmRubric,

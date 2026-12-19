@@ -38,12 +38,13 @@ export function Notice({
   );
 }
 
-/** 操作结果的提示：成功、失败或说明。页面里用 `useState<Feedback | null>` 保存最近一次。 */
-export type Feedback = { type: 'ok' | 'err' | 'info'; text: string };
+/** 操作结果的提示：成功、失败、提醒或说明。页面里用 `useState<Feedback | null>` 保存最近一次。 */
+export type Feedback = { type: 'ok' | 'err' | 'warn' | 'info'; text: string };
 
 const FEEDBACK_TONE: Record<Feedback['type'], NoticeTone> = {
   ok: 'success',
   err: 'error',
+  warn: 'warning',
   info: 'info',
 };
 

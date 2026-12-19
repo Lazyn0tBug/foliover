@@ -69,6 +69,9 @@ export async function submitMySubmission(
   input: { execId: string; body: ReqBody<'submission'> },
 ) {
   const { repos, actor, traceId, clientIp } = ctx;
+  if (isScoreBlind(actor)) {
+    throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止提交评审评分');
+  }
   const execId = String(input.execId);
   const body = input.body;
   const score: ExpertScoreDTO = {

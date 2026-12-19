@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { FileSpreadsheet, Loader2, Lock } from 'lucide-react';
 import { startReviewRubricExcelImport, startRubricCopilot } from '../../api/reviews.ts';
-import { rubricBaselineLabel } from '../../lib/rubric-options.ts';
+import { BaselineOptionGroups } from '../rubrics/baseline/BaselineOptionGroups.tsx';
 import { BaselineWorkbench } from '../rubrics/baseline/BaselineWorkbench.tsx';
 import { ExcelImportModal } from '../rubrics/baseline/ExcelImportModal.tsx';
 import { useResumedExcelImport } from '../rubrics/baseline/useResumedExcelImport.ts';
-import { FeedbackNotice } from '../../components/Notice.tsx';
+import { isTemporaryBaseline, TEMPORARY_BADGE_CLASS } from '../rubrics/baseline/baseline.ts';
+import { FeedbackNotice, Notice } from '../../components/Notice.tsx';
 import { useConfirm } from '../../components/ConfirmDialog.tsx';
-import { importedMessage, panelAccess, REVIEW_RUBRIC_HINT } from './rubric-panel/rubric-panel.ts';
+import { panelAccess, REVIEW_RUBRIC_HINT } from './rubric-panel/rubric-panel.ts';
 import { useReviewRubric } from './rubric-panel/useReviewRubric.ts';
 
 /**
@@ -36,8 +37,9 @@ export function ReviewRubricPanel({
     options,
     busy,
     banner,
+    unappliedBaselineId,
     load,
-    afterChange,
+    handleImported,
     reselect: doReselect,
     saveFromWorkshop,
     confirmRubric,
@@ -46,7 +48,7 @@ export function ReviewRubricPanel({
   const { confirm, confirmDialog } = useConfirm();
   const [importOpen, setImportOpen] = useState(false);
   // 上次的 Excel 导入（导入中离开页面也会在服务端做完）：接着显示进度，或补一次结果
-  const resumedImport = useResumedExcelImport(reviewId, (res) => afterChange(importedMessage(res)));
+  const resumedImport = useResumedExcelImport(reviewId, handleImported);
 
   if (!view) {
     return (
@@ -59,8 +61,8 @@ export function ReviewRubricPanel({
   const { baseline, locked } = view;
   const { editable } = panelAccess(view, closed);
 
-  const reselect = async () => {
-    if (!pick) return;
+  const reselectBaseline = async (targetBaselineId: string) => {
+    if (!targetBaselineId) return;
     if (
       baseline &&
       !(await confirm({
@@ -72,10 +74,10 @@ export function ReviewRubricPanel({
     ) {
       return;
     }
-    void doReselect(pick, () => setPick(''));
+    void doReselect(targetBaselineId, () => setPick(''));
   };
 
-  // 评审特有的操作：从 Excel 导入、改选一份基线
+  // 评审特有的操作：从 Excel 导入、选用或改选一份基线
   const reviewActions = editable ? (
     <>
       <button
@@ -91,33 +93,35 @@ export function ReviewRubricPanel({
         <select
           value={pick}
           onChange={(e) => setPick(e.target.value)}
-          className="rounded-md border border-slate-300 px-2 py-1.5 text-xs max-w-72"
+          className="rounded-md border border-slate-300 px-2 py-1.5 text-xs max-w-80"
         >
-          <option value="">改选一份基线…</option>
-          {options.map((o) => (
-            <option key={o.baselineId} value={o.baselineId}>
-              {rubricBaselineLabel(o)}
-            </option>
-          ))}
+          <option value="">{baseline ? '改选一份基线…' : '选用一份基线…'}</option>
+          <BaselineOptionGroups options={options} kindCode={kindCode} />
         </select>
         <button
           type="button"
           disabled={busy || !pick}
-          onClick={reselect}
+          onClick={() => void reselectBaseline(pick)}
           className="px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
-          改选
+          {baseline ? '改选' : '选用'}
         </button>
       </span>
     </>
   ) : null;
 
   const hint = editable ? <p className="text-[11px] text-slate-500">{REVIEW_RUBRIC_HINT}</p> : null;
+  const showUnappliedAction = editable && !!unappliedBaselineId && banner?.type === 'warn';
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-900">评分模型</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">评分模型</h2>
+          {baseline && isTemporaryBaseline(baseline) && (
+            <span className={TEMPORARY_BADGE_CLASS}>临时</span>
+          )}
+        </div>
         {locked && (
           <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
             <Lock className="w-3 h-3" />
@@ -126,7 +130,25 @@ export function ReviewRubricPanel({
         )}
       </div>
 
-      <FeedbackNotice feedback={banner} />
+      {showUnappliedAction ? (
+        <Notice
+          tone="warning"
+          action={
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void reselectBaseline(unappliedBaselineId)}
+              className="shrink-0 px-2.5 py-1 rounded border border-amber-300 bg-white text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              改选刚导入的评分模型
+            </button>
+          }
+        >
+          {banner.text}
+        </Notice>
+      ) : (
+        <FeedbackNotice feedback={banner} />
+      )}
       <FeedbackNotice feedback={resumedImport.notice} />
       {resumedImport.stage && (
         <div
@@ -181,7 +203,7 @@ export function ReviewRubricPanel({
           }}
           onCompiled={(res) => {
             setImportOpen(false);
-            void afterChange(importedMessage(res));
+            void handleImported(res);
           }}
         />
       )}

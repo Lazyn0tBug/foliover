@@ -1,4 +1,4 @@
-import type { Review, ReviewExecution } from '../../domain/src/activities/review/types.ts';
+import type { Review, ReviewExecutionSummary } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -67,10 +67,10 @@ export async function assertCanViewProject(
   return project;
 }
 
-export function sanitizeExecutionForRole(
-  exec: ReviewExecution,
+export function sanitizeExecutionForRole<T extends ReviewExecutionSummary>(
+  exec: T,
   actor: UserRecord,
-): ReviewExecution {
+): T {
   const hideScores =
     isScoreBlind(actor) || (!exec.isRevoked && exec.lifecycleStatus !== 'COMPLETED');
   if (!hideScores) {

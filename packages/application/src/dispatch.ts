@@ -10,6 +10,7 @@ import {
 import { assertReviewNotClosed } from '../../domain/src/activities/review/reviews.ts';
 import type { Review } from '../../domain/src/activities/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
+import { isScoreBlind } from '../../domain/src/common/permissions.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import {
@@ -84,7 +85,7 @@ async function loadCandidates(
     pageSize: 10_000,
   });
   return items
-    .filter((u) => u.isExpert && u.status === 'ACTIVE')
+    .filter((u) => u.isExpert && u.status === 'ACTIVE' && !isScoreBlind(u))
     .sort(
       (a, b) =>
         a.displayName.localeCompare(b.displayName, 'zh-Hans-CN') || a.id.localeCompare(b.id),
@@ -94,6 +95,12 @@ async function loadCandidates(
 function assertDispatchableExpert(u: UserRecord): void {
   if (u.status !== 'ACTIVE') {
     throw new DomainError('VALIDATION_ERROR', `人员「${u.displayName}」账号已禁用，不能承办任务`);
+  }
+  if (isScoreBlind(u)) {
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      `人员「${u.displayName}」为系统管理员，实行分数盲视隔离，不能承办评审任务`,
+    );
   }
   if (!u.isExpert) {
     throw new DomainError('VALIDATION_ERROR', `人员「${u.displayName}」不在专家库中`);
