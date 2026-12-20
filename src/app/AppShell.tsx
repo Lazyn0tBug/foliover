@@ -93,7 +93,7 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
       >
         {/* Brand */}
         <div
-          className="h-14 px-5 flex items-center justify-between border-b"
+          className="h-12 px-5 flex items-center justify-between border-b"
           style={{ borderColor: 'var(--color-sidebar-border)' }}
         >
           <span
@@ -159,11 +159,8 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
           ))}
         </nav>
 
-        {/* User */}
-        <div
-          className="p-4 border-t space-y-1"
-          style={{ borderColor: 'var(--color-sidebar-border)' }}
-        >
+        {/* User — 融入导航流，无分隔线 */}
+        <div className="p-3 space-y-1">
           <div
             className="font-medium text-sm truncate"
             style={{ color: 'var(--color-sidebar-text-active)' }}
@@ -182,19 +179,19 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
+        {/* Top Bar — 48px，面包屑 + 操作 */}
         <header
-          className="h-14 px-6 flex items-center justify-between gap-4 shrink-0 border-b"
+          className="h-12 px-6 flex items-center justify-between gap-4 shrink-0 border-b"
           style={{
             backgroundColor: 'var(--color-surface)',
             borderColor: 'var(--color-border)',
           }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="md:hidden font-bold text-sm" style={{ color: 'var(--color-text)' }}>
               foliover
             </span>
-            <span className="text-sm font-semibold truncate" style={{ color: 'var(--color-text)' }}>
+            <span className="text-sm font-medium truncate" style={{ color: 'var(--color-text)' }}>
               {match.title}
             </span>
           </div>
@@ -271,7 +268,7 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
           })}
         </div>
 
-        <main className="flex-1 p-8 max-w-[80rem] w-full mx-auto">
+        <main className="flex-1 p-6 lg:p-8 max-w-[80rem] w-full mx-auto">
           {/* 按路由重建：切到别的页面时自动清掉上一页的出错状态 */}
           <ErrorBoundary key={path} scope="page" onHome={() => navigate('/')}>
             <Suspense fallback={<PageLoading />}>
