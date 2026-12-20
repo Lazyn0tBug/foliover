@@ -83,7 +83,7 @@ export function EditActivityModal({
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-1.5"
+            className="input w-full px-3 py-1.5"
           />
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -95,7 +95,7 @@ export function EditActivityModal({
               disabled={Boolean(activity.reviewId)}
               value={baselineId}
               onChange={(e) => setBaselineId(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               <option value="">暂不指定</option>
               {withCurrentBaseline(rubrics, baselineId).map((r) => (
@@ -110,7 +110,7 @@ export function EditActivityModal({
             <select
               value={dependsOnActivityId}
               onChange={(e) => setDependsOnActivityId(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               <option value="">无前置依赖</option>
               {projectActivities.map((a) => (
@@ -127,7 +127,7 @@ export function EditActivityModal({
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-1.5"
+            className="input w-full px-3 py-1.5"
           />
         </div>
 
@@ -195,7 +195,7 @@ export function EditActivityModal({
                     )
                   }
                   placeholder="https://..."
-                  className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono"
+                  className="input w-full bg-white px-2.5 py-1 font-mono"
                 />
               )}
             </div>
@@ -213,7 +213,7 @@ export function EditActivityModal({
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded bg-blue-600 text-white font-medium"
+            className="px-4 py-2 rounded btn-primary font-medium"
           >
             {saving ? '保存中...' : '保存修改'}
           </button>
@@ -278,7 +278,7 @@ export function RevokeModal({
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder="请填写撤回原因（必填，永久写入审计日志）"
-          className="w-full rounded border border-slate-300 px-3 py-2 text-xs"
+          className="input w-full px-3 py-2 text-xs"
         />
         <div className="flex justify-end gap-2">
           <button
@@ -291,7 +291,7 @@ export function RevokeModal({
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 rounded bg-red-600 text-white text-xs font-medium hover:bg-red-700 disabled:opacity-60"
+            className="px-4 py-2 rounded btn-danger text-xs font-medium hover:bg-red-700 disabled:opacity-60"
           >
             {submitting ? '正在撤回...' : '确认撤回作废'}
           </button>

@@ -259,7 +259,7 @@ export function RubricsView() {
                               setBanner(null);
                               setOpenModel(m);
                             }}
-                            className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            className="px-2.5 py-1 rounded btn-secondary whitespace-nowrap"
                           >
                             {canManage && !m.boundReview ? '打开与修改' : '打开'}
                           </button>
@@ -267,7 +267,7 @@ export function RubricsView() {
                           <button
                             type="button"
                             onClick={() => void openViewer(r.baselineId)}
-                            className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            className="px-2.5 py-1 rounded btn-secondary whitespace-nowrap"
                           >
                             查看与试算
                           </button>

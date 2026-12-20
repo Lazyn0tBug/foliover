@@ -142,7 +142,7 @@ export function ExecutionResultView({
           <button
             type="button"
             onClick={() => onNavigate(`/activities/${activity.id}`)}
-            className="px-3 py-1.5 rounded bg-blue-600 text-white font-medium"
+            className="px-3 py-1.5 rounded btn-primary font-medium"
           >
             前往筹备工作区
           </button>

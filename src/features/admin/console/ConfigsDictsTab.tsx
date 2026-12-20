@@ -90,7 +90,7 @@ export function ConfigsDictsTab() {
           />
           <button
             type="submit"
-            className="px-3.5 py-1.5 rounded bg-blue-600 text-white font-medium whitespace-nowrap"
+            className="px-3.5 py-1.5 rounded btn-primary font-medium whitespace-nowrap"
           >
             新增 / 更新字典项
           </button>
@@ -139,7 +139,7 @@ function ConfigRow({ config, onSave }: { config: ConfigItem; onSave: (val: strin
         <button
           type="button"
           onClick={() => onSave(val)}
-          className="px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          className="px-3 py-1.5 rounded btn-secondary whitespace-nowrap"
         >
           保存
         </button>

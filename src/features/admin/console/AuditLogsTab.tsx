@@ -42,7 +42,7 @@ export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
           <button
             type="button"
             onClick={() => void loadLogs()}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded btn-secondary"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             刷新

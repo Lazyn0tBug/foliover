@@ -147,7 +147,7 @@ export function ExcelImportModal({
           <button
             type="submit"
             disabled={compiling || !file}
-            className="px-4 py-2 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
+            className="px-4 py-2 rounded-md btn-primary disabled:opacity-60"
           >
             {compiling ? '正在解析...' : submitLabel}
           </button>

@@ -68,7 +68,7 @@ export function EditProjectModal({
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-1.5"
+            className="input w-full px-3 py-1.5"
           />
         </div>
         <div>
@@ -77,7 +77,7 @@ export function EditProjectModal({
             <select
               value={currentStageCode}
               onChange={(e) => setCurrentStageCode(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               {stages.map((s) => (
                 <option key={s.stageCode} value={s.stageCode}>
@@ -95,7 +95,7 @@ export function EditProjectModal({
           <select
             value={visibilityScope}
             onChange={(e) => setVisibilityScope(e.target.value as VisibilityScope)}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+            className="input w-full px-2.5 py-1.5 bg-white"
           >
             <option value="PUBLIC_INTERNAL">全员可见</option>
             <option value="DEPT_ONLY">仅本部门可见</option>
@@ -108,7 +108,7 @@ export function EditProjectModal({
             <select
               value={batchId}
               onChange={(e) => setBatchId(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               <option value="">（不归入批次）</option>
               {project.batchId && !batches.some((b) => b.id === project.batchId) && (
@@ -128,7 +128,7 @@ export function EditProjectModal({
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            className="input w-full px-2.5 py-1.5"
           />
         </div>
         <div className="flex justify-end gap-2 pt-2">
@@ -142,7 +142,7 @@ export function EditProjectModal({
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium"
+            className="px-4 py-1.5 rounded btn-primary font-medium"
           >
             {saving ? '保存中...' : '保存'}
           </button>

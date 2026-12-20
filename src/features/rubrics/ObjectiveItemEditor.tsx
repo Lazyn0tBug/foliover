@@ -107,7 +107,7 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
                 ...(kind === 'SCORE' ? { maxScore: scoring.maxScore ?? 10 } : {}),
               });
             }}
-            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+            className="input w-full bg-white px-2 py-1"
           >
             <option value="PASS_FAIL">通过 / 不通过</option>
             <option value="SCORE">计分</option>
@@ -126,7 +126,7 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
                 if (e.target.value === '') return;
                 patch({ maxScore: Number(e.target.value) });
               }}
-              className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
+              className="input w-full bg-white px-2.5 py-1 font-mono tabular-nums"
             />
           </div>
         )}
@@ -141,7 +141,7 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
               const m = models.find((x) => x.id === e.target.value);
               if (m) patch({ formula: m.starterFormula });
             }}
-            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+            className="input w-full bg-white px-2 py-1"
           >
             <option value="">{selectedModelId ? '' : '选择公式模型…（当前为自定义公式）'}</option>
             {models.map((m) => (
@@ -226,7 +226,7 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
             value={scoring.unit ?? ''}
             onChange={(e) => patch({ unit: e.target.value.trim() || undefined })}
             placeholder="如 个 / 篇"
-            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+            className="input w-full bg-white px-2 py-1"
           />
         </div>
         <div className="md:col-span-4">
@@ -257,7 +257,7 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
                   notApplicableScore: e.target.value === '' ? undefined : Number(e.target.value),
                 })
               }
-              className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
+              className="input w-full bg-white px-2.5 py-1 font-mono tabular-nums"
             />
           </div>
         )}

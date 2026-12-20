@@ -53,7 +53,7 @@ export function CopilotPanel({
             key={idx}
             className={`rounded-lg p-3 text-xs leading-relaxed ${
               m.role === 'user'
-                ? 'bg-blue-600 text-white ml-6'
+                ? 'btn-primary ml-6'
                 : 'bg-white border border-slate-200 text-slate-800 mr-2'
             }`}
           >

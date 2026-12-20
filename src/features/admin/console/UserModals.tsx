@@ -56,7 +56,7 @@ export function EditUserModal({
             required
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            className="input w-full px-2.5 py-1.5"
           />
         </div>
         <div>
@@ -67,7 +67,7 @@ export function EditUserModal({
             disabled={isSelf}
             value={platformRole}
             onChange={(e) => setPlatformRole(e.target.value as admin.AdminUser['platformRole'])}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white disabled:bg-slate-100"
+            className="input w-full px-2.5 py-1.5 bg-white disabled:bg-slate-100"
           >
             <option value="USER">普通员工 / 专家</option>
             <option value="BIZ_ADMIN">业务管理员 (PMO)</option>
@@ -80,7 +80,7 @@ export function EditUserModal({
             <select
               value={deptCode}
               onChange={(e) => setDeptCode(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               {depts.map((d) => (
                 <option key={d.code} value={d.code}>
@@ -94,7 +94,7 @@ export function EditUserModal({
             <select
               value={industryCode}
               onChange={(e) => setIndustryCode(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               {industries.map((i) => (
                 <option key={i.code} value={i.code}>
@@ -110,7 +110,7 @@ export function EditUserModal({
             value={jobGrade}
             onChange={(e) => setJobGrade(e.target.value)}
             placeholder="如 P7"
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            className="input w-full px-2.5 py-1.5"
           />
         </div>
         <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
@@ -129,7 +129,7 @@ export function EditUserModal({
           >
             取消
           </button>
-          <button type="submit" className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+          <button type="submit" className="px-4 py-1.5 rounded btn-primary font-medium">
             保存属性
           </button>
         </div>
@@ -192,7 +192,7 @@ export function CreateUserModal({
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+              className="input w-full px-2.5 py-1.5 font-mono"
             />
           </div>
           <div>
@@ -201,7 +201,7 @@ export function CreateUserModal({
               required
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+              className="input w-full px-2.5 py-1.5"
             />
           </div>
         </div>
@@ -211,7 +211,7 @@ export function CreateUserModal({
             <input
               value={empNo}
               onChange={(e) => setEmpNo(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+              className="input w-full px-2.5 py-1.5 font-mono"
             />
           </div>
           <div>
@@ -219,7 +219,7 @@ export function CreateUserModal({
             <select
               value={platformRole}
               onChange={(e) => setPlatformRole(e.target.value as admin.AdminUser['platformRole'])}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               <option value="USER">普通员工 / 专家</option>
               <option value="BIZ_ADMIN">业务管理员 (PMO)</option>
@@ -233,7 +233,7 @@ export function CreateUserModal({
             <select
               value={deptCode}
               onChange={(e) => setDeptCode(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               {depts.map((d) => (
                 <option key={d.code} value={d.code}>
@@ -247,7 +247,7 @@ export function CreateUserModal({
             <select
               value={industryCode}
               onChange={(e) => setIndustryCode(e.target.value)}
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+              className="input w-full px-2.5 py-1.5 bg-white"
             >
               {industries.map((i) => (
                 <option key={i.code} value={i.code}>
@@ -263,7 +263,7 @@ export function CreateUserModal({
             value={jobGrade}
             onChange={(e) => setJobGrade(e.target.value)}
             placeholder="如 P7"
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            className="input w-full px-2.5 py-1.5"
           />
         </div>
         <div>
@@ -272,7 +272,7 @@ export function CreateUserModal({
             required
             value={initPassword}
             onChange={(e) => setInitPassword(e.target.value)}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+            className="input w-full px-2.5 py-1.5 font-mono"
           />
         </div>
         <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer pt-1">
@@ -291,7 +291,7 @@ export function CreateUserModal({
           >
             取消
           </button>
-          <button type="submit" className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium">
+          <button type="submit" className="px-4 py-1.5 rounded btn-primary font-medium">
             确认创建
           </button>
         </div>

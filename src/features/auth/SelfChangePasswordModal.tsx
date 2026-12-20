@@ -50,7 +50,7 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
             required
             value={oldPassword}
             onChange={(e) => setOldPassword(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-2"
+            className="input w-full px-3 py-2"
           />
         </div>
         <div>
@@ -62,7 +62,7 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
             required
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-2"
+            className="input w-full px-3 py-2"
           />
         </div>
         <div>
@@ -72,7 +72,7 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
             required
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-2"
+            className="input w-full px-3 py-2"
           />
         </div>
 
@@ -87,7 +87,7 @@ export function SelfChangePasswordModal({ onClose }: { onClose: () => void }) {
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-1.5 rounded bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
+            className="px-4 py-1.5 rounded btn-primary disabled:opacity-60"
           >
             {loading ? '提交中...' : '确认修改'}
           </button>

@@ -334,7 +334,7 @@ export function RubricFormRenderer({
                             onClick={() => updateItem(item, { passed: false })}
                             className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                               entry?.passed === false
-                                ? 'bg-red-600 text-white'
+                                ? 'btn-danger'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >

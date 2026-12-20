@@ -155,7 +155,7 @@ function ExecutionNodeRow({
           <button
             type="button"
             onClick={() => onNavigate(`/executions/${exec.id}/score`)}
-            className="px-3 py-1.5 rounded bg-blue-600 text-white font-medium hover:bg-blue-700"
+            className="px-3 py-1.5 rounded btn-primary"
           >
             去独立打分
           </button>
@@ -176,7 +176,7 @@ function ExecutionNodeRow({
             <button
               type="button"
               onClick={() => onNavigate(`/executions/${exec.id}/result`)}
-              className="px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+              className="px-3 py-1.5 rounded btn-secondary"
             >
               查看结果明细
             </button>
@@ -184,7 +184,7 @@ function ExecutionNodeRow({
               <DownloadButton
                 path={executionsApi.executionExportPath(exec.id)}
                 fallbackName="评审结果.xlsx"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded btn-secondary"
               >
                 .xlsx
               </DownloadButton>
@@ -196,7 +196,7 @@ function ExecutionNodeRow({
           <button
             type="button"
             onClick={() => onRevoke(exec, true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded btn-danger"
           >
             <RotateCcw className="w-3.5 h-3.5" /> 中止并撤回
           </button>
@@ -206,7 +206,7 @@ function ExecutionNodeRow({
           <button
             type="button"
             onClick={() => onRevoke(exec, false)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-200 text-red-700 hover:bg-red-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded btn-danger"
           >
             <RotateCcw className="w-3.5 h-3.5" /> 末端撤回作废
           </button>

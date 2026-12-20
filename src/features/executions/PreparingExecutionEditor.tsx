@@ -147,7 +147,7 @@ export function PreparingExecutionEditor({
             disabled={rubricLocked}
             value={baselineId}
             onChange={(e) => setBaselineId(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
+            className="input w-full px-3 py-1.5 bg-white"
           >
             <option value="">-- 请选择评分模型基线 --</option>
             {withCurrentBaseline(rubrics, baselineId).map((r) => (
@@ -167,7 +167,7 @@ export function PreparingExecutionEditor({
             value={scoreCap}
             onChange={(e) => setScoreCap(e.target.value)}
             placeholder="例如 100 或 85"
-            className="w-full rounded border border-slate-300 px-3 py-1.5 font-mono"
+            className="input w-full px-3 py-1.5 font-mono"
           />
         </div>
       </div>

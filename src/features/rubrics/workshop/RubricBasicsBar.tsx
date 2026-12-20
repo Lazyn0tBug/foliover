@@ -30,7 +30,7 @@ export function RubricBasicsBar({
           disabled={!nameEditable}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
-          className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+          className="input w-full px-2.5 py-1.5"
         />
       </div>
       <div className="sm:col-span-4 text-[11px] text-slate-600 leading-relaxed">
@@ -43,7 +43,7 @@ export function RubricBasicsBar({
           disabled={!isDraft}
           value={schemaJson.scoreStep}
           onChange={(e) => onSchemaChange({ ...schemaJson, scoreStep: Number(e.target.value) })}
-          className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
+          className="input w-full px-2 py-1.5 bg-white"
         >
           <option value={0.5}>0.5</option>
           <option value={1}>1.0</option>
@@ -67,7 +67,7 @@ export function RubricBasicsBar({
               },
             })
           }
-          className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums disabled:bg-slate-50"
+          className="input w-full px-2.5 py-1.5 font-mono tabular-nums disabled:bg-slate-50"
         />
       </div>
 

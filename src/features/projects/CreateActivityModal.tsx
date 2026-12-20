@@ -85,7 +85,7 @@ export function CreateActivityModal({
             <select
               value={stageCode}
               onChange={(e) => setStageCode(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
+              className="input w-full px-3 py-1.5 bg-white"
             >
               {stages.map((s) => (
                 <option key={s.stageCode} value={s.stageCode}>
@@ -101,7 +101,7 @@ export function CreateActivityModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="例如：架构安全与性能阈值评审"
-              className="w-full rounded border border-slate-300 px-3 py-1.5"
+              className="input w-full px-3 py-1.5"
             />
           </div>
         </div>
@@ -112,7 +112,7 @@ export function CreateActivityModal({
             <select
               value={activityType}
               onChange={(e) => setActivityType(e.target.value as 'MONTHLY_AUDIT' | 'CHECKPOINT')}
-              className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
+              className="input w-full px-3 py-1.5 bg-white"
             >
               <option value="MONTHLY_AUDIT">月度检查</option>
               <option value="CHECKPOINT">检查点</option>
@@ -123,7 +123,7 @@ export function CreateActivityModal({
             <select
               value={dependsOnActivityId}
               onChange={(e) => setDependsOnActivityId(e.target.value)}
-              className="w-full rounded border border-slate-300 px-3 py-1.5 bg-white"
+              className="input w-full px-3 py-1.5 bg-white"
             >
               <option value="">无前置依赖</option>
               {existingActivities.map((a) => (
@@ -141,7 +141,7 @@ export function CreateActivityModal({
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-1.5"
+            className="input w-full px-3 py-1.5"
           />
         </div>
 
@@ -164,7 +164,7 @@ export function CreateActivityModal({
                   },
                 ])
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded btn-secondary"
             >
               <Plus className="w-3 h-3" /> 添加材料条目
             </button>
@@ -263,7 +263,7 @@ export function CreateActivityModal({
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
+            className="px-4 py-2 rounded-lg btn-primary disabled:opacity-60"
           >
             {submitting ? '正在创建...' : '创建活动并进入时间线'}
           </button>

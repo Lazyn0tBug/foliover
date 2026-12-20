@@ -169,7 +169,7 @@ export function RubricModelDetail({
                     <button
                       type="button"
                       onClick={() => onViewBaseline(b.baselineId)}
-                      className="px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      className="px-2.5 py-1 rounded btn-secondary"
                     >
                       查看与试算
                     </button>

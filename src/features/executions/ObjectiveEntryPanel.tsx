@@ -236,7 +236,7 @@ export function ObjectiveEntryPanel({
                       value={d.notApplicable ? '' : d.target}
                       onChange={(e) => change(item.itemId, { target: e.target.value })}
                       onBlur={() => editable && st.kind !== 'saving' && void saveRowIfDirty(item)}
-                      className="w-full rounded border border-slate-300 px-2 py-1 font-mono tabular-nums disabled:bg-slate-50"
+                      className="input w-full px-2 py-1 font-mono tabular-nums disabled:bg-slate-50"
                     />
                   </td>
                   <td className="px-2 py-2">
@@ -250,7 +250,7 @@ export function ObjectiveEntryPanel({
                       value={d.notApplicable ? '' : d.actual}
                       onChange={(e) => change(item.itemId, { actual: e.target.value })}
                       onBlur={() => editable && st.kind !== 'saving' && void saveRowIfDirty(item)}
-                      className="w-full rounded border border-slate-300 px-2 py-1 font-mono tabular-nums disabled:bg-slate-50"
+                      className="input w-full px-2 py-1 font-mono tabular-nums disabled:bg-slate-50"
                     />
                   </td>
                   <td className="px-2 py-2 text-center">
@@ -283,7 +283,7 @@ export function ObjectiveEntryPanel({
                       value={d.comment}
                       onChange={(e) => change(item.itemId, { comment: e.target.value })}
                       placeholder="数据来源或说明（可不填）"
-                      className="w-full rounded border border-slate-300 px-2 py-1 disabled:bg-slate-50"
+                      className="input w-full px-2 py-1 disabled:bg-slate-50"
                     />
                   </td>
                   <td className="px-3 py-2 text-right">

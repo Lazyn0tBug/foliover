@@ -65,7 +65,7 @@ export function ModelsTab() {
     if (!m.isActive) return { text: '已停用', cls: 'bg-slate-100 text-slate-500' };
     const index = activeIds.indexOf(m.id);
     return index === 0
-      ? { text: '主模型', cls: 'bg-blue-600 text-white' }
+      ? { text: '主模型', cls: 'btn-primary' }
       : { text: `备用 ${index}`, cls: 'bg-blue-50 text-blue-700' };
   };
 
@@ -163,7 +163,7 @@ export function ModelsTab() {
       <input
         value={form[key]}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-        className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+        className="input w-full bg-white px-2.5 py-1.5"
         {...props}
       />
     </div>
@@ -178,13 +178,13 @@ export function ModelsTab() {
       <div className="md:col-span-2">
         {field('baseUrl', '接口地址（OpenAI 兼容）', {
           required: true,
-          className: 'w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono',
+          className: 'input w-full bg-white px-2.5 py-1.5 font-mono',
         })}
       </div>
       {field('modelName', '模型标识', {
         required: true,
         placeholder: 'qwen2.5-72b-instruct',
-        className: 'w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono',
+        className: 'input w-full bg-white px-2.5 py-1.5 font-mono',
       })}
       {field(
         'apiKey',
@@ -196,7 +196,7 @@ export function ModelsTab() {
         {
           type: 'password',
           required: keyRequired,
-          className: 'w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono',
+          className: 'input w-full bg-white px-2.5 py-1.5 font-mono',
         },
       )}
       <div className="flex gap-1.5 items-end">
@@ -220,8 +220,7 @@ export function ModelsTab() {
     </form>
   );
 
-  const btn =
-    'px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap disabled:opacity-40';
+  const btn = 'px-2.5 py-1.5 rounded btn-secondary whitespace-nowrap disabled:opacity-40';
 
   return (
     <div className="space-y-4">

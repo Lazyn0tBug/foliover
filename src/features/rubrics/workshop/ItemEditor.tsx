@@ -46,7 +46,7 @@ export function ItemEditor({
             disabled={!isDraft}
             value={item.title}
             onChange={(e) => actions.rename(e.target.value)}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+            className="input w-full px-2.5 py-1.5"
           />
         </div>
 
@@ -56,7 +56,7 @@ export function ItemEditor({
             disabled={!isDraft}
             value={item.scoring.method}
             onChange={(e) => actions.switchMethod(e.target.value as ScoringMethodType)}
-            className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
+            className="input w-full px-2.5 py-1.5 bg-white"
           >
             {METHODS.map((m) => (
               <option key={m} value={m}>
@@ -131,7 +131,7 @@ function ScoringSettings({
               disabled={!isDraft}
               value={sc.maxScore}
               onChange={(e) => actions.updateScoring({ ...sc, maxScore: Number(e.target.value) })}
-              className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono tabular-nums"
+              className="input w-full bg-white px-2.5 py-1 font-mono tabular-nums"
             />
           </div>
           <div className="md:col-span-3">
@@ -142,7 +142,7 @@ function ScoringSettings({
               onChange={(e) =>
                 actions.updateScoring({ ...sc, requireCommentBelowRatio: Number(e.target.value) })
               }
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+              className="input w-full bg-white px-2 py-1"
             >
               <option value={0}>不要求</option>
               <option value={0.6}>&lt; 60%</option>
@@ -179,7 +179,7 @@ function ScoringSettings({
                   voteRule: e.target.value as 'UNANIMOUS' | 'MAJORITY',
                 })
               }
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+              className="input w-full bg-white px-2 py-1"
             >
               {(['UNANIMOUS', 'MAJORITY'] as const).map((v) => (
                 <option key={v} value={v}>
@@ -197,7 +197,7 @@ function ScoringSettings({
                 onChange={(e) =>
                   actions.updateScoring({ ...sc, majorityRatio: Number(e.target.value) })
                 }
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                className="input w-full bg-white px-2 py-1"
               >
                 <option value={0.5001}>过半</option>
                 <option value={0.6667}>三分之二</option>

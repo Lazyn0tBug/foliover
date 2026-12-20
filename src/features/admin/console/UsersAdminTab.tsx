@@ -197,7 +197,7 @@ export function UsersAdminTab() {
                     <button
                       type="button"
                       onClick={() => setEditTarget(u)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
                     >
                       <Edit3 className="w-3 h-3" />
                       编辑角色/属性
@@ -208,7 +208,7 @@ export function UsersAdminTab() {
                         setResetTarget(u);
                         setResetPwd('Foliover@2026');
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
                     >
                       <KeyRound className="w-3 h-3" />
                       重置密码

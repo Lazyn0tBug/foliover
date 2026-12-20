@@ -114,7 +114,7 @@ export function DispatchPreviewPanel({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md btn-primary disabled:opacity-60"
           >
             <Send className="w-3.5 h-3.5" /> 确认分派
           </button>

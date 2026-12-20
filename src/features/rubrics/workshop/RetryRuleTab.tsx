@@ -65,7 +65,7 @@ export function RetryRuleTab({
                 setPolicy({ maxAttempts: val === '' ? null : Number(val) });
               }}
               placeholder="不限制"
-              className="w-full rounded border border-slate-300 px-3 py-1.5 font-mono disabled:bg-slate-50"
+              className="input w-full px-3 py-1.5 font-mono disabled:bg-slate-50"
             />
           </div>
           <div>
@@ -84,7 +84,7 @@ export function RetryRuleTab({
                 setPolicy({ attemptScoreCaps: nums });
               }}
               placeholder="例如 100, 90, 85"
-              className="w-full rounded border border-slate-300 px-3 py-1.5 font-mono"
+              className="input w-full px-3 py-1.5 font-mono"
             />
           </div>
         </div>

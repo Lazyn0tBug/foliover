@@ -65,7 +65,7 @@ export function CreateRubricModal({
           <button
             type="submit"
             disabled={busy || !name.trim()}
-            className="px-4 py-2 rounded-md bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-60"
+            className="px-4 py-2 rounded-md btn-primary disabled:opacity-60"
           >
             {busy ? '正在新建...' : '新建'}
           </button>
