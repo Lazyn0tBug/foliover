@@ -78,11 +78,12 @@ async function loadCandidates(
     }
     return users;
   }
+  // 分派预案只取在职专家，通常不超过几百人；500 足够覆盖大多数组织，1 万是过度防御
   const { items } = await repos.users.listUsers({
     isExpert: true,
     status: 'ACTIVE',
     page: 1,
-    pageSize: 10_000,
+    pageSize: 500,
   });
   return items
     .filter((u) => u.isExpert && u.status === 'ACTIVE' && !isScoreBlind(u))

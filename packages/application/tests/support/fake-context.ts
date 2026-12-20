@@ -93,7 +93,7 @@ export function fakeUseCaseContext(options: { actor: UserRecord; repos?: Partial
 
   const ctx: UseCaseContext = {
     repos,
-    services: strictRepo('services', {}) as UseCaseContext['services'],
+    services: strictRepo('services', { sessionTtlDays: 7 }) as UseCaseContext['services'],
     actor: options.actor,
     traceId: 'trace-test',
     clientIp: null,

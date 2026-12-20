@@ -57,7 +57,15 @@ export async function testModelEndpointConnectivity(params: {
 
   const base = params.baseUrl.replace(/\/+$/, '');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.min(params.timeoutMs ?? 15000, 20000));
+  /** 模型调用超时默认值（毫秒）：未配置 timeoutMs 时使用。 */
+  const MODEL_CALL_TIMEOUT_DEFAULT_MS = 15_000;
+  /** 模型调用超时上限（毫秒）：即使配置了更长的 timeoutMs 也不会超过它。 */
+  const MODEL_CALL_TIMEOUT_MAX_MS = 20_000;
+
+  const timer = setTimeout(
+    () => controller.abort(),
+    Math.min(params.timeoutMs ?? MODEL_CALL_TIMEOUT_DEFAULT_MS, MODEL_CALL_TIMEOUT_MAX_MS),
+  );
 
   try {
     const endpoint = `${base}/chat/completions`;

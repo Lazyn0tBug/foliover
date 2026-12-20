@@ -4,9 +4,12 @@
 import ExcelJS from 'exceljs';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 
+/** 解压后总大小上限（200 MB），防止压缩炸弹。 */
+const MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
+
 export const XLSX_LIMITS = {
   /** 包内所有文件解压后的总大小。 */
-  maxUncompressedBytes: 200 * 1024 * 1024,
+  maxUncompressedBytes: MAX_UNCOMPRESSED_BYTES,
   /** 包内文件个数（每个工作表、样式、批注都是一个文件）。 */
   maxEntries: 2000,
   maxSheets: 30,

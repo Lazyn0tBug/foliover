@@ -162,6 +162,8 @@ export interface BackupStorage {
 }
 
 export interface PlatformServices extends BackupStorage {
+  /** 会话有效期（天），由接口层从环境变量注入。 */
+  readonly sessionTtlDays: number;
   hashPassword(plainPassword: string): Promise<string>;
   verifyPassword(plainPassword: string, storedHash: string): Promise<boolean>;
   /** 生成新的会话令牌：原文只交给客户端，库里只存它的哈希。 */

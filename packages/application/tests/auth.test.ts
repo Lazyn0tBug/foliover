@@ -64,6 +64,7 @@ function setup(opts: {
     runInTx: async (fn: (tx: unknown) => Promise<unknown>) => fn({ auth }),
   };
   const services = {
+    sessionTtlDays: 7,
     hashPassword: async (plain: string) => `$argon2id$new:${plain}`,
     verifyPassword: async (plain: string, hash: string) => {
       calls.verify.push([plain, hash]);

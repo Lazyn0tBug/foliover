@@ -9,8 +9,6 @@ import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { PlatformServices } from '../../domain/src/ports/services.ts';
 import type { AnonymousUseCaseContext, ReqBody, UseCaseContext } from './context.ts';
 
-/** 会话有效期：7 天。 */
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** 会话记录里保存的 User-Agent 最长字符数。 */
 const USER_AGENT_MAX_LENGTH = 250;
 
@@ -110,7 +108,9 @@ export async function login(
   }
 
   const { rawToken, tokenHash } = services.generateSessionToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  const expiresAt = new Date(
+    Date.now() + services.sessionTtlDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
   const sessionId = crypto.randomUUID();
 
   // 清零失败次数与建会话是两条写入，放在同一事务里

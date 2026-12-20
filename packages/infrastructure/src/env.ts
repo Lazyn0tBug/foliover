@@ -78,6 +78,8 @@ export const EnvSchema = z.object({
    * 注意 Bun 按整个请求计时：响应在持续往外写数据也不会延长这个时间。
    */
   HTTP_IDLE_TIMEOUT_SECONDS: int('HTTP_IDLE_TIMEOUT_SECONDS', 120, 0, 255),
+  /** 会话有效期（天），默认 7。 */
+  SESSION_TTL_DAYS: int('SESSION_TTL_DAYS', 7, 1, 365),
   LOG_LEVEL: z.preprocess(
     unset,
     z

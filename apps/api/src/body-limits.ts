@@ -18,7 +18,7 @@ export const JSON_BODY_MAX_BYTES = 5 * MB;
 /** multipart 除文件外的开销（分隔符、表单字段）。 */
 const MULTIPART_OVERHEAD_BYTES = 1 * MB;
 
-/** 管理员配置 upload.maxSizeMb 的默认值，与种子数据一致。 */
+/** upload.maxSizeMb 的兜底默认值（MB）：sys_config 未配置或无效时使用，与种子数据一致。 */
 const DEFAULT_UPLOAD_MAX_MB = 50;
 
 /** 单个请求体的硬上限（字节），也用作 Bun.serve 的 maxRequestBodySize。 */

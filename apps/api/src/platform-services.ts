@@ -8,6 +8,7 @@ import { extractExcelForRubricCompile } from '../../../packages/infrastructure/s
 import { parseUserImportFile } from '../../../packages/infrastructure/src/excel/user-import.ts';
 import { buildHybridExecutionExportWorkbook } from '../../../packages/infrastructure/src/excel/execution-export.ts';
 import { createBackupStorage } from '../../../packages/infrastructure/src/backup-storage.ts';
+import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import type { PlatformServices } from '../../../packages/domain/src/ports/services.ts';
 import {
@@ -31,6 +32,7 @@ export function createPlatformServices(repos: RepositoryContext): PlatformServic
   return {
     // 备份文件存放与磁盘状态：worker 也直接用同一个实现（见 apps/worker/src/worker.ts）
     ...createBackupStorage(),
+    sessionTtlDays: readEnv().SESSION_TTL_DAYS,
     hashPassword,
     verifyPassword,
     generateSessionToken,
