@@ -202,11 +202,22 @@ export function RubricsView() {
 
       <section className="card overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载评分模型目录...</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              正在加载评分模型目录...
+            </div>
+          </div>
         ) : list.error ? (
           <div className="p-8 text-center text-xs text-red-700">{list.error}</div>
         ) : models.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">暂无符合条件的评分模型。</div>
+          <div className="p-10 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+              暂无符合条件的评分模型。
+            </div>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="table">

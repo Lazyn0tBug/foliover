@@ -178,10 +178,18 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
             </span>
           </div>
           {loading ? (
-            <div className="p-5 text-xs text-slate-400">正在加载待办...</div>
+            <div className="p-5 flex items-center gap-2">
+              <div className="skeleton w-12 h-4 rounded"></div>
+              <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                正在加载待办...
+              </div>
+            </div>
           ) : todos.myScoringExecutions.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              当前没有分配给您的待打分评审任务。
+            <div className="p-8 flex flex-col items-center gap-2">
+              <div className="skeleton w-16 h-4 rounded"></div>
+              <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                当前没有分配给您的待打分评审任务。
+              </div>
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -240,10 +248,18 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
               </span>
             </div>
             {loading ? (
-              <div className="p-5 text-xs text-slate-400">正在加载...</div>
+              <div className="p-5 flex items-center gap-2">
+                <div className="skeleton w-12 h-4 rounded"></div>
+                <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                  正在加载...
+                </div>
+              </div>
             ) : todos.waitingOrPreparing.length === 0 && todos.scoringInFlight.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">
-                暂无筹备中或进行中的评审节点。
+              <div className="p-8 flex flex-col items-center gap-2">
+                <div className="skeleton w-16 h-4 rounded"></div>
+                <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  暂无筹备中或进行中的评审节点。
+                </div>
               </div>
             ) : (
               <div className="divide-y divide-slate-100">

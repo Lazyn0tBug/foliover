@@ -87,7 +87,13 @@ export function ExpertsPoolView() {
 
       <section className="card overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">加载中...</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              加载中...
+            </div>
+          </div>
         ) : expertList.error ? (
           <div className="p-8 text-center text-xs text-red-700">{expertList.error}</div>
         ) : (

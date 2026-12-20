@@ -131,7 +131,13 @@ export function RubricModelDetail({
             </BaselineWorkbench>
           </div>
         ) : (
-          <div className="p-8 text-center text-xs text-slate-400">正在读取初始基线...</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              正在读取初始基线...
+            </div>
+          </div>
         )}
       </section>
 

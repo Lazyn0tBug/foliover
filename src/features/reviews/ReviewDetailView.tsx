@@ -79,7 +79,13 @@ export function ReviewDetailView({
     return (
       <div className="space-y-4">
         <FeedbackNotice feedback={banner} />
-        <div className="p-8 text-center text-xs text-slate-400">正在加载评审...</div>
+        <div className="p-8 flex flex-col items-center gap-2">
+          <div className="skeleton w-16 h-4 rounded"></div>
+          <div className="skeleton w-24 h-4 rounded"></div>
+          <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+            正在加载评审...
+          </div>
+        </div>
       </div>
     );
   }
@@ -331,7 +337,9 @@ export function ReviewDetailView({
             </div>
           </div>
         ) : detail.items.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-400">还没有参评项目</div>
+          <div className="empty-state p-6">
+            <div className="empty-state-title">还没有参评项目</div>
+          </div>
         ) : (
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">

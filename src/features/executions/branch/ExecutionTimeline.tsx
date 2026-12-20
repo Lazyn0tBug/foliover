@@ -45,8 +45,11 @@ export function ExecutionTimeline({
       </div>
 
       {executions.length === 0 ? (
-        <div className="p-8 text-center text-xs text-slate-500">
-          尚未创建评审执行节点。点击右上角「创建筹备评审节点」开始编排评分表与专家组。
+        <div className="p-8 flex flex-col items-center gap-2">
+          <div className="skeleton w-16 h-4 rounded"></div>
+          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            尚未创建评审执行节点。点击右上角「创建筹备评审节点」开始编排评分表与专家组。
+          </div>
         </div>
       ) : (
         <div className="divide-y divide-slate-100">

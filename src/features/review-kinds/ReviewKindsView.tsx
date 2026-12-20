@@ -140,9 +140,21 @@ export function ReviewKindsView() {
 
       <section className="card overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载评审种类...</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              正在加载评审种类...
+            </div>
+          </div>
         ) : kinds.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">还没有评审种类</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              还没有评审种类
+            </div>
+          </div>
         ) : (
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">

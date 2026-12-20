@@ -128,7 +128,13 @@ export function StageCatalogView() {
 
       <section className="card divide-y divide-slate-100 overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载有序阶段目录...</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              正在加载有序阶段目录...
+            </div>
+          </div>
         ) : (
           stages.map((st, idx) => (
             <div

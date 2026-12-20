@@ -115,11 +115,23 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
 
       <section className="card overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载评审...</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              正在加载评审...
+            </div>
+          </div>
         ) : list.error ? (
           <div className="p-8 text-center text-xs text-red-700">{list.error}</div>
         ) : reviews.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-400">没有符合条件的评审</div>
+          <div className="p-8 flex flex-col items-center gap-2">
+            <div className="skeleton w-16 h-4 rounded"></div>
+            <div className="skeleton w-24 h-4 rounded"></div>
+            <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+              没有符合条件的评审
+            </div>
+          </div>
         ) : (
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">
