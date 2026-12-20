@@ -83,7 +83,7 @@ export function DispatchDesk({
   const coverage = coverageOf(d.preview, d.draft);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg">
+    <section className="card">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
         <h2 className="text-sm font-semibold text-slate-900">
           任务与分派（{activeTasks.length} 个任务）

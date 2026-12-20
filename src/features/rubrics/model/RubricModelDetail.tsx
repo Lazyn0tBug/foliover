@@ -65,7 +65,7 @@ export function RubricModelDetail({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex items-center gap-3">
+      <div className="card px-5 py-4 flex items-center gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -84,7 +84,7 @@ export function RubricModelDetail({
 
       <FeedbackNotice feedback={banner} />
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2">
           <h2 className="text-sm font-semibold text-slate-900">初始基线</h2>
           {detail && (
@@ -135,7 +135,7 @@ export function RubricModelDetail({
         )}
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
           <h2 className="text-sm font-semibold text-slate-900">评审基线</h2>
         </div>
@@ -144,20 +144,20 @@ export function RubricModelDetail({
         ) : (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 text-[11px] text-slate-500">
-                <th className="py-2 pr-4 font-medium">评审</th>
-                <th className="py-2 pr-4 font-medium">状态</th>
-                <th className="py-2 pr-4 font-medium">冻结时间</th>
-                <th className="py-2 text-right font-medium">操作</th>
+              <tr>
+                <th className="px-4 py-3.5 font-medium">评审</th>
+                <th className="px-4 py-3.5 font-medium">状态</th>
+                <th className="px-4 py-3.5 font-medium">冻结时间</th>
+                <th className="px-4 py-3.5 text-right font-medium">操作</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {model.reviewBaselines.map((b) => (
                 <tr key={b.baselineId}>
                   <td className="py-2 pr-4 text-slate-700">
                     {b.reviewCode} {b.title}
                   </td>
-                  <td className="py-2 pr-4">
+                  <td className="px-4 py-3.5">
                     <span className={b.frozen ? 'text-emerald-700' : TEMPORARY_BADGE_CLASS}>
                       {b.frozen ? '已冻结' : '临时基线'}
                     </span>
@@ -165,7 +165,7 @@ export function RubricModelDetail({
                   <td className="py-2 pr-4 font-mono tabular-nums text-slate-500">
                     {b.frozenAt ? formatDateTime(b.frozenAt) : '—'}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="px-4 py-3.5 text-right">
                     <button
                       type="button"
                       onClick={() => onViewBaseline(b.baselineId)}

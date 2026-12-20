@@ -25,7 +25,7 @@ export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="card p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3">
           <select
             value={actionFilter}
@@ -58,20 +58,20 @@ export function AuditLogsTab({ scoreBlind }: { scoreBlind: boolean }) {
 
       {logList.error && <Notice>{logList.error}</Notice>}
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="table text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="px-5 py-3">时间</th>
-                <th className="px-4 py-3">操作人</th>
-                <th className="px-4 py-3">动作</th>
-                <th className="px-4 py-3">目标对象</th>
-                <th className="px-4 py-3">原因说明</th>
+              <tr>
+                <th className="px-4 py-3.5">时间</th>
+                <th className="px-4 py-3.5">操作人</th>
+                <th className="px-4 py-3.5">动作</th>
+                <th className="px-4 py-3.5">目标对象</th>
+                <th className="px-4 py-3.5">原因说明</th>
                 <th className="px-5 py-3 text-right">变更快照</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {logs.map((l) => (
                 <tr key={l.id} className="hover:bg-slate-50/70">
                   <td className="px-5 py-3 font-mono tabular-nums text-slate-500">

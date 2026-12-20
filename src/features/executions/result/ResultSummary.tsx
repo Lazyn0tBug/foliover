@@ -16,7 +16,7 @@ export function ResultSummary({
 }) {
   return (
     <>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 bg-white border border-slate-200 rounded-lg p-5">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 card p-5">
         <div>
           <div className="text-xs text-slate-500">结论</div>
           <div

@@ -134,7 +134,7 @@ export function ExecutionResultView({
       {error && <Notice>{error}</Notice>}
 
       {exec?.lifecycleStatus === 'PREPARING' && activity && (
-        <div className="bg-white border border-slate-200 rounded-lg p-6 text-xs text-slate-700 flex items-center justify-between">
+        <div className="card p-6 text-xs text-slate-700 flex items-center justify-between">
           <span>
             该执行节点尚处于「筹备中
             (PREPARING)」，请在评审中确认评分模型、在活动详情页完成专家编排后启动。

@@ -138,7 +138,7 @@ export function ReviewKindsView() {
 
       <FeedbackNotice feedback={banner} />
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+      <section className="card overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">正在加载评审种类...</div>
         ) : kinds.length === 0 ? (
@@ -154,7 +154,7 @@ export function ReviewKindsView() {
                 <th className="text-left font-medium px-3 py-2">启用</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {kinds.map((k, idx) => (
                 <tr key={k.kindCode} className={k.isActive ? '' : 'bg-slate-50/70 opacity-75'}>
                   <td className="px-4 py-2 font-mono text-slate-500">{k.kindCode}</td>
@@ -206,10 +206,7 @@ export function ReviewKindsView() {
       </section>
 
       {canManageKinds && (
-        <form
-          onSubmit={addKind}
-          className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3"
-        >
+        <form onSubmit={addKind} className="card p-4 flex flex-wrap items-end gap-3">
           <div>
             <label className="block text-[11px] font-medium text-slate-600 mb-1">
               新种类编码（大写字母、数字与下划线）

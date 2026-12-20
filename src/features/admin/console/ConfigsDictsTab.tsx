@@ -52,7 +52,7 @@ export function ConfigsDictsTab() {
     <div className="space-y-6">
       {banner && <Notice tone="success">{banner}</Notice>}
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200">
           <h2 className="text-sm font-semibold text-slate-900">系统运行参数 (sys_config)</h2>
         </div>
@@ -63,7 +63,7 @@ export function ConfigsDictsTab() {
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="card p-5 space-y-4">
         <h2 className="text-sm font-semibold text-slate-900">部门与行业字典管理</h2>
         <form onSubmit={addDict} className="flex flex-wrap items-end gap-3 text-xs">
           <select

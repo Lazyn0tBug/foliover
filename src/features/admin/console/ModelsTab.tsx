@@ -227,7 +227,7 @@ export function ModelsTab() {
     <div className="space-y-4">
       <FeedbackNotice feedback={banner} />
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">

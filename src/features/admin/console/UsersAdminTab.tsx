@@ -88,7 +88,7 @@ export function UsersAdminTab() {
     <div className="space-y-4">
       <FeedbackNotice feedback={banner} />
 
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="card p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <input
             type="text"
@@ -144,23 +144,23 @@ export function UsersAdminTab() {
 
       {userList.error && <Notice>{userList.error}</Notice>}
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="table text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="px-5 py-3">账号 / 姓名</th>
-                <th className="px-4 py-3">部门 / 行业 / 职级</th>
-                <th className="px-4 py-3">平台角色 / 专家</th>
-                <th className="px-4 py-3">状态</th>
-                <th className="px-4 py-3">最近登录</th>
+              <tr>
+                <th className="px-4 py-3.5">账号 / 姓名</th>
+                <th className="px-4 py-3.5">部门 / 行业 / 职级</th>
+                <th className="px-4 py-3.5">平台角色 / 专家</th>
+                <th className="px-4 py-3.5">状态</th>
+                <th className="px-4 py-3.5">最近登录</th>
                 <th className="px-5 py-3 text-right">操作</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3.5">
                     <div className="font-medium text-slate-900">
                       {u.displayName}{' '}
                       {u.empNo ? (
@@ -181,7 +181,7 @@ export function UsersAdminTab() {
                       <span className="ml-1.5 text-emerald-700 font-medium">· 评审专家</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3.5">
                     <span
                       className={
                         u.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-red-600'

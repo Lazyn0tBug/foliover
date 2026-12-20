@@ -22,7 +22,7 @@ export function RubricBasicsBar({
   hasScoreItems: boolean;
 }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs">
+    <div className="card p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs">
       <div className="sm:col-span-4">
         <label className="block text-[11px] font-medium text-slate-600 mb-1">体系名称</label>
         <input

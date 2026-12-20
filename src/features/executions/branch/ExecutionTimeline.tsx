@@ -31,7 +31,7 @@ export function ExecutionTimeline({
   const activeParents = parentsWithActiveChild(executions);
   const executionById = new Map(executions.map((e) => [e.id, e]));
   return (
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <section className="card overflow-hidden">
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">分支链表执行时间线</h2>

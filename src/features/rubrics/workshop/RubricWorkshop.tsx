@@ -226,7 +226,7 @@ export function RubricWorkshop({
         />
 
         <section className="lg:col-span-8 space-y-4">
-          <div className="bg-white border border-slate-200 rounded-lg p-1.5 inline-flex gap-1">
+          <div className="card p-1.5 inline-flex gap-1">
             {RIGHT_TABS.map((tab) => (
               <button
                 key={tab.id}

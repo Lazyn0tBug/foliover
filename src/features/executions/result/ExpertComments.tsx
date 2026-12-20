@@ -4,7 +4,7 @@ import type { ExecutionResult } from '../../../api/executions.ts';
 /** 出分后各专家的总体评语 */
 export function ExpertComments({ experts }: { experts: ExecutionResult['experts'] }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+    <div className="card divide-y divide-slate-100">
       <div className="px-5 py-3.5">
         <h2 className="text-sm font-semibold text-slate-900">专家总体评语</h2>
       </div>

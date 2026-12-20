@@ -71,7 +71,7 @@ export function ConfirmBaselineModal({
           请逐项核对评分规则（尤其是 AI 写出的客观项公式），全部勾选或点「全部确认」后提交。
         </p>
         <table className="w-full">
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {items.map(({ dimension, item }) => (
               <tr key={item.itemId}>
                 <td className="py-1.5 pr-2 align-top">

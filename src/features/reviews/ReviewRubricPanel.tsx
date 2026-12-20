@@ -52,7 +52,7 @@ export function ReviewRubricPanel({
 
   if (!view) {
     return (
-      <section className="bg-white border border-slate-200 rounded-lg p-4 text-xs text-slate-400">
+      <section className="card p-4 text-xs text-slate-400">
         {banner ? banner.text : '正在读取评分模型...'}
       </section>
     );
@@ -114,7 +114,7 @@ export function ReviewRubricPanel({
   const showUnappliedAction = editable && !!unappliedBaselineId && banner?.type === 'warn';
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+    <section className="card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold text-slate-900">评分模型</h2>

@@ -33,7 +33,7 @@ export function RetryRuleTab({
   return (
     <div className="space-y-4">
       {/* 再评规则：只存在评分模型里，选用它的评审按此执行 */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 text-xs">
+      <div className="card p-5 space-y-4 text-xs">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">再评规则与各次满分封顶</h3>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -109,12 +109,12 @@ export function RetryRuleTab({
       {simWarnings.length > 0 && <Notice tone="warning">校验提示：{simWarnings.join('；')}</Notice>}
 
       {simResults.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="card overflow-hidden">
           <div className="px-5 py-3 border-b border-slate-200 text-xs font-semibold text-slate-900">
             确定性沙箱试算报告
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="table text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                   <th className="px-4 py-2.5">试算场景</th>
@@ -124,7 +124,7 @@ export function RetryRuleTab({
                   <th className="px-4 py-2.5">结论</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {simResults.map((s, idx) => (
                   <tr key={idx}>
                     <td className="px-4 py-2.5 text-slate-900 font-medium">{s.label}</td>

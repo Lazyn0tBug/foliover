@@ -42,7 +42,7 @@ export function WorkshopHeader({
   const temporary = isTemporaryBaseline(rubric);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+    <div className="card px-5 py-4 flex flex-wrap items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
@@ -112,7 +112,7 @@ export function WorkshopNotices({
     <>
       {/* AI Compilation Trace Banner (for Excel compiled rubrics) */}
       {(aiInferences.length > 0 || compileDegraded) && (
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2 text-xs">
+        <div className="card p-4 space-y-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-semibold text-slate-900 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-blue-600" />

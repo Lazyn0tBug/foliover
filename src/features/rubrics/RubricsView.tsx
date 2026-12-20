@@ -150,7 +150,7 @@ export function RubricsView() {
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
+      <div className="card p-4 flex flex-wrap items-center gap-3">
         <input
           type="text"
           value={filterKeyword}
@@ -200,7 +200,7 @@ export function RubricsView() {
         </div>
       </div>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">正在加载评分模型目录...</div>
         ) : list.error ? (
@@ -209,25 +209,25 @@ export function RubricsView() {
           <div className="p-10 text-center text-xs text-slate-500">暂无符合条件的评分模型。</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="table">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-3">模型名称 / 编码</th>
-                  <th className="px-4 py-3">基线</th>
-                  <th className="px-4 py-3">状态</th>
-                  <th className="px-4 py-3">评审</th>
-                  <th className="px-4 py-3">确认 / 冻结时间</th>
+                <tr>
+                  <th className="px-4 py-3.5">模型名称 / 编码</th>
+                  <th className="px-4 py-3.5">基线</th>
+                  <th className="px-4 py-3.5">状态</th>
+                  <th className="px-4 py-3.5">评审</th>
+                  <th className="px-4 py-3.5">确认 / 冻结时间</th>
                   <th className="px-5 py-3 text-right">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody>
                 {models.flatMap((m, modelIdx) =>
                   baselineRows(m).map((r, idx) => (
                     <tr
                       key={r.baselineId}
                       className={`hover:bg-slate-50/70 ${idx === 0 && modelIdx > 0 ? 'border-t-2 border-slate-300' : ''}`}
                     >
-                      <td className="px-5 py-3">
+                      <td className="px-4 py-3.5">
                         {idx === 0 ? (
                           <>
                             <div className="font-medium text-slate-900">{m.name}</div>
@@ -238,7 +238,7 @@ export function RubricsView() {
                         ) : null}
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-700">{r.label}</td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5">
                         <span
                           className={
                             r.temporary ? TEMPORARY_BADGE_CLASS : `font-medium ${r.status.tone}`

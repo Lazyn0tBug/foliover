@@ -103,7 +103,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
       {summaryError && <Notice>{summaryError}</Notice>}
 
       {myTasks.length > 0 && (
-        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <section className="card overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5">
               <ClipboardCheck className="w-4 h-4 text-blue-600" />
@@ -170,7 +170,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
       {/* Actionable Todos Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Expert Scoring Todos */}
-        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <section className="card overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">待我打分的评审</h2>
             <span className="text-xs font-mono tabular-nums text-slate-500">
@@ -230,7 +230,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
 
         {/* BIZ_ADMIN Todos */}
         {canOrchestrate ? (
-          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <section className="card overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">
                 业务管理员待办（筹备中 / 打分监控）
@@ -304,7 +304,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
             )}
           </section>
         ) : (
-          <section className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col justify-center space-y-2">
+          <section className="card p-6 flex flex-col justify-center space-y-2">
             <div className="text-sm font-semibold text-slate-900">我的角色职责</div>
             <p className="text-xs text-slate-600 leading-relaxed">
               {scoreBlind
@@ -316,7 +316,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
       </div>
 
       {/* Notifications Inbox */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-900">站内待办与系统通知</h2>

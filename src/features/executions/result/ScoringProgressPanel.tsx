@@ -23,7 +23,7 @@ export function ScoringProgressPanel({
   const { activeCount, submittedCount, allSubmitted } = submissionSummary(progress.experts);
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">专家打分进度监控（盲评隔离）</h2>
@@ -39,7 +39,7 @@ export function ScoringProgressPanel({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="table">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
                 <th className="py-3 px-4">专家姓名</th>
@@ -50,7 +50,7 @@ export function ScoringProgressPanel({
                 <th className="py-3 px-4 text-right">纠错操作</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody>
               {progress.experts.map((exp) => {
                 const pKey = exp.submitted ? 'SUBMITTED' : 'NOT_SUBMITTED';
                 const pMeta = SUBMISSION_PROGRESS_LABELS[pKey] ?? {
@@ -96,7 +96,7 @@ export function ScoringProgressPanel({
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <div className="card p-5 space-y-4">
         <h3 className="text-sm font-semibold text-slate-900">汇总出分</h3>
         <div>
           <label className="block text-xs text-slate-600 mb-1">综合评审结论备注（选填）</label>

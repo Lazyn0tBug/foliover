@@ -45,7 +45,7 @@ export function DependencyNotice({
 /** 活动材料定义：线上外链与线下材料说明 */
 export function MaterialsPanel({ materials }: { materials: readonly MaterialRef[] }) {
   return (
-    <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <section className="lg:col-span-2 card overflow-hidden">
       <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-900">
           活动材料定义（{materials.length} 份）
@@ -97,7 +97,7 @@ export function MaterialsPanel({ materials }: { materials: readonly MaterialRef[
 /** 重评与封顶策略 */
 export function RetryPolicyPanel({ retryPolicy }: { retryPolicy: RetryPolicyDTO | undefined }) {
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 text-xs">
+    <section className="card p-5 space-y-3 text-xs">
       <h2 className="text-sm font-semibold text-slate-900">重评与封顶策略</h2>
       <div className="space-y-1.5 text-slate-600">
         <div>

@@ -113,7 +113,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
         </select>
       </div>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+      <section className="card overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">正在加载评审...</div>
         ) : list.error ? (
@@ -131,7 +131,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
                 <th className="text-left font-medium px-3 py-2">项目进度</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {reviews.map((r) => {
                 const meta = REVIEW_STATUS_META[r.status];
                 return (

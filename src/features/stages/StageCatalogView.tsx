@@ -126,7 +126,7 @@ export function StageCatalogView() {
 
       <FeedbackNotice feedback={banner} />
 
-      <section className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden">
+      <section className="card divide-y divide-slate-100 overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">正在加载有序阶段目录...</div>
         ) : (
@@ -228,10 +228,7 @@ export function StageCatalogView() {
       </section>
 
       {canManageStages && (
-        <form
-          onSubmit={addStage}
-          className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-end gap-3"
-        >
+        <form onSubmit={addStage} className="card p-4 flex flex-wrap items-end gap-3">
           <div>
             <label className="block text-[11px] font-medium text-slate-600 mb-1">
               新阶段编码（大写字母与下划线）

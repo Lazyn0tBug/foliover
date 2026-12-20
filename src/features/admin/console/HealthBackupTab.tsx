@@ -84,26 +84,26 @@ export function HealthBackupTab() {
       {backupMsg && <Notice tone="info">{backupMsg}</Notice>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">数据库探活</div>
           <div className="text-lg font-semibold font-mono tabular-nums text-emerald-700 mt-1">
             {health.dbStatus} · {health.dbLatencyMs}ms
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">磁盘剩余空间</div>
           <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {health.diskFreePct}%
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">已配置模型端点</div>
           <div className="text-lg font-semibold font-mono tabular-nums text-slate-900 mt-1">
             {(health.modelEndpoints ?? []).filter((m) => m.isActive).length} /{' '}
             {(health.modelEndpoints ?? []).length}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">最近一次数据库备份</div>
           <div className="text-sm font-mono tabular-nums text-slate-900 mt-1">
             {formatDateTime(health.lastBackupAt)}
@@ -111,7 +111,7 @@ export function HealthBackupTab() {
         </div>
       </div>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+      <section className="card p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Activity className="w-5 h-5 text-blue-600" />
           <div>

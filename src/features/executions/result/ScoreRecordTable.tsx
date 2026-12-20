@@ -24,12 +24,12 @@ export function ScoreRecordTable({
   experts: ExecutionResult['experts'];
 }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <div className="card overflow-hidden">
       <div className="px-5 py-3.5 border-b border-slate-200">
         <h2 className="text-sm font-semibold text-slate-900">打分记录表</h2>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="table text-xs">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
               <th className="py-3 px-4">维度 / 评估项</th>
@@ -42,7 +42,7 @@ export function ScoreRecordTable({
               <th className="py-3 px-4 text-right">总体</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {rubric.dimensions.map((dim) => (
               <Fragment key={dim.dimensionId}>
                 <tr className="bg-slate-50/70 font-semibold text-slate-900">

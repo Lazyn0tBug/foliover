@@ -259,7 +259,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
       {successMsg && <Notice tone="success">{successMsg}</Notice>}
 
       {/* Frozen Materials Snapshot */}
-      <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+      <section className="card p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-semibold text-slate-900">
             本次固化评审材料（{materials.length} 份）

@@ -6,7 +6,7 @@ import { activityMaterials, hasAnyMaterials } from './project-detail.ts';
 /** 全部活动的材料清单 */
 export function MaterialsOverview({ activities }: { activities: ProjectActivity[] }) {
   return (
-    <section className="lg:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <section className="lg:col-span-2 card overflow-hidden">
       <div className="px-5 py-3.5 border-b border-slate-200">
         <h2 className="text-sm font-semibold text-slate-900">活动材料清单总览</h2>
         <p className="text-[11px] text-slate-500 mt-0.5">
@@ -62,7 +62,7 @@ export function MaterialsOverview({ activities }: { activities: ProjectActivity[
 /** 项目成员列表 */
 export function MembersPanel({ members }: { members: ProjectMember[] }) {
   return (
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <section className="card overflow-hidden">
       <div className="px-5 py-3.5 border-b border-slate-200">
         <h2 className="text-sm font-semibold text-slate-900">项目成员列表</h2>
       </div>

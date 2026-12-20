@@ -43,7 +43,7 @@ export function AdminConsoleView() {
         </p>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-lg p-1.5 inline-flex flex-wrap gap-1">
+      <div className="card p-1.5 inline-flex flex-wrap gap-1">
         {tabs.map((t) => (
           <button
             key={t.id}

@@ -117,7 +117,7 @@ export function RubricFormRenderer({
   return (
     <div className="space-y-5">
       {/* 汇总条 */}
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="card px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-0.5">
           <div className="text-sm font-semibold text-slate-900">
             {previewMode ? '评分表预览（专家填报视图）' : '专家评分表'}
@@ -182,10 +182,7 @@ export function RubricFormRenderer({
         );
 
         return (
-          <section
-            key={dim.dimensionId}
-            className="bg-white border border-slate-200 rounded-lg overflow-hidden"
-          >
+          <section key={dim.dimensionId} className="card overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-b border-slate-200">
               <h3 className="text-sm font-semibold text-slate-900">{dim.title}</h3>
               {dimMax > 0 && (
@@ -437,7 +434,7 @@ export function RubricFormRenderer({
         );
       })}
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-2">
+      <section className="card p-5 space-y-2">
         <label className="block text-sm font-semibold text-slate-900">
           总体评语 {rubric.requireOverallComment && <span className="text-red-600">*</span>}
         </label>

@@ -52,7 +52,7 @@ export function ExpertsPoolView() {
 
       {banner && <Notice tone="success">{banner}</Notice>}
 
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center gap-3">
+      <div className="card p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-52">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -85,26 +85,26 @@ export function ExpertsPoolView() {
         </button>
       </div>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="card overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">加载中...</div>
         ) : expertList.error ? (
           <div className="p-8 text-center text-xs text-red-700">{expertList.error}</div>
         ) : (
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="table text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="px-5 py-3">姓名 / 账号</th>
-                <th className="px-4 py-3">所属部门</th>
-                <th className="px-4 py-3">所属行业</th>
-                <th className="px-4 py-3">当前在评待办</th>
+              <tr>
+                <th className="px-4 py-3.5">姓名 / 账号</th>
+                <th className="px-4 py-3.5">所属部门</th>
+                <th className="px-4 py-3.5">所属行业</th>
+                <th className="px-4 py-3.5">当前在评待办</th>
                 <th className="px-5 py-3 text-right">专家资格</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {experts.map((u) => (
                 <tr key={u.userId} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-3.5">
                     <div className="font-medium text-slate-900">{u.displayName}</div>
                     <div className="font-mono text-[11px] text-slate-500">{u.username}</div>
                   </td>

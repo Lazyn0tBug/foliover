@@ -26,7 +26,7 @@ export function CopilotPanel({
   onUndo: () => void;
 }) {
   return (
-    <section className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+    <section className="lg:col-span-4 card overflow-hidden flex flex-col">
       <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Bot className="w-4 h-4 text-blue-600" />

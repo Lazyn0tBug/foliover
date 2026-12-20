@@ -229,7 +229,7 @@ export function ReviewDetailView({
 
       <FeedbackNotice feedback={banner} />
 
-      <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+      <section className="card p-4 space-y-3">
         <h2 className="text-sm font-semibold text-slate-900">评审信息</h2>
         {!planning && !closed && (
           <div className="flex items-start gap-2 text-[11px] text-slate-600">
@@ -275,7 +275,7 @@ export function ReviewDetailView({
         onChanged={() => void load()}
       />
 
-      <section className="bg-white border border-slate-200 rounded-lg">
+      <section className="card">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
           <h2 className="text-sm font-semibold text-slate-900">
             参评项目（{detail.items.length}）
@@ -344,7 +344,7 @@ export function ReviewDetailView({
                 <th className="text-left font-medium px-3 py-2">当前执行</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {detail.items.map((i) => {
                 const a = ACTIVITY_STATUS_META[i.activity.status];
                 const e = i.currentExecution

@@ -20,7 +20,7 @@ export function RolesMatrixTab() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       {roles.map((r) => (
-        <section key={r.role} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <section key={r.role} className="card p-5 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
