@@ -39,7 +39,7 @@ export function ItemEditor({
   return (
     <div className="p-4 space-y-3 text-xs">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-        <div className="md:col-span-5">
+        <div className="md:col-span-8">
           <label className="block text-[11px] text-slate-500 mb-1">条目名称</label>
           <input
             type="text"
@@ -56,7 +56,7 @@ export function ItemEditor({
             disabled={!isDraft}
             value={item.scoring.method}
             onChange={(e) => actions.switchMethod(e.target.value as ScoringMethodType)}
-            className="w-full rounded border border-slate-300 px-2 py-1.5 bg-white"
+            className="w-full rounded border border-slate-300 px-2.5 py-1.5 bg-white"
           >
             {METHODS.map((m) => (
               <option key={m} value={m}>
@@ -64,10 +64,6 @@ export function ItemEditor({
               </option>
             ))}
           </select>
-        </div>
-
-        <div className="md:col-span-3 text-[11px] text-slate-500 pb-1.5">
-          {describeItemRule(item)}
         </div>
 
         <div className="md:col-span-1 flex justify-end">
@@ -85,8 +81,10 @@ export function ItemEditor({
         </div>
       </div>
 
+      <div className="text-[11px] text-slate-500 -mt-1">{describeItemRule(item)}</div>
+
       {/* 计分方式的具体设置 */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center bg-slate-50/70 rounded-md p-2.5 border border-slate-100">
+      <div className="rounded-md p-2.5 border border-slate-100 bg-slate-50/70">
         <ScoringSettings item={item} isDraft={isDraft} scoreStep={scoreStep} actions={actions} />
       </div>
 

@@ -83,6 +83,8 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
     scoring: { ...scoring, allowNotApplicable: true, notApplicableScore: undefined },
   });
   const models = formulaModelsFor(scoring.kind);
+  // 当前公式与某个公式模型的起始公式一致时，下拉框显示该模型；否则视为自定义公式
+  const selectedModelId = models.find((m) => m.starterFormula === scoring.formula)?.id ?? '';
 
   return (
     <div className="md:col-span-12 space-y-2">
@@ -134,18 +136,17 @@ export function ObjectiveItemEditor({ scoring, bonus, disabled, onChange }: Prop
           </label>
           <select
             disabled={disabled}
-            value=""
+            value={selectedModelId}
             onChange={(e) => {
-              if (!e.target.value) return;
               const m = models.find((x) => x.id === e.target.value);
               if (m) patch({ formula: m.starterFormula });
             }}
             className="w-full rounded border border-slate-300 bg-white px-2 py-1"
           >
-            <option value="">选择公式模型…</option>
+            <option value="">{selectedModelId ? '' : '选择公式模型…（当前为自定义公式）'}</option>
             {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}：{m.starterFormula}
+              <option key={m.id} value={m.id} title={m.starterFormula}>
+                {m.name}
               </option>
             ))}
           </select>

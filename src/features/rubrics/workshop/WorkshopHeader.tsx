@@ -104,9 +104,8 @@ export function WorkshopNotices({
   schemaCheck: HybridRubricValidationResult;
 }) {
   const meta = rubric.sourceMetaJson;
-  const aiInferences: string[] = Array.isArray(meta?.aiInferences)
-    ? meta.aiInferences.map(String)
-    : [];
+  // AI 编译推断：每项是 { itemId, title, inferredType, inferredRule, reason }（旧数据可能是字符串）
+  const aiInferences = Array.isArray(meta?.aiInferences) ? meta.aiInferences : [];
   const compileDegraded = Boolean(meta?.degraded);
 
   return (
@@ -128,10 +127,24 @@ export function WorkshopNotices({
             )}
           </div>
           {aiInferences.length > 0 && (
-            <ul className="list-disc pl-5 text-slate-600 space-y-1">
-              {aiInferences.map((inf, idx) => (
-                <li key={idx}>{inf}</li>
-              ))}
+            <ul className="space-y-1.5">
+              {aiInferences.map((inf, idx) => {
+                // 兼容旧数据里直接存字符串的情况
+                const e = (inf ?? {}) as {
+                  title?: string;
+                  itemId?: string;
+                  inferredRule?: string;
+                  reason?: string;
+                };
+                const label = e.title ?? e.itemId ?? '评估项';
+                return (
+                  <li key={idx} className="flex flex-wrap gap-x-1.5 text-slate-600">
+                    <span className="font-medium text-slate-700">「{label}」</span>
+                    <span>{e.inferredRule}</span>
+                    {e.reason ? <span className="text-slate-400">（{e.reason}）</span> : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
