@@ -47,7 +47,7 @@ export function RubricsView() {
   const [importOpen, setImportOpen] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
   const [page, setPage] = useState(1);
-  const PAGE_SIZE = 3;
+  const PAGE_SIZE = 6;
 
   // 关键字回车或点「查询」才加载；连续查询只认最后一次
   const list = useLatestQuery(
@@ -219,7 +219,7 @@ export function RubricsView() {
           <>
             <div
               className="grid gap-3"
-              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}
+              style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))' }}
             >
               {pagedModels.map((m) => {
                 const rows = baselineRows(m);
