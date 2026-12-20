@@ -14,6 +14,8 @@ export type BaselineRow = {
   status: { label: string; tone: string };
   review: string;
   time: string | null;
+  revision?: number;
+  confirmed?: boolean;
 };
 
 /** 一个评分模型在目录里的各行：初始基线在前，其后是各次评审的基线 */
@@ -31,6 +33,8 @@ export function baselineRows(m: RubricModel): BaselineRow[] {
         : { label: '未确认', tone: 'text-amber-700' },
       review: m.boundReview ? `${m.boundReview.reviewCode} ${m.boundReview.title}` : '',
       time: b.confirmedAt || b.updatedAt,
+      revision: b.revision,
+      confirmed: b.confirmed,
     });
   }
   for (const b of m.reviewBaselines) {
