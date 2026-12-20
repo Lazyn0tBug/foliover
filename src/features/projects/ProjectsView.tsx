@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, FolderPlus, Layers, Search } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { formatDateTime } from '../../lib/api.ts';
 import { listDictItems, type DictItem } from '../../api/account.ts';
 import { listUsers, type AdminUser } from '../../api/admin.ts';
@@ -12,6 +12,8 @@ import { errorMessage } from '../../lib/errors.ts';
 import { CreateProjectModal } from './CreateProjectModal.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
+import { PageHeader } from '../../components/ui/page-header.tsx';
+import { FilterBar } from '../../components/ui/filter-bar.tsx';
 
 interface ProjectsViewProps {
   onSelectProject: (projectId: string) => void;
@@ -108,94 +110,54 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">项目与阶段活动治理</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            极简骨架视图：Project — 有序 Stage —
-            动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录
-          </p>
-        </div>
-        {canManageProjects && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowBatches(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Layers className="w-4 h-4" />
-              管理批次
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
-            >
-              <FolderPlus className="w-4 h-4" />
-              新建项目
-            </button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="项目与阶段活动治理"
+        description="极简骨架视图：Project — 有序 Stage — 动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录"
+        actions={
+          canManageProjects
+            ? [
+                { children: '管理批次', variant: 'secondary', onClick: () => setShowBatches(true) },
+                { children: '新建项目', variant: 'default', onClick: () => setShowCreate(true) },
+              ]
+            : undefined
+        }
+      />
 
       {/* Filters */}
-      <div className="card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void loadList()}
-            placeholder="搜索项目编号或名称，按 Enter 查询"
-            className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-100"
-          />
-        </div>
-        <select
-          value={industryFilter}
-          onChange={(e) => setIndustryFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
-        >
-          <option value="">全部所属行业</option>
-          {industries.map((i) => (
-            <option key={i.code} value={i.code}>
-              {i.label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={batchFilter}
-          onChange={(e) => setBatchFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
-        >
-          <option value="">全部批次</option>
-          {batches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={progressFilter}
-          onChange={(e) => setProgressFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-700"
-        >
-          <option value="">全部状态</option>
-          <option value="NONE">{PROJECT_PROGRESS_NOT_STARTED}</option>
-          {progressOptions.map((s) => (
-            <option key={s.stageCode} value={s.stageCode}>
-              {s.projectStatusLabel}（{s.name}评审通过）
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => void loadList()}
-          className="px-3 py-1.5 rounded-md border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          查询
-        </button>
-      </div>
+      <FilterBar
+        search={{
+          value: keyword,
+          onChange: setKeyword,
+          placeholder: '搜索项目编号或名称，按 Enter 查询',
+        }}
+        items={[
+          {
+            label: '行业',
+            value: industryFilter,
+            onChange: setIndustryFilter,
+            options: industries.map((i) => ({ value: i.code, label: i.label })),
+          },
+          {
+            label: '批次',
+            value: batchFilter,
+            onChange: setBatchFilter,
+            options: batches.map((b) => ({ value: b.id, label: b.name })),
+          },
+          {
+            label: '状态',
+            value: progressFilter,
+            onChange: setProgressFilter,
+            options: [
+              { value: 'NONE', label: PROJECT_PROGRESS_NOT_STARTED },
+              ...progressOptions.map((s) => ({
+                value: s.stageCode,
+                label: `${s.projectStatusLabel}（${s.name}评审通过）`,
+              })),
+            ],
+          },
+        ]}
+        count={projects.length > 0 ? `共 ${projects.length} 个项目` : null}
+      />
 
       {canManageProjects && selected.size > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
