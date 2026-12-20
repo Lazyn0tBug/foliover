@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { formatDateTime } from '../../lib/api.ts';
 import {
   getRubric,
   getRubricBaseline,
@@ -17,7 +16,6 @@ import { useLatestQuery } from '../../lib/latest-query.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { RubricWorkshop } from './workshop/RubricWorkshop.tsx';
 import { ExcelImportModal } from './baseline/ExcelImportModal.tsx';
-import { TEMPORARY_BADGE_CLASS } from './baseline/baseline.ts';
 import { useResumedExcelImport } from './baseline/useResumedExcelImport.ts';
 import { BaselineDiffModal } from './model/BaselineDiffModal.tsx';
 import { CreateRubricModal } from './model/CreateRubricModal.tsx';
@@ -219,47 +217,66 @@ export function RubricsView() {
           </div>
         ) : (
           <>
-            {pagedModels.map((m) => {
-              const rows = baselineRows(m);
-              const initial = rows.find((r) => r.kind === 'INITIAL');
-              const reviewBaselines = rows.filter((r) => r.kind === 'REVIEW');
-              return (
-                <div key={m.id} className="card overflow-hidden">
+            <div
+              className="grid gap-3"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}
+            >
+              {pagedModels.map((m) => {
+                const rows = baselineRows(m);
+                const initial = rows.find((r) => r.kind === 'INITIAL');
+                const reviewBaselines = rows.filter((r) => r.kind === 'REVIEW');
+                const latestReview = reviewBaselines[reviewBaselines.length - 1];
+                const canEdit = canManage && !m.boundReview;
+                return (
                   <div
-                    className="px-5 py-3.5 flex items-center justify-between"
-                    style={{
-                      borderColor: 'var(--color-border)',
-                      backgroundColor: 'var(--color-surface-alt)',
+                    key={m.id}
+                    className="card overflow-hidden"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setBanner(null);
+                      setOpenModel(m);
                     }}
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-                        {m.name}
+                    {/* 头部：名称 + 编码 + 状态徽章 */}
+                    <div
+                      className="px-4 py-3 flex items-start justify-between gap-2"
+                      style={{
+                        borderColor: 'var(--color-border)',
+                        backgroundColor: 'var(--color-surface-alt)',
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className="text-sm font-semibold truncate"
+                          style={{ color: 'var(--color-text)' }}
+                        >
+                          {m.name}
+                        </div>
+                        <div
+                          className="font-mono text-[11px] mt-0.5"
+                          style={{ color: 'var(--color-text-tertiary)' }}
+                        >
+                          {m.code}
+                        </div>
                       </div>
-                      <div
-                        className="font-mono text-[11px] mt-0.5"
-                        style={{ color: 'var(--color-text-tertiary)' }}
-                      >
-                        {m.code}
-                      </div>
+                      {initial && (
+                        <span
+                          className="text-[11px] font-medium shrink-0"
+                          style={{
+                            color: initial.confirmed
+                              ? 'var(--color-success)'
+                              : 'var(--color-warning)',
+                          }}
+                        >
+                          {initial.status.label}
+                        </span>
+                      )}
                     </div>
-                    {initial && (
-                      <span
-                        className="text-[11px] font-medium"
-                        style={{
-                          color: initial.confirmed
-                            ? 'var(--color-success)'
-                            : 'var(--color-warning)',
-                        }}
-                      >
-                        {initial.status.label}
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-4 space-y-2">
-                    {initial && (
-                      <div className="flex items-center justify-between gap-3 py-2">
-                        <div className="flex items-center gap-2">
+
+                    {/* 中部：初始基线摘要 */}
+                    <div className="px-4 py-3 space-y-2">
+                      {initial && (
+                        <div className="flex items-center gap-1.5">
                           <span
                             className="text-xs font-medium"
                             style={{ color: 'var(--color-text-secondary)' }}
@@ -270,103 +287,74 @@ export function RubricsView() {
                             className="text-[11px]"
                             style={{ color: 'var(--color-text-tertiary)' }}
                           >
-                            修订 {initial.revision}
+                            r{initial.revision}
                           </span>
                           {initial.confirmed && (
                             <span
                               className="text-[11px] font-medium"
                               style={{ color: 'var(--color-success)' }}
                             >
-                              已确认
+                              ✓ 已确认
                             </span>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBanner(null);
-                            setOpenModel(m);
-                          }}
-                          className="px-2.5 py-1 rounded text-xs font-medium transition-colors"
-                          style={{
-                            backgroundColor:
-                              canManage && !m.boundReview ? 'var(--color-primary)' : undefined,
-                            color:
-                              canManage && !m.boundReview ? 'white' : 'var(--color-text-secondary)',
-                            border:
-                              canManage && !m.boundReview
-                                ? undefined
-                                : '1px solid var(--color-border)',
-                          }}
+                      )}
+
+                      {/* 底部：评审基线摘要 */}
+                      {reviewBaselines.length > 0 ? (
+                        <div
+                          className="text-[11px]"
+                          style={{ color: 'var(--color-text-tertiary)' }}
                         >
-                          {canManage && !m.boundReview ? '打开与修改' : '打开'}
-                        </button>
-                      </div>
-                    )}
-                    {reviewBaselines.length > 0 && (
-                      <div
-                        className="space-y-1.5 pt-2"
-                        style={{ borderTop: '1px solid var(--color-border)' }}
+                          评审基线 {reviewBaselines.length} 个
+                          {latestReview && (
+                            <>
+                              {' · '}
+                              <span style={{ color: 'var(--color-text-secondary)' }}>
+                                {latestReview.review.split(' ')[0]}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          className="text-[11px]"
+                          style={{ color: 'var(--color-text-tertiary)' }}
+                        >
+                          暂无评审选用
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 操作按钮 */}
+                    <div
+                      className="px-4 py-2.5 flex justify-end"
+                      style={{ borderTop: '1px solid var(--color-border)' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBanner(null);
+                          setOpenModel(m);
+                        }}
+                        className="px-2.5 py-1 rounded text-xs font-medium transition-colors"
+                        style={
+                          canEdit
+                            ? { backgroundColor: 'var(--color-primary)', color: 'white' }
+                            : {
+                                border: '1px solid var(--color-border)',
+                                color: 'var(--color-text-secondary)',
+                              }
+                        }
                       >
-                        {reviewBaselines.map((r) => (
-                          <div
-                            key={r.baselineId}
-                            className="flex items-center justify-between gap-3 py-1.5"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="text-xs"
-                                style={{ color: 'var(--color-text-secondary)' }}
-                              >
-                                评审基线
-                              </span>
-                              <span
-                                className="text-xs truncate"
-                                style={{ color: 'var(--color-text)' }}
-                              >
-                                {r.review}
-                              </span>
-                              <span
-                                className={`text-[11px] ${r.temporary ? TEMPORARY_BADGE_CLASS : ''}`}
-                                style={r.temporary ? undefined : { color: 'var(--color-success)' }}
-                              >
-                                {r.status.label}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {r.time && (
-                                <span
-                                  className="text-[11px] font-mono tabular-nums"
-                                  style={{ color: 'var(--color-text-tertiary)' }}
-                                >
-                                  {formatDateTime(r.time)}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => void openViewer(r.baselineId)}
-                                className="px-2.5 py-1 rounded text-xs font-medium transition-colors"
-                                style={{
-                                  border: '1px solid var(--color-border)',
-                                  color: 'var(--color-text-secondary)',
-                                }}
-                              >
-                                查看与试算
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {initial && reviewBaselines.length === 0 && (
-                      <div className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                        还没有评审选用这个评分模型。
-                      </div>
-                    )}
+                        {canEdit ? '打开与修改' : '打开'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
             {models.length > PAGE_SIZE && (
               <TablePagination
                 page={page}
