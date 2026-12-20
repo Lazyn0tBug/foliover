@@ -195,6 +195,8 @@ export function RubricWorkshop({
     setSop: (anchor, text) => setSopMarkdown((prev) => upsertSopAnchor(prev, anchor, text)),
   };
 
+  const [copilotOpen, setCopilotOpen] = useState(true);
+
   return (
     <div className="space-y-4">
       <WorkshopHeader
@@ -215,33 +217,45 @@ export function RubricWorkshop({
 
       <WorkshopNotices rubric={rubric} banner={banner} schemaCheck={schemaCheck} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <CopilotPanel
-          copilot={copilot}
-          isDraft={isDraft}
-          editable={editable}
-          available={isDraft && !!copilotTarget}
-          readOnlyHint={readOnlyHint}
-          onUndo={undoLastAi}
-        />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {copilotOpen && (
+          <CopilotPanel
+            copilot={copilot}
+            isDraft={isDraft}
+            editable={editable}
+            available={isDraft && !!copilotTarget}
+            readOnlyHint={readOnlyHint}
+            onUndo={undoLastAi}
+          />
+        )}
 
-        <section className="lg:col-span-8 space-y-4">
-          <div className="card p-1.5 inline-flex gap-1">
-            {RIGHT_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setRightTab(tab.id)}
-                className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  rightTab === tab.id ? 'text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-                style={
-                  rightTab === tab.id ? { backgroundColor: 'var(--color-primary)' } : undefined
-                }
-              >
-                {tab.label}
-              </button>
-            ))}
+        <section className={`${copilotOpen ? 'lg:col-span-8' : 'lg:col-span-12'} space-y-4`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="card p-1.5 inline-flex gap-1">
+              {RIGHT_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRightTab(tab.id)}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                    rightTab === tab.id ? 'text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                  style={
+                    rightTab === tab.id ? { backgroundColor: 'var(--color-primary)' } : undefined
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setCopilotOpen(!copilotOpen)}
+              className="px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors shrink-0"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
+            >
+              {copilotOpen ? '收起助手' : '展开助手'}
+            </button>
           </div>
 
           {rightTab === 'editor' && (
