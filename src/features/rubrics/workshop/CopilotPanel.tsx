@@ -27,9 +27,12 @@ export function CopilotPanel({
 }) {
   return (
     <section className="lg:col-span-4 card overflow-hidden flex flex-col">
-      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+      <div
+        className="px-4 py-3 border-b flex items-center justify-between gap-2"
+        style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-alt)' }}
+      >
         <div className="flex items-center gap-2">
-          <Bot className="w-4 h-4 text-blue-600" />
+          <Bot className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
           <span className="text-xs font-semibold text-slate-900">规则校准助手</span>
         </div>
         {copilot.canUndo && isDraft && (

@@ -233,10 +233,11 @@ export function RubricWorkshop({
                 type="button"
                 onClick={() => setRightTab(tab.id)}
                 className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  rightTab === tab.id
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
+                  rightTab === tab.id ? 'text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
+                style={
+                  rightTab === tab.id ? { backgroundColor: 'var(--color-primary)' } : undefined
+                }
               >
                 {tab.label}
               </button>
