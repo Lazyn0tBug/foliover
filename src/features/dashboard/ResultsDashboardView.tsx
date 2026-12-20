@@ -7,6 +7,9 @@ import { useLatestQuery } from '../../lib/latest-query.ts';
 import { ACTIVITY_STATUS_META, REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { AnalysisPanel } from './AnalysisPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
+import { PageHeader } from '../../components/ui/page-header.tsx';
+import { FilterBar } from '../../components/ui/filter-bar.tsx';
+import { Card, CardContent } from '../../components/ui/card.tsx';
 import { Notice } from '../../components/Notice.tsx';
 
 /**
@@ -17,41 +20,17 @@ import { Notice } from '../../components/Notice.tsx';
 
 type Bucket = 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL' | 'IN_PROGRESS' | 'PENDING' | 'CLOSED';
 
-const BUCKETS: Array<{ key: Bucket; label: string; bar: string }> = [
-  { key: 'PASSED', label: '通过', bar: 'bg-emerald-500' },
-  { key: 'FAILED_RETRYABLE', label: '未通过可再评', bar: 'bg-amber-400' },
-  { key: 'FAILED_FINAL', label: '未通过不可再评', bar: 'bg-red-500' },
-  { key: 'IN_PROGRESS', label: '进行中', bar: 'bg-blue-500' },
-  { key: 'PENDING', label: '未开评', bar: 'bg-slate-300' },
-  { key: 'CLOSED', label: '已关闭', bar: 'bg-slate-500' },
+const BUCKETS: Array<{ key: Bucket; label: string; color: string }> = [
+  { key: 'PASSED', label: '通过', color: 'var(--color-success)' },
+  { key: 'FAILED_RETRYABLE', label: '未通过可再评', color: 'var(--color-warning)' },
+  { key: 'FAILED_FINAL', label: '未通过不可再评', color: 'var(--color-danger)' },
+  { key: 'IN_PROGRESS', label: '进行中', color: 'var(--color-primary)' },
+  { key: 'PENDING', label: '未开评', color: 'var(--color-text-tertiary)' },
+  { key: 'CLOSED', label: '已关闭', color: 'var(--color-text-secondary)' },
 ];
 
 type Overview = DashboardOverview;
 type GroupStats = Overview['totals'];
-
-function DistributionBar({ stats }: { stats: GroupStats }) {
-  if (stats.itemCount === 0) return <div className="h-2 rounded bg-slate-100" />;
-  return (
-    <div className="flex h-2 rounded overflow-hidden bg-slate-100" aria-hidden="true">
-      {BUCKETS.map((b) =>
-        stats.distribution[b.key] ? (
-          <div
-            key={b.key}
-            className={b.bar}
-            style={{ width: `${(stats.distribution[b.key] / stats.itemCount) * 100}%` }}
-          />
-        ) : null,
-      )}
-    </div>
-  );
-}
-
-function DistributionText({ stats }: { stats: GroupStats }) {
-  const parts = BUCKETS.filter((b) => stats.distribution[b.key] > 0).map(
-    (b) => `${b.label} ${stats.distribution[b.key]}`,
-  );
-  return <span>{parts.length ? parts.join(' · ') : '暂无评审项'}</span>;
-}
 
 function progressText(stats: Pick<GroupStats, 'scoringAssigned' | 'scoringSubmitted'>) {
   return stats.scoringAssigned > 0
@@ -89,36 +68,67 @@ function GroupTable<T extends GroupStats>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={nameOf(row)} className="border-t border-slate-100 align-top">
-                <td className="px-4 py-2.5">
-                  {onPick ? (
-                    <button
-                      type="button"
-                      onClick={() => onPick(row)}
-                      className="text-blue-700 hover:underline text-left"
-                    >
-                      {nameOf(row)}
-                    </button>
-                  ) : (
-                    nameOf(row)
-                  )}
-                </td>
-                <td className="px-4 py-2.5 space-y-1">
-                  <DistributionBar stats={row} />
-                  <div className="text-slate-500">
-                    <DistributionText stats={row} />
-                  </div>
-                </td>
-                <td className="px-4 py-2.5 tabular-nums">
-                  {row.itemCount} / {row.projectCount}
-                </td>
-                <td className="px-4 py-2.5 tabular-nums">
-                  {row.retryCount > 0 ? `${row.retriedItemCount} 项共 ${row.retryCount} 次` : '—'}
-                </td>
-                <td className="px-4 py-2.5 tabular-nums">{progressText(row)}</td>
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const parts = BUCKETS.filter((b) => row.distribution[b.key] > 0).map(
+                (b) => `${b.label} ${row.distribution[b.key]}`,
+              );
+              return (
+                <tr
+                  key={nameOf(row)}
+                  className="border-t align-top"
+                  style={{ borderColor: 'var(--color-border)' }}
+                >
+                  <td className="px-4 py-2.5">
+                    {onPick ? (
+                      <button
+                        type="button"
+                        onClick={() => onPick(row)}
+                        className="text-blue-700 hover:underline text-left"
+                      >
+                        {nameOf(row)}
+                      </button>
+                    ) : (
+                      nameOf(row)
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="flex-1 h-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--color-surface-alt)' }}
+                      >
+                        {row.itemCount > 0 &&
+                          BUCKETS.map((b) =>
+                            row.distribution[b.key] ? (
+                              <div
+                                key={b.key}
+                                style={{
+                                  width: `${(row.distribution[b.key] / row.itemCount) * 100}%`,
+                                  backgroundColor: b.color,
+                                }}
+                                className="h-full"
+                              />
+                            ) : null,
+                          )}
+                      </div>
+                      <span
+                        className="text-[0.75rem] whitespace-nowrap"
+                        style={{ color: 'var(--color-text-tertiary)' }}
+                      >
+                        {parts.length ? parts.join(' · ') : '暂无'}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-4 py-2.5 tabular-nums">
+                    {row.itemCount} / {row.projectCount}
+                  </td>
+                  <td className="px-4 py-2.5 tabular-nums">
+                    {row.retryCount > 0 ? `${row.retriedItemCount} 项共 ${row.retryCount} 次` : '—'}
+                  </td>
+                  <td className="px-4 py-2.5 tabular-nums">{progressText(row)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}
@@ -166,103 +176,154 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
   const error = overview.error ?? filterError;
 
   const totals = data?.totals;
-  const select =
-    'px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs text-slate-700 min-w-40';
-
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs text-slate-500">
-          <span className="block">项目批次</span>
-          <select className={select} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-            <option value="">全部批次</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1 text-xs text-slate-500">
-          <span className="block">研发阶段</span>
-          <select
-            className={select}
-            value={stageCode}
-            onChange={(e) => setStageCode(e.target.value)}
-          >
-            <option value="">全部阶段</option>
-            {stages.map((s) => (
-              <option key={s.stageCode} value={s.stageCode}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1 text-xs text-slate-500">
-          <span className="block">评审</span>
-          <select className={select} value={reviewId} onChange={(e) => setReviewId(e.target.value)}>
-            <option value="">全部评审</option>
-            {reviews.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.reviewCode} {r.title}
-              </option>
-            ))}
-          </select>
-        </label>
+      <PageHeader title="结果看板" description="按批次、阶段、评审筛选查看评审结果分布与再评次数" />
+
+      <FilterBar
+        items={[
+          {
+            label: '项目批次',
+            value: batchId,
+            onChange: setBatchId,
+            options: batches.map((b) => ({ value: b.id, label: b.name })),
+          },
+          {
+            label: '研发阶段',
+            value: stageCode,
+            onChange: setStageCode,
+            options: stages.map((s) => ({ value: s.stageCode, label: s.name })),
+          },
+          {
+            label: '评审',
+            value: reviewId,
+            onChange: setReviewId,
+            options: reviews.map((r) => ({ value: r.id, label: `${r.reviewCode} ${r.title}` })),
+          },
+        ]}
+        count={null}
+      >
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs text-slate-700 hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs transition-colors"
+          style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+            style={{ color: 'var(--color-text-secondary)' }}
+          />
           刷新
         </button>
-      </div>
+      </FilterBar>
 
       {error && <Notice>{error}</Notice>}
 
       {totals && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">评审项 / 项目</div>
-            <div className="text-2xl font-semibold tabular-nums text-slate-900">
-              {totals.itemCount} / {totals.projectCount}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">通过</div>
-            <div className="text-2xl font-semibold tabular-nums text-emerald-700">
-              {totals.distribution.PASSED}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">再评</div>
-            <div className="text-2xl font-semibold tabular-nums text-amber-700">
-              {totals.retryCount}
-            </div>
-            <div className="text-[11px] text-slate-500">
-              涉及 {totals.retriedItemCount} 个评审项
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">正在打分</div>
-            <div className="text-2xl font-semibold tabular-nums text-blue-700">
-              {totals.scoringItemCount}
-            </div>
-            <div className="text-[11px] text-slate-500">{progressText(totals)}</div>
-          </div>
-          <div className="col-span-2 lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-            <DistributionBar stats={totals} />
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-              {BUCKETS.map((b) => (
-                <span key={b.key} className="inline-flex items-center gap-1.5">
-                  <span className={`inline-block w-2.5 h-2.5 rounded-sm ${b.bar}`} />
-                  {b.label} {totals.distribution[b.key]}
-                </span>
-              ))}
-            </div>
-          </div>
-        </section>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <Card>
+            <CardContent className="pt-5">
+              <div className="text-[0.75rem]" style={{ color: 'var(--color-text-tertiary)' }}>
+                评审项 / 项目
+              </div>
+              <div
+                className="text-2xl font-bold tabular-nums mt-1"
+                style={{ color: 'var(--color-text)' }}
+              >
+                {totals.itemCount} / {totals.projectCount}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="text-[0.75rem]" style={{ color: 'var(--color-text-tertiary)' }}>
+                通过
+              </div>
+              <div
+                className="text-2xl font-bold tabular-nums mt-1"
+                style={{ color: 'var(--color-success)' }}
+              >
+                {totals.distribution.PASSED}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="text-[0.75rem]" style={{ color: 'var(--color-text-tertiary)' }}>
+                再评
+              </div>
+              <div
+                className="text-2xl font-bold tabular-nums mt-1"
+                style={{ color: 'var(--color-warning)' }}
+              >
+                {totals.retryCount}
+              </div>
+              <div
+                className="text-[0.75rem] mt-0.5"
+                style={{ color: 'var(--color-text-tertiary)' }}
+              >
+                涉及 {totals.retriedItemCount} 个评审项
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="text-[0.75rem]" style={{ color: 'var(--color-text-tertiary)' }}>
+                正在打分
+              </div>
+              <div
+                className="text-2xl font-bold tabular-nums mt-1"
+                style={{ color: 'var(--color-primary)' }}
+              >
+                {totals.scoringItemCount}
+              </div>
+              <div
+                className="text-[0.75rem] mt-0.5"
+                style={{ color: 'var(--color-text-tertiary)' }}
+              >
+                {progressText(totals)}
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="col-span-2 lg:col-span-1">
+            <CardContent className="pt-5">
+              <div className="text-[0.75rem] mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
+                结果分布
+              </div>
+              <div
+                className="flex h-2 rounded-full overflow-hidden"
+                style={{ backgroundColor: 'var(--color-surface-alt)' }}
+              >
+                {BUCKETS.map((b) =>
+                  totals.distribution[b.key] ? (
+                    <div
+                      key={b.key}
+                      style={{
+                        width: `${(totals.distribution[b.key] / totals.itemCount) * 100}%`,
+                        backgroundColor: b.color,
+                      }}
+                      className="h-full"
+                    />
+                  ) : null,
+                )}
+              </div>
+              <div
+                className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[0.75rem]"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                {BUCKETS.map((b) => (
+                  <span key={b.key} className="inline-flex items-center gap-1">
+                    <span
+                      className="inline-block w-2 h-2 rounded-sm"
+                      style={{ backgroundColor: b.color }}
+                    />
+                    {b.label} {totals.distribution[b.key]}
+                  </span>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {data && (
