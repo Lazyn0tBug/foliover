@@ -34,8 +34,17 @@ const NAV_ICONS: Record<NavIconKey, ComponentType<{ className?: string }>> = {
   admin: Shield,
 };
 
+/** 侧栏导航分组：按导航项顺序分组，null 标签为分隔 */
+
 function PageLoading() {
-  return <div className="py-16 text-center text-xs text-slate-500">正在加载页面…</div>;
+  return (
+    <div
+      className="py-20 text-center text-sm"
+      style={{ color: 'var(--color-text-tertiary)' }}
+    >
+      正在加载页面…
+    </div>
+  );
 }
 
 /** 登录后的外框：侧栏、顶栏、手机端快捷导航与主内容区。页面由路由表决定。 */
@@ -46,40 +55,125 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
   const navItems = navItemsFor(currentUser);
   const match = resolveRoute(path, currentUser);
 
+  /** 侧栏分组：按导航项顺序分组，null 标签为分隔 */
+  const navGroups: Array<{ label: string | null; items: typeof navItems }> = [];
+  const groupLabels: Record<string, string> = {
+    todos: '工作台',
+    projects: '项目与阶段治理',
+    rubrics: '评审管理',
+    reviews: '评审',
+    dashboard: '结果看板',
+    stages: '系统管理',
+    reviewKinds: '评审种类',
+    experts: '专家库',
+    admin: '系统管理',
+  };
+  for (const item of navItems) {
+    const label = groupLabels[item.path] ?? null;
+    const last = navGroups[navGroups.length - 1];
+    if (last && last.label === label) {
+      last.items.push(item);
+    } else {
+      navGroups.push({ label, items: [item] });
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 flex text-slate-900">
-      {/* Left Sidebar (256px) */}
-      <aside className="w-64 shrink-0 bg-slate-900 text-slate-200 hidden md:flex flex-col border-r border-slate-800">
-        <div className="h-14 px-5 flex items-center justify-between border-b border-slate-800">
-          <span className="text-base font-bold tracking-tight text-white">foliover</span>
-          <span className="text-[11px] font-mono text-slate-400">v{appVersion}</span>
+    <div
+      className="min-h-screen flex text-sm"
+      style={{ backgroundColor: 'var(--color-surface-alt)', color: 'var(--color-text)' }}
+    >
+      {/* Left Sidebar */}
+      <aside
+        className="w-64 shrink-0 hidden md:flex flex-col border-r"
+        style={{
+          backgroundColor: 'var(--color-sidebar)',
+          borderColor: 'var(--color-sidebar-border)',
+        }}
+      >
+        {/* Brand */}
+        <div
+          className="h-14 px-5 flex items-center justify-between border-b"
+          style={{ borderColor: 'var(--color-sidebar-border)' }}
+        >
+          <span
+            className="text-base font-bold tracking-tight"
+            style={{ color: 'var(--color-sidebar-text-active)' }}
+          >
+            foliover
+          </span>
+          <span
+            className="text-[11px] font-mono"
+            style={{ color: 'var(--color-sidebar-text)', opacity: 0.6 }}
+          >
+            v{appVersion}
+          </span>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
-          {navItems.map((item) => {
-            const Icon = NAV_ICONS[item.icon];
-            const active = isNavActive(item, path);
-            return (
-              <button
-                key={item.path}
-                type="button"
-                onClick={() => navigate(item.path)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors text-left ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+        {/* Navigation */}
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+          {navGroups.map((group, groupIdx) => (
+            <div key={groupIdx}>
+              {group.label && (
+                <div
+                  className="px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--color-sidebar-text)', opacity: 0.5 }}
+                >
+                  {group.label}
+                </div>
+              )}
+              {group.items.map((item) => {
+                const Icon = NAV_ICONS[item.icon];
+                const active = isNavActive(item, path);
+                return (
+                  <button
+                    key={item.path}
+                    type="button"
+                    onClick={() => navigate(item.path)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors relative ${
+                      active ? '' : ''
+                    }`}
+                    style={{
+                      backgroundColor: active ? 'var(--color-sidebar-active)' : undefined,
+                      color: active ? 'var(--color-sidebar-text-active)' : 'var(--color-sidebar-text)',
+                    }}
+                  >
+                    {active && (
+                      <span
+                        className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-full"
+                        style={{ backgroundColor: 'var(--color-primary)' }}
+                      />
+                    )}
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active
+                          ? 'text-[var(--color-sidebar-text-active)]'
+                          : 'text-[var(--color-sidebar-text)] opacity-70'
+                      }`}
+                    />
+                    <span className="truncate text-xs font-medium">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
-        <div className="p-4 border-t border-slate-800 space-y-2 text-xs">
-          <div className="font-medium text-white truncate">{currentUser.displayName}</div>
-          <div className="text-[11px] text-slate-400 truncate">
+        {/* User */}
+        <div
+          className="p-4 border-t space-y-1"
+          style={{ borderColor: 'var(--color-sidebar-border)' }}
+        >
+          <div
+            className="font-medium text-sm truncate"
+            style={{ color: 'var(--color-sidebar-text-active)' }}
+          >
+            {currentUser.displayName}
+          </div>
+          <div
+            className="text-[11px] truncate"
+            style={{ color: 'var(--color-sidebar-text)', opacity: 0.6 }}
+          >
             {PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole} ·{' '}
             {currentUser.deptCode}
           </div>
@@ -88,37 +182,61 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* 3-Zone Top Bar */}
-        <header className="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4 shrink-0">
+        {/* Top Bar */}
+        <header
+          className="h-14 px-6 flex items-center justify-between gap-4 shrink-0 border-b"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+          }}
+        >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="md:hidden font-bold text-slate-900 text-sm">foliover</span>
-            <span className="text-sm font-semibold text-slate-800 truncate">{match.title}</span>
+            <span className="md:hidden font-bold text-sm" style={{ color: 'var(--color-text)' }}>
+              foliover
+            </span>
+            <span className="text-sm font-semibold truncate" style={{ color: 'var(--color-text)' }}>
+              {match.title}
+            </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs transition-colors"
+              style={{
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-secondary)',
+              }}
               title="查看站内待办与未读通知"
             >
-              <Bell className="w-3.5 h-3.5 text-slate-500" />
+              <Bell className="w-3.5 h-3.5" />
               <span className="font-mono tabular-nums">未读 {unreadCount}</span>
             </button>
+
+            <div className="w-px h-6" style={{ backgroundColor: 'var(--color-border)' }} />
 
             <button
               type="button"
               onClick={() => setShowPwdModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs transition-colors"
+              style={{
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-secondary)',
+              }}
             >
-              <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+              <KeyRound className="w-3.5 h-3.5" />
               修改密码
             </button>
 
             <button
               type="button"
               onClick={() => void logout()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs text-slate-600 hover:text-red-700 hover:border-red-200 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs transition-colors"
+              style={{
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-secondary)',
+              }}
             >
               <LogOut className="w-3.5 h-3.5" />
               退出
@@ -127,7 +245,13 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
         </header>
 
         {/* Mobile Quick Nav */}
-        <div className="md:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-2 overflow-x-auto">
+        <div
+          className="md:hidden px-4 py-2 flex items-center gap-2 overflow-x-auto border-b"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+          }}
+        >
           {navItems.map((item) => {
             const active = isNavActive(item, path);
             return (
@@ -135,9 +259,11 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
                 key={item.path}
                 type="button"
                 onClick={() => navigate(item.path)}
-                className={`px-3 py-1 rounded text-xs whitespace-nowrap ${
-                  active ? 'bg-slate-900 text-white font-medium' : 'bg-slate-100 text-slate-700'
-                }`}
+                className="px-3 py-1 rounded text-xs whitespace-nowrap transition-colors"
+                style={{
+                  backgroundColor: active ? 'var(--color-primary)' : 'var(--color-surface-alt)',
+                  color: active ? 'white' : 'var(--color-text-secondary)',
+                }}
               >
                 {item.label}
               </button>
@@ -145,7 +271,7 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
           })}
         </div>
 
-        <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-8 max-w-[80rem] w-full mx-auto">
           {/* 按路由重建：切到别的页面时自动清掉上一页的出错状态 */}
           <ErrorBoundary key={path} scope="page" onHome={() => navigate('/')}>
             <Suspense fallback={<PageLoading />}>
