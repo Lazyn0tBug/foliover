@@ -43,94 +43,113 @@ function GroupTable<T extends GroupStats>({
   rows,
   nameOf,
   onPick,
+  defaultCollapsed = false,
 }: {
   title: string;
   rows: T[];
   nameOf: (row: T) => string;
   onPick?: (row: T) => void;
+  defaultCollapsed?: boolean;
 }) {
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   return (
-    <section className="bg-white border border-slate-200 rounded-xl">
-      <h2 className="px-4 py-3 border-b border-slate-100 text-sm font-semibold text-slate-800">
-        {title}
-      </h2>
-      {rows.length === 0 ? (
-        <p className="px-4 py-6 text-xs text-slate-500">没有符合条件的评审项。</p>
-      ) : (
-        <table className="w-full text-xs">
-          <thead className="text-slate-500">
-            <tr className="text-left">
-              <th className="px-4 py-2 font-medium">名称</th>
-              <th className="px-4 py-2 font-medium w-1/3">结果分布</th>
-              <th className="px-4 py-2 font-medium">评审项 / 项目</th>
-              <th className="px-4 py-2 font-medium">再评</th>
-              <th className="px-4 py-2 font-medium">打分进度</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const parts = BUCKETS.filter((b) => row.distribution[b.key] > 0).map(
-                (b) => `${b.label} ${row.distribution[b.key]}`,
-              );
-              return (
-                <tr
-                  key={nameOf(row)}
-                  className="border-t align-top"
-                  style={{ borderColor: 'var(--color-border)' }}
-                >
-                  <td className="px-4 py-2.5">
-                    {onPick ? (
-                      <button
-                        type="button"
-                        onClick={() => onPick(row)}
-                        className="text-blue-700 hover:underline text-left"
-                      >
-                        {nameOf(row)}
-                      </button>
-                    ) : (
-                      nameOf(row)
-                    )}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="flex-1 h-1.5 rounded-full"
-                        style={{ backgroundColor: 'var(--color-surface-alt)' }}
-                      >
-                        {row.itemCount > 0 &&
-                          BUCKETS.map((b) =>
-                            row.distribution[b.key] ? (
-                              <div
-                                key={b.key}
-                                style={{
-                                  width: `${(row.distribution[b.key] / row.itemCount) * 100}%`,
-                                  backgroundColor: b.color,
-                                }}
-                                className="h-full"
-                              />
-                            ) : null,
-                          )}
-                      </div>
-                      <span
-                        className="text-[0.75rem] whitespace-nowrap"
-                        style={{ color: 'var(--color-text-tertiary)' }}
-                      >
-                        {parts.length ? parts.join(' · ') : '暂无'}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5 tabular-nums">
-                    {row.itemCount} / {row.projectCount}
-                  </td>
-                  <td className="px-4 py-2.5 tabular-nums">
-                    {row.retryCount > 0 ? `${row.retriedItemCount} 项共 ${row.retryCount} 次` : '—'}
-                  </td>
-                  <td className="px-4 py-2.5 tabular-nums">{progressText(row)}</td>
+    <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setCollapsed(!collapsed)}
+        className="w-full px-4 py-3 flex items-center justify-between border-b text-left"
+        style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-alt)' }}
+      >
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
+          {title}
+        </h2>
+        <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+          {collapsed ? '展开' : '收起'}
+        </span>
+      </button>
+      {!collapsed && (
+        <>
+          {rows.length === 0 ? (
+            <p className="px-4 py-6 text-xs text-slate-500">没有符合条件的评审项。</p>
+          ) : (
+            <table className="w-full text-xs">
+              <thead className="text-slate-500">
+                <tr className="text-left">
+                  <th className="px-4 py-2 font-medium">名称</th>
+                  <th className="px-4 py-2 font-medium w-1/3">结果分布</th>
+                  <th className="px-4 py-2 font-medium">评审项 / 项目</th>
+                  <th className="px-4 py-2 font-medium">再评</th>
+                  <th className="px-4 py-2 font-medium">打分进度</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const parts = BUCKETS.filter((b) => row.distribution[b.key] > 0).map(
+                    (b) => `${b.label} ${row.distribution[b.key]}`,
+                  );
+                  return (
+                    <tr
+                      key={nameOf(row)}
+                      className="border-t align-top"
+                      style={{ borderColor: 'var(--color-border)' }}
+                    >
+                      <td className="px-4 py-2.5">
+                        {onPick ? (
+                          <button
+                            type="button"
+                            onClick={() => onPick(row)}
+                            className="text-blue-700 hover:underline text-left"
+                          >
+                            {nameOf(row)}
+                          </button>
+                        ) : (
+                          nameOf(row)
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="flex-1 h-1.5 rounded-full"
+                            style={{ backgroundColor: 'var(--color-surface-alt)' }}
+                          >
+                            {row.itemCount > 0 &&
+                              BUCKETS.map((b) =>
+                                row.distribution[b.key] ? (
+                                  <div
+                                    key={b.key}
+                                    style={{
+                                      width: `${(row.distribution[b.key] / row.itemCount) * 100}%`,
+                                      backgroundColor: b.color,
+                                    }}
+                                    className="h-full"
+                                  />
+                                ) : null,
+                              )}
+                          </div>
+                          <span
+                            className="text-[0.75rem] whitespace-nowrap"
+                            style={{ color: 'var(--color-text-tertiary)' }}
+                          >
+                            {parts.length ? parts.join(' · ') : '暂无'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 tabular-nums">
+                        {row.itemCount} / {row.projectCount}
+                      </td>
+                      <td className="px-4 py-2.5 tabular-nums">
+                        {row.retryCount > 0
+                          ? `${row.retriedItemCount} 项共 ${row.retryCount} 次`
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-2.5 tabular-nums">{progressText(row)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </>
       )}
     </section>
   );
@@ -177,7 +196,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
 
   const totals = data?.totals;
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader title="结果看板" description="按批次、阶段、评审筛选查看评审结果分布与再评次数" />
 
       <FilterBar
@@ -400,6 +419,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
               }`
             }
             onPick={(r) => setReviewId(r.reviewId)}
+            defaultCollapsed
           />
           <GroupTable
             title="按项目批次"
@@ -408,12 +428,14 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
             onPick={(r) => {
               if (r.batchId) setBatchId(r.batchId);
             }}
+            defaultCollapsed
           />
           <GroupTable
             title="按研发阶段"
             rows={data.byStage}
             nameOf={(r) => r.stageName}
             onPick={(r) => setStageCode(r.stageCode)}
+            defaultCollapsed
           />
         </>
       )}

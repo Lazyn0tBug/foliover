@@ -108,7 +108,7 @@ export function ReviewKindsView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="评审种类"
         description="评审种类说明“评什么”：所属研发阶段与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。"

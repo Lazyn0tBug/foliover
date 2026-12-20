@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { listBatches, listReviewKinds } from '../../api/catalog.ts';
 import { listProjects } from '../../api/projects.ts';
 import { listReviews } from '../../api/reviews.ts';
@@ -11,6 +12,7 @@ import { CreateReviewModal } from './CreateReviewModal.tsx';
 import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
+import { TablePagination } from '../../components/ui/table-pagination.tsx';
 
 /** 跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -54,12 +56,15 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
       .catch((err) => setBanner({ type: 'err', text: errorMessage(err, '加载基础数据失败') }));
   }, []);
 
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
+  const pagedReviews = reviews.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="评审"
         description="一个评审针对某个研发阶段，可包含多个项目；评分模型（含再评规则）在评审中设置，可派生自往次评审。"
-        actions={[{ children: '新建评审', variant: 'default', onClick: () => setShowCreate(true) }]}
       />
 
       <FeedbackNotice feedback={banner} />
@@ -89,7 +94,17 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
           },
         ]}
         count={reviews.length > 0 ? `共 ${reviews.length} 条` : null}
-      />
+      >
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-white transition-colors"
+          style={{ backgroundColor: 'var(--color-primary)' }}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          新建评审
+        </button>
+      </FilterBar>
 
       <section className="card">
         {loading ? (
@@ -120,7 +135,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
               </tr>
             </thead>
             <tbody>
-              {reviews.map((r) => {
+              {pagedReviews.map((r) => {
                 const meta = REVIEW_STATUS_META[r.status];
                 const progress =
                   r.itemCount > 0
@@ -177,6 +192,14 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
               })}
             </tbody>
           </table>
+        )}
+        {reviews.length > PAGE_SIZE && (
+          <TablePagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={reviews.length}
+            onPageChange={setPage}
+          />
         )}
       </section>
 

@@ -103,7 +103,7 @@ export function ProjectDashboardView({
   }, [projectId]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <button
         type="button"
         onClick={onBack}

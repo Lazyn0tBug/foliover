@@ -31,6 +31,7 @@ import {
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
+import { TablePagination } from '../../components/ui/table-pagination.tsx';
 
 /**
  * 评分模型页：目录（每个评分模型的初始基线与各次评审的基线）、新建（手工或从 Excel 导入）、
@@ -47,6 +48,8 @@ export function RubricsView() {
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 8;
 
   // 关键字回车或点「查询」才加载；连续查询只认最后一次
   const list = useLatestQuery(
@@ -58,6 +61,7 @@ export function RubricsView() {
     { initial: [] as RubricModel[], errorText: '加载评分模型目录失败' },
   );
   const { data: models, loading, reload: loadRubrics } = list;
+  const pagedModels = models.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   /** 打开一个刚新建或导入的评分模型（目录可能还没有它） */
   const openCreated = (detail: RubricDetail, text: string) => {
@@ -131,33 +135,10 @@ export function RubricsView() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="评分模型"
-        description="每个评分模型有一份初始基线，可在这里新建、修改与确认；评审选用某份基线时，内容复制为该评审的基线，开评后冻结，之后可被其他评审选用。在评审里导入的评分模型，评审开评前在评审里编辑。"
-        actions={
-          canManage
-            ? [
-                {
-                  children: '基线对比',
-                  variant: 'secondary',
-                  onClick: () => setDiffOpen(true),
-                  disabled: baselineOptions.length < 2,
-                },
-                {
-                  children: '从 Excel 导入',
-                  variant: 'outline',
-                  onClick: () => setImportOpen(true),
-                  disabled: resumedImport.stage !== null,
-                },
-                {
-                  children: '新建评分模型',
-                  variant: 'default',
-                  onClick: () => setCreateOpen(true),
-                },
-              ]
-            : undefined
-        }
+        description="每个评分模型有一份初始基线，可新建、修改与确认；评审选用时复制为评审基线，开评后冻结。"
       />
 
       <FeedbackNotice feedback={banner} />
@@ -186,7 +167,38 @@ export function RubricsView() {
         }}
         items={[]}
         count={models.length > 0 ? `共 ${models.length} 个模型` : null}
-      />
+      >
+        {canManage && (
+          <>
+            <button
+              type="button"
+              disabled={baselineOptions.length < 2}
+              onClick={() => setDiffOpen(true)}
+              className="px-3 py-1.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-40"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
+            >
+              基线对比
+            </button>
+            <button
+              type="button"
+              disabled={resumedImport.stage !== null}
+              onClick={() => setImportOpen(true)}
+              className="px-3 py-1.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-40"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
+            >
+              从 Excel 导入
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="px-3 py-1.5 rounded-md text-xs font-medium text-white transition-colors"
+              style={{ backgroundColor: 'var(--color-primary)' }}
+            >
+              新建评分模型
+            </button>
+          </>
+        )}
+      </FilterBar>
 
       <section className="card overflow-hidden">
         {loading ? (
@@ -220,7 +232,7 @@ export function RubricsView() {
                 </tr>
               </thead>
               <tbody>
-                {models.flatMap((m, modelIdx) =>
+                {pagedModels.flatMap((m, modelIdx) =>
                   baselineRows(m).map((r, idx) => (
                     <tr
                       key={r.baselineId}
@@ -277,6 +289,14 @@ export function RubricsView() {
                 )}
               </tbody>
             </table>
+            {models.length > PAGE_SIZE && (
+              <TablePagination
+                page={page}
+                pageSize={PAGE_SIZE}
+                total={models.length}
+                onPageChange={setPage}
+              />
+            )}
           </div>
         )}
       </section>

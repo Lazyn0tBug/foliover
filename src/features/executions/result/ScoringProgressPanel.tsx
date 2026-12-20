@@ -22,7 +22,7 @@ export function ScoringProgressPanel({
 }) {
   const { activeCount, submittedCount, allSubmitted } = submissionSummary(progress.experts);
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div>

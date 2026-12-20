@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatDateTime } from '../../../lib/api.ts';
 import { startInitialBaselineCopilot, type RubricModel } from '../../../api/rubrics.ts';
 import { BaselineWorkbench } from '../baseline/BaselineWorkbench.tsx';
@@ -35,6 +36,7 @@ export function RubricModelDetail({
   const { detail, busy, banner, load, save, confirm, remove } = useRubricModel(model.id, onChanged);
   const { confirm: ask, confirmDialog } = useConfirm();
   const access = modelAccess(model, canManage);
+  const [baselineExpanded, setBaselineExpanded] = useState(false);
 
   const doDelete = async () => {
     if (
@@ -51,7 +53,7 @@ export function RubricModelDetail({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         compact
         backLabel="返回目录"
@@ -101,35 +103,46 @@ export function RubricModelDetail({
         </div>
         {detail ? (
           <div className="p-4">
-            <BaselineWorkbench
-              baseline={detail}
-              editable={access.editable}
-              nameEditable
-              busy={busy}
-              save={save}
-              confirm={confirm}
-              copilot={{
-                targetId: initialBaselineCopilotTarget(model.id),
-                start: (body) => startInitialBaselineCopilot(model.id, body),
-              }}
-              closeLabel="返回评分模型"
-              saveHint="保存后回到评分模型页确认"
-              readOnlyHint={access.readOnlyReason ?? undefined}
-              onWorkshopClosed={() => {
-                void load();
-                onChanged();
-              }}
-            >
-              <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                {access.readOnlyReason ??
-                  '初始基线可以随时修改与确认，可以多次确认；评审选用它时复制一份为评审的基线，之后这里的修改不影响已选用的评审。多人同时修改时，后保存的会被拒绝并提示重新载入。'}
-              </p>
-              {access.editable && access.deleteBlockedReason && (
+            {baselineExpanded ? (
+              <BaselineWorkbench
+                baseline={detail}
+                editable={access.editable}
+                nameEditable
+                busy={busy}
+                save={save}
+                confirm={confirm}
+                copilot={{
+                  targetId: initialBaselineCopilotTarget(model.id),
+                  start: (body) => startInitialBaselineCopilot(model.id, body),
+                }}
+                closeLabel="返回评分模型"
+                saveHint="保存后回到评分模型页确认"
+                readOnlyHint={access.readOnlyReason ?? undefined}
+                onWorkshopClosed={() => {
+                  void load();
+                  onChanged();
+                }}
+              >
                 <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                  {access.deleteBlockedReason}。
+                  {access.readOnlyReason ??
+                    '初始基线可以随时修改与确认，可以多次确认；评审选用它时复制一份为评审的基线，之后这里的修改不影响已选用的评审。多人同时修改时，后保存的会被拒绝并提示重新载入。'}
                 </p>
-              )}
-            </BaselineWorkbench>
+                {access.editable && access.deleteBlockedReason && (
+                  <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                    {access.deleteBlockedReason}。
+                  </p>
+                )}
+              </BaselineWorkbench>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setBaselineExpanded(true)}
+                className="w-full py-3 rounded-lg border text-xs font-medium transition-colors"
+                style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
+              >
+                查看与修改初始基线
+              </button>
+            )}
           </div>
         ) : (
           <div className="p-8 flex flex-col items-center gap-2">

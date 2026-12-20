@@ -79,7 +79,7 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
   const unreadCount = unreadQuery.data ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="工作台与我的待办"
         description={`${currentUser.displayName} · ${currentUser.deptCode} · 待处理评审执行节点与站内通知汇总`}

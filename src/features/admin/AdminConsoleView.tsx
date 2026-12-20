@@ -33,7 +33,7 @@ export function AdminConsoleView() {
       ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={isSystemConsole ? '平台管理与安全运维台' : '全链路业务审计日志与权限台'}
         description={

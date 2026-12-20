@@ -14,6 +14,7 @@ import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
+import { TablePagination } from '../../components/ui/table-pagination.tsx';
 
 interface ProjectsViewProps {
   onSelectProject: (projectId: string) => void;
@@ -108,19 +109,15 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
     }
   };
 
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
+  const pagedProjects = projects.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="项目与阶段活动治理"
         description="极简骨架视图：Project — 有序 Stage — 动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录"
-        actions={
-          canManageProjects
-            ? [
-                { children: '管理批次', variant: 'secondary', onClick: () => setShowBatches(true) },
-                { children: '新建项目', variant: 'default', onClick: () => setShowCreate(true) },
-              ]
-            : undefined
-        }
       />
 
       {/* Filters */}
@@ -157,7 +154,28 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           },
         ]}
         count={projects.length > 0 ? `共 ${projects.length} 个项目` : null}
-      />
+      >
+        {canManageProjects && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowBatches(true)}
+              className="px-3 py-1.5 rounded-md border text-xs font-medium transition-colors"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
+            >
+              管理批次
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="px-3 py-1.5 rounded-md text-xs font-medium text-white transition-colors"
+              style={{ backgroundColor: 'var(--color-primary)' }}
+            >
+              新建项目
+            </button>
+          </>
+        )}
+      </FilterBar>
 
       {canManageProjects && selected.size > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
@@ -252,7 +270,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                   </td>
                 </tr>
               ) : (
-                projects.map((p) => {
+                pagedProjects.map((p) => {
                   const started = Boolean(p.progress?.stageCode);
                   return (
                     <tr
@@ -321,6 +339,14 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
             </tbody>
           </table>
         </div>
+        {projects.length > PAGE_SIZE && (
+          <TablePagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={projects.length}
+            onPageChange={setPage}
+          />
+        )}
       </div>
 
       {showBatches && (

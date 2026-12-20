@@ -196,7 +196,7 @@ export function RubricWorkshop({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <WorkshopHeader
         rubric={rubric}
         name={name}

@@ -49,7 +49,7 @@ export function ConfigsDictsTab() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {banner && <Notice tone="success">{banner}</Notice>}
 
       <section className="card overflow-hidden">

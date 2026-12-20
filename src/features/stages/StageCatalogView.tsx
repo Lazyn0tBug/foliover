@@ -95,7 +95,7 @@ export function StageCatalogView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="有序阶段目录配置"
         description="定义研发项目生命周期的有序阶段坐标轴（立项、设计、研发、初验、终验等），用于对项目下各评审活动进行清晰分组。"
