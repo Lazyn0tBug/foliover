@@ -221,9 +221,12 @@ export function RubricsView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {models.flatMap((m) =>
+                {models.flatMap((m, modelIdx) =>
                   baselineRows(m).map((r, idx) => (
-                    <tr key={r.baselineId} className="hover:bg-slate-50/70">
+                    <tr
+                      key={r.baselineId}
+                      className={`hover:bg-slate-50/70 ${idx === 0 && modelIdx > 0 ? 'border-t-2 border-slate-300' : ''}`}
+                    >
                       <td className="px-5 py-3">
                         {idx === 0 ? (
                           <>

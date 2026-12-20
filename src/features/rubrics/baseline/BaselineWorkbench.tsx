@@ -74,13 +74,15 @@ export function BaselineWorkbench({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="font-medium text-slate-900">{baseline.name}</span>
-        <span className="font-mono text-slate-500">
+        <span className="font-mono text-slate-400 text-[11px]">
           {baseline.code} · 修订 {baseline.revision}
         </span>
         <span className={temporary ? TEMPORARY_BADGE_CLASS : kind.tone}>{kind.label}</span>
         <span className={`font-medium ${status.tone}`}>{status.label}</span>
         {confirmation.current && confirmation.confirmedAt && (
-          <span className="text-slate-500">确认于 {formatDateTime(confirmation.confirmedAt)}</span>
+          <span className="text-slate-400 text-[11px]">
+            确认于 {formatDateTime(confirmation.confirmedAt)}
+          </span>
         )}
       </div>
 
