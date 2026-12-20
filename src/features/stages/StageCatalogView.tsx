@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Info, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from 'lucide-react';
 import { listStages, replaceStages, type Stage } from '../../api/catalog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
+import { PageHeader } from '../../components/ui/page-header.tsx';
 
 /** 页面上编辑的阶段；projectStatusLabel 为空表示该阶段评审通过后不改变项目状态。 */
 type StageItem = Omit<Stage, 'revision'>;
@@ -95,25 +96,22 @@ export function StageCatalogView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">有序阶段目录配置</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            定义研发项目生命周期的有序阶段坐标轴（立项、设计、研发、初验、终验等），用于对项目下各评审活动进行清晰分组。
-          </p>
-        </div>
-        {canManageStages && (
-          <button
-            type="button"
-            disabled={saving || loading}
-            onClick={saveStages}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? '保存中...' : `保存阶段目录 (r${revision})`}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="有序阶段目录配置"
+        description="定义研发项目生命周期的有序阶段坐标轴（立项、设计、研发、初验、终验等），用于对项目下各评审活动进行清晰分组。"
+        actions={
+          canManageStages
+            ? [
+                {
+                  children: saving ? '保存中...' : `保存阶段目录 (r${revision})`,
+                  variant: 'default',
+                  onClick: saveStages,
+                  disabled: saving || loading,
+                },
+              ]
+            : undefined
+        }
+      />
 
       <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />

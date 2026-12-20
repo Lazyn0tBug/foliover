@@ -1,24 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Search, UserCheck } from 'lucide-react';
+import { UserCheck } from 'lucide-react';
 import { listExperts, setExpertProfile, type ExpertListItem } from '../../api/experts.ts';
 import { listDictItems, type DictItem } from '../../api/account.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
-import { Notice } from '../../components/Notice.tsx';
+import { PageHeader } from '../../components/ui/page-header.tsx';
+import { FilterBar } from '../../components/ui/filter-bar.tsx';
 
 export function ExpertsPoolView() {
   const currentUser = useCurrentUser();
   const [industries, setIndustries] = useState<DictItem[]>([]);
+  const [depts, setDepts] = useState<DictItem[]>([]);
   const [industryFilter, setIndustryFilter] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [banner, setBanner] = useState<string | null>(null);
 
   // 行业字典只取一次；人员列表在行业变化或回车搜索时加载，只认最后一次请求
   useEffect(() => {
-    listDictItems('INDUSTRY')
-      .then(setIndustries)
-      .catch(() => setIndustries([]));
+    Promise.all([listDictItems('INDUSTRY'), listDictItems('DEPT')])
+      .then(([i, d]) => {
+        setIndustries(i);
+        setDepts(d);
+      })
+      .catch(() => {
+        setIndustries([]);
+        setDepts([]);
+      });
   }, []);
   const expertList = useLatestQuery(
     async (signal) => {
@@ -30,60 +37,34 @@ export function ExpertsPoolView() {
     [industryFilter],
     { initial: [] as ExpertListItem[], errorText: '加载人员列表失败' },
   );
-  const { data: experts, setData: setExperts, loading, reload: loadData } = expertList;
+  const { data: experts, setData: setExperts, loading } = expertList;
 
   const toggleExpert = async (userId: string, nextVal: boolean) => {
-    setBanner(null);
     await setExpertProfile(userId, { isExpert: nextVal });
     setExperts((prev) => prev.map((u) => (u.userId === userId ? { ...u, isExpert: nextVal } : u)));
-    setBanner('专家资格已更新并写入审计日志。');
   };
+
+  const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">专家库资格维护</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          {PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole}（
-          {currentUser.displayName}
-          ）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。
-        </p>
-      </div>
+      <PageHeader
+        title="专家库资格维护"
+        description={`${PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole}（${currentUser.displayName}）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。`}
+      />
 
-      {banner && <Notice tone="success">{banner}</Notice>}
-
-      <div className="card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-52">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void loadData()}
-            placeholder="搜索姓名或账号..."
-            className="w-full rounded-md border border-slate-300 pl-8 pr-3 py-1.5 text-xs"
-          />
-        </div>
-        <select
-          value={industryFilter}
-          onChange={(e) => setIndustryFilter(e.target.value)}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs bg-white"
-        >
-          <option value="">全部行业</option>
-          {industries.map((i) => (
-            <option key={i.code} value={i.code}>
-              {i.label}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => void loadData()}
-          className="px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-        >
-          查询
-        </button>
-      </div>
+      <FilterBar
+        search={{ value: keyword, onChange: setKeyword, placeholder: '搜索姓名或账号...' }}
+        items={[
+          {
+            label: '行业',
+            value: industryFilter,
+            onChange: setIndustryFilter,
+            options: industries.map((i) => ({ value: i.code, label: i.label })),
+          },
+        ]}
+        count={experts.length > 0 ? `共 ${experts.length} 位` : null}
+      />
 
       <section className="card overflow-hidden">
         {loading ? (
@@ -114,8 +95,12 @@ export function ExpertsPoolView() {
                     <div className="font-medium text-slate-900">{u.displayName}</div>
                     <div className="font-mono text-[11px] text-slate-500">{u.username}</div>
                   </td>
-                  <td className="px-4 py-3 font-mono text-slate-600">{u.deptCode}</td>
-                  <td className="px-4 py-3 font-mono text-slate-600">{u.industryCode}</td>
+                  <td className="px-4 py-3.5" style={{ color: 'var(--color-text-secondary)' }}>
+                    {deptMap[u.deptCode] ?? u.deptCode}
+                  </td>
+                  <td className="px-4 py-3.5" style={{ color: 'var(--color-text-secondary)' }}>
+                    {industries.find((i) => i.code === u.industryCode)?.label ?? u.industryCode}
+                  </td>
                   <td className="px-4 py-3 font-mono tabular-nums text-slate-700">
                     {u.pendingCount} 项
                   </td>
@@ -123,11 +108,21 @@ export function ExpertsPoolView() {
                     <button
                       type="button"
                       onClick={() => toggleExpert(u.userId, !u.isExpert)}
-                      className={`inline-flex items-center gap-1 px-3 py-1 rounded border text-xs font-medium whitespace-nowrap ${
+                      style={
                         u.isExpert
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
+                          ? {
+                              color: 'var(--color-success)',
+                              borderColor:
+                                'color-mix(in oklch, var(--color-success) 30%, transparent)',
+                              backgroundColor:
+                                'color-mix(in oklch, var(--color-success) 8%, transparent)',
+                            }
+                          : {
+                              color: 'var(--color-text-secondary)',
+                              borderColor: 'var(--color-border)',
+                              backgroundColor: 'var(--color-surface)',
+                            }
+                      }
                     >
                       <UserCheck className="w-3.5 h-3.5" />
                       {u.isExpert ? '已入专家库（点击移出）' : '设为评审专家'}

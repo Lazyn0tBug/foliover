@@ -7,6 +7,8 @@ import { AuditLogsTab } from './console/AuditLogsTab.tsx';
 import { HealthBackupTab } from './console/HealthBackupTab.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
+import { PageHeader } from '../../components/ui/page-header.tsx';
+import { Tabs } from '../../components/ui/tabs.tsx';
 
 type ConsoleTab = 'users' | 'roles' | 'models' | 'configs' | 'audit' | 'health';
 
@@ -32,40 +34,50 @@ export function AdminConsoleView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">
-          {isSystemConsole ? '平台管理与安全运维台' : '全链路业务审计日志与权限台'}
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          {isSystemConsole
+      <PageHeader
+        title={isSystemConsole ? '平台管理与安全运维台' : '全链路业务审计日志与权限台'}
+        description={
+          isSystemConsole
             ? '管理系统用户、角色权限边界、OpenAI 兼容内部模型端点（AES-256-GCM 加密）、全局参数字典、操作审计及备份健康状态。'
-            : '查阅项目治理、评分模型、分支链表执行与撤回等关键业务审计留痕（仅追加不可篡改）。'}
-        </p>
-      </div>
+            : '查阅项目治理、评分模型、分支链表执行与撤回等关键业务审计留痕（仅追加不可篡改）。'
+        }
+      />
 
-      <div className="card p-1.5 inline-flex flex-wrap gap-1">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-              tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs defaultValue={tab} onValueChange={(v) => setTab(v as ConsoleTab)}>
+        <div
+          className="inline-flex h-9 items-center justify-start gap-1 rounded-lg p-1"
+          style={{ backgroundColor: 'var(--color-surface-alt)' }}
+        >
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-colors ${
+                tab === t.id ? '' : ''
+              }`}
+              style={
+                tab === t.id
+                  ? {
+                      backgroundColor: 'var(--color-surface)',
+                      color: 'var(--color-text)',
+                      boxShadow: '0 1px 2px okl(0.2 0.02 260 / 0.06)',
+                    }
+                  : { color: 'var(--color-text-secondary)' }
+              }
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-      {tab === 'users' && can(currentUser, 'USER_MANAGE') && <UsersAdminTab />}
-      {tab === 'roles' && can(currentUser, 'ROLE_VIEW') && <RolesMatrixTab />}
-      {tab === 'models' && can(currentUser, 'MODEL_MANAGE') && <ModelsTab />}
-      {tab === 'configs' && can(currentUser, 'SYSTEM_CONFIG') && <ConfigsDictsTab />}
-      {tab === 'audit' && can(currentUser, 'AUDIT_VIEW') && (
-        <AuditLogsTab scoreBlind={isScoreBlind(currentUser)} />
-      )}
-      {tab === 'health' && can(currentUser, 'SYSTEM_MONITOR') && <HealthBackupTab />}
+        {tab === 'users' && <UsersAdminTab />}
+        {tab === 'roles' && <RolesMatrixTab />}
+        {tab === 'models' && <ModelsTab />}
+        {tab === 'configs' && <ConfigsDictsTab />}
+        {tab === 'audit' && <AuditLogsTab scoreBlind={isScoreBlind(currentUser)} />}
+        {tab === 'health' && <HealthBackupTab />}
+      </Tabs>
     </div>
   );
 }

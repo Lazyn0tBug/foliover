@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Info, Plus, Save } from 'lucide-react';
+import { Info, Plus } from 'lucide-react';
 import {
   listReviewKinds,
   listStages,
@@ -11,6 +11,7 @@ import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
+import { PageHeader } from '../../components/ui/page-header.tsx';
 /** 页面上编辑的种类；isNew 标记本次新加、尚未保存的行。 */
 type KindItem = Omit<ReviewKind, 'revision'> & { isNew?: boolean };
 
@@ -108,25 +109,22 @@ export function ReviewKindsView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">评审种类</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            评审种类说明“评什么”：所属研发阶段与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。
-          </p>
-        </div>
-        {canManageKinds && (
-          <button
-            type="button"
-            disabled={saving || loading}
-            onClick={saveKinds}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60 whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? '保存中...' : `保存评审种类 (r${revision})`}
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="评审种类"
+        description="评审种类说明“评什么”：所属研发阶段与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。"
+        actions={
+          canManageKinds
+            ? [
+                {
+                  children: saving ? '保存中...' : `保存评审种类 (r${revision})`,
+                  variant: 'default',
+                  onClick: saveKinds,
+                  disabled: saving || loading,
+                },
+              ]
+            : undefined
+        }
+      />
 
       <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
