@@ -1,4 +1,3 @@
-import { ArrowLeft, Trash2 } from 'lucide-react';
 import { formatDateTime } from '../../../lib/api.ts';
 import { startInitialBaselineCopilot, type RubricModel } from '../../../api/rubrics.ts';
 import { BaselineWorkbench } from '../baseline/BaselineWorkbench.tsx';
@@ -7,6 +6,7 @@ import { FeedbackNotice } from '../../../components/Notice.tsx';
 import { useConfirm } from '../../../components/ConfirmDialog.tsx';
 import { initialBaselineCopilotTarget, modelAccess } from './rubric-model.ts';
 import { useRubricModel } from './useRubricModel.ts';
+import { PageHeader } from '../../../components/ui/page-header.tsx';
 
 /**
  * 评分模型页里的一个评分模型：初始基线（查看、修改、AI 调整、逐项检查后确认，可多次确认）、
@@ -50,50 +50,49 @@ export function RubricModelDetail({
     if (await remove()) onDeleted();
   };
 
-  const deleteButton = canManage ? (
-    <button
-      type="button"
-      disabled={busy || access.deleteBlockedReason !== null}
-      title={access.deleteBlockedReason ?? undefined}
-      onClick={() => void doDelete()}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-200 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 ml-auto"
-    >
-      <Trash2 className="w-3.5 h-3.5" />
-      删除评分模型
-    </button>
-  ) : null;
-
   return (
     <div className="space-y-5">
-      <div className="card px-5 py-4 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 shrink-0"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          返回目录
-        </button>
-        <span className="text-slate-300">|</span>
-        <div className="min-w-0">
-          <h1 className="text-base font-semibold text-slate-900 truncate">{model.name}</h1>
-          <div className="font-mono text-[11px] text-slate-500 mt-0.5">{model.code}</div>
-        </div>
-        {deleteButton}
-      </div>
+      <PageHeader
+        compact
+        backLabel="返回目录"
+        onBack={onBack}
+        title={model.name}
+        subtitle={model.code}
+        actions={[
+          {
+            children: '删除评分模型',
+            variant: 'destructive',
+            onClick: () => void doDelete(),
+            disabled: busy || access.deleteBlockedReason !== null,
+          },
+        ]}
+      />
 
       <FeedbackNotice feedback={banner} />
 
       <section className="card overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">初始基线</h2>
+        <div
+          className="px-5 py-3 flex items-center gap-2"
+          style={{
+            borderColor: 'var(--color-border)',
+            backgroundColor: 'var(--color-surface-alt)',
+          }}
+        >
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
+            初始基线
+          </h2>
           {detail && (
             <>
-              <span className="text-[11px] text-slate-500">修订 {detail.revision}</span>
+              <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                修订 {detail.revision}
+              </span>
               <span
-                className={`text-[11px] font-medium ${
-                  detail.confirmation.current ? 'text-emerald-700' : 'text-amber-700'
-                }`}
+                className="text-[11px] font-medium"
+                style={{
+                  color: detail.confirmation.current
+                    ? 'var(--color-success)'
+                    : 'var(--color-warning)',
+                }}
               >
                 {detail.confirmation.current ? '已确认' : '未确认'}
               </span>
@@ -121,12 +120,14 @@ export function RubricModelDetail({
                 onChanged();
               }}
             >
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
                 {access.readOnlyReason ??
                   '初始基线可以随时修改与确认，可以多次确认；评审选用它时复制一份为评审的基线，之后这里的修改不影响已选用的评审。多人同时修改时，后保存的会被拒绝并提示重新载入。'}
               </p>
               {access.editable && access.deleteBlockedReason && (
-                <p className="text-[11px] text-slate-500">{access.deleteBlockedReason}。</p>
+                <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                  {access.deleteBlockedReason}。
+                </p>
               )}
             </BaselineWorkbench>
           </div>
@@ -142,11 +143,21 @@ export function RubricModelDetail({
       </section>
 
       <section className="card overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 bg-slate-50">
-          <h2 className="text-sm font-semibold text-slate-900">评审基线</h2>
+        <div
+          className="px-5 py-3"
+          style={{
+            borderColor: 'var(--color-border)',
+            backgroundColor: 'var(--color-surface-alt)',
+          }}
+        >
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
+            评审基线
+          </h2>
         </div>
         {model.reviewBaselines.length === 0 ? (
-          <p className="px-5 py-4 text-xs text-slate-500">还没有评审选用这个评分模型。</p>
+          <p className="px-5 py-4 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            还没有评审选用这个评分模型。
+          </p>
         ) : (
           <table className="w-full text-left text-xs">
             <thead>
@@ -160,15 +171,21 @@ export function RubricModelDetail({
             <tbody>
               {model.reviewBaselines.map((b) => (
                 <tr key={b.baselineId}>
-                  <td className="py-2 pr-4 text-slate-700">
+                  <td className="px-4 py-3.5" style={{ color: 'var(--color-text-secondary)' }}>
                     {b.reviewCode} {b.title}
                   </td>
                   <td className="px-4 py-3.5">
-                    <span className={b.frozen ? 'text-emerald-700' : TEMPORARY_BADGE_CLASS}>
+                    <span
+                      className={b.frozen ? '' : TEMPORARY_BADGE_CLASS}
+                      style={b.frozen ? { color: 'var(--color-success)' } : undefined}
+                    >
                       {b.frozen ? '已冻结' : '临时基线'}
                     </span>
                   </td>
-                  <td className="py-2 pr-4 font-mono tabular-nums text-slate-500">
+                  <td
+                    className="px-4 py-3.5 font-mono tabular-nums"
+                    style={{ color: 'var(--color-text-tertiary)' }}
+                  >
                     {b.frozenAt ? formatDateTime(b.frozenAt) : '—'}
                   </td>
                   <td className="px-4 py-3.5 text-right">

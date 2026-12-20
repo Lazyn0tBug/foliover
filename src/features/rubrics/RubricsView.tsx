@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileSpreadsheet, GitCompare, Loader2, Plus } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { formatDateTime } from '../../lib/api.ts';
 import {
   getRubric,
@@ -29,6 +29,8 @@ import {
   rubricPageImportTarget,
 } from './model/rubric-model.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
+import { PageHeader } from '../../components/ui/page-header.tsx';
+import { FilterBar } from '../../components/ui/filter-bar.tsx';
 
 /**
  * 评分模型页：目录（每个评分模型的初始基线与各次评审的基线）、新建（手工或从 Excel 导入）、
@@ -130,75 +132,61 @@ export function RubricsView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">评分模型</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          每个评分模型有一份初始基线，可在这里新建、修改与确认；评审选用某份基线时，内容复制为该评审的基线，
-          开评后冻结，之后可被其他评审选用。在评审里导入的评分模型，评审开评前在评审里编辑。
-        </p>
-      </div>
+      <PageHeader
+        title="评分模型"
+        description="每个评分模型有一份初始基线，可在这里新建、修改与确认；评审选用某份基线时，内容复制为该评审的基线，开评后冻结，之后可被其他评审选用。在评审里导入的评分模型，评审开评前在评审里编辑。"
+        actions={
+          canManage
+            ? [
+                {
+                  children: '基线对比',
+                  variant: 'secondary',
+                  onClick: () => setDiffOpen(true),
+                  disabled: baselineOptions.length < 2,
+                },
+                {
+                  children: '从 Excel 导入',
+                  variant: 'outline',
+                  onClick: () => setImportOpen(true),
+                  disabled: resumedImport.stage !== null,
+                },
+                {
+                  children: '新建评分模型',
+                  variant: 'default',
+                  onClick: () => setCreateOpen(true),
+                },
+              ]
+            : undefined
+        }
+      />
 
       <FeedbackNotice feedback={banner} />
       <FeedbackNotice feedback={resumedImport.notice} />
       {resumedImport.stage && (
         <div
           role="status"
-          className="flex items-center gap-2 p-2.5 rounded border border-blue-200 bg-blue-50 text-xs text-blue-800"
+          className="flex items-center gap-2 p-2.5 rounded border"
+          style={{
+            borderColor: 'var(--color-border)',
+            backgroundColor: 'var(--color-surface-alt)',
+          }}
         >
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          上次的 Excel 导入仍在进行：{resumedImport.stage}
+          <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--color-primary)' }} />
+          <span style={{ color: 'var(--color-text-secondary)' }}>
+            上次的 Excel 导入仍在进行：{resumedImport.stage}
+          </span>
         </div>
       )}
 
-      <div className="card p-4 flex flex-wrap items-center gap-3">
-        <input
-          type="text"
-          value={filterKeyword}
-          onChange={(e) => setFilterKeyword(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void loadRubrics()}
-          placeholder="搜索模型名称或编码..."
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs w-64"
-        />
-        <button
-          type="button"
-          onClick={() => void loadRubrics()}
-          className="px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"
-        >
-          查询
-        </button>
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
-          <button
-            type="button"
-            onClick={() => setDiffOpen(true)}
-            disabled={baselineOptions.length < 2}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
-          >
-            <GitCompare className="w-3.5 h-3.5" />
-            基线对比
-          </button>
-          {canManage && (
-            <>
-              <button
-                type="button"
-                disabled={resumedImport.stage !== null}
-                onClick={() => setImportOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                从 Excel 导入
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                新建评分模型
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      <FilterBar
+        search={{
+          value: filterKeyword,
+          onChange: setFilterKeyword,
+          placeholder: '搜索模型名称或编码...',
+        }}
+        items={[]}
+        count={models.length > 0 ? `共 ${models.length} 个模型` : null}
+      />
 
       <section className="card overflow-hidden">
         {loading ? (
