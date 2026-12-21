@@ -6,8 +6,6 @@
   "scripts": {
     "setup": "bun run scripts/setup.ts",
     "dev": "bun scripts/dev.ts",
-    "dev:web": "vite",
-    "dev:api": "bun --watch apps/api/src/index.ts",
     "build": "vite build",
     "start": "NODE_ENV=production EMBEDDED_WORKER=true bun apps/api/src/index.ts",
     "api:bun": "bun run apps/api/src/index.ts",

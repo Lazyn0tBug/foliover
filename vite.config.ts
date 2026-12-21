@@ -3,6 +3,12 @@ import react from '@vitejs/plugin-react';
 import path from 'pathe';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import {
+  DEFAULT_API_HOST,
+  DEFAULT_API_PORT,
+  DEFAULT_WEB_HOST,
+  DEFAULT_WEB_PORT,
+} from './scripts/ports.ts';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,13 +32,14 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // 前端開發伺服器固定在 3000 埠；/api 轉給 Bun 上的 Hono API（scripts/dev.ts 一起啟動）。
-      host: '0.0.0.0',
-      port: Number(process.env.WEB_PORT ?? 3000),
+      // 前端開發伺服器預設埠、監聽地址與 /api 代理目標的預設值都在 scripts/ports.ts；
+      // 要改就改那裡，不要在這裡寫死數字或地址（一致性檢查第 28 條會擋）。
+      host: process.env.WEB_HOST ?? DEFAULT_WEB_HOST,
+      port: Number(process.env.WEB_PORT ?? DEFAULT_WEB_PORT),
       strictPort: true,
       proxy: {
         '/api': {
-          target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`,
+          target: `http://${process.env.API_HOST ?? DEFAULT_API_HOST}:${process.env.API_PORT ?? DEFAULT_API_PORT}`,
           changeOrigin: false,
         },
       },
@@ -55,9 +62,13 @@ export default defineConfig(() => {
             },
     },
     preview: {
-      port: Number(process.env.WEB_PORT ?? 3000),
+      host: process.env.WEB_HOST ?? DEFAULT_WEB_HOST,
+      port: Number(process.env.WEB_PORT ?? DEFAULT_WEB_PORT),
       proxy: {
-        '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? 3001}`, changeOrigin: false },
+        '/api': {
+          target: `http://${process.env.API_HOST ?? DEFAULT_API_HOST}:${process.env.API_PORT ?? DEFAULT_API_PORT}`,
+          changeOrigin: false,
+        },
       },
     },
   };

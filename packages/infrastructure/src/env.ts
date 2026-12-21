@@ -34,6 +34,18 @@ const int = (name: string, fallback: number, min: number, max: number) =>
 export const EnvSchema = z.object({
   NODE_ENV: text(),
   PORT: int('PORT', 3000, 1, 65535),
+  /**
+   * 监听地址。默认 0.0.0.0（所有网卡，容器部署必需）；只允许本机访问时设为 127.0.0.1。
+   * 与端口一样是随部署环境变化的值，所以走环境变量而不是写死在代码里。
+   */
+  SERVER_HOST: z.preprocess(
+    unset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9.:_-]+$/, { error: 'SERVER_HOST 只能是主机名或 IP 地址' })
+      .default('0.0.0.0'),
+  ),
 
   DB_DRIVER: z.preprocess(
     (v) => {

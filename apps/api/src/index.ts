@@ -66,7 +66,7 @@ async function main(): Promise<void> {
   }
   const server = bun.serve({
     port,
-    hostname: '0.0.0.0',
+    hostname: env.SERVER_HOST,
     fetch: rootApp.fetch,
     // 进程级硬上限：超过的请求体 Bun 直接拒绝，不会读进内存
     maxRequestBodySize: requestBodyMaxBytes(),
