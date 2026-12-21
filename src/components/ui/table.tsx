@@ -10,19 +10,47 @@ export function Table({ className, children, ...props }: React.HTMLAttributes<HT
   );
 }
 
-export function TableHeader({ className, children, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('[&_tr]:border-b', className)} {...props}>{children}</thead>;
+export function TableHeader({
+  className,
+  children,
+  ...props
+}: React.HTMLAttributes<HTMLTableSectionElement>) {
+  return (
+    <thead className={cn('[&_tr]:border-b', className)} {...props}>
+      {children}
+    </thead>
+  );
 }
 
-export function TableBody({ className, children, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <tbody className={cn('[&_tr:last-child]:border-0', className)} {...props}>{children}</tbody>;
+export function TableBody({
+  className,
+  children,
+  ...props
+}: React.HTMLAttributes<HTMLTableSectionElement>) {
+  return (
+    <tbody className={cn('[&_tr:last-child]:border-0', className)} {...props}>
+      {children}
+    </tbody>
+  );
 }
 
-export function TableRow({ className, children, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
-  return <tr className={cn('border-b transition-colors hover:bg-[var(--accent)]', className)} {...props}>{children}</tr>;
+export function TableRow({
+  className,
+  children,
+  ...props
+}: React.HTMLAttributes<HTMLTableRowElement>) {
+  return (
+    <tr className={cn('border-b transition-colors hover:bg-[var(--accent)]', className)} {...props}>
+      {children}
+    </tr>
+  );
 }
 
-export function TableHead({ className, children, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
+export function TableHead({
+  className,
+  children,
+  ...props
+}: React.ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
       className={cn(
@@ -36,6 +64,14 @@ export function TableHead({ className, children, ...props }: React.ThHTMLAttribu
   );
 }
 
-export function TableCell({ className, children, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('p-4 align-middle', className)} {...props}>{children}</td>;
+export function TableCell({
+  className,
+  children,
+  ...props
+}: React.TdHTMLAttributes<HTMLTableCellElement>) {
+  return (
+    <td className={cn('p-4 align-middle', className)} {...props}>
+      {children}
+    </td>
+  );
 }

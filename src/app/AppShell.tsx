@@ -38,10 +38,7 @@ const NAV_ICONS: Record<NavIconKey, ComponentType<{ className?: string }>> = {
 
 function PageLoading() {
   return (
-    <div
-      className="py-20 text-center text-sm"
-      style={{ color: 'var(--color-text-tertiary)' }}
-    >
+    <div className="py-20 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
       正在加载页面…
     </div>
   );
@@ -135,7 +132,9 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
                     }`}
                     style={{
                       backgroundColor: active ? 'var(--color-sidebar-active)' : undefined,
-                      color: active ? 'var(--color-sidebar-text-active)' : 'var(--color-sidebar-text)',
+                      color: active
+                        ? 'var(--color-sidebar-text-active)'
+                        : 'var(--color-sidebar-text)',
                     }}
                   >
                     {active && (

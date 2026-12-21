@@ -33,8 +33,12 @@ export function FilterBar({ items, search, count, children, className }: FilterB
         )}
         {items.map((item, idx) => (
           <div key={item.label} className="flex items-center gap-1.5">
-            {idx > 0 || search ? <span className="text-[0.75rem] text-[var(--color-text-tertiary)]">|</span> : null}
-            <span className="text-[0.75rem] text-[var(--color-text-secondary)] whitespace-nowrap">{item.label}</span>
+            {idx > 0 || search ? (
+              <span className="text-[0.75rem] text-[var(--color-text-tertiary)]">|</span>
+            ) : null}
+            <span className="text-[0.75rem] text-[var(--color-text-secondary)] whitespace-nowrap">
+              {item.label}
+            </span>
             <select
               value={item.value}
               onChange={(e) => item.onChange(e.target.value)}
@@ -42,7 +46,9 @@ export function FilterBar({ items, search, count, children, className }: FilterB
             >
               <option value="">全部</option>
               {item.options.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
               ))}
             </select>
           </div>

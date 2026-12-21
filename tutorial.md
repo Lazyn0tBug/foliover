@@ -39,24 +39,24 @@ bun run db:reset -- --yes
 
 下表按两种用法列出每一项要不要填。「不用」表示这种用法下程序不读它，填了也没有作用。
 
-| 变量                         | 默认值                   | 本机 SQLite       | 连远端 PostgreSQL             | 说明                                                                                                     |
-| :--------------------------- | :----------------------- | :---------------- | :---------------------------- | :------------------------------------------------------------------------------------------------------- |
-| `DB_DRIVER`                  | `sqlite`                 | 不用改            | **填 `postgres`**             | 用哪种数据库                                                                                             |
-| `DB_PATH`                    | `./data/foliover.sqlite` | 可改              | 不用（迁移时除外，见第 5 节） | SQLite 库文件的位置                                                                                      |
-| `DATABASE_URL`               | 空                       | 不用              | **必填**                      | PostgreSQL 连接串，写法见第 5 节                                                                         |
-| `PG_AUTO_MIGRATE`            | `false`                  | 不用              | 一般不改                      | 设 `true` 时应用启动会自动建表并写入演示数据；默认关闭，改为手动执行 `db:migrate`、`db:seed`             |
-| `APP_MASTER_KEY`             | 空                       | 可留空            | **必填**                      | 加密模型 API Key 的主密钥（64 位十六进制）。留空时系统用临时密钥，重启后已保存的模型 Key 无法解密        |
-| `SEED_INITIAL_PASSWORD`      | 空                       | 可选              | 可选                          | 预置账号的初始口令，只在**写入预置账号的那一次**起作用，见下文                                           |
-| `SEED_FORCE_PASSWORD_CHANGE` | `false`                  | 可选              | 正式使用时设 `true`           | 预置账号第一次登录是否必须改口令，同样只在写入时起作用                                                   |
-| `STORAGE_ROOT`               | `./data/artifacts`       | 可改              | 可改                          | 上传与导出的文件，**存在运行应用的这台机器上**                                                           |
-| `BACKUP_DIR`                 | `./data/backups`         | 可改              | 可改                          | 数据库备份目录，也在运行应用的这台机器上                                                                 |
-| `LOG_DIR`                    | `./data/logs`            | 可改              | 可改                          | 运行日志目录，按天切分                                                                                   |
+| 变量                         | 默认值                   | 本机 SQLite       | 连远端 PostgreSQL             | 说明                                                                                                                                                                               |
+| :--------------------------- | :----------------------- | :---------------- | :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB_DRIVER`                  | `sqlite`                 | 不用改            | **填 `postgres`**             | 用哪种数据库                                                                                                                                                                       |
+| `DB_PATH`                    | `./data/foliover.sqlite` | 可改              | 不用（迁移时除外，见第 5 节） | SQLite 库文件的位置                                                                                                                                                                |
+| `DATABASE_URL`               | 空                       | 不用              | **必填**                      | PostgreSQL 连接串，写法见第 5 节                                                                                                                                                   |
+| `PG_AUTO_MIGRATE`            | `false`                  | 不用              | 一般不改                      | 设 `true` 时应用启动会自动建表并写入演示数据；默认关闭，改为手动执行 `db:migrate`、`db:seed`                                                                                       |
+| `APP_MASTER_KEY`             | 空                       | 可留空            | **必填**                      | 加密模型 API Key 的主密钥（64 位十六进制）。留空时系统用临时密钥，重启后已保存的模型 Key 无法解密                                                                                  |
+| `SEED_INITIAL_PASSWORD`      | 空                       | 可选              | 可选                          | 预置账号的初始口令，只在**写入预置账号的那一次**起作用，见下文                                                                                                                     |
+| `SEED_FORCE_PASSWORD_CHANGE` | `false`                  | 可选              | 正式使用时设 `true`           | 预置账号第一次登录是否必须改口令，同样只在写入时起作用                                                                                                                             |
+| `STORAGE_ROOT`               | `./data/artifacts`       | 可改              | 可改                          | 上传与导出的文件，**存在运行应用的这台机器上**                                                                                                                                     |
+| `BACKUP_DIR`                 | `./data/backups`         | 可改              | 可改                          | 数据库备份目录，也在运行应用的这台机器上                                                                                                                                           |
+| `LOG_DIR`                    | `./data/logs`            | 可改              | 可改                          | 运行日志目录，按天切分                                                                                                                                                             |
 | `PORT`                       | `3000`                   | 只对 `start` 有效 | `start` 与容器部署            | `bun run start` 监听的端口；容器部署时同时决定容器内监听端口与宿主机发布端口（compose 里写成 `${PORT:-3000}`）；`bun run dev` 用 `WEB_PORT`（默认 3000）和 `API_PORT`（默认 3001） |
-| `COOKIE_SECURE`              | `false`                  | 不用改            | 看部署                        | 内网 HTTP 保持 `false`；放在 HTTPS 反向代理后面设为 `true`                                               |
-| `TRUST_PROXY_HOPS`           | `0`                      | 不用改            | 看部署                        | 前面有几层反向代理；直连保持 `0`，一层 Nginx 之后设 `1`                                                  |
-| `DAILY_MAINTENANCE_ENABLED`  | `true`                   | 可改              | 只留一台为 `true`             | 是否每天自动备份数据库；多台机器连同一个库时只让一台备份                                                 |
-| `MAINTENANCE_CRON_HOUR`      | `2`                      | 可改              | 可改                          | 每天几点之后做备份，按运行应用的机器的时区计算                                                           |
-| `HTTP_IDLE_TIMEOUT_SECONDS`  | `120`                    | 一般不改          | 一般不改                      | 一个请求最长多久不完成就断开（秒），0 为不限，最大 255；前面有 Nginx 时，`proxy_read_timeout` 不要比它短 |
+| `COOKIE_SECURE`              | `false`                  | 不用改            | 看部署                        | 内网 HTTP 保持 `false`；放在 HTTPS 反向代理后面设为 `true`                                                                                                                         |
+| `TRUST_PROXY_HOPS`           | `0`                      | 不用改            | 看部署                        | 前面有几层反向代理；直连保持 `0`，一层 Nginx 之后设 `1`                                                                                                                            |
+| `DAILY_MAINTENANCE_ENABLED`  | `true`                   | 可改              | 只留一台为 `true`             | 是否每天自动备份数据库；多台机器连同一个库时只让一台备份                                                                                                                           |
+| `MAINTENANCE_CRON_HOUR`      | `2`                      | 可改              | 可改                          | 每天几点之后做备份，按运行应用的机器的时区计算                                                                                                                                     |
+| `HTTP_IDLE_TIMEOUT_SECONDS`  | `120`                    | 一般不改          | 一般不改                      | 一个请求最长多久不完成就断开（秒），0 为不限，最大 255；前面有 Nginx 时，`proxy_read_timeout` 不要比它短                                                                           |
 
 其余几项（日志文件名、请求体上限、连接池大小等）见 `.env.example` 里的注释。
 

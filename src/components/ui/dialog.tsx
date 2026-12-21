@@ -52,7 +52,9 @@ export function Dialog({ open, onClose, title, description, children, className 
           <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] p-5">
             <div className="space-y-1">
               {title && <h2 className="text-[1.125rem] font-semibold">{title}</h2>}
-              {description && <p className="text-[0.8125rem] text-[var(--color-text-secondary)]">{description}</p>}
+              {description && (
+                <p className="text-[0.8125rem] text-[var(--color-text-secondary)]">{description}</p>
+              )}
             </div>
             <button
               type="button"

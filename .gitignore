@@ -7,3 +7,11 @@ coverage/
 .env*
 !.env.example
 data/
+
+# 会话临时目录（验证日志、审查草稿）
+.tmp-verify/
+
+# vim 交换文件
+*.swp
+*.swo
+

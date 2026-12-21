@@ -22,10 +22,7 @@ export function TablePagination({
 
   return (
     <div
-      className={cn(
-        'flex items-center justify-between gap-4 py-3',
-        className,
-      )}
+      className={cn('flex items-center justify-between gap-4 py-3', className)}
       style={{ borderTop: '1px solid var(--color-border)' }}
     >
       <span className="text-[0.75rem]" style={{ color: 'var(--color-text-tertiary)' }}>

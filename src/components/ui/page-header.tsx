@@ -51,7 +51,10 @@ export function PageHeader({
             {title}
           </div>
           {subtitle && (
-            <div className="font-mono text-[11px] mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
+            <div
+              className="font-mono text-[11px] mt-0.5"
+              style={{ color: 'var(--color-text-tertiary)' }}
+            >
               {subtitle}
             </div>
           )}
@@ -92,7 +95,10 @@ export function PageHeader({
         {title}
       </h1>
       {description && (
-        <p className="text-[0.8125rem] mt-1 truncate" style={{ color: 'var(--color-text-tertiary)' }}>
+        <p
+          className="text-[0.8125rem] mt-1 truncate"
+          style={{ color: 'var(--color-text-tertiary)' }}
+        >
           {description}
         </p>
       )}
