@@ -196,6 +196,17 @@ export function RubricWorkshop({
   };
 
   const [copilotOpen, setCopilotOpen] = useState(true);
+  const [dimExpanded, setDimExpanded] = useState<Set<number>>(() => new Set([0]));
+  const allDimsExpanded = dimExpanded.size === schemaJson.dimensions.length;
+  const toggleDim = (idx: number) =>
+    setDimExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  const expandAllDims = () => setDimExpanded(new Set(schemaJson.dimensions.map((_, i) => i)));
+  const collapseAllDims = () => setDimExpanded(new Set());
 
   return (
     <div className="space-y-4">
@@ -272,16 +283,19 @@ export function RubricWorkshop({
               />
 
               {schemaJson.dimensions.map((dim, dimIdx) => (
-                <DimensionCard
-                  key={dim.dimensionId}
-                  dim={dim}
-                  dimIdx={dimIdx}
-                  dimensionCount={schemaJson.dimensions.length}
-                  isDraft={isDraft}
-                  scoreStep={schemaJson.scoreStep}
-                  sopMap={sopMap}
-                  actions={editActions}
-                />
+                <div key={dim.dimensionId}>
+                  <DimensionCard
+                    dim={dim}
+                    dimIdx={dimIdx}
+                    dimensionCount={schemaJson.dimensions.length}
+                    isDraft={isDraft}
+                    scoreStep={schemaJson.scoreStep}
+                    sopMap={sopMap}
+                    actions={editActions}
+                    expanded={dimExpanded.has(dimIdx)}
+                    onToggle={() => toggleDim(dimIdx)}
+                  />
+                </div>
               ))}
 
               {isDraft && (
@@ -291,6 +305,20 @@ export function RubricWorkshop({
                   className="w-full py-2.5 rounded-lg border border-dashed border-slate-300 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 >
                   + 新增一级评估维度
+                </button>
+              )}
+
+              {schemaJson.dimensions.length > 1 && (
+                <button
+                  type="button"
+                  onClick={allDimsExpanded ? collapseAllDims : expandAllDims}
+                  className="w-full py-2 rounded-lg border text-xs font-medium transition-colors"
+                  style={{
+                    borderColor: 'var(--color-border)',
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  {allDimsExpanded ? '折叠全部维度' : '展开全部维度'}
                 </button>
               )}
             </div>

@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatDateTime } from '../../../lib/api.ts';
 import { startInitialBaselineCopilot, type RubricModel } from '../../../api/rubrics.ts';
-import { BaselineWorkbench } from '../baseline/BaselineWorkbench.tsx';
+import { RubricWorkshop } from '../workshop/RubricWorkshop.tsx';
 import { TEMPORARY_BADGE_CLASS } from '../baseline/baseline.ts';
 import { FeedbackNotice } from '../../../components/Notice.tsx';
 import { useConfirm } from '../../../components/ConfirmDialog.tsx';
@@ -33,10 +34,11 @@ export function RubricModelDetail({
   /** 查看某次评审的基线 */
   onViewBaseline: (baselineId: string) => void;
 }) {
-  const { detail, busy, banner, load, save, confirm, remove } = useRubricModel(model.id, onChanged);
+  const { detail, busy, banner, save, remove } = useRubricModel(model.id, onChanged);
   const { confirm: ask, confirmDialog } = useConfirm();
   const access = modelAccess(model, canManage);
-  const [baselineExpanded, setBaselineExpanded] = useState(false);
+  const [baselineExpanded, setBaselineExpanded] = useState(true);
+  const [reviewExpanded, setReviewExpanded] = useState<Set<string>>(() => new Set());
 
   const doDelete = async () => {
     if (
@@ -72,6 +74,29 @@ export function RubricModelDetail({
 
       <FeedbackNotice feedback={banner} />
 
+      {/* 模型摘要条 */}
+      {detail && (
+        <div
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 rounded-lg text-xs"
+          style={{
+            backgroundColor: 'var(--color-surface-alt)',
+            border: '1px solid var(--color-border)',
+          }}
+        >
+          <span style={{ color: 'var(--color-text-secondary)' }}>
+            {detail.schemaJson.dimensions.length} 个维度
+          </span>
+          <span style={{ color: 'var(--color-text-tertiary)' }}>·</span>
+          <span style={{ color: 'var(--color-text-secondary)' }}>
+            {detail.schemaJson.dimensions.reduce((acc, d) => acc + d.items.length, 0)} 个评估项
+          </span>
+          <span style={{ color: 'var(--color-text-tertiary)' }}>·</span>
+          <span style={{ color: 'var(--color-text-secondary)' }}>
+            步长 {detail.schemaJson.scoreStep}
+          </span>
+        </div>
+      )}
+
       <div
         className="grid gap-4"
         style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))' }}
@@ -105,39 +130,45 @@ export function RubricModelDetail({
                 </span>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => setBaselineExpanded(!baselineExpanded)}
+              className="ml-auto px-2 py-1 rounded text-[11px] font-medium transition-colors"
+              style={{
+                border: '1px solid var(--color-border)',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
+              {baselineExpanded ? '收起' : '展开'}
+            </button>
           </div>
           {detail ? (
             <div className="p-4">
               {baselineExpanded ? (
-                <BaselineWorkbench
-                  baseline={detail}
+                <RubricWorkshop
+                  initialRubric={detail}
                   editable={access.editable}
                   nameEditable
-                  busy={busy}
-                  save={save}
-                  confirm={confirm}
-                  copilot={{
-                    targetId: initialBaselineCopilotTarget(model.id),
-                    start: (body) => startInitialBaselineCopilot(model.id, body),
-                  }}
                   closeLabel="返回评分模型"
-                  saveHint="保存后回到评分模型页确认"
+                  onClose={() => setBaselineExpanded(false)}
+                  onSave={save}
+                  copilot={
+                    access.editable
+                      ? {
+                          targetId: initialBaselineCopilotTarget(model.id),
+                          start: (body) => startInitialBaselineCopilot(model.id, body),
+                        }
+                      : undefined
+                  }
                   readOnlyHint={access.readOnlyReason ?? undefined}
-                  onWorkshopClosed={() => {
-                    void load();
-                    onChanged();
-                  }}
-                >
-                  <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                    {access.readOnlyReason ??
-                      '初始基线可以随时修改与确认，可以多次确认；评审选用它时复制一份为评审的基线，之后这里的修改不影响已选用的评审。多人同时修改时，后保存的会被拒绝并提示重新载入。'}
-                  </p>
-                  {access.editable && access.deleteBlockedReason && (
-                    <p className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                      {access.deleteBlockedReason}。
-                    </p>
-                  )}
-                </BaselineWorkbench>
+                  headerSlot={
+                    access.editable ? (
+                      <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                        保存后回到评分模型页确认
+                      </span>
+                    ) : undefined
+                  }
+                />
               ) : (
                 <button
                   type="button"
@@ -148,7 +179,7 @@ export function RubricModelDetail({
                     color: 'var(--color-text-secondary)',
                   }}
                 >
-                  查看与修改初始基线
+                  展开初始基线
                 </button>
               )}
             </div>
@@ -166,7 +197,7 @@ export function RubricModelDetail({
         {/* 右栏：评审基线 */}
         <section className="card overflow-hidden">
           <div
-            className="px-5 py-3"
+            className="px-5 py-3 flex items-center gap-2"
             style={{
               borderColor: 'var(--color-border)',
               backgroundColor: 'var(--color-surface-alt)',
@@ -175,54 +206,84 @@ export function RubricModelDetail({
             <h2 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
               评审基线
             </h2>
+            {model.reviewBaselines.length > 0 && (
+              <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                {model.reviewBaselines.length} 个
+              </span>
+            )}
           </div>
           {model.reviewBaselines.length === 0 ? (
             <p className="px-5 py-4 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
               还没有评审选用这个评分模型。
             </p>
           ) : (
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr>
-                  <th className="px-4 py-3.5 font-medium">评审</th>
-                  <th className="px-4 py-3.5 font-medium">状态</th>
-                  <th className="px-4 py-3.5 font-medium">冻结时间</th>
-                  <th className="px-4 py-3.5 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {model.reviewBaselines.map((b) => (
-                  <tr key={b.baselineId}>
-                    <td className="px-4 py-3.5" style={{ color: 'var(--color-text-secondary)' }}>
-                      {b.reviewCode} {b.title}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span
-                        className={b.frozen ? '' : TEMPORARY_BADGE_CLASS}
-                        style={b.frozen ? { color: 'var(--color-success)' } : undefined}
-                      >
-                        {b.frozen ? '已冻结' : '临时基线'}
-                      </span>
-                    </td>
-                    <td
-                      className="px-4 py-3.5 font-mono tabular-nums"
-                      style={{ color: 'var(--color-text-tertiary)' }}
+            <div className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
+              {model.reviewBaselines.map((b) => {
+                const expanded = reviewExpanded.has(b.baselineId);
+                return (
+                  <div key={b.baselineId}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReviewExpanded((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(b.baselineId)) next.delete(b.baselineId);
+                          else next.add(b.baselineId);
+                          return next;
+                        })
+                      }
+                      className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left"
                     >
-                      {b.frozenAt ? formatDateTime(b.frozenAt) : '—'}
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onViewBaseline(b.baselineId)}
-                        className="px-2.5 py-1 rounded btn-secondary"
-                      >
-                        查看与试算
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <div className="flex items-center gap-2 min-w-0">
+                        {expanded ? (
+                          <ChevronDown
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: 'var(--color-text-secondary)' }}
+                          />
+                        ) : (
+                          <ChevronRight
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: 'var(--color-text-secondary)' }}
+                          />
+                        )}
+                        <span className="text-xs truncate" style={{ color: 'var(--color-text)' }}>
+                          {b.reviewCode} {b.title}
+                        </span>
+                        <span
+                          className={`text-[11px] ${b.frozen ? '' : TEMPORARY_BADGE_CLASS}`}
+                          style={b.frozen ? { color: 'var(--color-success)' } : undefined}
+                        >
+                          {b.frozen ? '已冻结' : '临时基线'}
+                        </span>
+                      </div>
+                      {expanded && (
+                        <span
+                          className="text-[11px] font-mono tabular-nums shrink-0"
+                          style={{ color: 'var(--color-text-tertiary)' }}
+                        >
+                          {b.frozenAt ? formatDateTime(b.frozenAt) : '—'}
+                        </span>
+                      )}
+                    </button>
+                    {expanded && (
+                      <div className="px-4 pb-3 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => onViewBaseline(b.baselineId)}
+                          className="px-2.5 py-1 rounded text-xs font-medium transition-colors"
+                          style={{
+                            border: '1px solid var(--color-border)',
+                            color: 'var(--color-text-secondary)',
+                          }}
+                        >
+                          查看与试算
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </section>
       </div>

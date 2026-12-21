@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import type {
   HybridRubricDimensionDTO,
   HybridRubricItemDTO,
@@ -43,6 +43,8 @@ export function DimensionCard({
   scoreStep,
   sopMap,
   actions,
+  expanded,
+  onToggle,
 }: {
   dim: HybridRubricDimensionDTO;
   dimIdx: number;
@@ -51,16 +53,38 @@ export function DimensionCard({
   scoreStep: number;
   sopMap: Record<string, string>;
   actions: SchemaEditActions;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   return (
     <div className="card overflow-hidden">
-      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left"
+        style={{
+          borderColor: 'var(--color-border)',
+          backgroundColor: 'var(--color-surface-alt)',
+        }}
+      >
         <div className="flex items-center gap-2 flex-1 min-w-0">
+          {expanded ? (
+            <ChevronDown
+              className="w-3.5 h-3.5 shrink-0"
+              style={{ color: 'var(--color-text-secondary)' }}
+            />
+          ) : (
+            <ChevronRight
+              className="w-3.5 h-3.5 shrink-0"
+              style={{ color: 'var(--color-text-secondary)' }}
+            />
+          )}
           <input
             type="text"
             disabled={!isDraft}
             value={dim.title}
             onChange={(e) => actions.renameDimension(dimIdx, e.target.value)}
+            onClick={(e) => e.stopPropagation()}
             className="flex-1 min-w-0 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
           />
           {dim.maxScore !== undefined && (
@@ -70,7 +94,7 @@ export function DimensionCard({
           )}
         </div>
         {isDraft && (
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => actions.moveDimension(dimIdx, -1)}
@@ -98,43 +122,47 @@ export function DimensionCard({
             </button>
           </div>
         )}
-      </div>
+      </button>
 
-      <div className="divide-y divide-slate-100">
-        {dim.items.map((it, itemIdx) => (
-          <ItemEditor
-            key={it.itemId}
-            item={it}
-            isDraft={isDraft}
-            canRemove={dim.items.length > 1}
-            scoreStep={scoreStep}
-            sopText={sopMap[it.sopAnchor] ?? ''}
-            actions={{
-              rename: (title) => actions.patchItem(dimIdx, itemIdx, { title }),
-              switchMethod: (method) => actions.switchScoringMethod(dimIdx, itemIdx, method),
-              updateScoring: (scoring) => actions.updateScoring(dimIdx, itemIdx, scoring),
-              setBonus: (bonus) => actions.setItemBonus(dimIdx, itemIdx, bonus),
-              remove: () => actions.removeItem(dimIdx, itemIdx),
-              setSop: (text) => actions.setSop(it.sopAnchor, text),
-            }}
-          />
-        ))}
-      </div>
+      {expanded && (
+        <>
+          <div className="divide-y divide-slate-100">
+            {dim.items.map((it, itemIdx) => (
+              <ItemEditor
+                key={it.itemId}
+                item={it}
+                isDraft={isDraft}
+                canRemove={dim.items.length > 1}
+                scoreStep={scoreStep}
+                sopText={sopMap[it.sopAnchor] ?? ''}
+                actions={{
+                  rename: (title) => actions.patchItem(dimIdx, itemIdx, { title }),
+                  switchMethod: (method) => actions.switchScoringMethod(dimIdx, itemIdx, method),
+                  updateScoring: (scoring) => actions.updateScoring(dimIdx, itemIdx, scoring),
+                  setBonus: (bonus) => actions.setItemBonus(dimIdx, itemIdx, bonus),
+                  remove: () => actions.removeItem(dimIdx, itemIdx),
+                  setSop: (text) => actions.setSop(it.sopAnchor, text),
+                }}
+              />
+            ))}
+          </div>
 
-      {isDraft && (
-        <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs">
-          <span className="text-slate-500">新增评估项：</span>
-          {ADD_ITEM_BUTTONS.map((b) => (
-            <button
-              key={b.label}
-              type="button"
-              onClick={() => actions.addItem(dimIdx, b.method, b.bonus)}
-              className={`${b.tone} hover:underline font-medium`}
-            >
-              {b.label}
-            </button>
-          ))}
-        </div>
+          {isDraft && (
+            <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs">
+              <span className="text-slate-500">新增评估项：</span>
+              {ADD_ITEM_BUTTONS.map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  onClick={() => actions.addItem(dimIdx, b.method, b.bonus)}
+                  className={`${b.tone} hover:underline font-medium`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
