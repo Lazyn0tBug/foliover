@@ -33,6 +33,8 @@
     "db:structure:check": "bun run scripts/pg-structure-snapshot.ts --check"
   },
   "dependencies": {
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "dotenv": "^17.2.3",
     "exceljs": "^4.4.0",
     "hono": "^4.13.23",
@@ -43,6 +45,7 @@
     "postgres": "^4.1.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
