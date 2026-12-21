@@ -35,7 +35,8 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      PORT: 3000
+      # 容器内监听端口，与下方 ports 的第二段保持一致；默认 3000
+      PORT: ${PORT:-3000}
       DB_DRIVER: postgres
       DATABASE_URL: postgres://${POSTGRES_USER:-foliover_app}:${DB_PASSWORD:?DB_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-foliover_core}
       PG_AUTO_MIGRATE: ${PG_AUTO_MIGRATE:-true}
@@ -54,7 +55,9 @@ services:
       - foliover_backups:/data/foliover/backups
       - foliover_logs:/data/foliover/logs
     ports:
-      - '3000:3000'
+      # 宿主端口:容器端口，两端默认都跟随 PORT；若需宿主端口与容器端口不同，
+      # 改成 '${HOST_PORT:-3000}:${PORT:-3000}' 并在 .env 里单独设 HOST_PORT
+      - '${PORT:-3000}:${PORT:-3000}'
 
   worker:
     build:

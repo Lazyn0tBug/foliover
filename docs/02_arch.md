@@ -237,7 +237,8 @@ function projectReviewActivityState(
    - **测试按功能命名、放在被测代码旁**：测试文件放在被测包或应用的 `tests/` 目录下（worker 的调度测试在 `apps/worker/tests/`，用例的单元测试在 `packages/application/tests/`），文件名与 `describe` / `test` 标题写测的是什么功能（如 `review-rubric.test.ts`、`tasks-and-dispatch.test.ts`），不带版本或阶段标签（如 `v6-`、`v7.3`、`P3.3`）。版本号随迭代失效，按功能命名才能从名字找到测试（一致性检查第 19 条；`packages/db/tests` 的迁移测试暂时例外）。
    - **代码与文档不写版本标签**：代码注释与文档 00–05 的正文说明系统现在怎么做、为什么，不写是哪一版加的（如 `v7.3：`、`P5.2 之前`）；版本史在 git 记录、`DOC-06-IMPL-PLAN` 与各文档末尾的「修订记录」里（一致性检查第 20、21 条；行内代码里的举例不算）。
    - **单个源文件不超过 500 行**：前端 `src/` 与后端 `apps/*/src`、`packages/*/src` 都按此检查（一致性检查第 26 条；单测、测试辅助与脚本不算）。前端按下文第 9 点「大组件的拆法」拆；后端按职责拆成同目录的几个文件或子目录，入口文件保留原名，调用方改引用，不留转发文件。例外列在 `scripts/consistency/file-length.ts` 并注明原因，目前只有演示种子数据 `packages/db/src/seed-data.ts` 是长期例外，另两个标为待拆；例外文件已不超长时检查会报错，提醒从表里删掉。
-   - **一致性检查按范围分文件**：入口 `scripts/check-consistency.ts` 只依次调用各分区并汇总，规则在 `scripts/consistency/` 下：`project.ts`（包元数据、脚手架残留、离线资源、环境变量、文档引用的脚本）、`boundaries.ts`（分层与依赖边界）、`conventions.ts`（请求校验、路径、日志、时间、权限）、`version-labels.ts`（不带版本标签）、`frontend.ts`（前端专有的规则）、`file-length.ts`（文件长度）。规则编号全局连续，新规则接着编号，放进对应分区。
+   - **部署端口四层同源**：自研 API 服务的监听端口在根 `docker-compose.yml`（`environment.PORT` 与 `ports`）、`docker/Dockerfile`（`EXPOSE` 与健康检查探活端口）、`packages/infrastructure/src/env.ts` 的 `PORT` 默认值与 `.env.example` 的 `PORT=` 取同一个默认值；编排里一律写成 `${VAR:-默认值}`，出现纯数字即报错（一致性检查第 27 条）。部署时只改 `.env` 的 `PORT`：容器内监听、宿主机映射与健康检查一起跟随。第三方镜像的固定端口与测试编排为避开本机端口写死的 55432 不在此列——测试环境要可预测，部署环境要可覆盖。
+   - **一致性检查按范围分文件**：入口 `scripts/check-consistency.ts` 只依次调用各分区并汇总，规则在 `scripts/consistency/` 下：`project.ts`（包元数据、脚手架残留、离线资源、环境变量、文档引用的脚本）、`boundaries.ts`（分层与依赖边界）、`conventions.ts`（请求校验、路径、日志、时间、权限）、`version-labels.ts`（不带版本标签）、`frontend.ts`（前端专有的规则）、`file-length.ts`（文件长度）、`deploy.ts`（部署端口在各层的默认值一致且可覆盖）。规则编号全局连续，新规则接着编号，放进对应分区。
    - **接口测试共用 `apps/api/tests/support/`**：`createApiHarness(name)` 建临时库与应用、提供登录、带令牌请求、确认评审评分模型等步骤，`review-steps.ts` 放导入 Excel、分派专家等评审流程步骤，`seed.ts` 放种子编号与演示密码（接口测试不能引用 `packages/db`，由 `packages/db/tests/seed-test-ids.test.ts` 核对与种子一致）。新接口测试从这里取，不要在文件里再抄一份登录或种子编号。
    - **端到端测试共用 `tests/e2e/support/`**：`env.ts` 的 `startE2eEnv()` 建临时目录、仓储与服务并登录七个种子账号（种子编号也在此），`http-client.ts` 是带 Cookie 的请求客户端，`review-steps.ts` 放确认评分模型、分派、建评审项、提交评分等评审流程步骤，`sample-excel.ts` 生成样例评分表。登录与账号安全场景单独放在 `auth-security.test.ts`，不依赖其他场景；`full-regression.test.ts` 的场景 2–5 共用一套数据、按顺序依赖，所以留在同一个文件。
    - **用例单元测试用假仓储**：`packages/application/tests/support/fake-context.ts` 的 `fakeUseCaseContext` 只按端口给出测试用到的仓储方法，没给出的方法一被调用就报错（写明是哪个方法）。用例层的测试检查编排：读写顺序、何时写审计与通知、出错时不写库；规则本身（确认是否有效、回避、评分校验）在领域层测，完整流程在接口测试里测。
@@ -272,3 +273,5 @@ function projectReviewActivityState(
 - **2026-12-19**：大组件的拆法一条补充评分模型页的 `rubrics/model/` 与两处共用的 `rubrics/baseline/`。
 - **2026-12-18（后）**：§2 评分模型与评审一行改写为基线设计（已实施）；加锁顺序、长任务的同步检查、测试支撑与评分模型面板的说明去掉修改锁。
 - **2026-12-18**：§2 评分模型与评审一行注明已确定改为基线设计，实施见 `DOC-06-IMPL-PLAN` 阶段 P6。
+
+> AI生成

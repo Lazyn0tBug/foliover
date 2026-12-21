@@ -29,8 +29,9 @@ RUN bun run build
 FROM base AS runtime
 WORKDIR /app
 
+# 监听端口不在这里写默认值：packages/infrastructure/src/env.ts 的 PORT 已兜底 3000，
+# 运行时由编排的 environment.PORT（${PORT:-3000}）注入，健康检查也读同一个变量。
 ENV NODE_ENV=production \
-    PORT=3000 \
     DB_DRIVER=postgres \
     SERVE_STATIC=true \
     EMBEDDED_WORKER=false
@@ -47,9 +48,10 @@ RUN mkdir -p /data/foliover/artifacts /data/foliover/backups /data/foliover/logs
 
 USER bun
 
+# EXPOSE 只是镜像元数据，实际监听端口以运行时 PORT 为准（默认 3000）
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:3000/api/v1/healthz || exit 1
+  CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/api/v1/healthz" || exit 1
 
 CMD ["bun", "run", "apps/api/src/index.ts"]

@@ -136,7 +136,7 @@
 每步完成后：
 - `bun run lint`（tsc×2 + oxlint）全绿
 - `bun test src/` 前端单测全绿
-- `bun run check:consistency` 26 项门禁全绿
+- `bun run check:consistency` 27 项门禁全绿
 - `bun run test` 全量测试无回归
 
 ---

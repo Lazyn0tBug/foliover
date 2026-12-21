@@ -4,6 +4,7 @@
  */
 import { checkBoundaries } from './consistency/boundaries.ts';
 import { checkConventions } from './consistency/conventions.ts';
+import { checkDeploymentPorts } from './consistency/deploy.ts';
 import { checkFileLength } from './consistency/file-length.ts';
 import { checkFrontend } from './consistency/frontend.ts';
 import { checkProject } from './consistency/project.ts';
@@ -23,6 +24,8 @@ checkVersionLabels(failures);
 checkFrontend(failures);
 // 第 26 条
 checkFileLength(failures);
+// 第 27 条
+checkDeploymentPorts(failures);
 
 if (failures.length > 0) {
   console.error('Consistency check failed:\n' + failures.map((f) => `  - ${f}`).join('\n'));
@@ -30,5 +33,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels, frontend API types, frontend requests, API layer any, frontend roles, file length).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels, frontend API types, frontend requests, API layer any, frontend roles, file length, deployment ports).',
 );
