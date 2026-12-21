@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { LOGIN_RATE_LIMIT } from '../src/routes-auth-admin.ts';
-import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import {
+  API_BASE as BASE,
+  SAME_ORIGIN,
+  TEST_HOST,
+  TEST_PORT,
+  createApiHarness,
+  type ApiApp,
+  type ApiHarness,
+} from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
 
@@ -12,7 +20,6 @@ setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
  * 安全响应头、未知接口 404、登录失败原子计数、改密码吊销其他会话。
  */
 describe('security hardening', () => {
-  const BASE = 'http://localhost:3000/api/v1';
   let api: ApiHarness;
   let app: ApiApp;
 
@@ -62,7 +69,7 @@ describe('security hardening', () => {
 
     const sameOrigin = await app.request(`${BASE}/notifications/read-all`, {
       method: 'POST',
-      headers: { Cookie: cookie, Host: 'localhost:3000', Origin: 'http://localhost:3000' },
+      headers: { Cookie: cookie, ...SAME_ORIGIN },
     });
     expect(sameOrigin.status).toBe(200);
 
@@ -111,7 +118,7 @@ describe('security hardening', () => {
         method: 'POST',
         headers: {
           Cookie: cookiePair,
-          Host: 'localhost:3000',
+          Host: TEST_HOST,
           'X-Forwarded-Host': 'evil.example',
           Origin: 'http://evil.example',
         },
@@ -128,7 +135,7 @@ describe('security hardening', () => {
         method: 'POST',
         headers: {
           Cookie: cookiePair,
-          Host: '127.0.0.1:3000',
+          Host: `127.0.0.1:${TEST_PORT}`,
           'X-Forwarded-Host': 'app.example',
           Origin: 'https://app.example',
         },

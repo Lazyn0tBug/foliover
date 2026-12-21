@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { openDashboardAnalysisDataSource } from '../../../packages/application/src/dashboard-analysis.ts';
 import { createPlatformServices } from '../src/platform-services.ts';
-import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { jobFetcher, pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 import {
   SEED_USER_IDS,
@@ -29,7 +29,7 @@ describe('dashboard AI analysis', () => {
   const request = (token: string, method: string, apiPath: string, body?: unknown) => {
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    return api.app.request(`http://localhost:3000/api/v1${apiPath}`, {
+    return api.app.request(`${API_BASE}${apiPath}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,

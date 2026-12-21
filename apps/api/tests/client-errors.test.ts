@@ -1,12 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import {
+  API_BASE as BASE,
+  SAME_ORIGIN,
+  createApiHarness,
+  type ApiApp,
+  type ApiHarness,
+} from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import { createRateLimiter } from '../src/rate-limit.ts';
 import { CLIENT_ERROR_RATE_LIMIT } from '../src/routes-client-errors.ts';
-
-const BASE = 'http://localhost:3000/api/v1';
-const SAME_ORIGIN = { Host: 'localhost:3000', Origin: 'http://localhost:3000' };
 
 async function capture(fn: () => Promise<unknown>): Promise<LogRecord[]> {
   const got: LogRecord[] = [];

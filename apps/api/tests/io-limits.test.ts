@@ -6,12 +6,16 @@ import {
   loadXlsxWorkbook,
   XLSX_LIMITS,
 } from '../../../packages/infrastructure/src/excel/xlsx-guard.ts';
-import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import {
+  API_BASE as BASE,
+  SAME_ORIGIN,
+  createApiHarness,
+  type ApiApp,
+  type ApiHarness,
+} from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import { JSON_BODY_MAX_BYTES, uploadFileMaxBytes } from '../src/body-limits.ts';
 
-const BASE = 'http://localhost:3000/api/v1';
-const SAME_ORIGIN = { Host: 'localhost:3000', Origin: 'http://localhost:3000' };
 const MB = 1024 * 1024;
 
 async function workbook(build: (wb: ExcelJS.Workbook) => void): Promise<Buffer> {

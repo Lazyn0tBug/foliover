@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { Hono } from 'hono';
 import { onLogEvent, type LogRecord } from '../../../packages/infrastructure/src/logger.ts';
-import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import {
+  API_BASE as BASE,
+  SAME_ORIGIN,
+  TEST_HOST,
+  createApiHarness,
+  type ApiApp,
+  type ApiHarness,
+} from './support/api-harness.ts';
 import { SEED_PASSWORD } from './support/seed.ts';
 import type { AppEnv } from '../src/http/context.ts';
 import { sendError } from '../src/http/responses.ts';
@@ -10,9 +17,6 @@ import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/
 
 // 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
-
-const BASE = 'http://localhost:3000/api/v1';
-const SAME_ORIGIN = { Host: 'localhost:3000', Origin: 'http://localhost:3000' };
 
 /** 收集一段操作期间记下的日志事件。 */
 async function capture(fn: () => Promise<unknown>): Promise<LogRecord[]> {
@@ -93,7 +97,7 @@ describe('请求与安全事件日志', () => {
       const res = await app.request(`${BASE}/auth/login`, {
         method: 'POST',
         headers: {
-          Host: 'localhost:3000',
+          Host: TEST_HOST,
           Origin: 'https://evil.example.com',
           'Content-Type': 'application/json',
         },

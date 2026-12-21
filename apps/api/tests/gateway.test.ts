@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createApiHarness, type ApiApp, type ApiHarness } from './support/api-harness.ts';
+import {
+  API_BASE,
+  SAME_ORIGIN,
+  TEST_HOST,
+  createApiHarness,
+  type ApiApp,
+  type ApiHarness,
+} from './support/api-harness.ts';
 import { SEED_PASSWORD, SEED_BASELINE_INIT_ID } from './support/seed.ts';
 import { pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 
@@ -17,17 +24,17 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
   });
 
   test('healthz, Origin CSRF guard, Argon2id login, Bearer/Cookie auth, and logout work on Hono', async () => {
-    const healthz = await app.request('http://localhost:3000/api/v1/healthz');
+    const healthz = await app.request(`${API_BASE}/healthz`);
     expect(healthz.status).toBe(200);
     const hzJson = (await healthz.json()) as { data: { status: string; runtime: string } };
     expect(hzJson.data.status).toBe('UP');
     expect(hzJson.data.runtime).toBe('bun');
 
     // Cross-origin POST must be rejected by Origin CSRF guard
-    const csrfBlocked = await app.request('http://localhost:3000/api/v1/auth/login', {
+    const csrfBlocked = await app.request(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: {
-        Host: 'localhost:3000',
+        Host: TEST_HOST,
         Origin: 'https://evil.example.com',
         'Content-Type': 'application/json',
       },
@@ -36,11 +43,10 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     expect(csrfBlocked.status).toBe(403);
 
     // Same-origin login succeeds and issues HttpOnly cookie + sessionToken
-    const loginRes = await app.request('http://localhost:3000/api/v1/auth/login', {
+    const loginRes = await app.request(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: {
-        Host: 'localhost:3000',
-        Origin: 'http://localhost:3000',
+        ...SAME_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ username: 'admin', password: SEED_PASSWORD }),
@@ -56,7 +62,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
 
     // Cookie header works on /admin/health for SYS_ADMIN
     const cookieValue = setCookieHeader.split(';')[0];
-    const adminHealth = await app.request('http://localhost:3000/api/v1/admin/health', {
+    const adminHealth = await app.request(`${API_BASE}/admin/health`, {
       headers: { Cookie: cookieValue },
     });
     expect(adminHealth.status).toBe(200);
@@ -67,24 +73,23 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     expect(ahJson.data.backupClientAligned).toBe(true);
 
     // Logout revokes session
-    const logoutRes = await app.request('http://localhost:3000/api/v1/auth/logout', {
+    const logoutRes = await app.request(`${API_BASE}/auth/logout`, {
       method: 'POST',
       headers: {
-        Host: 'localhost:3000',
-        Origin: 'http://localhost:3000',
+        ...SAME_ORIGIN,
         Authorization: `Bearer ${token}`,
       },
     });
     expect(logoutRes.status).toBe(200);
 
-    const afterLogout = await app.request('http://localhost:3000/api/v1/auth/me', {
+    const afterLogout = await app.request(`${API_BASE}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(afterLogout.status).toBe(401);
   });
 
   test('Hono review rubric copilot job returns a proposal without writing', async () => {
-    const loginRes = await app.request('http://localhost:3000/api/v1/auth/login', {
+    const loginRes = await app.request(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'pmo', password: SEED_PASSWORD }),
@@ -94,7 +99,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
     // 建评审时选用一份基线（种子立项评分模型的初始基线），复制为本评审的临时基线
-    const createReviewRes = await app.request('http://localhost:3000/api/v1/reviews', {
+    const createReviewRes = await app.request(`${API_BASE}/reviews`, {
       method: 'POST',
       headers: { ...authHeader, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -106,7 +111,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     expect(createReviewRes.status).toBe(200);
     const reviewJson = (await createReviewRes.json()) as { data: { review: { id: string } } };
     const reviewId = reviewJson.data.review.id;
-    const rubricUrl = `http://localhost:3000/api/v1/reviews/${reviewId}/rubric`;
+    const rubricUrl = `${API_BASE}/reviews/${reviewId}/rubric`;
     const before = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
       data: { baseline: { baselineId: string; revision: number; schemaJson: unknown } };
     };
@@ -122,7 +127,7 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     expect(startedJob.kind).toBe('RUBRIC_COPILOT');
     expect(startedJob.status).toBe('RUNNING');
     const job = await pollJobUntilDone(
-      (jobId) => app.request(`http://localhost:3000/api/v1/jobs/${jobId}`, { headers: authHeader }),
+      (jobId) => app.request(`${API_BASE}/jobs/${jobId}`, { headers: authHeader }),
       startedJob.id,
     );
     expect(job.status).toBe('SUCCEEDED');

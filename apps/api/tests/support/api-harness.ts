@@ -22,7 +22,16 @@ import { createApiApp } from '../../src/app.ts';
 import { SEED_PASSWORD } from './seed.ts';
 import { removeTempDir } from '../../../../packages/infrastructure/tests/support/temp-dir.ts';
 
-export const API_BASE = 'http://localhost:3000/api/v1';
+/**
+ * 测试请求用的源与同源头。`app.request` 只解析 URL 路径、不出网，端口不参与连接；
+ * 集中放在这里是为了改端口时一处生效，不让 3000 散落在各测试文件里。
+ */
+export const TEST_PORT = '3000';
+export const TEST_HOST = `localhost:${TEST_PORT}`;
+export const TEST_ORIGIN = `http://${TEST_HOST}`;
+export const API_BASE = `${TEST_ORIGIN}/api/v1`;
+/** 同源的 Host 与 Origin 头，供校验 CSRF 的用例直接使用。 */
+export const SAME_ORIGIN = { Host: TEST_HOST, Origin: TEST_ORIGIN };
 
 export type ApiApp = ReturnType<typeof createApiApp>;
 
