@@ -127,8 +127,10 @@ export function checkDevPorts(failures: string[]): void {
       // 数据库连接串里的端口由数据库自己决定，不是本检查管的默认值
       if (/postgres|DATABASE_URL|TEST_PG_URL|pg_dump/i.test(line)) continue;
 
+      // 变量名后 24 个字符内若跟着数字，该数字必须就是它的默认值。
+      // 数字不能是点分地址（127.0.0.1）的一部分——那是主机地址，不是端口。
       for (const match of line.matchAll(
-        /(?<![\w])(WEB_PORT|API_PORT|WEB_HOST|API_HOST|SERVER_HOST|PORT)\b[^0-9A-Za-z\n]{0,24}?(\d{2,5})/g,
+        /(?<![\w])(WEB_PORT|API_PORT|WEB_HOST|API_HOST|SERVER_HOST|PORT)\b[^0-9A-Za-z\n]{0,24}?(?<![\d.])(\d{2,5})(?![\d.])/g,
       )) {
         const expected = defaults.get(match[1]);
         if (expected === undefined) continue;
