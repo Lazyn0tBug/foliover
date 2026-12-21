@@ -11,7 +11,7 @@
 ```bash
 bun install
 bun run setup  # 由 .env.example 生成 .env，并生成 APP_MASTER_KEY
-bun run dev    # 浏览器打开 http://localhost:3000
+bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，可用环境变量覆盖）
 ```
 
 第一次启动自动建库并写入演示数据。用 `pmo` / `Foliover@2026` 登录即可体验业务管理员的全部功能；预置账号、演示数据和完整的评审走查见 [`tutorial.md`](tutorial.md)。
@@ -60,8 +60,8 @@ bun run test:e2e
 # API 与端到端测试在 PostgreSQL 17 上再跑一遍（需 Docker；数据库与测试都在容器里，跑完自动清掉）
 bun run test:pg:docker
 
-# 3. 本地开发启动：Vite 前端开发服务器（端口 3000）+ Bun 原生 Hono API（端口 3001，含嵌入式 Worker）
-#    浏览器只开 http://localhost:3000，/api 由 Vite 转发给 API
+# 3. 本地开发启动：Vite 前端开发服务器（默认 WEB_PORT=3000）+ Bun 原生 Hono API（默认 API_PORT=3001，含嵌入式 Worker）
+#    浏览器只开 http://localhost:3000，/api 由 Vite 转发给 API；端口默认值集中在 scripts/ports.ts
 bun run dev
 # 或生产构建后单进程启动（Bun 同时托管 dist/ 与 /api/v1，端口 3000）：
 bun run build && bun run start

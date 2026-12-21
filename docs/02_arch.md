@@ -36,7 +36,7 @@
    - 一旦进入 `SCORING`，校验、汇总、公式求值、通过项判定与结论判定 100% 由 `packages/rubric-core` 确定性执行。
    - 结果看板先用规则统计实现；之后引入 AI 做增强分析，作用范围不预先设限。评审判定仍由上述确定性引擎产生。
 4. **纯内网零多余中间件基线（统一 Bun 运行时）**：
-   - 保留零外部依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19；开发期 Vite `3000` + API `3001`，生产 `bun run start` 单进程），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
+   - 保留零外部依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19；开发期 Vite `WEB_PORT`（默认 3000）+ API `API_PORT`（默认 3001），生产 `bun run start` 单进程），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
 
 ### 1.2 四层逻辑架构图
 
@@ -260,7 +260,7 @@ function projectReviewActivityState(
 
 ## 4. 部署拓扑与演进定位
 
-- **原型运行期（`only-review` 默认开箱即用）**：`bun run dev` 同时启动 Vite 前端开发服务器（`3000` 端口）与 Bun 原生 Hono `/api/v1`（`3001` 端口，Bun 1.4+ + SQLite WAL + 嵌入式 Worker），生产则由 `bun run start` 单进程托管 `dist/` 与 `/api/v1`，Excel 解析与出分全流程同步闭环，无需启动外部队列、Python 或 Docker 即可完成开发与演示验证。
+- **原型运行期（`only-review` 默认开箱即用）**：`bun run dev` 同时启动 Vite 前端开发服务器（`WEB_PORT` 默认 3000 端口）与 Bun 原生 Hono `/api/v1`（`API_PORT` 默认 3001 端口，Bun 1.4+ + SQLite WAL + 嵌入式 Worker），生产则由 `bun run start` 单进程托管 `dist/` 与 `/api/v1`，Excel 解析与出分全流程同步闭环，无需启动外部队列、Python 或 Docker 即可完成开发与演示验证。
 - **生产兼容演进**：保持 `RepositoryContext` 异步仓储抽象，完整兼容后续切换至 `DB_DRIVER=postgres`（PostgreSQL 17）与独立 `Bun` API 进程。
 
 ## 修订记录

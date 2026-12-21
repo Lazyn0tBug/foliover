@@ -17,7 +17,7 @@
 ## 1. 总体实施原则
 
 1. **先立契约与单测，再改接口与前端**：先完成 `packages/rubric-core`（异构条目与混合判定引擎）和 `packages/domain`（极简骨架 + 分支链表投影与边界守卫）的纯 TypeScript 改造与 100% 单元测试，再推演数据库、API 与界面。
-2. **保留既有底座优势**：复用当前仓库已验证通过的 Argon2id 会话安全、Origin CSRF 守卫、`RepositoryContext` 异步仓储边界、AES-256-GCM 模型密钥托管、内部模型管理与 OpenAI 兼容网关、ExcelJS 与 Bun 原生 Hono 入口（开发期 Vite `3000` + API `3001`，生产单进程 `bun run start`）。
+2. **保留既有底座优势**：复用当前仓库已验证通过的 Argon2id 会话安全、Origin CSRF 守卫、`RepositoryContext` 异步仓储边界、AES-256-GCM 模型密钥托管、内部模型管理与 OpenAI 兼容网关、ExcelJS 与 Bun 原生 Hono 入口（开发期 Vite `WEB_PORT`（默认 3000）+ API `API_PORT`（默认 3001），生产单进程 `bun run start`）。
 3. **严格控制原型边界**：移除强流程节点锁与强制二进制文件上传门槛；所有材料统一走 `MaterialRef`（含 `isOnline` 属性）；非 `REVIEW` 活动类型只保留骨架扩展位。
 
 ---
