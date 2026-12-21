@@ -18,8 +18,8 @@
 ### 2. 安装与启动
 
 ```bash
-cp .env.example .env
 bun install
+bun run setup
 bun run dev
 ```
 
@@ -35,7 +35,7 @@ bun run db:reset -- --yes
 
 ### 3. 配置项
 
-应用的配置都写在**项目根目录的 `.env`** 里（由 `.env.example` 复制而来），`bun run dev`、`bun run start`、以 `db:` 开头的数据库命令启动时都会读它。本机用 SQLite 体验时通常一项都不用改。
+应用的配置都写在**项目根目录的 `.env`** 里（`bun run setup` 由 `.env.example` 生成，顺带生成 `APP_MASTER_KEY`），`bun run dev`、`bun run start`、以 `db:` 开头的数据库命令启动时都会读它。本机用 SQLite 体验时通常一项都不用改。
 
 下表按两种用法列出每一项要不要填。「不用」表示这种用法下程序不读它，填了也没有作用。
 
@@ -51,7 +51,7 @@ bun run db:reset -- --yes
 | `STORAGE_ROOT`               | `./data/artifacts`       | 可改              | 可改                          | 上传与导出的文件，**存在运行应用的这台机器上**                                                           |
 | `BACKUP_DIR`                 | `./data/backups`         | 可改              | 可改                          | 数据库备份目录，也在运行应用的这台机器上                                                                 |
 | `LOG_DIR`                    | `./data/logs`            | 可改              | 可改                          | 运行日志目录，按天切分                                                                                   |
-| `PORT`                       | `3000`                   | 只对 `start` 有效 | 只对 `start` 有效             | `bun run start` 监听的端口；`bun run dev` 用 `WEB_PORT`（默认 3000）和 `API_PORT`（默认 3001）           |
+| `PORT`                       | `3000`                   | 只对 `start` 有效 | `start` 与容器部署            | `bun run start` 监听的端口；容器部署时同时决定容器内监听端口与宿主机发布端口（compose 里写成 `${PORT:-3000}`）；`bun run dev` 用 `WEB_PORT`（默认 3000）和 `API_PORT`（默认 3001） |
 | `COOKIE_SECURE`              | `false`                  | 不用改            | 看部署                        | 内网 HTTP 保持 `false`；放在 HTTPS 反向代理后面设为 `true`                                               |
 | `TRUST_PROXY_HOPS`           | `0`                      | 不用改            | 看部署                        | 前面有几层反向代理；直连保持 `0`，一层 Nginx 之后设 `1`                                                  |
 | `DAILY_MAINTENANCE_ENABLED`  | `true`                   | 可改              | 只留一台为 `true`             | 是否每天自动备份数据库；多台机器连同一个库时只让一台备份                                                 |
@@ -361,3 +361,5 @@ openssl rand -hex 32
 - **为什么点「正式发起打分」被拒绝？** 常见原因有四个：评分模型没有确认，或确认后又改过；项目还没有分派专家；客观数据没有录完；前置依赖的评审还没有通过。页面会提示具体原因。
 - **为什么某位专家不在分派名单里？** 该专家与项目同行业、同部门或是项目成员，被回避了。预案里会列出被排除的组合和原因。
 - **想从头再来？** 停掉服务后执行 `bun run db:reset -- --yes`。
+
+> AI生成

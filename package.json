@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup": "bun run scripts/setup.ts",
     "dev": "bun scripts/dev.ts",
     "dev:web": "vite",
     "dev:api": "bun --watch apps/api/src/index.ts",

@@ -9,9 +9,9 @@
 ## 1. 快速开始
 
 ```bash
-cp .env.example .env
 bun install
-bun run dev   # 浏览器打开 http://localhost:3000
+bun run setup  # 由 .env.example 生成 .env，并生成 APP_MASTER_KEY
+bun run dev    # 浏览器打开 http://localhost:3000
 ```
 
 第一次启动自动建库并写入演示数据。用 `pmo` / `Foliover@2026` 登录即可体验业务管理员的全部功能；预置账号、演示数据和完整的评审走查见 [`tutorial.md`](tutorial.md)。
@@ -47,9 +47,9 @@ bun run dev   # 浏览器打开 http://localhost:3000
 ## 4. 本地开发、校验与运行命令
 
 ```bash
-# 1. 复制配置并安装依赖
-cp .env.example .env
+# 1. 生成配置并安装依赖
 bun install
+bun run setup
 
 # 2. 类型检查、架构一致性校验与测试
 bun run lint               # tsc --noEmit + oxlint
@@ -82,3 +82,5 @@ docker compose -f docker/compose.pg.yml up -d --wait
 ```
 
 - 预置账号与完整的使用走查见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。
+
+> AI生成
