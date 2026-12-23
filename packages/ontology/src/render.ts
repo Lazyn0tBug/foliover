@@ -52,7 +52,16 @@ function typeText(t: PropertyType, label: (name: string) => string): string {
   }
 }
 
-export function renderOntologyHtml(o: Ontology, title = 'foliover 本体模型'): string {
+export interface DomainGroup {
+  label: string;
+  objects: readonly string[];
+}
+
+export function renderOntologyHtml(
+  o: Ontology,
+  title = 'foliover 本体模型',
+  groups: readonly DomainGroup[] = [],
+): string {
   const labels = new Map(o.objects.map((x) => [x.name, x.label]));
   const label = (name: string) => labels.get(name) ?? name;
   const parts: string[] = [];
@@ -60,11 +69,24 @@ export function renderOntologyHtml(o: Ontology, title = 'foliover 本体模型')
   const filled = o.objects.filter((x) => !x.outsideSlice);
   const outside = o.objects.filter((x) => x.outsideSlice);
   parts.push(
-    `<p class="lead">对象 ${filled.length} 个（另有 ${outside.length} 个待补齐的对象只列名称）、关系 ${o.relations.length} 条、逻辑 ${o.logic.length} 条、动作 ${o.actions.length} 个。本页由本体模型自动生成。</p>`,
+    `<p class="lead">对象 ${filled.length} 个${outside.length ? `（另有 ${outside.length} 个待补齐的对象只列名称）` : ''}、关系 ${o.relations.length} 条、逻辑 ${o.logic.length} 条、动作 ${o.actions.length} 个。本页由本体模型自动生成。</p>`,
   );
 
-  parts.push('<h2 id="objects">对象、属性与状态</h2>');
-  for (const obj of filled) {
+  const grouped = groups.length
+    ? groups
+    : [{ label: '对象、属性与状态', objects: filled.map((x) => x.name) }];
+  parts.push(
+    `<nav class="toc">${grouped.map((g, i) => `<a href="#g${i}">${esc(g.label)}</a>`).join('')}<a href="#relations">关系</a><a href="#logic">逻辑</a><a href="#actions">动作</a></nav>`,
+  );
+  const byName = new Map(filled.map((x) => [x.name, x]));
+  grouped.forEach((g, i) => {
+    parts.push(`<h2 id="g${i}">${esc(g.label)}</h2>`);
+    for (const name of g.objects) {
+      const obj = byName.get(name);
+      if (obj) renderObject(obj);
+    }
+  });
+  function renderObject(obj: (typeof filled)[number]): void {
     parts.push(
       `<section class="card"><h3 id="${esc(obj.name)}">${esc(obj.label)} <code>${esc(obj.name)}</code> ${badge(obj.implStatus)}</h3>`,
     );
@@ -166,8 +188,9 @@ code{font-family:Consolas,monospace;font-size:12.5px;background:oklch(96% .01 60
 .muted{color:var(--muted);font-size:13px}.small{font-size:12.5px}.lead{color:var(--muted)}
 .st{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;color:#fff;vertical-align:middle}.st.ok{background:var(--ok)}.st.part{background:var(--part)}.st.todo{background:var(--todo)}
 ul.tr{margin-top:0}
+.toc{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:14px}.toc a{color:var(--accent);text-decoration:none}
 .bar{position:fixed;right:20px;bottom:20px}.bar button{border:0;background:var(--accent);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;cursor:pointer}
-@page{size:A4;margin:14mm}@media print{body{background:#fff}main{border:0;margin:0;padding:0}.bar{display:none}.card,table{break-inside:avoid}.st{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+@page{size:A4;margin:14mm}@media print{body{background:#fff}main{border:0;margin:0;padding:0}.bar,.toc{display:none}.card,table{break-inside:avoid}.st{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style></head><body><main><h1>${esc(title)}</h1>
 ${parts.join('\n')}
 </main><div class="bar"><button onclick="window.print()">打印 / 存为 A4 PDF</button></div></body></html>

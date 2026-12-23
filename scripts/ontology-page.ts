@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'pathe';
-import { ontology, validateOntology } from '../packages/ontology/src/index.ts';
+import { domains, ontology, validateOntology } from '../packages/ontology/src/index.ts';
 import { renderOntologyHtml } from '../packages/ontology/src/render.ts';
 
 const problems = validateOntology(ontology);
@@ -14,5 +14,5 @@ if (problems.length) {
 }
 const out = path.resolve(process.argv[2] ?? 'dist/ontology.html');
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, renderOntologyHtml(ontology));
+fs.writeFileSync(out, renderOntologyHtml(ontology, 'foliover 本体模型', domains));
 console.log(`已生成 ${out}`);

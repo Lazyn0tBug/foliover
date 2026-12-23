@@ -314,13 +314,4 @@ export const reviewRelations: RelationDef[] = [
     required: true,
     note: '任务的来源对象',
   },
-  {
-    name: 'materialOfItem',
-    label: '研发管理材料归评审项',
-    from: 'ManagementMaterial',
-    to: 'ReviewItem',
-    cardinality: 'MANY_TO_ONE',
-    required: false,
-    note: '意见汇总、签字件；月报通报归月报检查',
-  },
 ];
