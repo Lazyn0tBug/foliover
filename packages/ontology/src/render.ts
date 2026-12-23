@@ -57,19 +57,19 @@ export function renderOntologyHtml(o: Ontology, title = 'foliover 本体模型')
   const label = (name: string) => labels.get(name) ?? name;
   const parts: string[] = [];
 
-  const inSlice = o.objects.filter((x) => !x.outsideSlice);
+  const filled = o.objects.filter((x) => !x.outsideSlice);
   const outside = o.objects.filter((x) => x.outsideSlice);
   parts.push(
-    `<p class="lead">对象 ${inSlice.length} 个（另有 ${outside.length} 个切片外对象只列名称）、关系 ${o.relations.length} 条、逻辑 ${o.logic.length} 条、动作 ${o.actions.length} 个。本页由本体模型自动生成。</p>`,
+    `<p class="lead">对象 ${filled.length} 个（另有 ${outside.length} 个待补齐的对象只列名称）、关系 ${o.relations.length} 条、逻辑 ${o.logic.length} 条、动作 ${o.actions.length} 个。本页由本体模型自动生成。</p>`,
   );
 
   parts.push('<h2 id="objects">对象、属性与状态</h2>');
-  for (const obj of inSlice) {
+  for (const obj of filled) {
     parts.push(
       `<section class="card"><h3 id="${esc(obj.name)}">${esc(obj.label)} <code>${esc(obj.name)}</code> ${badge(obj.implStatus)}</h3>`,
     );
     parts.push(
-      `<p>${esc(obj.description)}</p><p class="muted">依据 ${esc(obj.docRef)}${obj.implNote ? `；${esc(obj.implNote)}` : ''}</p>`,
+      `<p>${esc(obj.description)}</p><p class="muted">${obj.abstract ? '抽象对象；' : ''}${obj.specializes ? `细化自${esc(label(obj.specializes))}；` : ''}依据 ${esc(obj.docRef)}${obj.implNote ? `；${esc(obj.implNote)}` : ''}</p>`,
     );
     parts.push(
       '<table><thead><tr><th>属性</th><th>含义</th><th>类型</th><th>必填</th><th>维护</th><th>说明</th></tr></thead><tbody>',
@@ -97,7 +97,7 @@ export function renderOntologyHtml(o: Ontology, title = 'foliover 本体模型')
   }
   if (outside.length) {
     parts.push(
-      `<p class="muted">切片外对象：${outside.map((x) => `${esc(x.label)}（${esc(x.docRef)}）`).join('、')}。</p>`,
+      `<p class="muted">待补齐的对象：${outside.map((x) => `${esc(x.label)}（${esc(x.docRef)}）`).join('、')}。</p>`,
     );
   }
 

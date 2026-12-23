@@ -121,7 +121,7 @@ export function checkReviewSliceInvariants(s: ReviewSliceSnapshot): InvariantVio
 
 const invariantImpl = { file: LOGIC_FILE, exportName: 'checkReviewSliceInvariants' };
 
-export const sliceLogic: LogicDef[] = [
+export const reviewLogic: LogicDef[] = [
   {
     name: 'reviewItemResult',
     label: '评审项的结果',

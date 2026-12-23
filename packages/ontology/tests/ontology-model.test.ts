@@ -290,7 +290,7 @@ describe('评审三层的不变量', () => {
 });
 
 describe('可读页面', () => {
-  test('列出切片对象、开评的拦截与提示，并标实施状态', () => {
+  test('列出各对象、动作的拦截与提示，并标实施状态', () => {
     const html = renderOntologyHtml(ontology);
     for (const text of [
       '评审活动',

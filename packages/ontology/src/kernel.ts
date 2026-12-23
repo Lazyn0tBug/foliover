@@ -53,8 +53,12 @@ export interface ObjectDef {
   docRef: string;
   implStatus: ImplStatus;
   implNote?: string;
-  /** 本次切片之外的对象：只写名称与文档位置，属性待补齐 */
+  /** 尚未补齐的对象：只写名称与文档位置，属性待写 */
   outsideSlice?: boolean;
+  /** 抽象对象：只给出共同属性，由具体对象细化（如研发管理活动） */
+  abstract?: boolean;
+  /** 细化的抽象对象名 */
+  specializes?: string;
   properties: Readonly<Record<string, PropertyDef>>;
   states?: readonly StateMachineDef[];
 }
@@ -171,6 +175,9 @@ export function validateOntology(o: Ontology): string[] {
     unique('对象', obj.name);
     if (!obj.docRef.startsWith('DOC-00 '))
       problems.push(`对象 ${obj.name} 的文档位置应写成「DOC-00 §x.y」`);
+    if (obj.specializes && !objects.get(obj.specializes)?.abstract) {
+      problems.push(`对象 ${obj.name} 细化的 ${obj.specializes} 不是已定义的抽象对象`);
+    }
     for (const [key, prop] of Object.entries(obj.properties)) {
       for (const target of typeRefs(prop.type)) {
         if (!objects.has(target)) problems.push(`${obj.name}.${key} 引用了不存在的对象 ${target}`);

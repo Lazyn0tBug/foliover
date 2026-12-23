@@ -1,66 +1,22 @@
 /**
- * 切片样例：评审三层与执行节点的对象与关系（DOC-00 §3.6~3.8、§6.3）。
- * 切片之外、被它们引用的对象只写名称与文档位置，属性在补齐全部对象时再写。
+ * 评审三层与执行节点的对象与关系（DOC-00 §3.6~3.8、§6.3）。
  */
-import type { ObjectDef, PropertyDef, PropertyType, RelationDef } from '../kernel.ts';
-
-const str: PropertyType = { kind: 'string' };
-const int: PropertyType = { kind: 'integer' };
-const bool: PropertyType = { kind: 'boolean' };
-const time: PropertyType = { kind: 'datetime' };
-const ref = (object: string): PropertyType => ({ kind: 'ref', object });
-
-function p(
-  label: string,
-  type: PropertyType,
-  required: boolean,
-  maintainedBy: PropertyDef['maintainedBy'],
-  note?: string,
-): PropertyDef {
-  return note
-    ? { label, type, required, maintainedBy, note }
-    : { label, type, required, maintainedBy };
-}
-
-function outside(
-  name: string,
-  label: string,
-  docRef: string,
-  implStatus: ObjectDef['implStatus'],
-): ObjectDef {
-  return {
-    name,
-    label,
-    description: '切片之外的对象，属性待补齐',
-    docRef,
-    implStatus,
-    outsideSlice: true,
-    properties: {},
-  };
-}
-
-export const sliceExternalObjects: ObjectDef[] = [
-  outside('ProjectSet', '项目集', 'DOC-00 §3.1', 'PARTIAL'),
-  outside('Project', '项目', 'DOC-00 §3.2', 'IMPLEMENTED'),
-  outside('ReviewKind', '评审种类', 'DOC-00 §3.4', 'PARTIAL'),
-  outside('Person', '人员', 'DOC-00 §3.12', 'PARTIAL'),
-  outside('Task', '任务', 'DOC-00 §3.13', 'IMPLEMENTED'),
-  outside('ManagementMaterial', '研发管理材料', 'DOC-00 §3.9', 'PLANNED'),
-  outside('RubricBaseline', '评分模型基线', 'DOC-00 §6.2', 'IMPLEMENTED'),
-];
+import type { ObjectDef, RelationDef } from '../kernel.ts';
+import { bool, int, listOf, p, ref, str, time } from '../define.ts';
 
 export const ReviewActivity: ObjectDef = {
   name: 'ReviewActivity',
   label: '评审活动',
   description: '项目集 × 评审种类，唯一。评审基线与结果归在这一层，各场评审会共用。',
   docRef: 'DOC-00 §3.6',
+  specializes: 'ManagementActivity',
   implStatus: 'PLANNED',
   implNote: '现行没有这一层，评分模型基线与结果挂在现行的「评审」（即评审会）上。',
   properties: {
     id: p('编号', str, true, 'SYSTEM'),
     projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
     kindCode: p('评审种类', ref('ReviewKind'), true, 'BIZ_ADMIN'),
-    stageCode: p('环节', str, true, 'DERIVED', '取自评审种类'),
+    stageCode: p('环节', ref('Stage'), true, 'DERIVED', '取自评审种类'),
     title: p('名称', str, true, 'BIZ_ADMIN'),
     rubricBaselineId: p(
       '评审基线',
@@ -74,7 +30,7 @@ export const ReviewActivity: ObjectDef = {
     allowRevoke: p('是否允许撤回', bool, true, 'SYSTEM', '建立时从评审种类复制；初验、终验为否'),
     managementMaterialKinds: p(
       '所需研发管理材料类别',
-      { kind: 'list', of: str },
+      listOf(str),
       true,
       'SYSTEM',
       '建立时从评审种类复制',
@@ -255,14 +211,14 @@ export const ReviewExecution: ObjectDef = {
   ],
 };
 
-export const sliceObjects: ObjectDef[] = [
+export const reviewObjects: ObjectDef[] = [
   ReviewActivity,
   ReviewSession,
   ReviewItem,
   ReviewExecution,
 ];
 
-export const sliceRelations: RelationDef[] = [
+export const reviewRelations: RelationDef[] = [
   {
     name: 'activityOfSet',
     label: '评审活动属于项目集',
