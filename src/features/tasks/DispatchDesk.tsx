@@ -21,7 +21,7 @@ import { useDispatch } from './dispatch/useDispatch.ts';
 import { DispatchPreviewPanel, DispatchTaskList } from './dispatch/DispatchParts.tsx';
 
 /**
- * 分派台（DOC-00 §3.1 任务与分派）：一个评审 + 一批专家 → 生成预案 → 人工调整 → 确认。
+ * 分派台（DOC-00 §3.13 任务、§3.14 分派）：一个评审 + 一批专家 → 生成预案 → 人工调整 → 确认。
  * 任务 = 分派给一位专家的若干项目；任务中有项目开评即锁定，锁定任务只能经「更换专家」调整。
  * 重新分派只动未开评的项目：锁定任务里的专家计入每个项目的人数，也计入专家自己的项目数上限。
  *

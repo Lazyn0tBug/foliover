@@ -10,7 +10,7 @@ import {
 import type { DispatchConflict, DispatchParams, Task, TaskStatus } from './types.ts';
 
 /**
- * 分派（DOC-00 §2.10）：若干项目 + 若干候选承办人 + 任务类型参数 → 分派预案。
+ * 分派（DOC-00 §3.14）：若干项目 + 若干候选承办人 + 任务类型参数 → 分派预案。
  *
  * - 逐对评估“项目 × 候选人”的回避规则，得到冲突明细；
  * - 在不冲突的前提下为每个项目选够人数，预案内尽量平均、不超过每人项目上限；

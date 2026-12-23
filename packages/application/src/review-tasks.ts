@@ -10,7 +10,7 @@ import { projectTaskStatus } from '../../domain/src/tasks/dispatch.ts';
 import type { Task, TaskStatus } from '../../domain/src/tasks/types.ts';
 
 /**
- * 评审任务的处理器（DOC-00 §2.8 TaskTypeHandler 的 REVIEW 实现）：
+ * 评审任务的处理器（DOC-00 §3.13 TaskTypeHandler 的 REVIEW 实现）：
  * 任务模块只认识项目与承办人，这里把“项目”翻译成该评审里的评审项，
  * 提供锁定判断（评审项已开评）、完成投影（评审项进入终态）与评审项的参与专家。
  */
@@ -142,7 +142,7 @@ export async function detachProjectsFromReviewTasks(
 }
 
 /**
- * 执行中更换专家（DOC-00 §3.1）：把项目从原专家的任务移到新专家的任务，没有就新建。
+ * 执行中更换专家（DOC-00 §2.3）：把项目从原专家的任务移到新专家的任务，没有就新建。
  * 这是锁定任务唯一允许的调整。返回新专家承接该项目的任务 id。
  */
 export async function moveProjectOnReplacement(
