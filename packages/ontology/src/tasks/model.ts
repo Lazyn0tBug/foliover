@@ -158,6 +158,7 @@ export interface DispatchContext {
 
 export const confirmDispatch: ActionDef<DispatchContext> = {
   name: 'confirmDispatch',
+  concept: 'Dispatch',
   label: '分派专家（确认分派预案）',
   on: 'Task',
   actor: 'BIZ_ADMIN',

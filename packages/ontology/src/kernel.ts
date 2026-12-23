@@ -118,6 +118,8 @@ export interface ActionDef<Ctx = unknown> {
   effects: readonly string[];
   audit: string;
   implementedBy?: readonly CodeRef[];
+  /** 本体文档里以概念出现、在模型里落成这个动作的名称，如「分派（`Dispatch`）」 */
+  concept?: string;
 }
 
 export interface Ontology {
