@@ -19,6 +19,7 @@
 1. **四层单向依赖倒置（Strict Layer Isolation）**：
    - 遵循 **Interface (`apps/api`, `src/`) $\rightarrow$ Application (`packages/application` 用例编排；`packages/agent-harness` AI 编译) $\rightarrow$ Domain (`packages/domain`, `packages/rubric-core`) $\leftarrow$ Infrastructure (`packages/infrastructure`, `packages/db`)**；
    - `packages/domain` 与 `packages/rubric-core` 零外部框架/数据库驱动依赖，由 `scripts/check-consistency.ts` 静态门禁强制守卫。
+   - **本体模型 `packages/ontology`**：按 `DOC-00-ONTOLOGY` 第 9 节宣告对象、属性、状态、关系、逻辑与动作（`kernel.ts` 是描述方式与完整性检查，`review/` 是评审三层的切片），不执行业务；动作仍由领域层与用例层实现，模型用 `implementedBy` 写明实现位置，由它的单元测试核对。与领域层一样不得引用框架、数据库驱动与日志（一致性检查第 2 条）。`bun run ontology:page` 由模型生成可读页面。
    - **用例层 `packages/application`**：每个业务动作一个用例函数（如 `createProject`、`startExecution`、`submitMySubmission`、`revokeExecution`），接收 `UseCaseContext`（仓储、平台服务端口、当前用户、追踪号、客户端 IP）与已校验的请求数据，负责权限判定、事务（`runInTx`）、审计与通知编排。用例只依赖 domain / contracts / rubric-core 与 `packages/domain/src/ports` 中的端口（`RepositoryContext`、`PlatformServices`），**不得引用** Hono、数据库驱动或 `packages/infrastructure`；端口由 `apps/api/src/platform-services.ts` 注入实现。
    - **评审执行按同一套分组放在两层**：领域规则在 `packages/domain/src/activities/review/execution/`（`state.ts` 状态推导、`create.ts` 新建、`start.ts` 开评前检查、`scores.ts` 评分校验与可见性、`replace-expert.ts` 换专家、`finish.ts` 完成与撤回），用例在 `packages/application/src/executions/`（`create.ts` 新建、`start.ts` 筹备中修改与开评、`replace-expert.ts`、`finish.ts`、`submission.ts` 专家本人评分、`queries.ts` 查看与导出）。改一种操作时两层各看同名文件即可。跨项目评审的用例同样按操作分在 `packages/application/src/reviews/`：`queries.ts` 列表与详情、`manage.ts` 新建、修改、调整关联项目与废弃、`lifecycle.ts` 评审状态随评审项推进（开评、撤回后恢复、关闭）、`locks.ts` 执行用例写操作前按“评审 → 评审项 → 执行节点”加锁。几个用例文件都要用的小工具（按编号取评审、编号去重、默认再评规则、查看项目的权限）放在 `review-shared.ts`。其他较长的用例文件按职责拆出：分派在 `dispatch.ts`（任务本身在 `tasks.ts`），评分模型的导入与 AI 调整在 `review-rubric-import.ts`，看板分析的只读数据源在 `dashboard-analysis-data.ts`。一致性检查第 12 条按解析后的路径判断依赖，所以用例层可以有子目录。
    - **维护动作也是用例**：数据库备份与 AI 执行记录清理在 `packages/application/src/maintenance.ts`，接收只含仓储、备份存放端口（`BackupStorage`）、追踪号与日志的 `MaintenanceContext`，审计记 `actorRole = SYSTEM`。手动备份（系统管理员）与每日自动备份走同一份流程；`apps/worker` 只负责调度（何时做、失败后 30 分钟再试、错误日志限流），从环境变量读出开关与钟点后传给用例。两个应用之间不互相引用，只有 `apps/api/src/index.ts` 内嵌 worker 时可以启动它的调度循环（一致性检查第 18 条）。
@@ -270,6 +271,7 @@ function projectReviewActivityState(
 
 - **原文档版本说明**：v7.4（在 v6 上把 `rubric-core` 升级为通用评分模型：主观/客观 × 计分/通过/意见、加分、Excel 式公式引擎；v7.2 客观项改为录入应完成/已完成个数，可不适用；v7.3 评分模型只有内容、版本号与是否完成，修改、锁定与确认归评审，公式引擎加 `IFS` 与错误位置；v7.4 评审派生、再评规则归入评分模型、评审修改锁、废弃评审、确认时跑自动样例、开评先锁评审）
 - **原实现状态说明**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。标注「v7」的内容（§2.2 及相关条目）为 2026-12-15 确认、2026-12-16 修订的设计：评分核心 3.0 与主观评分已在 P5.1 实现；客观数据录入（v7.2）已在 P5.2 实现；评分模型版本、评审内修改与确认、公式编辑与 AI 编译（v7.3）已在 P5.3 实现。标注「v7.4」的内容（§2.2 评分模型与评审、§2.3 第 2 点）已在 P5.4 实现。实施步骤见 `DOC-06` 阶段 P5。
+- **2026-12-24（后）**：§1 第 1 条新增本体模型 `packages/ontology` 的分层位置与门禁。
 - **2026-12-24**：§3 第 8 条注明 `DOC-00-ONTOLOGY` 正文写目标业务模型、每节标实施状态；对它的引用改为改写后的节号。
 - **2026-12-19（后）**：全仓审查更新安全基线（登录限流、统一登录错误提示、`TRUST_PROXY_HOPS` 代理头门控）、批量仓储方法与查询次数守卫、再评策略位置及 500 行规则表述。
 - **2026-12-19**：大组件的拆法一条补充评分模型页的 `rubrics/model/` 与两处共用的 `rubrics/baseline/`。

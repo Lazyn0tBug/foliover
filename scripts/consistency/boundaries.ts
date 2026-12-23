@@ -20,7 +20,12 @@ export function checkBoundaries(failures: string[]): void {
     'pino',
   ];
 
-  for (const pkgDir of ['packages/domain/src', 'packages/rubric-core/src']) {
+  // 本体模型（packages/ontology）同样只宣告与求值，不碰框架、数据库与日志
+  for (const pkgDir of [
+    'packages/domain/src',
+    'packages/rubric-core/src',
+    'packages/ontology/src',
+  ]) {
     for (const file of walkTsFiles(path.join(ROOT, pkgDir))) {
       const content = fs.readFileSync(file, 'utf8');
       const importMatches = content.matchAll(/from\s+['"]([^'"]+)['"]/g);
