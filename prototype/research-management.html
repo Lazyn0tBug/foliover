@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foliover 两级流程原型</title>
+<meta name="claude:search" content="foliover 研发评审系统的可点击 H5 原型第三版，以研发管理为主视角。首页是项目集 × 环节（立项、日常管理、初验、终验、交付）的进度表，点格子下钻到该环节的研发管理活动；评审分评审活动、评审会、评审项三层；另有月报检查、能力与成果目录（含立项查重）、基础业务共识（环节目录与文档清单）和我的待办。使用示例数据。">
+<style>
+:root{color-scheme:light;--pri:oklch(0.55 0.19 264);--pri-h:oklch(0.5 0.19 264);--pri-s:color-mix(in oklch,var(--pri) 11%,white);--ok:oklch(0.62 0.15 155);--ok-s:oklch(0.95 0.04 155);--warn:oklch(0.68 0.15 70);--warn-s:oklch(0.96 0.05 85);--bad:oklch(0.6 0.22 25);--bad-s:oklch(0.96 0.03 25);--surf:oklch(0.98 0.01 240);--alt:oklch(0.955 0.01 240);--line:oklch(0.88 0.02 240);--ink:oklch(0.22 0.02 240);--ink2:oklch(0.45 0.02 240);--ink3:oklch(0.6 0.02 240);--side:oklch(0.2 0.02 260);--side-h:oklch(0.26 0.02 260);--side-a:oklch(0.3 0.03 260);--side-t:oklch(0.8 0.02 260)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--surf);color:var(--ink);font:14px/1.55 "Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+button{font:inherit;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+.app{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:100vh}
+.side{background:var(--side);color:var(--side-t);padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.brand{color:#fff;font-weight:700;font-size:16px;padding:6px 10px 12px}
+.brand small{display:block;font-weight:400;font-size:12px;color:var(--side-t)}
+.grp{font-size:11px;color:oklch(0.62 0.02 260);padding:12px 12px 4px}
+.nav{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:none;border:0;color:var(--side-t);padding:8px 12px;border-radius:8px;min-height:38px}
+.nav:hover{background:var(--side-h)}.nav[aria-current=page]{background:var(--side-a);color:#fff}
+.cnt{font-size:11px;background:var(--pri);color:#fff;border-radius:999px;padding:1px 7px}
+.nav.sub{padding-left:28px;min-height:34px;font-size:13px}.nav .car{font-size:11px;color:oklch(0.62 0.02 260)}.sep{height:1px;background:oklch(0.3 0.02 260);margin:10px 6px 4px}
+.side-note{margin-top:auto;font-size:12px;padding:10px;line-height:1.5}
+main{padding:20px 28px 48px;max-width:1200px;width:100%}
+.ph{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:14px}
+.crumb{font-size:12px;color:var(--ink3)}.crumb button{border:0;background:none;padding:0;color:var(--pri-h);font-size:12px}
+h1{font-size:22px;line-height:1.2;margin:2px 0}
+.desc{color:var(--ink2);margin:0;font-size:13px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 2px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.card .sub{color:var(--ink2);font-size:12px;margin:0 0 10px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;min-height:36px;color:var(--ink)}
+.btn:hover:not(:disabled){background:var(--alt)}.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.pri:hover:not(:disabled){background:var(--pri-h)}
+.btn.sm{min-height:32px;padding:3px 10px;font-size:12px}
+.btn:focus-visible,.nav:focus-visible,.cell:focus-visible,.lnk:focus-visible,summary:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.lnk{border:0;background:none;padding:0;color:var(--pri-h);font-weight:600;text-align:left}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:1;padding:4px 8px;border-radius:999px;background:var(--alt);color:var(--ink2);white-space:nowrap}
+.b-ok{background:var(--ok-s);color:oklch(0.42 0.12 155)}.b-warn{background:var(--warn-s);color:oklch(0.48 0.12 60)}.b-bad{background:var(--bad-s);color:oklch(0.5 0.18 25)}.b-pri{background:var(--pri-s);color:var(--pri-h)}
+.muted{color:var(--ink3);font-size:12px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--ink2);font-size:12px;padding:8px;border-bottom:1px solid var(--line);background:var(--surf);white-space:nowrap}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+/* 主视角矩阵 */
+.mx td.nm{white-space:nowrap}
+.mx tr.set td{background:var(--surf);font-weight:600}
+.mx tr.prj td.nm{padding-left:28px;font-weight:400}
+.cell{width:100%;min-height:40px;border:1px solid transparent;border-radius:8px;background:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:4px 8px;text-align:left;font-size:12px;color:var(--ink2)}
+.cell:hover{background:var(--pri-s)}.cell.on{border-color:var(--pri);background:var(--pri-s)}
+.dist{display:flex;width:100%;height:6px;border-radius:9px;overflow:hidden;background:var(--alt)}
+.dist i{display:block;height:100%}.dist .d1{background:var(--ok)}.dist .d2{background:var(--pri)}.dist .d3{background:var(--bad)}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--line)}
+.st.done::before{background:var(--ok)}.st.run::before{background:var(--pri)}.st.bad::before{background:var(--bad)}.st.na::before{background:transparent;border:1px dashed var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--ink2);margin-top:10px}
+.tog{background:none;border:0;padding:0 4px 0 0;color:var(--ink3);width:20px}
+/* 活动卡 */
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.act{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:#fff}
+.act .t{font-weight:600}
+.act.mon{border-style:dashed}
+.prog{height:6px;background:var(--alt);border-radius:9px;overflow:hidden}.prog i{display:block;height:100%;background:var(--ok)}
+/* 流程步骤 */
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.stp{display:inline-flex;align-items:center;gap:6px;height:30px;border-radius:999px;border:1px solid var(--line);background:var(--surf);padding:0 10px;font-size:12px;color:var(--ink2)}
+.stp b{font-weight:600;color:var(--ink)}.stp.done{background:var(--ok-s);border-color:oklch(0.85 0.06 155)}
+.todo{list-style:none;margin:0;padding:0}
+.todo li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.todo li:first-child{border-top:0}
+.todo .what{flex:1 1 280px}.todo .what b{font-weight:600}
+.todo .why{display:block;color:var(--ink2);font-size:12px}
+.todo .bx{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:11px;border-radius:6px;padding:2px 6px;background:var(--pri-s);color:var(--pri-h);white-space:nowrap}
+.okline{display:flex;align-items:center;gap:8px;color:oklch(0.42 0.12 155);font-size:13px;background:var(--ok-s);border-radius:8px;padding:8px 10px}
+.hint{font-size:12px;border-radius:8px;padding:6px 10px;background:var(--warn-s);color:oklch(0.42 0.1 60);display:inline-block;margin:4px 0}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.lay{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surf);font-size:13px}
+.lay .k{font-size:11px;color:var(--ink3)}
+.sess{display:flex;flex-wrap:wrap;gap:8px}
+.ses{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;background:#fff;min-width:200px}
+.ses b{display:block;font-size:13px}
+details{margin-top:6px}summary{cursor:pointer;color:var(--ink2);font-size:13px;padding:4px 0}
+.mgrid td{text-align:center}.mgrid td:first-child{text-align:left}
+.mchip{display:inline-flex;gap:2px}.mchip i{width:10px;height:10px;border-radius:3px;background:var(--line)}
+.mchip i.ok{background:var(--ok)}.mchip i.fix{background:var(--warn)}.mchip i.no{background:var(--alt);border:1px solid var(--line)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tab{border:0;background:none;padding:8px 12px;border-bottom:2px solid transparent;color:var(--ink2)}.tab[aria-selected=true]{border-color:var(--pri);color:var(--ink);font-weight:600}
+.rel{font-size:12px;color:var(--ink2)}
+.tree{list-style:none;padding-left:16px;margin:4px 0;border-left:1px dashed var(--line);font-size:13px}
+.tree li{margin:3px 0}
+.match{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:6px}
+.match .sim{font-weight:700;color:var(--pri-h);width:44px}
+.kgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.kcol{border:1px solid var(--line);border-radius:10px;background:var(--surf);overflow:hidden}
+.kcol h3{margin:0;padding:8px 10px;font-size:13px;background:#fff;border-bottom:1px solid var(--line)}
+.kcol ul{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:6px}
+.kcol li{background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
+.foot{font-size:12px;color:var(--ink3);margin-top:8px}
+.toast{position:fixed;right:20px;bottom:20px;background:var(--ink);color:#fff;border-radius:10px;padding:10px 14px;font-size:13px;opacity:0;transform:translateY(8px);transition:all .2s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:900px){.app{grid-template-columns:1fr}.side{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:5;padding:8px}.brand{width:100%;padding:4px 8px}.grp,.side-note{display:none}.nav{width:auto}main{padding:16px}.three{grid-template-columns:1fr}.kgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">foliover<small>原型第三版 · 菜单调整 · 示例数据</small></div>
+    <nav id="navTree" aria-label="主菜单"></nav>
+    <div class="side-note">示例数据，只在本页内模拟，刷新后复原。按钮会改变页面上的状态。</div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const ST=[{c:'INIT',n:'立项'},{c:'DAILY',n:'日常管理'},{c:'ACC1',n:'初验'},{c:'ACC2',n:'终验'},{c:'DELIV',n:'交付'}];
+const STEPS=['材料收集','组织与通知','专家分派','评审打分','意见汇总','评审签字'];
+// 文档清单：全程一份，每项标出哪些环节应交；文档归项目，与评分模型没有直接关系
+const DOCS={feas:['可行性研究报告',['INIT']],plan:['立项申请书',['INIT']],design:['系统设计说明书',['DAILY']],test:['测试报告',['ACC1','ACC2']],user:['用户使用报告',['ACC2']]};
+// 研发管理材料类别：研发管理活动的产出，归评审项或月报检查
+const MGMT={opinion:['评审意见汇总','评审项'],sign:['签字件','评审项'],notice:['月报通报','月报检查']};
+const docsDue=st=>Object.keys(DOCS).filter(d=>DOCS[d][1].includes(st));
+const D=new Date();const today=`${D.getFullYear()}-${String(D.getMonth()+1).padStart(2,'0')}-${String(D.getDate()).padStart(2,'0')}`;
+// 评审项：rounds 每轮 {d 开评日, r 结果, m 评审会, rv 已撤回}；c 研发管理材料（意见汇总、签字件）最后上传日；mat 该环节应交文档是否齐
+const I=(exp,ntf,rounds,c={},mat=true)=>({exp,ntf,rounds,c,mat});
+const init=()=>({
+ ver:4,
+ kinds:[{c:'TECH',n:'立项技术评审',s:'INIT',o:1,req:true,rev:true},{c:'BIZ',n:'立项业务评审',s:'INIT',o:2,req:true,rev:true},{c:'DESIGN',n:'系统设计评审',s:'DAILY',o:1,req:true,rev:true},{c:'A1',n:'初验评审',s:'ACC1',o:1,req:true,rev:false},{c:'A2',n:'终验评审',s:'ACC2',o:1,req:true,rev:false}],
+ sets:[
+  {id:'S1',n:'2025 年第一批',appr:'2025-03-10',open:true,projects:[{id:'P1',n:'智能巡检平台'},{id:'P2',n:'农业物联网监测'},{id:'P3',n:'应急指挥调度'},{id:'P4',n:'能源负荷预测'}]},
+  {id:'S2',n:'2026 年第一批',appr:'2026-10-20',open:true,projects:[{id:'Q1',n:'工业视觉质检'},{id:'Q2',n:'灌区水量调度'},{id:'Q3',n:'园区安全巡查'}]}],
+ acts:[
+  {id:'A11',rev:true,max:null,set:'S1',k:'TECH',base:'技术评审模型 · 2025 版',sess:[{id:'H1',n:'第一场',d:'2025-04-12',ex:['王工','李工','赵工'],ntf:true}],
+   items:{P1:I(3,true,[{d:'2025-04-12',r:'通过',m:'H1'}],{opinion:'2025-04-13',sign:'2025-04-15'}),P2:I(3,true,[{d:'2025-04-12',r:'通过',m:'H1'}],{opinion:'2025-04-13',sign:'2025-04-15'}),P3:I(3,true,[{d:'2025-04-12',r:'通过',m:'H1'}],{opinion:'2025-04-13',sign:'2025-04-15'}),P4:I(3,true,[{d:'2025-04-12',r:'通过',m:'H1'}],{opinion:'2025-04-13',sign:'2025-04-15'})}},
+  {id:'A12',rev:true,max:null,set:'S1',k:'BIZ',base:'业务评审模型 · 2025 版',sess:[{id:'H1',n:'第一场',d:'2025-04-26',ex:['周工','吴工','郑工'],ntf:true}],
+   items:{P1:I(3,true,[{d:'2025-04-26',r:'通过',m:'H1'}],{opinion:'2025-04-27',sign:'2025-04-28'}),P2:I(3,true,[{d:'2025-04-26',r:'通过',m:'H1'}],{opinion:'2025-04-27',sign:'2025-04-28'}),P3:I(3,true,[{d:'2025-04-26',r:'通过',m:'H1'}],{opinion:'2025-04-27',sign:'2025-04-28'}),P4:I(3,true,[{d:'2025-04-26',r:'通过',m:'H1'}],{opinion:'2025-04-27',sign:'2025-04-28'})}},
+  {id:'A13',rev:true,max:null,set:'S1',k:'DESIGN',base:'设计评审模型 · 2025 版',sess:[{id:'H1',n:'第一场',d:'2025-08-18',ex:['王工','陈工','刘工'],ntf:true},{id:'H2',n:'第二场（复评）',d:'2025-10-09',ex:['王工','陈工','刘工'],ntf:true}],
+   items:{P1:I(3,true,[{d:'2025-08-18',r:'通过',m:'H1'}],{opinion:'2025-08-19',sign:'2025-08-20'}),P2:I(3,true,[{d:'2025-08-18',r:'未通过，可再评',m:'H1'},{d:'2025-10-09',r:'通过',m:'H2'}],{opinion:'2025-10-10',sign:'2025-08-20'}),P3:I(3,true,[{d:'2025-08-18',r:'通过',m:'H1'}],{opinion:'2025-08-19',sign:'2025-08-20'}),P4:I(3,true,[{d:'2025-08-18',r:'通过',m:'H1'}],{opinion:'2025-08-19',sign:'2025-08-21'})}},
+  {id:'A14',rev:false,max:2,set:'S1',k:'A1',base:'初验评审模型 · 2025 版',sess:[{id:'H1',n:'第一场',d:'2026-06-15',ex:['李工','孙工','钱工'],ntf:true},{id:'H2',n:'第二场',d:'2026-12-28',ex:['李工','孙工'],ntf:false}],
+   items:{P1:I(3,true,[{d:'2026-06-15',r:'未通过，可再评',m:'H1'},{d:null,r:null,m:'H2'}],{opinion:'2026-06-16',sign:'2026-06-18'}),P4:I(3,true,[{d:'2026-06-15',r:'通过',m:'H1'}],{opinion:'2026-06-16',sign:'2026-06-18'})}},
+  {id:'A15',rev:false,max:2,set:'S1',k:'A2',base:'终验评审模型 · 2025 版',sess:[{id:'H1',n:'第一场',d:'2026-11-20',ex:['周工','钱工','冯工'],ntf:true}],
+   items:{P4:I(3,true,[{d:'2026-11-20',r:'通过',m:'H1'}],{opinion:'2026-11-21',sign:'2026-11-25'})}},
+  {id:'A21',rev:true,max:null,set:'S2',k:'TECH',base:'技术评审模型 · 2026 版',sess:[{id:'H1',n:'第一场',d:'2026-12-10',ex:['王工','李工','赵工'],ntf:true}],
+   items:{Q1:I(3,true,[{d:'2026-12-10',r:'通过',m:'H1'}],{opinion:'2026-12-11'}),Q2:I(3,true,[{d:'2026-12-10',r:'打分中',m:'H1'}]),Q3:I(3,true,[{d:null,r:null,m:'H1'}],{},false)}}],
+ deliv:{P4:false},
+ monthly:{S1:{months:['2026-09','2026-10','2026-11','2026-12'],data:{P2:[[2,2,2,2],[2,1,2,2],[2,2,1,2],[0,0,0,0]],P3:[[2,2,2,2],[2,2,2,2],[1,2,2,2],[0,0,0,0]]}}},
+ caps:[
+  {id:'C1',n:'设备巡检路径规划模块',t:'模块',v:'1.2',src:'P1',from:'交付登记',rel:[]},
+  {id:'C2',n:'视觉缺陷识别模型',t:'模块',v:'2.0',src:'P1',from:'交付登记',rel:[['派生自','C1']]},
+  {id:'C3',n:'工单派发 agent',t:'agent',v:'0.9',src:'P3',from:'手工录入',rel:[['依赖','C1']]},
+  {id:'C4',n:'研发评审业务模型',t:'业务模型',v:'1.0',src:null,from:'手工录入',rel:[]},
+  {id:'C5',n:'负荷预测时序模型',t:'模块',v:'1.1',src:'P4',from:'交付登记',rel:[]}],
+ results:[{n:'一种巡检路径动态规划方法',t:'专利',no:'示例登记号 01',d:'2026-05-08',src:'P1'},{n:'能源负荷预测系统 V1.0',t:'软著',no:'示例登记号 02',d:'2026-11-30',src:'P4'}],
+ dup:{Q1:[['C2','视觉缺陷识别模型',0.82],['C1','设备巡检路径规划模块',0.41]],Q3:[['C3','工单派发 agent',0.67],['C1','设备巡检路径规划模块',0.58]]},
+ dupMark:{},
+ sel:{cell:{set:'S1',st:'ACC1',p:null},act:'A14',capTab:'cap'},
+ exp:{S1:true,S2:true}
+});
+let S=window.claude?.hot?.data?.ver===4?window.claude.hot.data:init();
+window.claude?.hot?.snapshot?.(()=>S);
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const badge=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`;
+const K=c=>S.kinds.find(k=>k.c===c),A=id=>S.acts.find(a=>a.id===id),SET=id=>S.sets.find(s=>s.id===id);
+const PN=pid=>S.sets.flatMap(s=>s.projects).find(p=>p.id===pid)?.n||pid;
+const last=a=>a&&a.length?a[a.length-1]:null;
+let tt;const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),1800)};
+
+// ---- 规则 ----
+function ist(a,pid){
+ const it=a.items[pid],lr=last(it.rounds.filter(r=>!r.rv));
+ const fin=!!(lr&&lr.d&&(lr.r==='通过'||lr.r==='未通过，不可再评'));
+ const ok=[it.mat,it.ntf,it.exp>=3,fin,!!(fin&&it.c.opinion&&it.c.opinion>=lr.d),!!(fin&&it.c.sign&&it.c.sign>=lr.d)];
+ return {it,lr,fin,ok,ended:ok.every(Boolean),pass:!!(lr&&lr.r==='通过'),scoring:!!(lr&&lr.r==='打分中'),retry:!!(lr&&lr.r==='未通过，可再评'),prep:!lr||!lr.d};
+}
+function actOf(set,k){return S.acts.find(a=>a.set===set&&a.k===k)}
+// 项目在某环节的状态
+function pstage(set,pid,sc){
+ if(sc==='DELIV'){const a2=actOf(set,'A2');const done=a2&&a2.items[pid]&&ist(a2,pid).ended&&ist(a2,pid).pass;if(!done)return{s:'na',t:'—'};return S.deliv[pid]?{s:'done',t:'已登记'}:{s:'run',t:'待登记'}}
+ const ks=S.kinds.filter(k=>k.s===sc&&k.req);
+ if(sc==='DAILY'){} // 月报不影响环节通过
+ let all=true,any=false,bad=false;
+ for(const k of ks){const a=actOf(set,k.c);if(!a||!a.items[pid]){all=false;continue}any=true;const x=ist(a,pid);if(!(x.pass&&x.ended))all=false;if(x.retry)bad=true}
+ if(!ks.length)return{s:'na',t:'—'};
+ return all?{s:'done',t:'已通过'}:any?(bad?{s:'bad',t:'未通过，待再评'}:{s:'run',t:'进行中'}):{s:'na',t:'未开始'};
+}
+function setDist(set,sc){const ps=SET(set).projects;const c={done:0,run:0,bad:0,na:0};ps.forEach(p=>c[pstage(set,p.id,sc).s]++);return c}
+// 待办
+function todos(a){
+ const out=[],add=(pid,step,what,why,btns)=>out.push({a,pid,step,what,why,btns});
+ for(const pid in a.items){const x=ist(a,pid),pn=PN(pid);if(x.ended)continue;
+  if(!x.it.mat)add(pid,0,'上传应交文档',`${pn} · ${ST.find(s=>s.c===K(a.k).s).n}应交的文档还缺：${docsDue(K(a.k).s).map(d=>DOCS[d][0]).join('、')}（只提示，不拦截）`,[['上传','mat']]);
+  if(x.it.exp<3)add(pid,2,'补足专家',`${pn} · 目前 ${x.it.exp} 位，按回避规则再分派`,[['分派 1 位','asg']]);
+  if(x.prep){const s=a.sess.find(s=>s.id===x.lr?.m)||last(a.sess);add(pid,3,'开评',`${pn} · 安排在「${s.n}」（${s.d}）`+(x.it.exp<3?'；专家人数不足':(!x.it.mat||!x.it.ntf?'；文档或通知未齐（只提示）':'')),[['开评','start',null,x.it.exp<3]])}
+  if(x.scoring)add(pid,3,'录入打分结果',`${pn} · 线上打分完成，或上传线下汇总表`,[['出分：通过','res','通过'],['出分：未通过','res','未通过，可再评']]);
+  if(x.retry)add(pid,3,'安排再评',`${pn} · 第 ${x.it.rounds.filter(r=>!r.rv).length} 轮未通过；可放进已有或新的评审会，或终止再评`,[['安排到下一场','retry'],['终止再评','close']]);
+  if(x.fin){if(!x.ok[4])add(pid,4,'上传评审意见汇总',`${pn} · 研发管理材料，需要最后一轮（${x.lr.d}）之后的版本`,[['上传','con','opinion']]);if(!x.ok[5])add(pid,5,'上传签字件',`${pn} · `+(x.it.c.sign?`现有版本 ${x.it.c.sign} 早于最后一轮 ${x.lr.d}`:'最后一轮评完后需要'),[['上传','con','sign']])}
+ }
+ const un=a.sess.filter(s=>!s.ntf);for(const s of un)out.unshift({a,pid:null,step:1,what:`发送「${s.n}」的通知`,why:`${s.d} · 专家与参会项目成员尚未收到（只提示，不拦截）`,btns:[['发送站内通知','ntf',s.id]]});
+ return out;
+}
+const allTodos=()=>S.acts.flatMap(todos);
+const actName=a=>`${SET(a.set).n} · ${K(a.k).n}`;
+function list(items,empty){
+ if(!items.length)return `<div class="okline">✓ ${esc(empty)}</div>`;
+ return `<ul class="todo">${items.map(t=>`<li><div class="what"><span class="tag">${esc(STEPS[t.step])}</span> <b>${esc(t.what)}</b><span class="why">${esc(t.why)}</span></div><div class="bx">${t.btns.map((b,i)=>`<button class="btn sm ${i===0?'pri':''}" data-do="${b[1]}" data-a="${t.a.id}" data-p="${t.pid??''}" data-arg="${esc(b[2]??'')}" ${b[3]?'disabled':''}>${esc(b[0])}</button>`).join('')}</div></li>`).join('')}</ul>`;
+}
+const ph=(crumb,title,desc,right='')=>`<div class="ph"><div><div class="crumb">${crumb}</div><h1>${esc(title)}</h1><p class="desc">${esc(desc)}</p></div><div>${right}</div></div>`;
+
+// ---- 研发管理主视角 ----
+function vMain(){
+ const sel=S.sel.cell;
+ let h=ph('研发管理','研发管理','项目集 × 环节。项目集一行显示分布，展开看各项目；点任一格，下面列出这个环节的研发管理活动。');
+ h+=`<section class="card"><div class="scroll"><table class="mx"><thead><tr><th>项目集 / 项目</th>${ST.map(s=>`<th>${esc(s.n)}</th>`).join('')}</tr></thead><tbody>`;
+ for(const set of S.sets){
+  const op=S.exp[set.id];
+  h+=`<tr class="set"><td class="nm"><button class="tog" data-exp="${set.id}" aria-label="${op?'收起':'展开'}">${op?'▾':'▸'}</button>${esc(set.n)} <span class="muted">${set.projects.length} 个项目 · 审批 ${esc(set.appr)}</span></td>`;
+  for(const s of ST){const c=setDist(set.id,s.c),n=set.projects.length;const on=sel.set===set.id&&sel.st===s.c&&!sel.p;
+   h+=`<td><button class="cell ${on?'on':''}" data-cell="${set.id}|${s.c}|"><span>${c.done}/${n} 已${s.c==='DELIV'?'登记':'通过'}${c.bad?` · ${c.bad} 待再评`:''}</span><span class="dist"><i class="d1" style="width:${c.done/n*100}%"></i><i class="d2" style="width:${c.run/n*100}%"></i><i class="d3" style="width:${c.bad/n*100}%"></i></span></button></td>`}
+  h+='</tr>';
+  if(op)for(const p of set.projects){h+=`<tr class="prj"><td class="nm">${esc(p.n)}</td>`;for(const s of ST){const x=pstage(set.id,p.id,s.c);const on=sel.set===set.id&&sel.st===s.c&&sel.p===p.id;h+=`<td><button class="cell ${on?'on':''}" data-cell="${set.id}|${s.c}|${p.id}"><span class="st ${x.s}">${esc(x.t)}</span></button></td>`}h+='</tr>'}
+ }
+ h+=`</tbody></table></div><div class="legend"><span class="st done">已通过或已登记</span><span class="st run">进行中</span><span class="st bad">未通过，待再评</span><span class="st na">未开始</span></div></section>`;
+ // 下钻
+ const set=SET(sel.set),stg=ST.find(s=>s.c===sel.st);
+ h+=`<section class="card"><h2>${esc(set.n)} · ${esc(stg.n)}${sel.p?` · ${esc(PN(sel.p))}`:''}</h2><p class="sub">这个环节的研发管理活动。同一环节的评审按顺序排列，只提示不拦截。</p><div class="acts">`;
+ const ks=S.kinds.filter(k=>k.s===sel.st).sort((a,b)=>a.o-b.o);
+ for(const k of ks){const a=actOf(set.id,k.c);
+  if(!a){h+=`<div class="act"><span class="t">${k.o}. ${esc(k.n)}</span><span class="muted">本项目集尚未建立这个评审活动</span><div><button class="btn sm" data-newact="${set.id}|${k.c}">建立评审活动</button></div></div>`;continue}
+  const ids=Object.keys(a.items).filter(id=>!sel.p||id===sel.p);const done=ids.filter(id=>ist(a,id).ended&&ist(a,id).pass).length;
+  h+=`<div class="act"><span class="t">${k.o}. ${esc(k.n)}</span><span class="muted">${a.sess.length} 场评审会 · ${ids.length} 个评审项 · ${esc(a.base)}</span><div class="prog"><i style="width:${ids.length?done/ids.length*100:0}%"></i></div><span class="muted">${done}/${ids.length} 通过且结束 · 待办 ${todos(a).filter(t=>!sel.p||t.pid===sel.p||t.pid===null).length} 件</span><div><button class="btn sm pri" data-open="${a.id}">打开评审活动</button></div></div>`}
+ if(sel.st==='DAILY'){const m=S.monthly[set.id];h+=`<div class="act mon"><span class="t">月报检查</span><span class="muted">${m?`每月一次 · 最近 ${m.months[m.months.length-1]}`:'尚无处在日常管理的项目'}</span>${m?`<div><button class="btn sm" data-go="monthly">打开月报检查</button></div>`:''}</div>`}
+ if(sel.st==='DELIV'){const ps=set.projects.filter(p=>pstage(set.id,p.id,'DELIV').s!=='na');h+=`<div class="act"><span class="t">交付登记</span><span class="muted">不设评审，登记能力与成果</span>${ps.length?ps.map(p=>`<div>${esc(p.n)} ${S.deliv[p.id]?badge('已登记','b-ok'):`<button class="btn sm pri" data-deliv="${p.id}">登记能力与成果</button>`}</div>`).join(''):'<span class="muted">还没有项目通过终验</span>'}</div>`}
+ if(!ks.length&&sel.st!=='DAILY'&&sel.st!=='DELIV')h+='<span class="muted">这个环节没有活动</span>';
+ h+='</div></section>';
+ return h;
+}
+
+// ---- 评审活动列表 ----
+function vReviews(){
+ let h=ph('研发管理活动','评审','每个评审活动是「项目集 × 评审种类」，只有一个；评审会是组织上的场次，可以多场。');
+ for(const set of S.sets){h+=`<section class="card"><h2>${esc(set.n)}</h2><div class="scroll"><table><thead><tr><th>评审活动</th><th>环节</th><th>评审会</th><th>评审项</th><th>通过且结束</th><th>待办</th></tr></thead><tbody>`;
+  for(const a of S.acts.filter(x=>x.set===set.id)){const ids=Object.keys(a.items);h+=`<tr><td><button class="lnk" data-open="${a.id}">${esc(K(a.k).n)}</button></td><td>${esc(ST.find(s=>s.c===K(a.k).s).n)}</td><td>${a.sess.length} 场</td><td>${ids.length}</td><td>${ids.filter(id=>ist(a,id).ended&&ist(a,id).pass).length}</td><td>${todos(a).length||'—'}</td></tr>`}
+  h+='</tbody></table></div></section>'}
+ return h;
+}
+// ---- 评审活动详情（三层）----
+function vAct(){
+ const a=A(S.sel.act),k=K(a.k),set=SET(a.set),ids=Object.keys(a.items),sts=Object.fromEntries(ids.map(id=>[id,ist(a,id)]));
+ const prev=S.kinds.filter(x=>x.s===k.s&&x.o<k.o);
+ let h=ph(`<button data-go="main">研发管理</button> › ${esc(set.n)} › ${esc(ST.find(s=>s.c===k.s).n)}`,actName(a),'评审活动 → 评审会 → 评审项。评分模型基线、是否允许撤回与研发管理材料类别在评审活动这一层，各场评审会共用；结果按项目归在这里。');
+ h+=`<div class="three"><div class="lay"><div class="k">评审活动（这一层唯一）</div><b>${esc(k.n)}</b><div>评分模型：${esc(a.base)}</div><div>应交文档：${esc(docsDue(k.s).map(d=>DOCS[d][0]).join('、')||'无')}（文档清单全程一份）</div><div>研发管理材料：评审意见汇总、签字件</div><div>撤回：${a.rev?'允许':'禁用（验收评审）'}${a.max?` · 每个项目最多 ${a.max} 次`:''}</div></div>`;
+ h+=`<div class="lay"><div class="k">评审会（${a.sess.length} 场）</div><div class="sess">${a.sess.map(s=>`<div class="ses"><b>${esc(s.n)}</b>${esc(s.d)} · ${s.ex.length} 位专家<br>${s.ntf?badge('已通知','b-ok'):badge('未通知','b-warn')}</div>`).join('')}</div><div class="mtop"><button class="btn sm" data-newsess="${a.id}">新增评审会</button></div></div>`;
+ h+=`<div class="lay"><div class="k">评审项（项目 × 评审活动）</div><b>${ids.length} 个</b><div>${ids.filter(id=>sts[id].ended&&sts[id].pass).length} 个通过且结束</div>${prev.length?`<div class="muted">前序：${esc(prev.map(p=>p.n).join('、'))}（只提示）</div>`:''}</div></div>`;
+ h+=`<section class="card"><h2>流程</h2><div class="steps">${STEPS.map((s,i)=>{const n=ids.filter(id=>sts[id].ok[i]).length;return `<span class="stp ${n===ids.length?'done':''}"><b>${esc(s)}</b>${n}/${ids.length}</span>`}).join('')}</div>`;
+ const hints=prev.length?ids.flatMap(id=>prev.map(pk=>{const pa=actOf(a.set,pk.c);if(!pa||!pa.items[id])return `${PN(id)}：前序「${pk.n}」尚未安排`;const x=ist(pa,id);return x.pass&&x.ended?null:`${PN(id)}：前序「${pk.n}」${x.pass?'已通过，未结束':'未通过'}`})).filter(Boolean):[];
+ if(hints.length)h+=`<p class="hint">${esc(hints.join('；'))}。只提示，由你判断。</p>`;
+ h+=`<h2 class="mtop">接下来要做</h2>${list(todos(a),'这个评审活动的流程都走完了')}`;
+ h+=`<details><summary>按评审项查看（每轮在哪一场评审会）</summary><div class="scroll"><table><thead><tr><th>项目</th><th>各轮</th>${STEPS.map(s=>`<th>${esc(s)}</th>`).join('')}<th>结束</th><th>撤回</th></tr></thead><tbody>${ids.map(id=>{const x=sts[id];const canRev=a.rev&&x.lr&&x.lr.d&&x.lr.r!=='打分中';return `<tr><td>${esc(PN(id))}</td><td>${x.it.rounds.map((r,i)=>esc(`第${i+1}轮 ${a.sess.find(s=>s.id===r.m)?.n||''} ${r.d?r.r:'待开评'}${r.rv?'（已撤回，留作旁枝）':''}${r.closed?'（终止再评）':''}`)).join('<br>')}</td>${x.ok.map(o=>`<td>${o?'✓':'<span class="muted">—</span>'}</td>`).join('')}<td>${x.ended?badge('已结束','b-ok'):badge('未结束')}</td><td>${a.rev?(canRev?`<button class="btn sm" data-do="revoke" data-a="${a.id}" data-p="${id}">撤回末轮</button>`:'<span class="muted">—</span>'):'<span class="muted">禁用</span>'}</td></tr>`}).join('')}</tbody></table></div></details></section>`;
+ if(a.k==='TECH'){const dups=ids.filter(id=>S.dup[id]);h+=`<section class="card"><h2>立项审查 · 能力查重</h2><p class="sub">按已提交的立项资料与能力目录比对，提示可复用的能力；结论由评审决定。示例相似度为虚构。</p>${dups.length?dups.map(id=>`<div><b>${esc(PN(id))}</b>${S.dup[id].map(([cid,n,sim])=>{const mk=S.dupMark[id+cid];return `<div class="match"><span class="sim">${Math.round(sim*100)}%</span><span style="flex:1">${esc(n)} <span class="muted">${esc(S.caps.find(c=>c.id===cid).t)} · 来源 ${esc(PN(S.caps.find(c=>c.id===cid).src)||'—')}</span></span>${mk?badge(mk,'b-pri'):`<button class="btn sm" data-dup="${id}|${cid}|建议复用">建议复用</button><button class="btn sm" data-dup="${id}|${cid}|已说明差异">已说明差异</button>`}</div>`}).join('')}</div>`).join(''):'<span class="muted">没有相似的能力</span>'}</section>`}
+ return h;
+}
+// ---- 月报检查 ----
+function vMonthly(){
+ let h=ph('研发管理活动','月报检查','每个项目集每月一次，检查处在日常管理环节的项目：文档、代码、工时、工作量指标。');
+ for(const set of S.sets){const m=S.monthly[set.id];if(!m){h+=`<section class="card"><h2>${esc(set.n)}</h2><span class="muted">还没有项目进入日常管理</span></section>`;continue}
+  h+=`<section class="card"><h2>${esc(set.n)}</h2><p class="sub">每格四个方块依次是文档、代码、工时、工作量指标。绿色合格，黄色需整改，空白未提交。指标细节待定。</p><div class="scroll"><table class="mgrid"><thead><tr><th>项目</th>${m.months.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>`;
+  for(const pid in m.data){h+=`<tr><td>${esc(PN(pid))}</td>${m.months.map((mo,j)=>{const v=m.data[pid].map(r=>r[j]);const sub=v.every(x=>x===0);return `<td><span class="mchip">${v.map(x=>`<i class="${x===2?'ok':x===1?'fix':'no'}"></i>`).join('')}</span>${sub&&mo===m.months[m.months.length-1]?`<div><button class="btn sm" data-mon="${set.id}|${pid}|${j}">录入检查结果</button></div>`:''}</td>`}).join('')}</tr>`}
+  h+='</tbody></table></div></section>'}
+ return h;
+}
+// ---- 能力与成果 ----
+function vCap(){
+ const tab=S.sel.capTab;
+ let h=ph('能力与成果','能力与成果目录','独立于项目管理。能力是可复用的模块、agent、业务模型；成果是专利、软著等可登记的东西。');
+ h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="${tab==='cap'}" data-tab="cap">能力（${S.caps.length}）</button><button class="tab" role="tab" aria-selected="${tab==='res'}" data-tab="res">成果（${S.results.length}）</button><button class="tab" role="tab" aria-selected="${tab==='seed'}" data-tab="seed">初始数据设计</button></div>`;
+ if(tab==='cap'){h+=`<section class="card"><div class="scroll"><table><thead><tr><th>能力</th><th>类型</th><th>版本</th><th>来源项目</th><th>关系</th><th>录入方式</th></tr></thead><tbody>${S.caps.map(c=>`<tr><td>${esc(c.n)}</td><td>${badge(c.t,'b-pri')}</td><td>${esc(c.v)}</td><td>${esc(c.src?PN(c.src):'—')}</td><td class="rel">${c.rel.length?c.rel.map(([r,t])=>esc(r+'「'+S.caps.find(x=>x.id===t).n+'」')).join('<br>'):'—'}</td><td>${esc(c.from)}</td></tr>`).join('')}</tbody></table></div>`;
+  const root=S.caps.find(c=>c.id==='C1');const kids=S.caps.filter(c=>c.rel.some(r=>r[1]==='C1'));
+  h+=`<h2 class="mtop">血缘示例</h2><ul class="tree"><li><b>${esc(root.n)}</b><ul class="tree">${kids.map(k=>`<li>${esc(k.rel.find(r=>r[1]==='C1')[0])}：${esc(k.n)}</li>`).join('')}</ul></li></ul></section>`}
+ if(tab==='res')h+=`<section class="card"><div class="scroll"><table><thead><tr><th>成果</th><th>类型</th><th>登记号</th><th>日期</th><th>来源项目</th></tr></thead><tbody>${S.results.map(r=>`<tr><td>${esc(r.n)}</td><td>${badge(r.t)}</td><td>${esc(r.no)}</td><td>${esc(r.d)}</td><td>${esc(PN(r.src))}</td></tr>`).join('')}</tbody></table></div></section>`;
+ if(tab==='seed')h+=`<section class="card"><h2>能力目录的初始数据（初步设计，待讨论）</h2><p class="sub">立项查重要有能力可比对。目录空着时，查重没有意义，所以上线前要先有一批数据。</p><ul class="todo"><li><div class="what"><b>1. 批量导入</b><span class="why">业务管理员按模板整理一张 Excel（名称、类型、版本、来源项目、说明、关系），一次导入；上线前用这条把已知能力补齐。</span></div></li><li><div class="what"><b>2. 已交付项目补登</b><span class="why">对已经终验的项目，在交付环节补做「登记能力与成果」，来源项目自动带出。</span></div></li><li><div class="what"><b>3. 手工录入</b><span class="why">零散的能力，例如本系统的业务模型，由业务管理员逐条录入。</span></div></li><li><div class="what"><b>4. 之后的新项目</b><span class="why">交付环节登记是常规来源，目录随项目交付自然增长。</span></div></li></ul><p class="foot">建议上线顺序：1 → 2 → 3，之后靠 4。每条能力记录「录入方式」，方便日后核对来源。</p></section>`;
+ return h;
+}
+// ---- 基础业务共识 ----
+function vConsensus(part){
+ let h=ph('基础业务共识',part==='mats'?'文档清单':'环节与评审种类','全局一份，人工维护，随时间演进。评审活动建立时复制评分模型基线、是否必需、是否允许撤回与研发管理材料类别，之后不受这里修改影响；文档清单全程一份，修改后对之后的上传生效。');
+ if(part!=='mats')h+=`<section class="card"><h2>环节目录</h2><p class="sub">勾选「必需」的评审决定环节是否通过；顺序只提示。</p><div class="kgrid">${ST.map(s=>{const ks=S.kinds.filter(k=>k.s===s.c).sort((a,b)=>a.o-b.o);return `<div class="kcol"><h3>${esc(s.n)}</h3><ul>${ks.map(k=>`<li>${k.o}. ${esc(k.n)} <label class="muted"><input type="checkbox" data-req="${k.c}" ${k.req?'checked':''}> 必需</label> <span class="muted">${k.rev?'允许撤回':'禁用撤回'}</span></li>`).join('')}${s.c==='DAILY'?'<li>月报检查（每月，无依赖）</li>':''}${s.c==='DELIV'?'<li>交付登记（不设评审）</li>':''}</ul></div>`}).join('')}</div></section>`;
+ if(part!=='stages')h+=`<section class="card"><h2>文档清单</h2><p class="sub">全程一份，从立项用到交付。文档是项目的产出物，归项目；每类可以提交多次，各类最新的版本合起来是项目的文档基线。材料收集按这里标出的环节提示齐缺。</p><div class="scroll"><table><thead><tr><th>文档</th><th>哪些环节应交</th></tr></thead><tbody>${Object.values(DOCS).map(([n,sts])=>`<tr><td>${esc(n)}</td><td>${esc(sts.map(c=>ST.find(s=>s.c===c).n).join('、'))}</td></tr>`).join('')}</tbody></table></div></section><section class="card"><h2>研发管理材料类别</h2><p class="sub">研发管理活动的产出，不属于文档清单。评审项所需的类别在评审活动建立时复制；线下打分表挂在执行节点上，不是材料。</p><div class="scroll"><table><thead><tr><th>类别</th><th>归属</th></tr></thead><tbody>${Object.values(MGMT).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${esc(o)}</td></tr>`).join('')}</tbody></table></div></section>`;
+ return h;
+}
+// ---- 我的待办 ----
+function vTodo(){
+ const all=allTodos();let h=ph('工作台','我的待办',`共 ${all.length} 件，按评审活动分组。`);
+ for(const a of S.acts){const t=todos(a);if(!t.length)continue;h+=`<section class="card"><h2>${esc(actName(a))} <button class="btn sm" data-open="${a.id}">打开</button></h2>${list(t,'')}</section>`}
+ if(!all.length)h+='<div class="okline">✓ 没有待办</div>';
+ return h;
+}
+const NAV=[
+ {v:'todo',n:'我的待办',cnt:true},
+ {n:'研发管理',kids:[['main','总览'],['sets','项目集与项目'],['reviews','评审'],['monthly','月报检查'],['deliv','交付登记'],['analysis','结果分析']]},
+ {n:'能力与成果',kids:[['cap','能力'],['res','成果']]},
+ {sep:'配置'},
+ {n:'基础业务共识',kids:[['stages','环节与评审种类'],['mats','文档清单'],['rubrics','评分模型']]},
+ {n:'人员管理',kids:[['people','人员'],['experts','专家库']]},
+ {n:'系统管理',kids:[['sys','账号与权限']]}];
+function navHtml(v){let h='';for(const g of NAV){
+ if(g.sep){h+=`<div class="sep"></div><div class="grp">${esc(g.sep)}</div>`;continue}
+ if(g.v){h+=`<button class="nav" data-v="${g.v}" ${g.v===v?'aria-current="page"':''}>${esc(g.n)}${g.cnt?` <span class="cnt">${allTodos().length||''}</span>`:''}</button>`;continue}
+ const open=g.kids.some(k=>k[0]===v)||!!(S.navOpen&&S.navOpen[g.n]);
+ h+=`<button class="nav" data-grp="${esc(g.n)}" aria-expanded="${open}">${esc(g.n)} <span class="car">${open?'▾':'▸'}</span></button>`;
+ if(open)h+=g.kids.map(([k,n])=>`<button class="nav sub" data-v="${k}" ${k===v?'aria-current="page"':''}>${esc(n)}</button>`).join('');}
+ return h}
+const simple=(crumb,title,desc,body)=>ph(esc(crumb),title,desc)+`<section class="card">${body}</section>`;
+function vSets(){return simple('研发管理','项目集与项目','项目集由机构统一审批；每个项目必属一个项目集，审批后不变。',S.sets.map(set=>`<h2>${esc(set.n)} <span class="muted">审批 ${esc(set.appr)} · ${set.projects.length} 个项目</span></h2><div class="scroll"><table><thead><tr><th>项目</th>${ST.map(x=>`<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${set.projects.map(p=>`<tr><td>${esc(p.n)}</td>${ST.map(x=>{const r=pstage(set.id,p.id,x.c);return `<td><span class="st ${r.s}">${esc(r.t)}</span></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`).join('<div class="mtop"></div>'))}
+function vDeliv(){const rows=S.sets.flatMap(set=>set.projects.filter(p=>pstage(set.id,p.id,'DELIV').s!=='na').map(p=>({set,p})));return simple('研发管理','交付登记','通过终验的项目在这里登记能力与成果，不设评审。',rows.length?`<ul class="todo">${rows.map(({set,p})=>`<li><div class="what"><b>${esc(p.n)}</b><span class="why">${esc(set.n)}</span></div><div class="bx">${S.deliv[p.id]?badge('已登记','b-ok'):`<button class="btn sm pri" data-deliv="${p.id}">登记能力与成果</button>`}</div></li>`).join('')}</ul>`:'<span class="muted">还没有项目通过终验</span>')}
+function vAnalysis(){return simple('研发管理','结果分析','按项目集与环节看结果。','<span class="muted">现有「结果看板」移到这里，筛选条件改为项目集、环节与评审活动。本原型只标出位置。</span>')}
+function vRubrics(){return simple('基础业务共识','评分模型','评分模型与初始基线是共识的一部分；评审活动建立时复制一份评审基线。',`<ul class="todo">${[...new Set(S.acts.map(a=>a.base))].map(b=>`<li><div class="what"><b>${esc(b)}</b><span class="why">被 ${S.acts.filter(a=>a.base===b).length} 个评审活动使用</span></div></li>`).join('')}</ul><p class="foot">现有评分模型页（新建、导入、修改、确认）整体移到这里。</p>`)}
+const PEOPLE=[['王工','研发中心','工业','专家'],['李工','质量部','农业','专家、业务管理员'],['赵工','数据部','能源','专家'],['陈工','研发中心','应急','项目成员、专家'],['周工','信息部','工业','业务管理员'],['孙工','运维部','—','系统管理员']];
+function vPeople(){return simple('人员管理','人员','全体人员一张表。身份可以兼任：项目成员、业务管理员都可以同时是专家；回避规则按部门、行业与项目成员判断。',`<div class="scroll"><table><thead><tr><th>姓名</th><th>部门</th><th>行业</th><th>身份</th></tr></thead><tbody>${PEOPLE.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('')}</tbody></table></div><p class="foot">示例人员。系统管理员不能兼任专家（分数盲视隔离）。</p>`)}
+function vExperts(){const ex=PEOPLE.filter(r=>r[3].includes('专家'));return simple('人员管理','专家库','专家库是人员表里有专家身份的那一部分，不另建一张表。',`<div class="scroll"><table><thead><tr><th>姓名</th><th>部门</th><th>行业</th><th>其他身份</th></tr></thead><tbody>${ex.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3].replace('专家','').replace(/^、|、$/g,'')||'—')}</td></tr>`).join('')}</tbody></table></div>`)}
+function vSys(){return simple('系统管理','账号与权限','只给系统管理员：登录账号、口令、权限与系统设置。业务身份（专家、项目成员）在人员管理里维护。','<span class="muted">现有管理台移到这里。</span>')}
+const _cap=()=>{if(S.sel.capTab==='res')S.sel.capTab='cap';return vCap()};
+const VIEWS={sets:vSets,deliv:vDeliv,analysis:vAnalysis,rubrics:vRubrics,people:vPeople,experts:vExperts,sys:vSys,res:()=>{S.sel.capTab='res';return vCap()},stages:()=>vConsensus('stages'),mats:()=>vConsensus('mats'),main:vMain,todo:vTodo,reviews:vReviews,act:vAct,monthly:vMonthly,cap:_cap,consensus:vConsensus};
+const cur=()=>{const h=location.hash.slice(1);return VIEWS[h]?h:'todo'};
+function render(){const v=cur();const navv=v==='act'?'reviews':v;$('main').innerHTML=VIEWS[v]();$('navTree').innerHTML=navHtml(navv);}
+function act(type,aid,pid,arg){
+ const a=A(aid),it=pid?a.items[pid]:null;
+ switch(type){
+  case 'mat':it.mat=true;toast('文档已上传，项目的文档基线更新');break;
+  case 'asg':it.exp++;toast('已分派 1 位专家（回避检查通过）');break;
+  case 'ntf':{const s=a.sess.find(x=>x.id===arg);s.ntf=true;for(const id in a.items)if(a.items[id].rounds.some(r=>r.m===s.id))a.items[id].ntf=true;toast('已发送站内通知');break}
+  case 'start':{const lr=last(it.rounds.filter(r=>!r.rv));if(lr&&!lr.d){lr.d=today;lr.r='打分中'}else it.rounds.push({d:today,r:'打分中',m:last(a.sess).id});toast('已开评，记下开评时间');break}
+  case 'res':{const lr=last(it.rounds.filter(r=>!r.rv));let r=arg;if(r==='未通过，可再评'&&a.max&&it.rounds.filter(x=>!x.rv).length>=a.max)r='未通过，不可再评';lr.r=r;toast('已出分：'+r+(r!==arg?`（每个项目最多 ${a.max} 次）`:''));break}
+  case 'close':{const lr=last(it.rounds.filter(r=>!r.rv));lr.r='未通过，不可再评';lr.closed=true;toast('已终止再评：结论定为未通过不可再评；实际须填原因并留审计，原型里省略');break}
+  case 'revoke':{const lr=last(it.rounds.filter(r=>!r.rv));if(!a.rev||!lr)break;lr.rv=true;toast('已撤回末轮：留作旁枝，不消耗再评次数');break}
+  case 'retry':{let s=a.sess.find(x=>x.d>=today&&!a.items[pid].rounds.some(r=>r.m===x.id));if(!s){s={id:'H'+(a.sess.length+1),n:`第${a.sess.length+1}场`,d:today,ex:['王工','李工','赵工'],ntf:false};a.sess.push(s)}it.rounds.push({d:null,r:null,m:s.id});toast(`已安排到「${s.n}」`);break}
+  case 'con':it.c[arg]=today;toast('研发管理材料已上传');break;
+ }
+ render();
+}
+document.addEventListener('click',e=>{
+ const t=e.target.closest('button');if(!t||t.disabled)return;const d=t.dataset;
+ if(d.grp){S.navOpen=S.navOpen||{};const g=NAV.find(x=>x.n===d.grp);const open=g.kids.some(k=>k[0]===cur())||S.navOpen[d.grp];S.navOpen[d.grp]=!open;render();return}
+ if(t.classList.contains('nav')){location.hash=d.v;return}
+ if(d.do){act(d.do,d.a,d.p||null,d.arg);return}
+ if(d.cell){const [set,st,p]=d.cell.split('|');S.sel.cell={set,st,p:p||null};render();return}
+ if(d.exp){S.exp[d.exp]=!S.exp[d.exp];render();return}
+ if(d.open){S.sel.act=d.open;location.hash='act';render();return}
+ if(d.go){location.hash=d.go;return}
+ if(d.newsess){const a=A(d.newsess);a.sess.push({id:'H'+(a.sess.length+1),n:`第${a.sess.length+1}场`,d:today,ex:['王工','李工','赵工'],ntf:false});toast('已新增评审会');render();return}
+ if(d.newact){const [set,k]=d.newact.split('|');const id='N'+Date.now();const items={};SET(set).projects.forEach(p=>items[p.id]=I(0,false,[],{},false));S.acts.push({id,rev:K(k).rev,max:(k==='A1'||k==='A2')?2:null,set,k,base:K(k).n+'模型 · 复制自共识',sess:[{id:'H1',n:'第一场',d:today,ex:[],ntf:false}],items});S.sel.act=id;toast('已建立评审活动，复制了评分模型基线、是否必需、是否允许撤回与研发管理材料类别');location.hash='act';render();return}
+ if(d.deliv){S.deliv[d.deliv]=true;toast('已登记，能力与成果写入目录');render();return}
+ if(d.mon){const [set,pid,j]=d.mon.split('|');S.monthly[set].data[pid].forEach(r=>r[+j]=2);toast('已录入检查结果');render();return}
+ if(d.tab){S.sel.capTab=d.tab;const want=d.tab==='res'?'res':'cap';if(cur()!==want)location.hash=want;else render();return}
+ if(d.dup){const [p,c,m]=d.dup.split('|');S.dupMark[p+c]=m;render();return}
+});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.req){S.kinds.find(k=>k.c===t.dataset.req).req=t.checked;render()}});
+addEventListener('hashchange',render);
+render();
+}
+</script>
+</body>
+</html>

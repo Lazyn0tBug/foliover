@@ -7,5 +7,12 @@
   "lineWidth": 120,
   "bracketSpacing": true,
   "trailingCommas": "all",
-  "ignorePatterns": ["dist/**", "data/**", "coverage/**", "node_modules/**", "bun.lock"]
+  "ignorePatterns": [
+    "dist/**",
+    "data/**",
+    "coverage/**",
+    "node_modules/**",
+    "bun.lock",
+    "prototype/*.html"
+  ]
 }
