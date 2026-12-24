@@ -5,6 +5,8 @@
 > **数字口径**：本体模型的对象、关系、逻辑、动作的个数与实施状态，截至补丁 99 由 `packages/ontology` 直接统计；模型改动后以 `bun run ontology:page` 生成的模型页为准。
 >
 > **配套原型**：可点击的 H5 原型见 [`prototype/`](../prototype/README.md)。
+>
+> **业务场景与流程**：按场景与三层流程整理的业务分析见 [`business-process.md`](business-process.md)。本文按旧的流程写法成稿，环节的子环节、节点类型与结束点以该文为准，待随 `DOC-00` 一起调整。
 
 ## 核心结论
 
