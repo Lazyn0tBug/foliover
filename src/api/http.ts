@@ -20,7 +20,7 @@ export type QueryParams<K extends keyof typeof Query> = {
   [P in keyof z.input<(typeof Query)[K]>]?: QueryValue;
 };
 
-/** 用例函数 Promise 里的值，就是接口 data 的形状（时间都是 ISO 字符串，见 DOC-02 §3 第 7 点）。 */
+/** 用例函数 Promise 里的值，就是接口 data 的形状（时间都是 ISO 字符串，见 DOC-04 §3 第 7 点）。 */
 export type UseCaseResult<F extends (...args: never[]) => Promise<unknown>> = Awaited<
   ReturnType<F>
 >;

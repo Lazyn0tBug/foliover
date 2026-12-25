@@ -7,7 +7,7 @@ import { ROOT, rel, walkTsFiles } from './shared.ts';
 
 /** 分层与依赖边界：领域与评分核心、仓储、Hono 网关、骨架与任务、用例层、应用之间 */
 export function checkBoundaries(failures: string[]): void {
-  // 2. Domain & rubric-core layer isolation (DOC-06 Gate #1)
+  // 2. Domain & rubric-core layer isolation (DOC-08 Gate #1)
   const forbiddenDomainImports = [
     'express',
     'hono',
@@ -73,7 +73,7 @@ export function checkBoundaries(failures: string[]): void {
     }
   }
 
-  // 11. 骨架与活动插件边界（DOC-02 §1.1）：skeleton/ 与 tasks/ 不得引用任何活动细节；领域层只保留 common / ports / skeleton / activities / tasks
+  // 11. 骨架与活动插件边界（DOC-04 §1.1）：skeleton/ 与 tasks/ 不得引用任何活动细节；领域层只保留 common / ports / skeleton / activities / tasks
   const domainSrc = path.join(ROOT, 'packages/domain/src');
   for (const file of walkTsFiles(path.join(domainSrc, 'skeleton'))) {
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
@@ -84,7 +84,7 @@ export function checkBoundaries(failures: string[]): void {
       }
     }
   }
-  // tasks/ 是通用任务子域，不得引用任何活动细节（DOC-02 §1.1）
+  // tasks/ 是通用任务子域，不得引用任何活动细节（DOC-04 §1.1）
   for (const file of walkTsFiles(path.join(domainSrc, 'tasks'))) {
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
       if (/activities\//.test(m[1]) || /rubric-core/.test(m[1])) {
@@ -101,7 +101,7 @@ export function checkBoundaries(failures: string[]): void {
     }
   }
 
-  // 12. 用例层边界（DOC-02 §2）：packages/application 只编排领域规则，依赖 domain / contracts / rubric-core 与端口，
+  // 12. 用例层边界（DOC-04 §2）：packages/application 只编排领域规则，依赖 domain / contracts / rubric-core 与端口，
   //     不碰 HTTP、数据库驱动与 infrastructure；API 路由不直接调用骨架或活动插件的规则，而是调用用例；
   //     路由也不直接引用 agent-harness 与 infrastructure（日志工具除外），这些能力经平台服务端口交给用例
   // 相对路径按所在文件解析后再判断，用例层可以分子目录（如 executions/）
@@ -150,7 +150,7 @@ export function checkBoundaries(failures: string[]): void {
     }
   }
 
-  // 18. 应用之间不互相引用（DOC-02 §2）：维护动作（备份、AI 执行记录清理）在用例层 application/maintenance.ts，
+  // 18. 应用之间不互相引用（DOC-04 §2）：维护动作（备份、AI 执行记录清理）在用例层 application/maintenance.ts，
   //     接口层与 worker 都调用它；apps/api 只有进程入口 index.ts 可以引用 apps/worker（内嵌 worker 时启动调度循环），
   //     apps/worker 不引用 apps/api
   for (const [fromApp, toApp, allowed] of [

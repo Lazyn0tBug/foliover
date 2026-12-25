@@ -1,5 +1,5 @@
 /**
- * 密码哈希只用 Bun 内置的 Argon2id：参数按 DOC-02 §3.1（64MB、3 次迭代），
+ * 密码哈希只用 Bun 内置的 Argon2id：参数按 DOC-04 §3.1（64MB、3 次迭代），
  * 只认 `$argon2id$` 哈希，旧的 scrypt、bcrypt、argon2i 等其他格式一律校验失败。
  */
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';

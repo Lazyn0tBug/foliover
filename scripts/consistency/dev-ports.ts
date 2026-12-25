@@ -16,7 +16,7 @@ const DEV_SCRIPT = 'scripts/dev.ts';
 const API_ENTRY = 'apps/api/src/index.ts';
 const ENV_MODULE = 'packages/infrastructure/src/env.ts';
 const ENV_EXAMPLE = '.env.example';
-const DOC_FILES = ['README.md', 'tutorial.md', 'docs/02_arch.md', 'docs/06_impl_plan.md'];
+const DOC_FILES = ['README.md', 'tutorial.md', 'docs/04_arch.md', 'docs/08_impl_plan.md'];
 
 function readText(file: string): string {
   return fs.readFileSync(path.join(ROOT, file), 'utf8');

@@ -21,7 +21,7 @@ import { can } from '../../domain/src/common/permissions.ts';
 import { uniqueIds } from './review-shared.ts';
 
 /**
- * 通用任务与分派（DOC-00 §3.13、§3.14）。
+ * 通用任务与分派（DOC-02 §3.6、§8.3）。
  *
  * 分派按任务类型进行；目前只有评审任务：来源是一次评审，项目是评审里的项目，
  * 锁定与完成由评审项是否开评、是否进入终态决定（见 review-tasks.ts）。

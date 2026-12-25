@@ -110,7 +110,7 @@ function resolveCookieSecurity(c: AppContext): boolean {
 
 export function setSessionCookie(c: AppContext, rawToken: string): void {
   const isHttps = resolveCookieSecurity(c);
-  // SameSite=Lax：跨站发起的修改请求不带 Cookie（DOC-02 §4 第 1 点）；嵌入场景走内存 Bearer 通道。
+  // SameSite=Lax：跨站发起的修改请求不带 Cookie（DOC-04 §4 第 1 点）；嵌入场景走内存 Bearer 通道。
   setCookie(c, SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
     secure: isHttps,

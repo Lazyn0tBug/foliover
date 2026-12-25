@@ -1,4 +1,4 @@
-# foliover pure intranet deployment topology (DOC-02 §5.3 + DOC-06 W1.6/W3.3)
+# foliover pure intranet deployment topology (DOC-04 §5.3 + DOC-08 W1.6/W3.3)
 # Pre-load images in air-gapped environments via `docker load`:
 #   - pgvector/pgvector:pg17
 #   - foliover-bun:1.0.0 (built from ./docker/Dockerfile)

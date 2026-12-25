@@ -17,7 +17,7 @@ export interface ExpertCandidateDTO {
   pendingCount: number;
 }
 
-/** 从候选专家中排除与项目命中任一回避规则的人员（DOC-00 §3.12）。 */
+/** 从候选专家中排除与项目命中任一回避规则的人员（DOC-02 §7.1 回避）。 */
 export function excludeConflictingCandidates<T extends ExpertCandidateDTO>(
   candidates: T[],
   project: AvoidanceProject,
@@ -33,7 +33,7 @@ export function excludeConflictingCandidates<T extends ExpertCandidateDTO>(
   );
 }
 
-/** 专家资格与回避校验（DOC-00 §3.12、DOC-01 规则 4）：同行业、同部门、项目成员任一命中即回避。 */
+/** 专家资格与回避校验（DOC-02 §7.1 回避、DOC-03 规则 4）：同行业、同部门、项目成员任一命中即回避。 */
 export function assertExpertsSatisfyAvoidance(
   experts: UserRecord[],
   project: AvoidanceProject,

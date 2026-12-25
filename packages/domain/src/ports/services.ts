@@ -1,5 +1,5 @@
 /**
- * 平台服务端口（DOC-02 依赖倒置）。
+ * 平台服务端口（DOC-04 依赖倒置）。
  * 用例层只依赖这些接口；具体实现（密码哈希、会话令牌、密钥加解密、模型连通性探测、
  * Excel 解析与 AI 编译、备份文件存放、存储状态）
  * 由 apps/api 在启动时用 packages/infrastructure 等实现注入。
@@ -136,7 +136,7 @@ export interface RubricCopilotResult {
 
 /**
  * 用例层写结构化日志的端口（info / warn；后台长任务出了意外的异常用 error）。
- * 接口层传入带 traceId 的请求日志器；事件名规则见 DOC-02 日志约定。
+ * 接口层传入带 traceId 的请求日志器；事件名规则见 DOC-04 日志约定。
  */
 export interface UseCaseLog {
   info(event: string, fields?: Record<string, unknown>): void;

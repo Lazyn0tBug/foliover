@@ -35,7 +35,7 @@ export function checkConventions(failures: string[]): void {
     }
   }
 
-  // 14. 日志（DOC-02 §3 第 4 点）：服务端代码只用 packages/infrastructure/src/logger.ts 的 log（事件式、结构化），
+  // 14. 日志（DOC-04 §3 第 4 点）：服务端代码只用 packages/infrastructure/src/logger.ts 的 log（事件式、结构化），
   //     不直接用 pino，也不用 console（只有两个入口文件在启动失败时同时打到控制台）；
   //     事件名是小写、以点分层的固定字符串，便于按事件检索与统计。
   const loggerModule = rel(path.join(ROOT, 'packages/infrastructure/src/logger.ts'));
@@ -69,7 +69,7 @@ export function checkConventions(failures: string[]): void {
     }
   }
 
-  // 16. 时间统一（DOC-02 §3 第 7 点）：接口里的时间一律是 ISO 8601 UTC。
+  // 16. 时间统一（DOC-04 §3 第 7 点）：接口里的时间一律是 ISO 8601 UTC。
   //     SQLite 仓储读出时间列必须经 sqliteTimeToIso（SQLite 存的 UTC 文本不带时区，直接交给 new Date 会差一个时区）；
   //     前端解析与显示服务端时间只在 src/lib/api.ts（parseServerTime / formatDateTime / formatDate）。
   //     SQLite 仓储按领域拆成多个文件（sqlite/ 目录），逐个检查；两种数据库共用的行转换（repositories/row-mappers.ts）
@@ -101,7 +101,7 @@ export function checkConventions(failures: string[]): void {
     }
   }
 
-  // 17. 权限（DOC-02 §3）：角色与能力的对应只定义在 packages/domain/src/common/permissions.ts；
+  // 17. 权限（DOC-04 §3）：角色与能力的对应只定义在 packages/domain/src/common/permissions.ts；
   //     路由用 requireCapability(能力) 放行，用例与领域规则用 can / assertCan / isScoreBlind，
   //     前端页面同样用 can / isScoreBlind（经 src/app/permissions.ts 转出）；
   //     除定义处外，任何代码都不拿 platformRole 和角色名字面量比较

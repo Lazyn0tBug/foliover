@@ -1,5 +1,5 @@
 /**
- * 评审执行链的状态推导：从分支链表推出评审活动的状态（DOC-02 §2.4），找出主链上仍有效的最后一次执行。
+ * 评审执行链的状态推导：从分支链表推出评审活动的状态（DOC-04 §2.4），找出主链上仍有效的最后一次执行。
  */
 import type { RetryPolicyDTO } from '../../../../../rubric-core/src/index.ts';
 import type { ActivityProjectionResult } from '../../../skeleton/types.ts';
@@ -7,7 +7,7 @@ import type { ReviewExecution } from '../types.ts';
 
 /**
  * Pure deterministic projection of REVIEW Activity status from its branching linked list.
- * Matches DOC-02-ARCH §2.4 with canonical FAILED_FINAL terminal status.
+ * Matches DOC-04-ARCH §2.4 with canonical FAILED_FINAL terminal status.
  */
 export function projectReviewActivityState(
   executions: ReviewExecution[],

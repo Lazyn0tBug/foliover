@@ -87,7 +87,7 @@ function lineAt(text: string, index: number): number {
 
 /** 前端：错误提示、接口类型、请求入口、接口层不用 any、按能力而非角色判断 */
 export function checkFrontend(failures: string[]): void {
-  // 15. 前端错误提示（DOC-02 §3 第 4 点）：界面上的 errorMessage 一律取 src/lib/errors.ts 的版本，
+  // 15. 前端错误提示（DOC-04 §3 第 4 点）：界面上的 errorMessage 一律取 src/lib/errors.ts 的版本，
   //     服务端故障与网络失败才会带上追踪号；直接用 packages/domain 的版本会丢掉追踪号。
   const frontendErrorsModule = 'src/lib/errors.ts';
   for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
@@ -105,7 +105,7 @@ export function checkFrontend(failures: string[]): void {
     }
   }
 
-  // 22. 前端接口类型（DOC-02 §3 第 9 点）：前端从 packages/application 只取用例函数的返回类型，
+  // 22. 前端接口类型（DOC-04 §3 第 9 点）：前端从 packages/application 只取用例函数的返回类型，
   //     只许 src/api/ 下的接口模块以 `import type` / `export type` 引用，打包时不会把服务端代码带进浏览器；
   //     页面一律经 src/api/ 的函数和类型，不直接碰用例层。
   const applicationImport =
@@ -127,7 +127,7 @@ export function checkFrontend(failures: string[]): void {
     }
   }
 
-  // 23. 页面不直接发请求（DOC-02 §3 第 9 点）：src/lib/api.ts 的 apiFetch / apiUpload / apiDownload
+  // 23. 页面不直接发请求（DOC-04 §3 第 9 点）：src/lib/api.ts 的 apiFetch / apiUpload / apiDownload
   //     与浏览器的 fetch 只在 src/api/ 与 src/lib/api.ts 里用，页面一律调 src/api/ 的函数。
   //     例外：下载按钮（src/components/DownloadButton.tsx）收 src/api/ 给出的下载路径，自己调 apiDownload；
   //     前端错误回报（src/lib/error-report.ts）直接用 fetch，免得回报失败又经 apiFetch 回报自己。
@@ -151,7 +151,7 @@ export function checkFrontend(failures: string[]): void {
     }
   }
 
-  // 24. 接口层不用 any（DOC-02 §3 第 9 点）：src/api/ 的请求体、查询参数与返回值类型都从 contracts 与用例推出，
+  // 24. 接口层不用 any（DOC-04 §3 第 9 点）：src/api/ 的请求体、查询参数与返回值类型都从 contracts 与用例推出，
   //     写成 any 编译器就查不出前后端不一致；拿不准的形状用 unknown 再收窄。
   for (const { relative, text } of frontendSources()) {
     if (!relative.startsWith('src/api/')) continue;
@@ -163,7 +163,7 @@ export function checkFrontend(failures: string[]): void {
     }
   }
 
-  // 25. 前端不按角色判断（DOC-02 §3 第 9 点，第 17 条的前端补充）：页面按能力判断（can / isScoreBlind / canOpenRubrics），
+  // 25. 前端不按角色判断（DOC-04 §3 第 9 点，第 17 条的前端补充）：页面按能力判断（can / isScoreBlind / canOpenRubrics），
   //     角色只用来显示名称。除 src/app/permissions.ts（登录者类型与能力判断）与
   //     src/features/admin/console/UserModals.tsx（系统管理里编辑用户的角色）外：
   //     - 不写角色名字面量 'SYS_ADMIN' / 'BIZ_ADMIN'；

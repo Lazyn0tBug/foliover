@@ -20,7 +20,7 @@ bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，
 
 ## 2. 核心设计亮点
 
-1. **三元极简骨架 + 插件化活动（`DOC-00-ONTOLOGY`）**：
+1. **三元极简骨架 + 插件化活动（`DOC-04-ARCH`）**：
    - `Project` 为顶级工作单元，`StageDefinition` 为严格有序的阶段坐标轴，`Activity` 承载具体业务细节（本原型聚焦 `REVIEW` 评审活动，预留 `MONTHLY_AUDIT` 等研发管理活动插槽），彻底剥离僵化的阶段锁死机制。
 2. **通用评分模型（3.0）+ 确定性汇总判定**：
    - 评估项分 **主观**（专家填报）与 **客观**（业务管理员录入应完成、已完成个数）两种来源，种类分 **计分 / 通过 / 意见**，另可标 **加分项**；客观项用 Excel 式公式（如 `IFS`）把个数换算成得分或通过判定。
@@ -32,17 +32,17 @@ bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，
 
 ## 3. 设计规范文档地图（`docs/`）
 
-| 文档编号   | 文件                                                 | 职责与核心内容                                                                                                                             |
-| :--------- | :--------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
-| **DOC-00** | [`docs/00_ontology.md`](docs/00_ontology.md)         | 本体设计（目标模型，每节标实施状态）：业务场景与流程、项目集·环节·研发管理活动、评审三层、材料、人员与账号、能力与成果、评分模型与分支链表 |
-| **DOC-01** | [`docs/01_prd.md`](docs/01_prd.md)                   | 业务需求规格：5 步评审闭环、11 条业务规则、角色权限与工作区                                                                                |
-| **DOC-02** | [`docs/02_arch.md`](docs/02_arch.md)                 | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影                                                                  |
-| **DOC-03** | [`docs/03_api.md`](docs/03_api.md)                   | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                                                                         |
-| **DOC-04** | [`docs/04_db.md`](docs/04_db.md)                     | 数据持久化：28 张表、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界                                                             |
-| **DOC-05** | [`docs/05_ai_harness.md`](docs/05_ai_harness.md)     | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析                                                         |
-| **DOC-06** | [`docs/06_impl_plan.md`](docs/06_impl_plan.md)       | 实施规划：P0~P6 已完成，及其后的工程整理与审查修正（历史进度见 [`todo.md`](todo.md)）                                                      |
-| 业务模型   | [`docs/business-model.md`](docs/business-model.md)   | 业务模型：场景、三层流程、业务对象与关系、规则、动作与需求                                                                                 |
-| 本体设计   | [`docs/ontology-design.md`](docs/ontology-design.md) | 本体设计：约定层与实例层、对象、关系、状态、逻辑、动作、权限与能力规划                                                                     |
+| 文档编号   | 文件                                                 | 职责与核心内容                                                                                   |
+| :--------- | :--------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| **DOC-01** | [`docs/business-model.md`](docs/business-model.md)   | 业务模型：场景、三层流程、业务对象与关系、规则、动作与需求                                       |
+| **DOC-02** | [`docs/ontology-design.md`](docs/ontology-design.md) | 本体设计：约定层与实例层、对象与属性、关系、状态、逻辑、动作、评分模型与评审执行、权限与能力规划 |
+| **DOC-03** | [`docs/03_prd.md`](docs/03_prd.md)                   | 业务需求规格：5 步评审闭环、11 条业务规则、角色权限与工作区                                      |
+| **DOC-04** | [`docs/04_arch.md`](docs/04_arch.md)                 | 系统架构：骨架/活动隔离、`HybridRubricSchema`、分支链表并发防线与状态投影                        |
+| **DOC-05** | [`docs/05_api.md`](docs/05_api.md)                   | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                               |
+| **DOC-06** | [`docs/06_db.md`](docs/06_db.md)                     | 数据持久化：28 张表、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界                   |
+| **DOC-07** | [`docs/07_ai_harness.md`](docs/07_ai_harness.md)     | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析               |
+| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)       | 实施规划：P0~P6 已完成，及其后的工程整理与审查修正（历史进度见 [`todo.md`](todo.md)）            |
+| 本体设计   | [`docs/ontology-design.md`](docs/ontology-design.md) | 本体设计：约定层与实例层、对象、关系、状态、逻辑、动作、权限与能力规划                           |
 
 可点击的 H5 原型放在 [`prototype/`](prototype/README.md)，是设计讨论的快照，不参与构建与检查；与本体设计的差异写在它的说明里。
 

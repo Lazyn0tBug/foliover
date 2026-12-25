@@ -1,4 +1,4 @@
--- foliover v5.3 PostgreSQL 17 Initial Migration (DOC-04-DB, 19 tables)
+-- foliover v5.3 PostgreSQL 17 Initial Migration (DOC-06-DB, 19 tables)
 -- Note: Future capability/ontology tables (capability_asset, entity_link) remain deferred.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

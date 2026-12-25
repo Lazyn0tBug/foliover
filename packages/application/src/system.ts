@@ -92,7 +92,7 @@ export async function listAuditLogs(
     pageSize,
   });
   const items = result.items.map((item) => {
-    // Strictly mask any review score/verdict/comment fields from SYS_ADMIN per DOC-03-API §3.1
+    // Strictly mask any review score/verdict/comment fields from SYS_ADMIN per DOC-05-API §3.1
     if (
       isScoreBlind(actor) &&
       (item.targetType.startsWith('REVIEW_') ||

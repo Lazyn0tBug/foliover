@@ -1,5 +1,5 @@
 -- foliover:foreign-keys-off
--- 2026-12-18：评分模型以基线代替版本号（规则见 DOC-00 §3.2 第 8 点与 §9，结构与迁移规则见 DOC-04 §3.9）。
+-- 2026-12-18：评分模型以基线代替版本号（规则见 DOC-02 §9.2，结构与迁移规则见 DOC-06 §3.9）。
 -- 原 rubric 表一行一个版本；改为 rubric 一行一个评分模型，内容存在 rubric_baseline（初始基线与评审基线）。
 -- 做法：把原 rubric 表改名为 rubric_baseline，每个版本成为一份基线、ID 不变，评审项与执行节点的外键随之指向基线；
 -- 再按「新建 → 复制 → 删除 → 改名」重建 rubric_baseline 与 review（SQLite 删不掉带外键的列）。

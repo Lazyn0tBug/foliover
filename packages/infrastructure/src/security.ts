@@ -57,7 +57,7 @@ function getMasterKey(): Buffer {
 }
 
 /**
- * 密码哈希：一律 Argon2id（64MB 内存、3 次迭代，DOC-02 §3.1），由 Bun 内置的 `Bun.password` 计算，
+ * 密码哈希：一律 Argon2id（64MB 内存、3 次迭代，DOC-04 §3.1），由 Bun 内置的 `Bun.password` 计算，
  * 存标准 PHC 字符串（`$argon2id$v=19$m=65536,t=3,p=1$…`）。
  *
  * 不再依赖 npm 的 `argon2` 包：服务（API、worker、Docker 镜像）一律在 Bun 下运行，那条后备分支
@@ -87,8 +87,8 @@ function bunPassword(): BunPasswordApi {
 export async function hashPassword(plainPassword: string): Promise<string> {
   return bunPassword().hash(plainPassword, {
     algorithm: 'argon2id',
-    memoryCost: 65536, // 64 MB per DOC-02 §3.1
-    timeCost: 3, // 3 iterations per DOC-02 §3.1
+    memoryCost: 65536, // 64 MB per DOC-04 §3.1
+    timeCost: 3, // 3 iterations per DOC-04 §3.1
   });
 }
 

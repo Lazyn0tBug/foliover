@@ -358,7 +358,7 @@ export async function executeHarnessTask<TInput, TOutput>(params: {
 /**
  * 本次执行里能用的模型都失败了：把每个模型的失败原因合成一句给用户，
  * 例如「模型「主」超时（60 秒内没有响应）；「备用」鉴权失败（HTTP 401），请检查密钥」。
- * 已经换过的模型不在本次执行里重试（见 docs/05_ai_harness.md）。
+ * 已经换过的模型不在本次执行里重试（见 docs/07_ai_harness.md）。
  */
 function allModelsFailedError(
   attempts: Array<{ displayName: string; reason: string }>,
