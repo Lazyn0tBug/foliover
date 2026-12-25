@@ -1,20 +1,30 @@
 /**
- * 本体模型的描述方式（DOC-00 第 9 节）：对象、属性、状态、关系、逻辑、动作。
+ * 本体模型的描述方式（DOC-02 §1）：对象、属性、状态、关系、逻辑、动作。
  *
  * 模型用普通的 TypeScript 对象写成，运行时读得到：一致性检查、可读页面与以后的 Skill/MCP 都读它。
  * 这里不执行业务：动作由领域层与用例层实现，模型只宣告它们是什么、由谁实现；
  * 逻辑（推出值与不变量）可以带一个纯函数，用来在快照上求值或核对。
  */
 
-/** 实施状态，与 DOC-00 各节标题下的标注一致 */
+/** 实施状态：已实施、部分实施、计划 */
 export type ImplStatus = 'IMPLEMENTED' | 'PARTIAL' | 'PLANNED';
 
-/** 属性由谁维护：业务管理员、系统管理员、专家、系统写入，或由其他数据推出 */
-export type Maintainer = 'BIZ_ADMIN' | 'SYS_ADMIN' | 'EXPERT' | 'SYSTEM' | 'DERIVED';
+/** 属性由谁维护：业务管理员、项目人员、专家、系统管理员、系统写入，或由其他数据推出 */
+export type Maintainer =
+  | 'BIZ_ADMIN'
+  | 'PROJECT_MEMBER'
+  | 'EXPERT'
+  | 'SYS_ADMIN'
+  | 'SYSTEM'
+  | 'DERIVED';
+
+/** 一方维护，或几方中任何一方都可以维护 */
+export type Maintainers = Maintainer | readonly Maintainer[];
 
 export type PropertyType =
   | { kind: 'string' }
   | { kind: 'integer' }
+  | { kind: 'number' }
   | { kind: 'boolean' }
   | { kind: 'datetime' }
   | { kind: 'enum'; values: readonly string[] }
@@ -26,7 +36,7 @@ export interface PropertyDef {
   label: string;
   type: PropertyType;
   required: boolean;
-  maintainedBy: Maintainer;
+  maintainedBy: Maintainers;
   note?: string;
 }
 
@@ -55,9 +65,9 @@ export interface ObjectDef {
   implNote?: string;
   /** 尚未补齐的对象：只写名称与文档位置，属性待写 */
   outsideSlice?: boolean;
-  /** 抽象对象：只给出共同属性，由具体对象细化（如研发管理活动） */
+  /** 抽象对象：只给出共同属性，由具体对象细化（如子环节、节点项） */
   abstract?: boolean;
-  /** 细化的抽象对象名 */
+  /** 细化的对象名：继承它的属性，只列增加的属性 */
   specializes?: string;
   properties: Readonly<Record<string, PropertyDef>>;
   states?: readonly StateMachineDef[];
@@ -110,7 +120,7 @@ export interface ActionDef<Ctx = unknown> {
   name: string;
   label: string;
   on: string;
-  actor: Maintainer;
+  actor: Maintainers;
   docRef: string;
   implStatus: ImplStatus;
   params: Readonly<Record<string, PropertyDef>>;
@@ -175,10 +185,10 @@ export function validateOntology(o: Ontology): string[] {
 
   for (const obj of o.objects) {
     unique('对象', obj.name);
-    if (!obj.docRef.startsWith('DOC-00 '))
-      problems.push(`对象 ${obj.name} 的文档位置应写成「DOC-00 §x.y」`);
-    if (obj.specializes && !objects.get(obj.specializes)?.abstract) {
-      problems.push(`对象 ${obj.name} 细化的 ${obj.specializes} 不是已定义的抽象对象`);
+    if (!obj.docRef.startsWith('DOC-02 '))
+      problems.push(`对象 ${obj.name} 的文档位置应写成「DOC-02 §x.y」`);
+    if (obj.specializes && !objects.has(obj.specializes)) {
+      problems.push(`对象 ${obj.name} 细化的 ${obj.specializes} 不是已定义的对象`);
     }
     for (const [key, prop] of Object.entries(obj.properties)) {
       for (const target of typeRefs(prop.type)) {

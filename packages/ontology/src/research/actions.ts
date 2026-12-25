@@ -1,187 +1,263 @@
 /**
- * 研发管理域的动作（DOC-00 §2.1、§2.5、§2.6、§3.1、§3.2、§3.10）。
+ * 约定与项目集、子环节的动作（DOC-02 §8.1、§8.2）。前提条件逐条写成拦截或提示，
+ * 用例层在执行前读出每一条是否满足。
  */
 import type { ActionDef } from '../kernel.ts';
-import { p, ref, str } from '../define.ts';
+import { at, block, listOf, p, ref, str, time, warn, type Facts } from '../define.ts';
 
-export interface CreateProjectSetContext {
-  codeTaken: boolean;
-}
+const APP = 'packages/application/src';
 
-export const createProjectSet: ActionDef<CreateProjectSetContext> = {
-  name: 'createProjectSet',
-  label: '建立项目集',
-  on: 'ProjectSet',
-  actor: 'BIZ_ADMIN',
-  docRef: 'DOC-00 §3.1',
-  implStatus: 'PARTIAL',
-  params: {
-    setCode: p('编码', str, true, 'BIZ_ADMIN'),
-    name: p('名称', str, true, 'BIZ_ADMIN'),
+export const conventionActions: ActionDef<Facts>[] = [
+  {
+    name: 'editStage',
+    label: '维护环节',
+    on: 'Stage',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'PARTIAL',
+    params: { stage: p('环节的各属性', ref('Stage'), true, 'BIZ_ADMIN') },
+    preconditions: [
+      block('codeUnique', '编码不重复', 'IMPLEMENTED'),
+      block('orderStrict', '次序严格递增', 'IMPLEMENTED'),
+    ],
+    effects: ['环节与结束点更新'],
+    audit: '记录维护人、时间与前后内容',
+    implementedBy: [at(`${APP}/stages.ts`, 'replaceStages')],
   },
-  preconditions: [
-    {
-      id: 'codeUnique',
-      level: 'BLOCK',
-      label: '项目集编码不重复',
-      implStatus: 'IMPLEMENTED',
-      holds: (c) => !c.codeTaken,
-    },
-  ],
-  effects: ['新建项目集'],
-  audit: '记录建立人、时间、编码与名称',
-  implementedBy: [{ file: 'packages/application/src/batches.ts', exportName: 'createBatch' }],
-};
-
-export interface CreateProjectContext {
-  codeTaken: boolean;
-  projectSetExists: boolean;
-  ownerHasAccount: boolean;
-}
-
-export const createProject: ActionDef<CreateProjectContext> = {
-  name: 'createProject',
-  label: '在项目集下建立项目',
-  on: 'Project',
-  actor: 'BIZ_ADMIN',
-  docRef: 'DOC-00 §3.2',
-  implStatus: 'PARTIAL',
-  params: {
-    projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN', '建立后不可改'),
-    projectCode: p('项目编码', str, true, 'BIZ_ADMIN'),
-    name: p('名称', str, true, 'BIZ_ADMIN'),
-    ownerId: p('项目负责人', ref('Person'), true, 'BIZ_ADMIN'),
+  {
+    name: 'editNodeDef',
+    label: '维护子环节约定',
+    on: 'NodeDef',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'PARTIAL',
+    params: { nodeDef: p('子环节约定的各属性', ref('NodeDef'), true, 'BIZ_ADMIN') },
+    preconditions: [
+      block('codeUnique', '编码不重复', 'IMPLEMENTED'),
+      block('knownKinds', '节点类型、操作种类、评审方式取已有的值', 'PLANNED'),
+    ],
+    effects: ['子环节约定更新，不影响已创建的项目集'],
+    audit: '记录维护人、时间与前后内容',
+    implementedBy: [at(`${APP}/review-kinds.ts`, 'replaceReviewKinds')],
   },
-  preconditions: [
-    {
-      id: 'codeUnique',
-      level: 'BLOCK',
-      label: '项目编码不重复',
-      implStatus: 'IMPLEMENTED',
-      holds: (c) => !c.codeTaken,
+  {
+    name: 'editMaterialList',
+    label: '维护材料清单',
+    on: 'MaterialList',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'PLANNED',
+    params: {
+      listId: p('材料清单', ref('MaterialList'), true, 'BIZ_ADMIN'),
+      entries: p('清单条目的增、改、删', listOf(ref('MaterialListEntry')), true, 'BIZ_ADMIN'),
     },
-    {
-      id: 'setExists',
-      level: 'BLOCK',
-      label: '项目集已存在（项目必属一个项目集）',
-      implStatus: 'PLANNED',
-      holds: (c) => c.projectSetExists,
-    },
-    {
-      id: 'ownerHasAccount',
-      level: 'BLOCK',
-      label: '项目负责人是有账号的人员',
-      implStatus: 'IMPLEMENTED',
-      holds: (c) => c.ownerHasAccount,
-    },
-  ],
-  effects: ['新建项目，归入项目集', '为项目集已有的每个评审活动建立该项目的评审项'],
-  audit: '记录建立人、时间、项目编码与项目集',
-  implementedBy: [{ file: 'packages/application/src/projects.ts', exportName: 'createProject' }],
-};
-
-export interface OpenMonthlyCheckContext {
-  alreadyOpenedForMonth: boolean;
-  projectsInDailyManagement: number;
-}
-
-export const openMonthlyCheck: ActionDef<OpenMonthlyCheckContext> = {
-  name: 'openMonthlyCheck',
-  label: '开始当月月报检查',
-  on: 'MonthlyCheck',
-  actor: 'BIZ_ADMIN',
-  docRef: 'DOC-00 §2.5',
-  implStatus: 'PLANNED',
-  params: {
-    projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
-    month: p('年月', str, true, 'BIZ_ADMIN'),
+    preconditions: [block('documentKindsExist', '项目文档的条目指向已有文档类别', 'PLANNED')],
+    effects: ['清单条目更新'],
+    audit: '记录维护人、时间与前后内容',
   },
-  preconditions: [
-    {
-      id: 'oncePerMonth',
-      level: 'BLOCK',
-      label: '这个项目集当月还没有月报检查',
-      implStatus: 'PLANNED',
-      holds: (c) => !c.alreadyOpenedForMonth,
+  {
+    name: 'editEvaluationItems',
+    label: '维护评价项',
+    on: 'EvaluationItem',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'PLANNED',
+    params: {
+      nodeDefId: p('子环节约定', ref('NodeDef'), true, 'BIZ_ADMIN'),
+      items: p('评价项的增、改、停用', listOf(ref('EvaluationItem')), true, 'BIZ_ADMIN'),
     },
-    {
-      id: 'hasProjects',
-      level: 'WARN',
-      label: '当月有处在日常管理中的项目',
-      implStatus: 'PLANNED',
-      holds: (c) => c.projectsInDailyManagement > 0,
-    },
-  ],
-  effects: ['新建当月月报检查', '为每个处在日常管理中的项目建立月报'],
-  audit: '记录开始人、时间、项目集与年月',
-};
-
-export interface RecordMonthlyReportContext {
-  checkOpen: boolean;
-}
-
-export const recordMonthlyReport: ActionDef<RecordMonthlyReportContext> = {
-  name: 'recordMonthlyReport',
-  label: '记录月报检查结果',
-  on: 'MonthlyReport',
-  actor: 'BIZ_ADMIN',
-  docRef: 'DOC-00 §2.5',
-  implStatus: 'PLANNED',
-  params: {
-    monthlyReportId: p('月报', ref('MonthlyReport'), true, 'BIZ_ADMIN'),
+    preconditions: [block('optionsPresent', '取值不为空', 'PLANNED')],
+    effects: ['评价项更新'],
+    audit: '记录维护人、时间与前后内容',
   },
-  preconditions: [
-    {
-      id: 'checkOpen',
-      level: 'BLOCK',
-      label: '月报检查尚未完成',
-      implStatus: 'PLANNED',
-      holds: (c) => c.checkOpen,
-    },
-  ],
-  effects: ['四个检查项各记合格、需整改或未提交'],
-  audit: '记录检查人、时间与各项结果',
-};
-
-export interface CompleteDeliverySummaryContext {
-  finalAcceptancePassed: boolean;
-  missingDeliveryItems: readonly string[];
-}
-
-export const completeDeliverySummary: ActionDef<CompleteDeliverySummaryContext> = {
-  name: 'completeDeliverySummary',
-  label: '完成交付材料汇总',
-  on: 'Project',
-  actor: 'BIZ_ADMIN',
-  docRef: 'DOC-00 §2.6',
-  implStatus: 'PLANNED',
-  params: {
-    projectId: p('项目', ref('Project'), true, 'BIZ_ADMIN'),
+  {
+    name: 'editDocumentKinds',
+    label: '维护文档类别',
+    on: 'DocumentKind',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'PLANNED',
+    params: { kind: p('文档类别的各属性', ref('DocumentKind'), true, 'BIZ_ADMIN') },
+    preconditions: [block('codeUnique', '编码不重复', 'PLANNED')],
+    effects: ['文档类别更新'],
+    audit: '记录维护人、时间与前后内容',
   },
-  preconditions: [
-    {
-      id: 'finalPassed',
-      level: 'BLOCK',
-      label: '终验已「通过且结束」',
-      implStatus: 'PLANNED',
-      holds: (c) => c.finalAcceptancePassed,
-    },
-    {
-      id: 'itemsComplete',
-      level: 'WARN',
-      label: '交付材料（含各月月报）都已汇总（汇总范围待定）',
-      implStatus: 'PLANNED',
-      holds: (c) => c.missingDeliveryItems.length === 0,
-    },
-  ],
-  effects: ['项目通过交付环节，当前环节为「已交付」'],
-  audit: '记录汇总人、时间与汇总的材料',
-};
+];
 
-export const researchActions = [
-  createProjectSet,
-  createProject,
-  openMonthlyCheck,
-  recordMonthlyReport,
-  completeDeliverySummary,
-] as ActionDef<unknown>[];
+export const projectSetActions: ActionDef<Facts>[] = [
+  {
+    name: 'createProjectSet',
+    label: '创建项目集',
+    on: 'ProjectSet',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PARTIAL',
+    params: {
+      setCode: p('编码', str, true, 'BIZ_ADMIN'),
+      name: p('名称', str, true, 'BIZ_ADMIN'),
+      approvedAt: p('批复日期', time, false, 'BIZ_ADMIN'),
+      description: p('说明', str, false, 'BIZ_ADMIN'),
+    },
+    preconditions: [block('codeUnique', '编码不重复', 'IMPLEMENTED')],
+    effects: ['按当前约定复制全部子环节，连同材料清单、评价项与评分模型', '研发管理开始'],
+    audit: '记录创建人、时间与项目集',
+    implementedBy: [at(`${APP}/batches.ts`, 'createBatch')],
+  },
+  {
+    name: 'createProject',
+    label: '建立项目',
+    on: 'Project',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PARTIAL',
+    params: {
+      projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
+      project: p('项目的各属性', ref('Project'), true, 'BIZ_ADMIN'),
+      memberIds: p('成员', listOf(ref('Person')), false, 'BIZ_ADMIN'),
+    },
+    preconditions: [
+      block('codeUnique', '编码不重复', 'IMPLEMENTED'),
+      block('setExists', '项目集存在', 'IMPLEMENTED'),
+      block('ownerHasAccount', '负责人有账号', 'IMPLEMENTED'),
+    ],
+    effects: ['项目与项目人员'],
+    audit: '记录建立人、时间与项目',
+    implementedBy: [at(`${APP}/projects.ts`, 'createProject')],
+  },
+  {
+    name: 'addNode',
+    label: '增加子环节',
+    on: 'Node',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PLANNED',
+    params: {
+      projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
+      nodeDefId: p('子环节约定', ref('NodeDef'), true, 'BIZ_ADMIN'),
+      name: p('名称', str, false, 'BIZ_ADMIN'),
+    },
+    preconditions: [block('nodeDefActive', '约定已启用', 'PLANNED')],
+    effects: ['项目集多一个子环节'],
+    audit: '记录操作人、时间与子环节',
+  },
+  {
+    name: 'editNode',
+    label: '修改子环节',
+    on: 'Node',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PLANNED',
+    params: {
+      nodeId: p('子环节', ref('Node'), true, 'BIZ_ADMIN'),
+      name: p('名称', str, false, 'BIZ_ADMIN'),
+      rubricBaselineId: p('评分模型', ref('RubricBaseline'), false, 'BIZ_ADMIN'),
+    },
+    preconditions: [block('rubricNotFrozen', '评审开评后不能换评分模型', 'IMPLEMENTED')],
+    effects: ['该项目集的子环节更新'],
+    audit: '记录操作人、时间与前后内容',
+  },
+  {
+    name: 'setScope',
+    label: '确定范围',
+    on: 'NodeItem',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PARTIAL',
+    params: {
+      nodeId: p('子环节', ref('Node'), true, 'BIZ_ADMIN'),
+      add: p('加入的项目', listOf(ref('Project')), false, 'BIZ_ADMIN'),
+      remove: p('移出的项目', listOf(ref('Project')), false, 'BIZ_ADMIN'),
+    },
+    preconditions: [
+      block('projectsInSet', '项目属于本项目集', 'IMPLEMENTED'),
+      block('projectsOngoing', '项目的结局为进行中', 'PLANNED'),
+      block('removedNotStarted', '移出的项目还没有开始的轮次', 'IMPLEMENTED'),
+      warn('projectsInStage', '项目已进入该环节', 'PLANNED'),
+    ],
+    effects: ['节点项增减'],
+    audit: '记录操作人、时间与增减的项目',
+    implementedBy: [at(`${APP}/reviews/manage.ts`, 'setReviewProjects')],
+  },
+  {
+    name: 'arrange',
+    label: '安排',
+    on: 'Arrangement',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PARTIAL',
+    params: {
+      nodeId: p('子环节', ref('Node'), true, 'BIZ_ADMIN'),
+      arrangement: p('组织安排的各属性', ref('Arrangement'), true, 'BIZ_ADMIN'),
+    },
+    preconditions: [block('projectsInScope', '参与的项目在该子环节的范围内', 'PLANNED')],
+    effects: ['组织安排；评审时为评审会', '安排在通知发出后调整的，通知须重发'],
+    audit: '记录操作人、时间与安排',
+    implementedBy: [at(`${APP}/reviews/manage.ts`, 'createReview')],
+  },
+  {
+    name: 'sendNotice',
+    label: '发出通知',
+    on: 'Notification',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PLANNED',
+    params: { arrangementId: p('组织安排', ref('Arrangement'), true, 'BIZ_ADMIN') },
+    preconditions: [warn('hasProjects', '安排中已有项目', 'PLANNED')],
+    effects: ['给相关人员的站内通知', '通知须重发清除'],
+    audit: '记录发出人、时间与收件人',
+  },
+  {
+    name: 'publishMaterialList',
+    label: '发布材料要求',
+    on: 'MaterialList',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PLANNED',
+    params: { nodeId: p('子环节', ref('Node'), true, 'BIZ_ADMIN') },
+    preconditions: [block('hasEntries', '清单至少有一个条目', 'PLANNED')],
+    effects: ['范围内的项目看到清单', '相关人员收到通知'],
+    audit: '记录发布人与时间',
+  },
+  {
+    name: 'uploadMaterial',
+    label: '上传材料',
+    on: 'Material',
+    actor: ['BIZ_ADMIN', 'PROJECT_MEMBER'],
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PLANNED',
+    params: {
+      entryId: p('清单条目', ref('MaterialListEntry'), true, ['BIZ_ADMIN', 'PROJECT_MEMBER']),
+      ownerId: p('归属对象', str, true, 'SYSTEM'),
+      file: p('文件', str, true, ['BIZ_ADMIN', 'PROJECT_MEMBER']),
+      note: p('说明', str, false, ['BIZ_ADMIN', 'PROJECT_MEMBER']),
+    },
+    preconditions: [
+      block('entryInList', '条目在清单里', 'PLANNED'),
+      block('fileAccepted', '文件通过类型与大小检查', 'IMPLEMENTED'),
+      block('memberScope', '项目人员只能为本项目上传提交方为项目人员的条目', 'PLANNED'),
+    ],
+    effects: ['材料新增一个版本，版本只增不改'],
+    audit: '记录上传人、时间、条目与文件校验值',
+  },
+  {
+    name: 'registerConfirmation',
+    label: '登记确认结果',
+    on: 'Confirmation',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'PLANNED',
+    params: {
+      targetId: p('登记对象', str, true, 'BIZ_ADMIN'),
+      result: p('结果', str, true, 'BIZ_ADMIN'),
+      materialIds: p('依据材料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
+      note: p('说明', str, false, 'BIZ_ADMIN'),
+      supersedesId: p('更正的上一条', ref('Confirmation'), false, 'BIZ_ADMIN'),
+    },
+    preconditions: [
+      block('resultAllowed', '结果取登记项的值', 'PLANNED'),
+      block('requiredMaterialsPresent', '必需的依据材料已上传', 'PLANNED'),
+    ],
+    effects: ['新增确认登记，节点完成', '更正时上一条为已更正'],
+    audit: '记录登记人、时间、对象与结果',
+  },
+];

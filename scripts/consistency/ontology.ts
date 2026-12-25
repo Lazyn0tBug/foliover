@@ -1,69 +1,176 @@
 /**
- * 一致性检查·本体文档与本体模型：DOC-00 第 3 节定义的对象与 packages/ontology 的对象清单一致。
+ * 一致性检查·本体设计与本体模型：docs/ontology-design.md（DOC-02）与 packages/ontology 逐项一致。
  */
 import fs from 'node:fs';
 import path from 'pathe';
-import { ontology } from '../../packages/ontology/src/index.ts';
+import { ontology, type PropertyType } from '../../packages/ontology/src/index.ts';
 import { ROOT } from './shared.ts';
 
-/** 第 3 节里以「中文（`Name`）」定义、但不是业务对象的实现机制 */
-const MECHANISMS = new Set(['TaskTypeHandler']);
+const DOC = 'docs/ontology-design.md';
 
-/** 取 DOC-00 某一节（### x.y）的正文，到下一个同级或上级标题为止 */
-function sectionText(lines: string[], section: string): string | null {
-  const start = lines.findIndex((l) => l.startsWith(`### ${section} `));
-  if (start < 0) return null;
-  const end = lines.findIndex((l, i) => i > start && /^#{2,3} /.test(l));
-  return lines.slice(start, end < 0 ? lines.length : end).join('\n');
+/** 取以 heading 开头的一节（## 或 ###），到下一个同级或上级标题为止 */
+function sectionLines(lines: string[], heading: string): string[] {
+  const start = lines.findIndex((l) => l.startsWith(heading));
+  if (start < 0) return [];
+  const level = heading.indexOf(' ');
+  const end = lines.findIndex((l, i) => i > start && /^#{2,3} /.test(l) && l.indexOf(' ') <= level);
+  return lines.slice(start, end < 0 ? lines.length : end);
 }
 
-/** 本体文档与本体模型的对象清单一致 */
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split('|')
+    .map((c) => c.trim());
+
+function enumValues(type: PropertyType): string[] | null {
+  if (type.kind === 'enum') return [...type.values];
+  if (type.kind === 'list') return enumValues(type.of);
+  return null;
+}
+
+/** 本体设计与本体模型一致 */
 export function checkOntologyModel(failures: string[]): void {
-  // 29. 本体文档与本体模型同步（DOC-00 第 9 节）：
-  //     (a) 第 3 节标题与加粗条目里以「中文（`Name`）」定义的每个概念，都是模型里的对象，
-  //         或是模型动作宣告的概念（如分派 `Dispatch` 落成动作 confirmDispatch）；实现机制列在 MECHANISMS。
-  //     (b) 模型里的每个对象，都在它的 docRef 指向的小节里以 `Name` 出现。
-  //     两者都满足，文档改了对象而模型没改、或模型加了对象而文档没写，就会在这里报出来。
-  const doc = fs.readFileSync(path.join(ROOT, 'docs/00_ontology.md'), 'utf8');
-  const lines = doc.split(/\r?\n/);
-  const s3start = lines.findIndex((l) => l.startsWith('## 3. '));
-  const s3end = lines.findIndex((l, i) => i > s3start && l.startsWith('## 4. '));
-  if (s3start < 0 || s3end < 0) {
-    failures.push(
-      'docs/00_ontology.md has no "## 3." / "## 4." sections; cannot compare with packages/ontology',
-    );
+  // 29. 本体设计与本体模型同步（DOC-02 §1）：
+  //     (a) 第 3 节以「中文（`Name`）」列出的对象，与模型的对象一一对应；
+  //     (b) 每个对象在它 docRef 指向的第 4 节小节里有属性表，属性的代码名、是否必填与枚举取值都与模型一致；
+  //     (c) 第 8 节各表列出的动作与模型的动作一一对应，并在它 docRef 指向的小节里；
+  //     (d) 第 7.1 节列出的推出值与模型的推出值一一对应；不变量指向第 7.2 节存在的条目。
+  //     文档改了而模型没改，或模型改了而文档没写，都在这里报出来。
+  const file = path.join(ROOT, DOC);
+  if (!fs.existsSync(file)) {
+    failures.push(`${DOC} is missing; cannot compare with packages/ontology`);
+    return;
+  }
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  const s3 = sectionLines(lines, '## 3. ');
+  const s4 = sectionLines(lines, '## 4. ');
+  const s7 = sectionLines(lines, '## 7. ');
+  const s8 = sectionLines(lines, '## 8. ');
+  if (!s3.length || !s4.length || !s7.length || !s8.length) {
+    failures.push(`${DOC} lacks section 3, 4, 7 or 8; cannot compare with packages/ontology`);
     return;
   }
 
-  const objectNames = new Set(ontology.objects.map((o) => o.name));
-  const concepts = new Set(ontology.actions.flatMap((a) => (a.concept ? [a.concept] : [])));
-  const defined = new Set<string>();
-  for (const line of lines.slice(s3start, s3end)) {
-    const isHeading = line.startsWith('### ');
-    const chunks = isHeading ? [line] : [...line.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1]);
-    for (const chunk of chunks) {
-      for (const m of chunk.matchAll(/（`([A-Z][A-Za-z]+)`）/g)) defined.add(m[1]);
-    }
+  // (a)
+  const listed = new Set<string>();
+  for (const l of s3) {
+    const m = /^\|\s*[^|]+（`([A-Z][A-Za-z]+)`）\s*\|/.exec(l);
+    if (m) listed.add(m[1]);
   }
-  for (const name of defined) {
-    if (!objectNames.has(name) && !concepts.has(name) && !MECHANISMS.has(name)) {
+  const modelObjects = new Map(ontology.objects.map((o) => [o.name, o]));
+  for (const name of listed) {
+    if (!modelObjects.has(name))
+      failures.push(`${DOC} §3 lists \`${name}\`, but packages/ontology has no such object`);
+  }
+  for (const name of modelObjects.keys()) {
+    if (!listed.has(name)) failures.push(`Ontology object ${name} is not listed in ${DOC} §3`);
+  }
+
+  // (b)
+  for (const obj of ontology.objects) {
+    const sub = /^DOC-02 §(4\.\d+)$/.exec(obj.docRef)?.[1];
+    if (!sub) {
       failures.push(
-        `DOC-00 §3 defines \`${name}\` but packages/ontology has no such object or action concept; add it to the ontology model`,
+        `Ontology object ${obj.name} should point to a subsection of ${DOC} §4, not ${obj.docRef}`,
       );
+      continue;
+    }
+    const block = sectionLines(lines, `### ${sub} `);
+    const at = block.findIndex((l) =>
+      new RegExp(`^\\*\\*[^*]*（\`${obj.name}\`[^）]*）\\*\\*`).test(l),
+    );
+    if (at < 0) {
+      failures.push(`${DOC} §${sub} has no property table for ${obj.name}`);
+      continue;
+    }
+    const rows = new Map<string, string[]>();
+    for (const l of block.slice(at + 1)) {
+      if (l.startsWith('**')) break;
+      const m = /^\|\s*`(\w+)`\s*\|/.exec(l);
+      if (m) rows.set(m[1], cells(l));
+    }
+    const keys = Object.keys(obj.properties).filter((k) => !(k === 'id' && !obj.specializes));
+    for (const key of keys) {
+      const row = rows.get(key);
+      const prop = obj.properties[key];
+      if (!row) {
+        failures.push(`${obj.name}.${key} is in packages/ontology but not in ${DOC} §${sub}`);
+        continue;
+      }
+      if ((row[3] === '是') !== prop.required) {
+        failures.push(`${obj.name}.${key}: required differs between ${DOC} and packages/ontology`);
+      }
+      const values = enumValues(prop.type);
+      if (values) {
+        const documented = [...row[2].matchAll(/`([A-Z_]+)`/g)].map((m) => m[1]);
+        const same =
+          row[2].includes('同') || documented.sort().join() === [...values].sort().join();
+        if (!same)
+          failures.push(
+            `${obj.name}.${key}: enum values differ between ${DOC} and packages/ontology`,
+          );
+      }
+    }
+    for (const key of rows.keys()) {
+      if (!keys.includes(key))
+        failures.push(
+          `${DOC} §${sub} lists ${obj.name}.${key}, but packages/ontology has no such property`,
+        );
     }
   }
 
-  for (const obj of ontology.objects) {
-    const section = /§(\d+\.\d+)/.exec(obj.docRef)?.[1];
-    const text = section ? sectionText(lines, section) : null;
-    if (!text) {
+  // (c)
+  const actionAt = new Map<string, string>();
+  let current = '';
+  for (const l of s8) {
+    const h = /^### (8\.\d+) /.exec(l);
+    if (h) current = h[1];
+    const m = /^\|\s*[^|`]+（`(\w+)`）\s*\|/.exec(l);
+    if (m) actionAt.set(m[1], current);
+  }
+  const modelActions = new Map(ontology.actions.map((a) => [a.name, a]));
+  for (const [name, sub] of actionAt) {
+    const action = modelActions.get(name);
+    if (!action)
       failures.push(
-        `Ontology object ${obj.name} points to ${obj.docRef}, which is not a section of DOC-00`,
+        `${DOC} §${sub} lists action \`${name}\`, but packages/ontology has no such action`,
       );
-    } else if (!text.includes(`\`${obj.name}\``)) {
+    else if (action.docRef !== `DOC-02 §${sub}`)
       failures.push(
-        `Ontology object ${obj.name} is not named in ${obj.docRef}; write \`${obj.name}\` there`,
+        `Ontology action ${name} points to ${action.docRef}, but ${DOC} lists it in §${sub}`,
       );
+  }
+  for (const name of modelActions.keys()) {
+    if (!actionAt.has(name)) failures.push(`Ontology action ${name} is not listed in ${DOC} §8`);
+  }
+
+  // (d)
+  const derived = new Set<string>();
+  for (const l of sectionLines(s7, '### 7.1 ')) {
+    const m = /^\|\s*[^|`]+（`(\w+)`）\s*\|/.exec(l);
+    if (m) derived.add(m[1]);
+  }
+  const invariantCount = sectionLines(s7, '### 7.2 ').filter((l) => /^\d+\. /.test(l)).length;
+  for (const l of ontology.logic) {
+    if (l.kind === 'DERIVED' && !derived.has(l.name))
+      failures.push(`Derived logic ${l.name} is not listed in ${DOC} §7.1`);
+    if (l.kind === 'INVARIANT') {
+      const n = Number(/^DOC-02 §7\.2 第 (\d+) 条$/.exec(l.docRef)?.[1] ?? 0);
+      if (n < 1 || n > invariantCount)
+        failures.push(
+          `Invariant ${l.name} should point to an item of ${DOC} §7.2, not ${l.docRef}`,
+        );
     }
+  }
+  const modelDerived = new Set(
+    ontology.logic.filter((l) => l.kind === 'DERIVED').map((l) => l.name),
+  );
+  for (const name of derived) {
+    if (!modelDerived.has(name))
+      failures.push(
+        `${DOC} §7.1 lists \`${name}\`, but packages/ontology has no such derived logic`,
+      );
   }
 }

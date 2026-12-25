@@ -1,106 +1,83 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  checkAction,
   checkResearchInvariants,
-  closeRetry,
-  completeDeliverySummary,
-  createProject,
   currentGateStage,
   isInDailyManagement,
-  isStagePassed,
-  revokeExecution,
+  isProjectSetEnded,
+  isStageCompleted,
+  projectOutcome,
+  type ProjectRecord,
   type ResearchSnapshot,
-  type StageRef,
 } from '../src/index.ts';
 
-const stages: StageRef[] = [
-  { stageCode: 'INITIATION', sortOrder: 1, stageType: 'GATE', exitRule: 'REQUIRED_REVIEWS' },
-  { stageCode: 'DAILY', sortOrder: 2, stageType: 'CONTINUOUS', exitRule: 'NONE' },
-  {
-    stageCode: 'INITIAL_ACCEPTANCE',
-    sortOrder: 3,
-    stageType: 'GATE',
-    exitRule: 'REQUIRED_REVIEWS',
-  },
-  { stageCode: 'FINAL_ACCEPTANCE', sortOrder: 4, stageType: 'GATE', exitRule: 'REQUIRED_REVIEWS' },
-  { stageCode: 'DELIVERY', sortOrder: 5, stageType: 'GATE', exitRule: 'DELIVERY_SUMMARY' },
-];
+const fresh: ProjectRecord = {
+  initiation: null,
+  initiationTerminated: false,
+  researchTerminated: false,
+  initialTestConfirmed: false,
+  initialReviewConfirmed: false,
+  finalReviewConfirmed: false,
+  deliveryConfirmed: false,
+};
 
-describe('环节通过与当前环节', () => {
-  test('必需评审都「通过且结束」才通过；有一个没结束、或还没有必需评审，都不通过', () => {
-    const stage = { exitRule: 'REQUIRED_REVIEWS' as const };
-    const both = [
-      { kindCode: 'SETUP_TECH', passedAndEnded: true },
-      { kindCode: 'SETUP_BIZ', passedAndEnded: true },
-    ];
-    expect(isStagePassed({ stage, requiredReviews: both, deliverySummaryDone: false })).toBe(true);
-    expect(
-      isStagePassed({
-        stage,
-        requiredReviews: [both[0], { kindCode: 'SETUP_BIZ', passedAndEnded: false }],
-        deliverySummaryDone: false,
-      }),
-    ).toBe(false);
-    expect(isStagePassed({ stage, requiredReviews: [], deliverySummaryDone: false })).toBe(false);
+describe('项目的环节与结局', () => {
+  test('立项确认后进入初验；初验两项确认都完成才进入终验', () => {
+    expect(currentGateStage(fresh)).toBe('INITIATION');
+    const initiated = { ...fresh, initiation: 'INITIATED' as const };
+    expect(currentGateStage(initiated)).toBe('INITIAL_ACCEPTANCE');
+    expect(currentGateStage({ ...initiated, initialTestConfirmed: true })).toBe(
+      'INITIAL_ACCEPTANCE',
+    );
+    const accepted = { ...initiated, initialTestConfirmed: true, initialReviewConfirmed: true };
+    expect(currentGateStage(accepted)).toBe('FINAL_ACCEPTANCE');
+    expect(currentGateStage({ ...accepted, finalReviewConfirmed: true })).toBe('DELIVERY');
   });
 
-  test('交付以交付材料汇总完成为准；持续环节没有结束点', () => {
+  test('结局：研发中止优先，其次未立项，再次已交付；有了结局就没有当前环节', () => {
+    expect(projectOutcome(fresh)).toBe('ONGOING');
+    expect(projectOutcome({ ...fresh, initiation: 'NOT_INITIATED' })).toBe('NOT_INITIATED');
+    expect(projectOutcome({ ...fresh, initiationTerminated: true })).toBe('NOT_INITIATED');
+    const delivered = { ...fresh, initiation: 'INITIATED' as const, deliveryConfirmed: true };
+    expect(projectOutcome(delivered)).toBe('DELIVERED');
+    expect(projectOutcome({ ...delivered, researchTerminated: true })).toBe('TERMINATED');
+    expect(currentGateStage({ ...fresh, researchTerminated: true })).toBeNull();
+  });
+
+  test('已立项到终验评审确认之间在日常管理中，研发中止后不在', () => {
+    expect(isInDailyManagement(fresh)).toBe(false);
+    const initiated = { ...fresh, initiation: 'INITIATED' as const };
+    expect(isInDailyManagement(initiated)).toBe(true);
+    expect(isInDailyManagement({ ...initiated, finalReviewConfirmed: true })).toBe(false);
+    expect(isInDailyManagement({ ...initiated, researchTerminated: true })).toBe(false);
+  });
+
+  test('项目集在每个项目都有结局后结束；环节以结束点都完成为完成', () => {
+    expect(isProjectSetEnded([])).toBe(false);
+    expect(isProjectSetEnded(['DELIVERED', 'NOT_INITIATED', 'TERMINATED'])).toBe(true);
+    expect(isProjectSetEnded(['DELIVERED', 'ONGOING'])).toBe(false);
+    expect(isStageCompleted(['INIT_TEST', 'INIT_REVIEW'], new Set(['INIT_TEST']))).toBe(false);
     expect(
-      isStagePassed({
-        stage: { exitRule: 'DELIVERY_SUMMARY' },
-        requiredReviews: [],
-        deliverySummaryDone: true,
-      }),
+      isStageCompleted(['INIT_TEST', 'INIT_REVIEW'], new Set(['INIT_TEST', 'INIT_REVIEW'])),
     ).toBe(true);
-    expect(
-      isStagePassed({
-        stage: { exitRule: 'NONE' },
-        requiredReviews: [],
-        deliverySummaryDone: true,
-      }),
-    ).toBe(false);
-  });
-
-  test('当前环节是第一个没通过的关口环节，日常管理不参与；全部通过为已交付', () => {
-    expect(currentGateStage(stages, new Set())).toBe('INITIATION');
-    expect(currentGateStage(stages, new Set(['INITIATION']))).toBe('INITIAL_ACCEPTANCE');
-    expect(
-      currentGateStage(stages, new Set(['INITIATION', 'INITIAL_ACCEPTANCE', 'FINAL_ACCEPTANCE'])),
-    ).toBe('DELIVERY');
-    expect(
-      currentGateStage(
-        stages,
-        new Set(['INITIATION', 'INITIAL_ACCEPTANCE', 'FINAL_ACCEPTANCE', 'DELIVERY']),
-      ),
-    ).toBe('DELIVERED');
-  });
-
-  test('立项通过到终验通过之间处在日常管理中', () => {
-    expect(isInDailyManagement({ initiationPassed: false, finalAcceptancePassed: false })).toBe(
-      false,
-    );
-    expect(isInDailyManagement({ initiationPassed: true, finalAcceptancePassed: false })).toBe(
-      true,
-    );
-    expect(isInDailyManagement({ initiationPassed: true, finalAcceptancePassed: true })).toBe(
-      false,
-    );
+    expect(isStageCompleted([], new Set(['X']))).toBe(false);
   });
 });
 
-describe('研发管理域的不变量', () => {
+describe('研发管理的不变量', () => {
   const valid: ResearchSnapshot = {
-    stages,
-    projectSets: [{ id: 'set25a' }, { id: 'set25b' }],
     projects: [
-      { id: 'p1', projectSetId: 'set25a' },
-      { id: 'p9', projectSetId: 'set25b' },
+      { id: 'P1', projectSetId: 'S1', endedAt: null },
+      { id: 'P2', projectSetId: 'S1', endedAt: '2026-06-01T00:00:00.000Z' },
     ],
-    monthlyChecks: [
-      { id: 'm1', projectSetId: 'set25a', month: '2026-11' },
-      { id: 'm2', projectSetId: 'set25a', month: '2026-12' },
+    nodes: [{ id: 'N1', projectSetId: 'S1' }],
+    nodeItems: [
+      { nodeId: 'N1', projectId: 'P1', addedAt: '2026-07-01T00:00:00.000Z' },
+      { nodeId: 'N1', projectId: 'P2', addedAt: '2026-05-01T00:00:00.000Z' },
     ],
-    monthlyReports: [{ id: 'r1', monthlyCheckId: 'm1', projectId: 'p1' }],
+    confirmations: [
+      { id: 'C1', targetId: 'I1', supersedesId: null },
+      { id: 'C2', targetId: 'I1', supersedesId: 'C1' },
+    ],
   };
 
   test('合法快照全部成立', () => {
@@ -108,72 +85,24 @@ describe('研发管理域的不变量', () => {
   });
 
   test('逐条发现违反之处', () => {
-    const found = checkResearchInvariants({
-      stages: [
-        ...stages,
-        { stageCode: 'EXTRA', sortOrder: 5, stageType: 'CONTINUOUS', exitRule: 'REQUIRED_REVIEWS' },
+    const rules = checkResearchInvariants({
+      projects: [...valid.projects, { id: 'P3', projectSetId: 'S2', endedAt: null }],
+      nodes: valid.nodes,
+      nodeItems: [
+        ...valid.nodeItems,
+        { nodeId: 'N1', projectId: 'P1', addedAt: '2026-07-02T00:00:00.000Z' },
+        { nodeId: 'N1', projectId: 'P2', addedAt: '2026-07-02T00:00:00.000Z' },
+        { nodeId: 'N1', projectId: 'P3', addedAt: '2026-07-02T00:00:00.000Z' },
       ],
-      projectSets: valid.projectSets,
-      projects: [...valid.projects, { id: 'p-orphan', projectSetId: 'gone' }],
-      monthlyChecks: [
-        ...valid.monthlyChecks,
-        { id: 'm-dup', projectSetId: 'set25a', month: '2026-12' },
-      ],
-      monthlyReports: [
-        ...valid.monthlyReports,
-        { id: 'r-dup', monthlyCheckId: 'm1', projectId: 'p1' },
-        { id: 'r-cross', monthlyCheckId: 'm1', projectId: 'p9' },
-      ],
-    }).map((x) => x.invariant);
-    expect(new Set(found)).toEqual(
+      confirmations: [...valid.confirmations, { id: 'C3', targetId: 'I1', supersedesId: null }],
+    }).map((v) => v.rule);
+    expect(new Set(rules)).toEqual(
       new Set([
-        'stagesStrictlyOrdered',
         'projectInOneSet',
-        'monthlyCheckUniquePerSetAndMonth',
-        'monthlyReportInCheckSet',
-        'monthlyReportUniquePerCheckAndProject',
+        'nodeItemUnique',
+        'endedProjectNotScoped',
+        'oneValidConfirmation',
       ]),
     );
-  });
-});
-
-describe('研发管理与评审的动作', () => {
-  test('建立项目必须先有项目集', () => {
-    const r = checkAction(createProject, {
-      codeTaken: false,
-      projectSetExists: false,
-      ownerHasAccount: true,
-    });
-    expect(r.allowed).toBe(false);
-    expect(r.blocked.map((b) => b.id)).toEqual(['setExists']);
-  });
-
-  test('初验、终验的评审活动不允许撤回', () => {
-    const r = checkAction(revokeExecution, {
-      activityAllowsRevoke: false,
-      isMainChainLeaf: true,
-      reasonGiven: true,
-    });
-    expect(r.blocked.map((b) => b.id)).toEqual(['revokeAllowed']);
-  });
-
-  test('终止再评只对未通过可再评的评审项，且要填原因', () => {
-    expect(checkAction(closeRetry, { resultRetryable: true, reasonGiven: true }).allowed).toBe(
-      true,
-    );
-    expect(
-      checkAction(closeRetry, { resultRetryable: false, reasonGiven: false }).blocked.map(
-        (b) => b.id,
-      ),
-    ).toEqual(['retryable', 'reasonGiven']);
-  });
-
-  test('交付材料汇总要求终验已通过；汇总不全只提示', () => {
-    const r = checkAction(completeDeliverySummary, {
-      finalAcceptancePassed: true,
-      missingDeliveryItems: ['2026-11 月报'],
-    });
-    expect(r.allowed).toBe(true);
-    expect(r.warnings.map((w) => w.id)).toEqual(['itemsComplete']);
   });
 });

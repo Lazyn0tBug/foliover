@@ -1,53 +1,50 @@
 /**
- * 切片样例：动作「开评」（发起专家评审，DOC-00 §2.3）。
- * 前置条件分拦截与提示两级；每条注明实施状态，与现行的开评检查对照。
+ * 动作「开评」（DOC-02 §8.3）：前提条件分拦截与提示两级。测试、检查与材料的结果从不拦截开评。
  */
 import type { ActionDef } from '../kernel.ts';
+import { at, p, ref } from '../define.ts';
 
-/** 判断能否开评所需的全部事实，由用例层在执行前读出 */
+/** 判断能否开评所需的事实，由用例层在执行前读出 */
 export interface StartScoringContext {
-  execution: {
-    lifecycleStatus: 'PREPARING' | 'SCORING' | 'COMPLETED';
-    isRevoked: boolean;
-    objectiveComplete: boolean;
-  };
+  round: { lifecycle: 'PREPARING' | 'SCORING' | 'COMPLETED'; isRevoked: boolean };
   baseline: { confirmed: boolean; savedAfterConfirm: boolean; formulaErrorCount: number } | null;
-  session: { expertsPerProject: number; noticeSent: boolean };
+  reviewMode: 'EXPERT_GROUP' | 'FORMAL_MEETING';
+  requiredExperts: number;
   experts: readonly { personId: string; isExpert: boolean; avoidanceHit: boolean }[];
-  /** 文档清单里该环节应交、项目文档基线里还没有版本的文档类别 */
-  missingDueDocuments: readonly string[];
-  /** 同一环节里顺序在前、该项目尚未「通过且结束」的评审活动 */
-  earlierActivitiesNotDone: readonly string[];
+  /** 评分模型含客观项时，客观数据是否录完；不含客观项为是 */
+  objectiveComplete: boolean;
+  /** 评审项已有结局（通过、终止立项、研发中止），或次数已用尽 */
+  itemClosed: boolean;
+  /** 只用于提示 */
+  missingMaterials: readonly string[];
+  noticeSent: boolean;
+  pendingChecks: readonly string[];
 }
 
 export const startScoring: ActionDef<StartScoringContext> = {
   name: 'startScoring',
-  label: '开评（发起专家评审）',
-  on: 'ReviewExecution',
+  label: '开评',
+  on: 'ReviewRound',
   actor: 'BIZ_ADMIN',
-  docRef: 'DOC-00 §2.3',
+  docRef: 'DOC-02 §8.3',
   implStatus: 'PARTIAL',
   params: {
-    executionId: {
-      label: '执行节点',
-      type: { kind: 'ref', object: 'ReviewExecution' },
-      required: true,
-      maintainedBy: 'BIZ_ADMIN',
-    },
+    sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
+    reviewItemId: p('参评的评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
   },
   preconditions: [
     {
-      id: 'executionPreparing',
+      id: 'roundPreparing',
       level: 'BLOCK',
-      label: '执行节点处于筹备中且未撤回',
+      label: '轮次处于筹备中且未撤回',
       implStatus: 'IMPLEMENTED',
-      holds: (c) => c.execution.lifecycleStatus === 'PREPARING' && !c.execution.isRevoked,
+      holds: (c) => c.round.lifecycle === 'PREPARING' && !c.round.isRevoked,
     },
     {
       id: 'baselineConfirmed',
       level: 'BLOCK',
-      label: '评审基线已确认，且确认后未再保存',
-      implStatus: 'PARTIAL',
+      label: '评分模型基线已确认，且确认后未再保存',
+      implStatus: 'IMPLEMENTED',
       holds: (c) => c.baseline !== null && c.baseline.confirmed && !c.baseline.savedAfterConfirm,
     },
     {
@@ -58,75 +55,73 @@ export const startScoring: ActionDef<StartScoringContext> = {
       holds: (c) => c.baseline !== null && c.baseline.formulaErrorCount === 0,
     },
     {
-      id: 'objectiveComplete',
-      level: 'BLOCK',
-      label: '客观数据全部录完',
-      implStatus: 'IMPLEMENTED',
-      holds: (c) => c.execution.objectiveComplete,
-    },
-    {
       id: 'enoughExperts',
       level: 'BLOCK',
-      label: '专家人数达到本场评审会每个项目需要的人数（现行只要求至少 1 位）',
+      label: '专家人数达到要求',
       implStatus: 'PARTIAL',
-      holds: (c) => c.experts.length >= Math.max(1, c.session.expertsPerProject),
-    },
-    {
-      id: 'noDuplicateExperts',
-      level: 'BLOCK',
-      label: '专家名单没有重复人员',
-      implStatus: 'IMPLEMENTED',
-      holds: (c) => new Set(c.experts.map((e) => e.personId)).size === c.experts.length,
+      holds: (c) =>
+        new Set(c.experts.map((e) => e.personId)).size >= Math.max(1, c.requiredExperts),
     },
     {
       id: 'expertsTagged',
       level: 'BLOCK',
-      label: '每位承办人都有专家标记',
+      label: '每位专家都有专家身份',
       implStatus: 'PLANNED',
       holds: (c) => c.experts.every((e) => e.isExpert),
     },
     {
       id: 'avoidanceClear',
       level: 'BLOCK',
-      label: '专家与项目不命中回避规则（同行业、同部门、项目人员）',
+      label: '专家组评审的专家不命中回避',
       implStatus: 'IMPLEMENTED',
-      holds: (c) => c.experts.every((e) => !e.avoidanceHit),
+      holds: (c) => c.reviewMode !== 'EXPERT_GROUP' || c.experts.every((e) => !e.avoidanceHit),
     },
     {
-      id: 'dueDocumentsPresent',
+      id: 'objectiveComplete',
+      level: 'BLOCK',
+      label: '评分模型含客观项时，客观数据已录完',
+      implStatus: 'IMPLEMENTED',
+      holds: (c) => c.objectiveComplete,
+    },
+    {
+      id: 'itemOpen',
+      level: 'BLOCK',
+      label: '评审项未终结，评审次数未用尽',
+      implStatus: 'PARTIAL',
+      holds: (c) => !c.itemClosed,
+    },
+    {
+      id: 'materialsPresent',
       level: 'WARN',
-      label: '该环节应交的文档都已上传',
+      label: '材料清单中必需的材料都已上传',
       implStatus: 'PLANNED',
-      holds: (c) => c.missingDueDocuments.length === 0,
+      holds: (c) => c.missingMaterials.length === 0,
     },
     {
       id: 'noticeSent',
       level: 'WARN',
-      label: '评审会通知已发出',
+      label: '通知已发出',
       implStatus: 'PLANNED',
-      holds: (c) => c.session.noticeSent,
+      holds: (c) => c.noticeSent,
     },
     {
-      id: 'earlierReviewsDone',
+      id: 'checksDone',
       level: 'WARN',
-      label: '同一环节里顺序在前的评审，该项目已「通过且结束」（现行的显式依赖是拦截，改为提示）',
-      implStatus: 'PARTIAL',
-      holds: (c) => c.earlierActivitiesNotDone.length === 0,
+      label: '排在评审之前的测试或检查已完成',
+      implStatus: 'PLANNED',
+      holds: (c) => c.pendingChecks.length === 0,
     },
   ],
   effects: [
-    '执行节点由筹备中转为专家评审中，记下开评时间',
-    '冻结本轮的评分模型快照与客观数据',
-    '评审活动内第一次开评时冻结评审基线，解除评分模型的绑定',
-    '评审会与评审活动转为进行中',
+    '轮次由筹备中转为打分中，记下开评时间',
+    '按再评规则写入本轮的分数上限',
+    '评审内第一次开评时冻结评审基线，解除评分模型的绑定',
+    '冻结本轮的客观数据与项目文档基线',
     '含该项目的评审任务锁定',
   ],
-  audit: '记录开评人、时间、执行节点、评审项与评审会',
+  audit: '记录开评人、时间、评审会与评审项',
   implementedBy: [
-    {
-      file: 'packages/domain/src/activities/review/execution/start.ts',
-      exportName: 'assertCanStartExecution',
-    },
-    { file: 'packages/application/src/executions/start.ts', exportName: 'startExecution' },
+    at('packages/domain/src/activities/review/execution/start.ts', 'assertCanStartExecution'),
+    at('packages/application/src/executions/start.ts', 'startExecution'),
   ],
 };

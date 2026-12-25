@@ -2,7 +2,7 @@
  * 把本体模型生成一页可读的 HTML：对象、属性、状态、关系、逻辑与动作，各标实施状态。
  * 纯函数，只拼字符串；写文件由 scripts/ontology-page.ts 负责。
  */
-import type { ImplStatus, Maintainer, Ontology, PropertyType } from './kernel.ts';
+import type { ImplStatus, Maintainer, Maintainers, Ontology, PropertyType } from './kernel.ts';
 
 const STATUS: Record<ImplStatus, [string, string]> = {
   IMPLEMENTED: ['已实施', 'ok'],
@@ -11,11 +11,14 @@ const STATUS: Record<ImplStatus, [string, string]> = {
 };
 const WHO: Record<Maintainer, string> = {
   BIZ_ADMIN: '业务管理员',
-  SYS_ADMIN: '系统管理员',
+  PROJECT_MEMBER: '项目人员',
   EXPERT: '专家',
+  SYS_ADMIN: '系统管理员',
   SYSTEM: '系统写入',
   DERIVED: '推出',
 };
+const who = (m: Maintainers): string =>
+  (typeof m === 'string' ? [m] : m).map((x) => WHO[x]).join('、');
 const CARD: Record<string, string> = {
   ONE_TO_ONE: '一对一',
   MANY_TO_ONE: '多对一',
@@ -37,6 +40,8 @@ function typeText(t: PropertyType, label: (name: string) => string): string {
       return '文字';
     case 'integer':
       return '整数';
+    case 'number':
+      return '数值';
     case 'boolean':
       return '是/否';
     case 'datetime':
@@ -98,7 +103,7 @@ export function renderOntologyHtml(
     );
     for (const [key, p] of Object.entries(obj.properties)) {
       parts.push(
-        `<tr><td><code>${esc(key)}</code></td><td>${esc(p.label)}</td><td>${esc(typeText(p.type, label))}</td><td>${p.required ? '是' : ''}</td><td>${WHO[p.maintainedBy]}</td><td>${esc(p.note ?? '')}</td></tr>`,
+        `<tr><td><code>${esc(key)}</code></td><td>${esc(p.label)}</td><td>${esc(typeText(p.type, label))}</td><td>${p.required ? '是' : ''}</td><td>${who(p.maintainedBy)}</td><td>${esc(p.note ?? '')}</td></tr>`,
       );
     }
     parts.push('</tbody></table>');
@@ -152,7 +157,7 @@ export function renderOntologyHtml(
       `<section class="card"><h3>${esc(a.label)} <code>${esc(a.name)}</code> ${badge(a.implStatus)}</h3>`,
     );
     parts.push(
-      `<p class="muted">作用于${esc(label(a.on))}；由${WHO[a.actor]}执行；依据 ${esc(a.docRef)}</p>`,
+      `<p class="muted">作用于${esc(label(a.on))}；由${who(a.actor)}执行；依据 ${esc(a.docRef)}</p>`,
     );
     for (const [level, title2] of [
       ['BLOCK', '拦截（不满足不能执行）'],

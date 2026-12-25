@@ -1,213 +1,241 @@
 /**
- * 研发管理域的推出值与不变量（DOC-00 §2.1、§2.4、§2.5、§5.4、§5.5）。
- * 尚未实施的逻辑写成纯函数，实施时移到领域层。
+ * 研发管理的推出值与不变量（DOC-02 §7）：项目的环节与结局、项目集是否结束、环节是否完成，
+ * 以及项目集、节点项与确认登记的不变量。
  */
 import type { LogicDef } from '../kernel.ts';
+import { at } from '../define.ts';
 
-const LOGIC_FILE = 'packages/ontology/src/research/logic.ts';
+const FILE = 'packages/ontology/src/research/logic.ts';
 
-export interface StageRef {
-  stageCode: string;
-  sortOrder: number;
-  stageType: 'GATE' | 'CONTINUOUS';
-  exitRule: 'REQUIRED_REVIEWS' | 'DELIVERY_SUMMARY' | 'NONE';
+export type ProjectOutcome = 'ONGOING' | 'DELIVERED' | 'NOT_INITIATED' | 'TERMINATED';
+export type GateStage = 'INITIATION' | 'INITIAL_ACCEPTANCE' | 'FINAL_ACCEPTANCE' | 'DELIVERY';
+
+/** 推出项目环节与结局所需的登记，由用例层从确认登记与评审项读出 */
+export interface ProjectRecord {
+  /** 立项确认的登记：已立项、未立项，或尚未登记 */
+  initiation: 'INITIATED' | 'NOT_INITIATED' | null;
+  /** 立项评审中有评审项判定终止立项 */
+  initiationTerminated: boolean;
+  /** 有评审项判定研发中止 */
+  researchTerminated: boolean;
+  initialTestConfirmed: boolean;
+  initialReviewConfirmed: boolean;
+  finalReviewConfirmed: boolean;
+  deliveryConfirmed: boolean;
 }
 
-/**
- * 环节是否通过：必需评审的关口，每个必需评审都「通过且结束」（至少要有一个）；
- * 交付以交付材料汇总完成为准；持续环节没有自己的结束点，不按此判断。
- */
-export function isStagePassed(input: {
-  stage: Pick<StageRef, 'exitRule'>;
-  requiredReviews: readonly { kindCode: string; passedAndEnded: boolean }[];
-  deliverySummaryDone: boolean;
-}): boolean {
-  switch (input.stage.exitRule) {
-    case 'REQUIRED_REVIEWS':
-      return (
-        input.requiredReviews.length > 0 && input.requiredReviews.every((r) => r.passedAndEnded)
-      );
-    case 'DELIVERY_SUMMARY':
-      return input.deliverySummaryDone;
-    case 'NONE':
-      return false;
-  }
+/** 项目的结局：研发中止优先，其次未立项，再次已交付，否则进行中 */
+export function projectOutcome(r: ProjectRecord): ProjectOutcome {
+  if (r.researchTerminated) return 'TERMINATED';
+  if (r.initiationTerminated || r.initiation === 'NOT_INITIATED') return 'NOT_INITIATED';
+  if (r.deliveryConfirmed) return 'DELIVERED';
+  return 'ONGOING';
 }
 
-/** 当前环节：按顺序第一个还没通过的关口环节；全部通过为「已交付」 */
-export function currentGateStage(stages: readonly StageRef[], passed: ReadonlySet<string>): string {
-  const gates = stages
-    .filter((s) => s.stageType === 'GATE')
-    .sort((a, b) => a.sortOrder - b.sortOrder);
-  return gates.find((s) => !passed.has(s.stageCode))?.stageCode ?? 'DELIVERED';
+/** 项目当前的关口环节；结局不是进行中时没有当前环节 */
+export function currentGateStage(r: ProjectRecord): GateStage | null {
+  if (projectOutcome(r) !== 'ONGOING') return null;
+  if (r.initiation !== 'INITIATED') return 'INITIATION';
+  if (!(r.initialTestConfirmed && r.initialReviewConfirmed)) return 'INITIAL_ACCEPTANCE';
+  if (!r.finalReviewConfirmed) return 'FINAL_ACCEPTANCE';
+  return 'DELIVERY';
 }
 
-/** 是否处在日常管理中（月报检查的范围）：立项已通过、终验尚未通过 */
-export function isInDailyManagement(input: {
-  initiationPassed: boolean;
-  finalAcceptancePassed: boolean;
-}): boolean {
-  return input.initiationPassed && !input.finalAcceptancePassed;
+/** 已立项、终验评审确认未完成且结局为进行中，即在日常管理中 */
+export function isInDailyManagement(r: ProjectRecord): boolean {
+  return projectOutcome(r) === 'ONGOING' && r.initiation === 'INITIATED' && !r.finalReviewConfirmed;
+}
+
+/** 项目集里每个项目的结局都不是进行中，研发管理才结束；没有项目的项目集不算结束 */
+export function isProjectSetEnded(outcomes: readonly ProjectOutcome[]): boolean {
+  return outcomes.length > 0 && outcomes.every((o) => o !== 'ONGOING');
+}
+
+/** 对一个项目，环节约定的结束点都已完成；持续环节没有结束点，不会完成 */
+export function isStageCompleted(
+  exitNodeCodes: readonly string[],
+  completedNodeCodes: ReadonlySet<string>,
+): boolean {
+  return exitNodeCodes.length > 0 && exitNodeCodes.every((c) => completedNodeCodes.has(c));
 }
 
 export interface ResearchSnapshot {
-  stages: readonly StageRef[];
-  projectSets: readonly { id: string }[];
-  projects: readonly { id: string; projectSetId: string }[];
-  monthlyChecks: readonly { id: string; projectSetId: string; month: string }[];
-  monthlyReports: readonly { id: string; monthlyCheckId: string; projectId: string }[];
+  projects: readonly { id: string; projectSetId: string; endedAt: string | null }[];
+  nodes: readonly { id: string; projectSetId: string }[];
+  nodeItems: readonly { nodeId: string; projectId: string; addedAt: string }[];
+  confirmations: readonly { id: string; targetId: string; supersedesId: string | null }[];
 }
 
 export interface ResearchViolation {
-  invariant: string;
-  message: string;
+  rule: string;
+  detail: string;
 }
 
-/** 在快照上核对研发管理域的不变量，返回违反之处 */
+/** 逐条核对研发管理的不变量，返回违反之处 */
 export function checkResearchInvariants(s: ResearchSnapshot): ResearchViolation[] {
   const out: ResearchViolation[] = [];
-  const v = (invariant: string, message: string) => out.push({ invariant, message });
-  const sets = new Set(s.projectSets.map((x) => x.id));
-  const projects = new Map(s.projects.map((x) => [x.id, x]));
-  const checks = new Map(s.monthlyChecks.map((x) => [x.id, x]));
-
-  const orders = new Set<number>();
-  for (const st of s.stages) {
-    if (orders.has(st.sortOrder)) v('stagesStrictlyOrdered', `环节顺序号 ${st.sortOrder} 重复`);
-    orders.add(st.sortOrder);
-    if (st.stageType === 'CONTINUOUS' && st.exitRule !== 'NONE') {
-      v('stagesStrictlyOrdered', `持续环节 ${st.stageCode} 不应有结束点`);
-    }
-  }
-
+  const projects = new Map(s.projects.map((p) => [p.id, p]));
+  const nodes = new Map(s.nodes.map((n) => [n.id, n]));
   for (const p of s.projects) {
-    if (!sets.has(p.projectSetId))
-      v('projectInOneSet', `项目 ${p.id} 的项目集 ${p.projectSetId} 不存在`);
+    if (!p.projectSetId) out.push({ rule: 'projectInOneSet', detail: `项目 ${p.id} 没有项目集` });
   }
-
-  const setMonth = new Set<string>();
-  for (const c of s.monthlyChecks) {
-    const key = `${c.projectSetId}|${c.month}`;
-    if (setMonth.has(key))
-      v(
-        'monthlyCheckUniquePerSetAndMonth',
-        `项目集 ${c.projectSetId} 在 ${c.month} 有两次月报检查`,
-      );
-    setMonth.add(key);
-  }
-
-  const checkProject = new Set<string>();
-  for (const r of s.monthlyReports) {
-    const check = checks.get(r.monthlyCheckId);
-    const project = projects.get(r.projectId);
-    if (check && project && check.projectSetId !== project.projectSetId) {
-      v('monthlyReportInCheckSet', `月报 ${r.id} 的项目不属于月报检查的项目集`);
+  const seen = new Set<string>();
+  for (const it of s.nodeItems) {
+    const node = nodes.get(it.nodeId);
+    const project = projects.get(it.projectId);
+    if (node && project && node.projectSetId !== project.projectSetId) {
+      out.push({
+        rule: 'projectInOneSet',
+        detail: `项目 ${it.projectId} 不属于子环节 ${it.nodeId} 所在的项目集`,
+      });
     }
-    const key = `${r.monthlyCheckId}|${r.projectId}`;
-    if (checkProject.has(key))
-      v(
-        'monthlyReportUniquePerCheckAndProject',
-        `项目 ${r.projectId} 在同一次月报检查里有两份月报`,
-      );
-    checkProject.add(key);
+    const key = `${it.nodeId}/${it.projectId}`;
+    if (seen.has(key)) {
+      out.push({
+        rule: 'nodeItemUnique',
+        detail: `项目 ${it.projectId} 在子环节 ${it.nodeId} 有多个节点项`,
+      });
+    }
+    seen.add(key);
+    if (project?.endedAt && it.addedAt > project.endedAt) {
+      out.push({
+        rule: 'endedProjectNotScoped',
+        detail: `项目 ${it.projectId} 结局确定后又加入子环节 ${it.nodeId}`,
+      });
+    }
+  }
+  const superseded = new Set(
+    s.confirmations.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])),
+  );
+  const validPerTarget = new Map<string, number>();
+  for (const c of s.confirmations) {
+    if (superseded.has(c.id)) continue;
+    validPerTarget.set(c.targetId, (validPerTarget.get(c.targetId) ?? 0) + 1);
+  }
+  for (const [target, n] of validPerTarget) {
+    if (n > 1) {
+      out.push({ rule: 'oneValidConfirmation', detail: `对象 ${target} 有 ${n} 条有效的确认登记` });
+    }
   }
   return out;
 }
 
-const invariantImpl = { file: LOGIC_FILE, exportName: 'checkResearchInvariants' };
-
 export const researchLogic: LogicDef[] = [
-  {
-    name: 'stagePassed',
-    label: '项目是否通过某个环节',
-    kind: 'DERIVED',
-    on: ['Project', 'Stage', 'ReviewActivity', 'ReviewItem'],
-    docRef: 'DOC-00 §2.4',
-    implStatus: 'PARTIAL',
-    rule: '立项、初验、终验：必需评审都「通过且结束」；交付：交付材料汇总完成；日常管理随终验通过而结束。现行按「评审通过」判断，不看结束。',
-    implementedBy: { file: LOGIC_FILE, exportName: 'isStagePassed' },
-  },
   {
     name: 'projectCurrentStage',
     label: '项目的当前环节',
     kind: 'DERIVED',
-    on: ['Project', 'Stage'],
-    docRef: 'DOC-00 §2.1',
-    implStatus: 'PLANNED',
-    rule: '按顺序第一个还没通过的关口环节；全部通过为「已交付」。现行是手工字段。',
-    implementedBy: { file: LOGIC_FILE, exportName: 'currentGateStage' },
+    on: ['Project', 'Confirmation'],
+    docRef: 'DOC-02 §7.1',
+    implStatus: 'PARTIAL',
+    rule: '由立项确认、初验测试确认与初验评审确认、终验评审确认与交付确认推出；结局不是进行中时为空。',
+    implementedBy: at(FILE, 'currentGateStage'),
   },
   {
     name: 'projectInDailyManagement',
-    label: '项目是否处在日常管理中',
+    label: '项目是否在日常管理',
     kind: 'DERIVED',
-    on: ['Project', 'MonthlyCheck'],
-    docRef: 'DOC-00 §2.5',
+    on: ['Project'],
+    docRef: 'DOC-02 §7.1',
     implStatus: 'PLANNED',
-    rule: '立项已通过、终验尚未通过；这是月报检查的范围。',
-    implementedBy: { file: LOGIC_FILE, exportName: 'isInDailyManagement' },
+    rule: '已立项，且终验评审确认未完成，且结局为进行中。',
+    implementedBy: at(FILE, 'isInDailyManagement'),
   },
   {
-    name: 'projectStatus',
-    label: '项目状态',
+    name: 'projectOutcome',
+    label: '项目的结局',
     kind: 'DERIVED',
-    on: ['Project', 'Stage'],
-    docRef: 'DOC-00 §2.4',
-    implStatus: 'PARTIAL',
-    rule: '已通过的环节中顺序最靠后、且设了项目状态的那个环节的状态；都没有时为「未开始」。环节通过的判断改为「通过且结束」后随之变化。',
-    implementedBy: {
-      file: 'packages/domain/src/skeleton/actions.ts',
-      exportName: 'deriveProjectProgress',
-    },
+    on: ['Project', 'ReviewItem', 'Confirmation'],
+    docRef: 'DOC-02 §7.1',
+    implStatus: 'PLANNED',
+    rule: '有判定研发中止即研发中止；有终止立项或立项确认为未立项即未立项；交付确认完成即已交付；否则进行中。',
+    implementedBy: at(FILE, 'projectOutcome'),
   },
   {
-    name: 'stagesStrictlyOrdered',
-    label: '环节严格递增，持续环节没有结束点',
-    kind: 'INVARIANT',
-    on: ['Stage'],
-    docRef: 'DOC-00 §5.5 第 2 条',
+    name: 'projectSetEnded',
+    label: '项目集是否结束',
+    kind: 'DERIVED',
+    on: ['ProjectSet', 'Project'],
+    docRef: 'DOC-02 §7.1',
+    implStatus: 'PLANNED',
+    rule: '每个项目的结局都不是进行中。',
+    implementedBy: at(FILE, 'isProjectSetEnded'),
+  },
+  {
+    name: 'stageCompleted',
+    label: '环节是否完成',
+    kind: 'DERIVED',
+    on: ['Stage', 'Confirmation'],
+    docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '环节顺序号不重复；关口环节依次通过、不交错；日常管理没有自己的结束点。',
-    implementedBy: invariantImpl,
+    rule: '对一个项目，环节约定的结束点（一个或几个确认）都已完成；持续环节没有结束点。',
+    implementedBy: at(FILE, 'isStageCompleted'),
+  },
+  {
+    name: 'virtualConfirmed',
+    label: '虚拟确认是否完成',
+    kind: 'DERIVED',
+    on: ['ConfirmNode'],
+    docRef: 'DOC-02 §7.1',
+    implStatus: 'PLANNED',
+    rule: '前面的节点都已完成即完成，例如初验完成、交付确认；不保存登记。',
+  },
+  {
+    name: 'nodeStatus',
+    label: '子环节的状态',
+    kind: 'DERIVED',
+    on: ['Node', 'NodeItem'],
+    docRef: 'DOC-02 §7.1',
+    implStatus: 'PLANNED',
+    rule: '尚无开始的轮次或提交为组织中；范围内每个节点项都有结论并完成确认登记为已完成；其余为进行中。',
   },
   {
     name: 'projectInOneSet',
     label: '项目必属且只属一个项目集',
     kind: 'INVARIANT',
-    on: ['Project', 'ProjectSet'],
-    docRef: 'DOC-00 §5.5 第 6 条',
-    implStatus: 'PLANNED',
-    rule: '每个项目的项目集必填且存在；建立后不可更改（不可更改由动作保证，快照上只核对存在）。',
-    implementedBy: invariantImpl,
+    on: ['Project', 'ProjectSet', 'NodeItem'],
+    docRef: 'DOC-02 §7.2 第 1 条',
+    implStatus: 'PARTIAL',
+    rule: '项目建立后不改项目集；节点项、组织安排的项目都属于子环节所在的项目集。',
+    implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
-    name: 'monthlyCheckUniquePerSetAndMonth',
-    label: '每个项目集每月至多一次月报检查',
+    name: 'nodeItemUnique',
+    label: '每个项目在一个子环节至多一个节点项',
     kind: 'INVARIANT',
-    on: ['MonthlyCheck'],
-    docRef: 'DOC-00 §5.5 第 19 条',
-    implStatus: 'PLANNED',
-    rule: '项目集 × 月份唯一；月报检查与评审之间没有依赖。',
-    implementedBy: invariantImpl,
+    on: ['NodeItem'],
+    docRef: 'DOC-02 §7.2 第 2 条',
+    implStatus: 'PARTIAL',
+    rule: '项目 × 子环节唯一。',
+    implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
-    name: 'monthlyReportInCheckSet',
-    label: '月报的项目属于月报检查的项目集',
+    name: 'endedProjectNotScoped',
+    label: '有了结局的项目不进入此后开始的子环节',
     kind: 'INVARIANT',
-    on: ['MonthlyReport', 'MonthlyCheck', 'Project'],
-    docRef: 'DOC-00 §3.10',
+    on: ['Project', 'NodeItem'],
+    docRef: 'DOC-02 §7.2 第 3 条',
     implStatus: 'PLANNED',
-    rule: '月报只为本项目集的项目建立。',
-    implementedBy: invariantImpl,
+    rule: '结局为未立项或研发中止的项目，不再加入子环节的范围；结局确定后不再改变。',
+    implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
-    name: 'monthlyReportUniquePerCheckAndProject',
-    label: '每个项目每次月报检查一份月报',
+    name: 'conventionCopied',
+    label: '约定复制，不引用',
     kind: 'INVARIANT',
-    on: ['MonthlyReport'],
-    docRef: 'DOC-00 §3.10',
+    on: ['NodeDef', 'Node', 'MaterialList', 'EvaluationItem'],
+    docRef: 'DOC-02 §7.2 第 7 条',
+    implStatus: 'PARTIAL',
+    rule: '创建项目集时复制约定；改约定不改已创建项目集的子环节、材料清单、评价项与评分模型。',
+  },
+  {
+    name: 'oneValidConfirmation',
+    label: '一个确认对象只有一条有效的确认登记',
+    kind: 'INVARIANT',
+    on: ['Confirmation'],
+    docRef: 'DOC-02 §7.2 第 14 条',
     implStatus: 'PLANNED',
-    rule: '月报检查 × 项目唯一。',
-    implementedBy: invariantImpl,
+    rule: '更正时新增一条并指向上一条，上一条即为已更正。',
+    implementedBy: at(FILE, 'checkResearchInvariants'),
   },
 ];

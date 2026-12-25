@@ -1,22 +1,31 @@
 /**
- * 写本体模型时共用的简写：属性类型、属性定义与「切片外」对象。
+ * 写本体模型时共用的简写：属性类型、属性定义、事实上下文与前提条件、实现位置。
  */
-import type { ImplStatus, Maintainer, ObjectDef, PropertyDef, PropertyType } from './kernel.ts';
+import type {
+  CodeRef,
+  ImplStatus,
+  Maintainers,
+  PreconditionDef,
+  PropertyDef,
+  PropertyType,
+} from './kernel.ts';
 
 export const str: PropertyType = { kind: 'string' };
 export const int: PropertyType = { kind: 'integer' };
+export const num: PropertyType = { kind: 'number' };
 export const bool: PropertyType = { kind: 'boolean' };
 export const time: PropertyType = { kind: 'datetime' };
 export const ref = (object: string): PropertyType => ({ kind: 'ref', object });
 export const oneOf = (...values: string[]): PropertyType => ({ kind: 'enum', values });
 export const listOf = (of: PropertyType): PropertyType => ({ kind: 'list', of });
+export const shape = (desc: string): PropertyType => ({ kind: 'json', shape: desc });
 
 /** 属性定义：含义、类型、是否必填、由谁维护、说明 */
 export function p(
   label: string,
   type: PropertyType,
   required: boolean,
-  maintainedBy: Maintainer,
+  maintainedBy: Maintainers,
   note?: string,
 ): PropertyDef {
   return note
@@ -24,20 +33,26 @@ export function p(
     : { label, type, required, maintainedBy };
 }
 
-/** 尚未补齐的对象：只写名称、文档位置与实施状态 */
-export function outside(
-  name: string,
-  label: string,
-  docRef: string,
-  implStatus: ImplStatus,
-): ObjectDef {
-  return {
-    name,
+/**
+ * 动作的事实上下文：用例层在执行前逐条读出前提条件是否满足，键是前提条件的 id。
+ * 前提条件需要数据推算时，动作另写自己的上下文类型。
+ */
+export type Facts = Readonly<Record<string, boolean>>;
+
+const factCheck =
+  (level: 'BLOCK' | 'WARN') =>
+  (id: string, label: string, implStatus: ImplStatus): PreconditionDef<Facts> => ({
+    id,
+    level,
     label,
-    description: '尚未补齐的对象，属性待写',
-    docRef,
     implStatus,
-    outsideSlice: true,
-    properties: {},
-  };
-}
+    holds: (c) => c[id] === true,
+  });
+
+/** 拦截：不满足不能执行 */
+export const block = factCheck('BLOCK');
+/** 提示：不满足照样执行，界面上标出 */
+export const warn = factCheck('WARN');
+
+/** 代码里实现某条逻辑或某个动作的位置 */
+export const at = (file: string, exportName: string): CodeRef => ({ file, exportName });

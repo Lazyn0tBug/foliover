@@ -1,6 +1,6 @@
 /**
  * 由本体模型生成可读页面：bun run ontology:page [输出路径]，缺省写到 dist/ontology.html。
- * 页面列出对象、属性、状态、关系、逻辑与动作，各标实施状态（DOC-00 第 9 节）。
+ * 页面列出对象、属性、状态、关系、逻辑与动作，各标实施状态（DOC-02 §1）。
  */
 import fs from 'node:fs';
 import path from 'pathe';
