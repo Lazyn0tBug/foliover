@@ -145,11 +145,11 @@ const init=()=>({
  deliv:{P4:false},
  monthly:{S1:{months:['2026-09','2026-10','2026-11','2026-12'],data:{P2:[[2,2,2,2],[2,1,2,2],[2,2,1,2],[0,0,0,0]],P3:[[2,2,2,2],[2,2,2,2],[1,2,2,2],[0,0,0,0]]}}},
  caps:[
-  {id:'C1',n:'设备巡检路径规划模块',t:'模块',v:'1.2',src:'P1',from:'交付登记',rel:[]},
-  {id:'C2',n:'视觉缺陷识别模型',t:'模块',v:'2.0',src:'P1',from:'交付登记',rel:[['派生自','C1']]},
-  {id:'C3',n:'工单派发 agent',t:'agent',v:'0.9',src:'P3',from:'手工录入',rel:[['依赖','C1']]},
-  {id:'C4',n:'研发评审业务模型',t:'业务模型',v:'1.0',src:null,from:'手工录入',rel:[]},
-  {id:'C5',n:'负荷预测时序模型',t:'模块',v:'1.1',src:'P4',from:'交付登记',rel:[]}],
+  {id:'C1',n:'设备巡检路径规划模块',t:'模块',v:'1.2',src:'P1',from:'项目人员',rel:[]},
+  {id:'C2',n:'视觉缺陷识别模型',t:'模块',v:'2.0',src:'P1',from:'项目人员',rel:[['派生自','C1']]},
+  {id:'C3',n:'工单派发 agent',t:'agent',v:'0.9',src:'P3',from:'业务管理员',rel:[['依赖','C1']]},
+  {id:'C4',n:'研发评审业务模型',t:'业务模型',v:'1.0',src:'P2',from:'项目人员',rel:[]},
+  {id:'C5',n:'负荷预测时序模型',t:'模块',v:'1.1',src:'P4',from:'项目人员',rel:[]}],
  results:[{n:'一种巡检路径动态规划方法',t:'专利',no:'示例登记号 01',d:'2026-05-08',src:'P1'},{n:'能源负荷预测系统 V1.0',t:'软著',no:'示例登记号 02',d:'2026-11-30',src:'P4'}],
  dup:{Q1:[['C2','视觉缺陷识别模型',0.82],['C1','设备巡检路径规划模块',0.41]],Q3:[['C3','工单派发 agent',0.67],['C1','设备巡检路径规划模块',0.58]]},
  dupMark:{},
@@ -272,13 +272,12 @@ function vMonthly(){
 // ---- 能力与成果 ----
 function vCap(){
  const tab=S.sel.capTab;
- let h=ph('能力与成果','能力与成果目录','独立于项目管理。能力是可复用的模块、agent、业务模型；成果是专利、软著等可登记的东西。');
- h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="${tab==='cap'}" data-tab="cap">能力（${S.caps.length}）</button><button class="tab" role="tab" aria-selected="${tab==='res'}" data-tab="res">成果（${S.results.length}）</button><button class="tab" role="tab" aria-selected="${tab==='seed'}" data-tab="seed">初始数据设计</button></div>`;
- if(tab==='cap'){h+=`<section class="card"><div class="scroll"><table><thead><tr><th>能力</th><th>类型</th><th>版本</th><th>来源项目</th><th>关系</th><th>录入方式</th></tr></thead><tbody>${S.caps.map(c=>`<tr><td>${esc(c.n)}</td><td>${badge(c.t,'b-pri')}</td><td>${esc(c.v)}</td><td>${esc(c.src?PN(c.src):'—')}</td><td class="rel">${c.rel.length?c.rel.map(([r,t])=>esc(r+'「'+S.caps.find(x=>x.id===t).n+'」')).join('<br>'):'—'}</td><td>${esc(c.from)}</td></tr>`).join('')}</tbody></table></div>`;
+ let h=ph('能力与成果','能力与成果目录','能力是项目交付的可复用的模块、agent、业务模型；成果是专利、软著等可登记的东西。目录不预置数据，条目全部来自各项目的能力入库。');
+ h+=`<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="${tab==='cap'}" data-tab="cap">能力（${S.caps.length}）</button><button class="tab" role="tab" aria-selected="${tab==='res'}" data-tab="res">成果（${S.results.length}）</button></div>`;
+ if(tab==='cap'){h+=`<section class="card"><div class="scroll"><table><thead><tr><th>能力</th><th>类型</th><th>版本</th><th>来源项目</th><th>关系</th><th>清单上传方</th></tr></thead><tbody>${S.caps.map(c=>`<tr><td>${esc(c.n)}</td><td>${badge(c.t,'b-pri')}</td><td>${esc(c.v)}</td><td>${esc(c.src?PN(c.src):'—')}</td><td class="rel">${c.rel.length?c.rel.map(([r,t])=>esc(r+'「'+S.caps.find(x=>x.id===t).n+'」')).join('<br>'):'—'}</td><td>${esc(c.from)}</td></tr>`).join('')}</tbody></table></div>`;
   const root=S.caps.find(c=>c.id==='C1');const kids=S.caps.filter(c=>c.rel.some(r=>r[1]==='C1'));
   h+=`<h2 class="mtop">血缘示例</h2><ul class="tree"><li><b>${esc(root.n)}</b><ul class="tree">${kids.map(k=>`<li>${esc(k.rel.find(r=>r[1]==='C1')[0])}：${esc(k.n)}</li>`).join('')}</ul></li></ul></section>`}
  if(tab==='res')h+=`<section class="card"><div class="scroll"><table><thead><tr><th>成果</th><th>类型</th><th>登记号</th><th>日期</th><th>来源项目</th></tr></thead><tbody>${S.results.map(r=>`<tr><td>${esc(r.n)}</td><td>${badge(r.t)}</td><td>${esc(r.no)}</td><td>${esc(r.d)}</td><td>${esc(PN(r.src))}</td></tr>`).join('')}</tbody></table></div></section>`;
- if(tab==='seed')h+=`<section class="card"><h2>能力目录的初始数据（初步设计，待讨论）</h2><p class="sub">立项查重要有能力可比对。目录空着时，查重没有意义，所以上线前要先有一批数据。</p><ul class="todo"><li><div class="what"><b>1. 批量导入</b><span class="why">业务管理员按模板整理一张 Excel（名称、类型、版本、来源项目、说明、关系），一次导入；上线前用这条把已知能力补齐。</span></div></li><li><div class="what"><b>2. 已交付项目补登</b><span class="why">对已经终验的项目，在交付环节补做「登记能力与成果」，来源项目自动带出。</span></div></li><li><div class="what"><b>3. 手工录入</b><span class="why">零散的能力，例如本系统的业务模型，由业务管理员逐条录入。</span></div></li><li><div class="what"><b>4. 之后的新项目</b><span class="why">交付环节登记是常规来源，目录随项目交付自然增长。</span></div></li></ul><p class="foot">建议上线顺序：1 → 2 → 3，之后靠 4。每条能力记录「录入方式」，方便日后核对来源。</p></section>`;
  return h;
 }
 // ---- 基础业务共识 ----
