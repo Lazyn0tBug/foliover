@@ -170,7 +170,7 @@ export function MembersModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void listUsers({ pageSize: 100 })
+    void listUsers({ pageSize: 100, accountKind: 'PERSON' })
       .then((d) => setUsers(d.items))
       .catch(() => {});
   }, []);

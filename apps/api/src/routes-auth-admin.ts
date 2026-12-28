@@ -40,11 +40,15 @@ import {
   upsertDictItem,
 } from '../../../packages/application/src/system.ts';
 import {
+  createAdminAccount,
   createUser,
   importUsersFromExcel,
   listRoles,
   listUsers,
   resetUserPassword,
+  setBizAdmin,
+  setUserStatus,
+  updateAdminAccount,
   updateUser,
 } from '../../../packages/application/src/users.ts';
 
@@ -149,7 +153,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/users', requireAuth, requireCapability('USER_MANAGE'), async (c) => {
+  app.post('/admin/users', requireAuth, requireCapability('PERSON_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.createUser);
       return sendOk(c, await createUser(useCaseContext(c, repos), { body }));
@@ -158,7 +162,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.post('/admin/users/import', requireAuth, requireCapability('USER_IMPORT'), async (c) => {
+  app.post('/admin/users/import', requireAuth, requireCapability('PERSON_IMPORT'), async (c) => {
     try {
       const ctx = useCaseContext(c, repos);
       const { file, buffer } = await readUploadedFile(c, await uploadFileMaxBytes(repos));
@@ -173,7 +177,7 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
     }
   });
 
-  app.patch('/admin/users/:userId', requireAuth, requireCapability('USER_MANAGE'), async (c) => {
+  app.patch('/admin/users/:userId', requireAuth, requireCapability('PERSON_MANAGE'), async (c) => {
     try {
       const body = await parseJsonBody(c, Req.updateUser);
       return sendOk(
@@ -188,13 +192,100 @@ export function registerAuthAndAdminRoutes(app: Hono<AppEnv>, repos: RepositoryC
   app.post(
     '/admin/users/:userId/reset-password',
     requireAuth,
-    requireCapability('USER_MANAGE'),
+    requireCapability('ACCOUNT_MANAGE'),
     async (c) => {
       try {
         const body = await parseJsonBody(c, Req.resetPassword);
         return sendOk(
           c,
           await resetUserPassword(useCaseContext(c, repos), {
+            userId: pathId(c, 'userId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  // 账号的启用与停用、授权业务管理员（系统管理员）
+  app.put(
+    '/admin/users/:userId/status',
+    requireAuth,
+    requireCapability('ACCOUNT_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.setUserStatus);
+        return sendOk(
+          c,
+          await setUserStatus(useCaseContext(c, repos), { userId: pathId(c, 'userId'), body }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.put(
+    '/admin/users/:userId/biz-admin',
+    requireAuth,
+    requireCapability('BIZ_ADMIN_GRANT'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.setBizAdmin);
+        return sendOk(
+          c,
+          await setBizAdmin(useCaseContext(c, repos), { userId: pathId(c, 'userId'), body }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  // 管理账号（系统管理员）：不在人员库中，没有业务角色
+  app.get(
+    '/admin/admin-accounts',
+    requireAuth,
+    requireCapability('ADMIN_ACCOUNT_MANAGE'),
+    async (c) => {
+      try {
+        const query = parseQuery(c, Query.listUsers);
+        return sendOk(
+          c,
+          await listUsers(useCaseContext(c, repos), { query: { ...query, accountKind: 'ADMIN' } }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.post(
+    '/admin/admin-accounts',
+    requireAuth,
+    requireCapability('ADMIN_ACCOUNT_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.createAdminAccount);
+        return sendOk(c, await createAdminAccount(useCaseContext(c, repos), { body }));
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.patch(
+    '/admin/admin-accounts/:userId',
+    requireAuth,
+    requireCapability('ADMIN_ACCOUNT_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateAdminAccount);
+        return sendOk(
+          c,
+          await updateAdminAccount(useCaseContext(c, repos), {
             userId: pathId(c, 'userId'),
             body,
           }),

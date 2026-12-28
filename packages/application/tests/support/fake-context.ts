@@ -8,7 +8,7 @@
  *
  * 用法：
  *   const { ctx, recorded } = fakeUseCaseContext({
- *     actor: fakeUser({ id: 'pmo', platformRole: 'BIZ_ADMIN' }),
+ *     actor: fakeUser({ id: 'pmo', isBizAdmin: true }),
  *     repos: { reviews: { findReviewById: async () => review } },
  *   });
  */
@@ -40,7 +40,9 @@ export function fakeUser(patch: Partial<UserRecord> & { id: string }): UserRecor
     deptCode: 'DEPT_RD',
     industryCode: 'IND_MFG',
     isExpert: false,
-    platformRole: 'USER',
+    accountKind: 'PERSON',
+    isLeader: false,
+    isBizAdmin: false,
     status: 'ACTIVE',
     failedLoginAttempts: 0,
     mustChangePwd: false,

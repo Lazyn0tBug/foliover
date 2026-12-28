@@ -12,6 +12,7 @@ import type { UseCaseContext } from '../context.ts';
 import { freezeReviewRubric } from '../review-rubric.ts';
 import { loadReview } from '../review-shared.ts';
 import { getReview } from './queries.ts';
+import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 /** 全部评审项进入终态（通过或未通过不可再评）后关闭评审。 */
 export async function closeReview(ctx: UseCaseContext, input: { reviewId: string }) {
@@ -27,7 +28,7 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_CLOSED',
       targetType: 'REVIEW',
       targetId: reviewId,

@@ -11,12 +11,13 @@ import {
   LayoutDashboard,
   LogOut,
   Shield,
+  UserCog,
   Users,
 } from 'lucide-react';
 import { version as appVersion } from '../../package.json';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { SelfChangePasswordModal } from '../features/auth/SelfChangePasswordModal.tsx';
-import { PLATFORM_ROLE_LABELS } from '../lib/labels.ts';
+import { roleLabelOf } from '../lib/labels.ts';
 import { can } from './permissions.ts';
 import { renderPage } from './pages.tsx';
 import { isNavActive, navItemsFor, resolveRoute, type NavIconKey } from './route-table.ts';
@@ -31,6 +32,7 @@ const NAV_ICONS: Record<NavIconKey, ComponentType<{ className?: string }>> = {
   stages: GitBranch,
   reviewKinds: ClipboardList,
   experts: Users,
+  people: UserCog,
   admin: Shield,
 };
 
@@ -63,6 +65,7 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
     stages: '系统管理',
     reviewKinds: '评审种类',
     experts: '专家库',
+    people: '人员与角色',
     admin: '系统管理',
   };
   for (const item of navItems) {
@@ -170,8 +173,8 @@ export function AppShell({ path, navigate }: { path: string; navigate: (route: s
             className="text-[11px] truncate"
             style={{ color: 'var(--color-sidebar-text)', opacity: 0.6 }}
           >
-            {PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole} ·{' '}
-            {currentUser.deptCode}
+            {roleLabelOf(currentUser)}
+            {currentUser.deptCode ? ` · ${currentUser.deptCode}` : ''}
           </div>
         </div>
       </aside>

@@ -11,7 +11,7 @@ import type { ProjectProgress } from '../../domain/src/research/types.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { can } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
 
 export async function listProjects(
   ctx: UseCaseContext,
@@ -38,7 +38,7 @@ export async function listProjects(
       project: row.project,
       userId: actor.id,
       userDeptCode: actor.deptCode,
-      platformRole: actor.platformRole,
+      viewer: actor,
       isMember: memberSet.has(row.project.id),
       isAssignedExpert: expertSet.has(row.project.id),
     });
@@ -159,7 +159,7 @@ export async function createProject(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'PROJECT_CREATED',
       targetType: 'PROJECT',
       targetId: projectId,
@@ -312,7 +312,7 @@ export async function updateProject(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'PROJECT_UPDATED',
       targetType: 'PROJECT',
       targetId: projectId,
@@ -372,7 +372,7 @@ export async function setProjectMembers(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'PROJECT_MEMBERS_UPDATED',
       targetType: 'PROJECT',
       targetId: projectId,

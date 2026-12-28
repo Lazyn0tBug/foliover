@@ -17,7 +17,7 @@ import {
   startedProjectIds,
   type ReviewItemState,
 } from './review-tasks.ts';
-import { can } from '../../../domain/src/common/permissions.ts';
+import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
 import { uniqueIds } from '../review-shared.ts';
 
 /**
@@ -230,7 +230,7 @@ export async function updateTask(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: body.status === 'CANCELLED' ? 'TASK_CANCELLED' : 'TASK_UPDATED',
       targetType: 'TASK',
       targetId: taskId,
@@ -311,7 +311,7 @@ export async function setTaskProjects(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'TASK_PROJECTS_SET',
       targetType: 'TASK',
       targetId: taskId,

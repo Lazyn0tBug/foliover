@@ -7,6 +7,7 @@ import {
 } from '../../domain/src/common/model-endpoint.ts';
 import { toPublicModelDto } from './admin-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
+import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 export async function listModels(ctx: UseCaseContext) {
   const { repos } = ctx;
@@ -39,7 +40,7 @@ export async function createModel(ctx: UseCaseContext, input: { body: ReqBody<'c
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: id,
@@ -103,7 +104,7 @@ export async function updateModel(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: modelId,
@@ -181,7 +182,7 @@ export async function deleteModel(ctx: UseCaseContext, input: { modelId: string 
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: modelId,
@@ -212,7 +213,7 @@ export async function reorderModels(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: orderedIds[0]!,

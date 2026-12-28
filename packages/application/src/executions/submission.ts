@@ -7,7 +7,7 @@ import { buildObjectiveEntryView } from '../../../domain/src/review/objective.ts
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { ExpertScoreDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { isScoreBlind } from '../../../domain/src/common/permissions.ts';
+import { actorRoleOf, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 
 export async function getMySubmission(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, actor } = ctx;
@@ -129,7 +129,7 @@ export async function submitMySubmission(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: resubmitted ? 'SUBMISSION_RESUBMITTED' : 'SUBMISSION_SUBMITTED',
       targetType: 'REVIEW_SUBMISSION',
       targetId: subId,

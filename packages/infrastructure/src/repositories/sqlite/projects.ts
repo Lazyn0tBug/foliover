@@ -159,7 +159,9 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
 
     async listActiveBizAdminIds() {
       const rows = db
-        .prepare(`SELECT id FROM sys_user WHERE platform_role = 'BIZ_ADMIN' AND status = 'ACTIVE'`)
+        .prepare(
+          `SELECT id FROM sys_user WHERE account_kind = 'PERSON' AND is_biz_admin = 1 AND status = 'ACTIVE'`,
+        )
         .all() as Array<{ id: string }>;
       return rows.map((r) => r.id);
     },

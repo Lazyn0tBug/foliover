@@ -1,13 +1,12 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { PASSWORD_MIN_LENGTH } from '../../domain/src/common/password.ts';
-import type { PlatformRole } from '../../domain/src/common/types.ts';
-import type { ImportUserRow } from '../../domain/src/ports/services.ts';
+import type { UserRecord, UserStatus } from '../../domain/src/common/types.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { assertXlsxUpload, type UploadedFile } from './uploads.ts';
 import {
-  isScoreBlind,
-  parsePlatformRole,
+  actorRoleOf,
+  assertNoRoleConflict,
+  isAdminAccount,
   ROLE_DEFINITIONS,
 } from '../../domain/src/common/permissions.ts';
 
@@ -29,30 +28,22 @@ export async function listRoles(ctx: UseCaseContext) {
 export async function listUsers(ctx: UseCaseContext, input: { query: QueryInput<'listUsers'> }) {
   const { repos } = ctx;
   const q = input.query;
-  const keyword = q.keyword;
-  const deptCode = q.deptCode;
-  const industryCode = q.industryCode;
-  const platformRole = q.platformRole;
-  const isExpert = q.isExpert;
-  const status = q.status;
-  const page = q.page;
-  const pageSize = q.pageSize;
-
   const result = await repos.users.listUsers({
-    keyword,
-    deptCode,
-    industryCode,
-    platformRole: platformRole || undefined,
-    isExpert,
-    status,
-    page,
-    pageSize,
+    keyword: q.keyword,
+    deptCode: q.deptCode,
+    industryCode: q.industryCode,
+    accountKind: q.accountKind,
+    role: q.role,
+    isExpert: q.isExpert,
+    status: q.status,
+    page: q.page,
+    pageSize: q.pageSize,
   });
   return {
     items: result.items,
     total: result.total,
-    page,
-    pageSize,
+    page: q.page,
+    pageSize: q.pageSize,
   };
 }
 
@@ -62,6 +53,35 @@ function normalizeJobGrade(value: string | null | undefined): string | null {
   return v ? v : null;
 }
 
+async function findTarget(ctx: UseCaseContext, userId: string): Promise<UserRecord> {
+  const target = await ctx.repos.users.findUserById(userId);
+  if (!target) {
+    throw new DomainError('NOT_FOUND', '未找到指定的人员或账号');
+  }
+  return target;
+}
+
+/** 人员（不是管理账号）才有业务角色与人员信息 */
+async function findPerson(ctx: UseCaseContext, userId: string): Promise<UserRecord> {
+  const target = await findTarget(ctx, userId);
+  if (isAdminAccount(target)) {
+    throw new DomainError('VALIDATION_ERROR', '管理账号不在人员库中，由系统管理员在管理账号中维护');
+  }
+  return target;
+}
+
+function rolesSnapshot(u: Pick<UserRecord, 'isLeader' | 'isBizAdmin' | 'isExpert'>) {
+  return { isLeader: u.isLeader, isBizAdmin: u.isBizAdmin, isExpert: u.isExpert };
+}
+
+async function assertUsernameFree(ctx: UseCaseContext, username: string): Promise<void> {
+  const existing = await ctx.repos.users.findUserIdByUsername(username);
+  if (existing) {
+    throw new DomainError('VALIDATION_ERROR', `账号「${username}」已存在`);
+  }
+}
+
+/** 业务管理员新增人员，同时开账号；可同时设领导或专家角色，业务管理员角色由系统管理员授权。 */
 export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'createUser'> }) {
   const { repos, services, actor, traceId, clientIp } = ctx;
   const {
@@ -71,7 +91,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
     deptCode,
     industryCode,
     jobGrade,
-    platformRole,
+    isLeader,
     isExpert,
     initPassword,
   } = input.body;
@@ -81,16 +101,11 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
   if (String(initPassword).length < PASSWORD_MIN_LENGTH) {
     throw new DomainError('VALIDATION_ERROR', `初始密码至少 ${PASSWORD_MIN_LENGTH} 位`);
   }
-  const existing = await repos.users.findUserIdByUsername(String(username).trim());
-  if (existing) {
-    throw new DomainError('VALIDATION_ERROR', `账号「${username}」已存在`);
-  }
+  await assertUsernameFree(ctx, String(username).trim());
+  const roles = { isLeader: Boolean(isLeader), isBizAdmin: false, isExpert: Boolean(isExpert) };
+  assertNoRoleConflict({ accountKind: 'PERSON', ...roles });
 
   const userId = crypto.randomUUID();
-  const role: PlatformRole = parsePlatformRole(platformRole);
-  if (isScoreBlind({ platformRole: role }) && Boolean(isExpert)) {
-    throw new DomainError('VALIDATION_ERROR', '系统管理员实行分数盲视隔离，不能设为评审专家');
-  }
   const pwdHash = await services.hashPassword(String(initPassword));
 
   await repos.runInTx(async (tx) => {
@@ -103,13 +118,13 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
       deptCode: String(deptCode).trim(),
       industryCode: String(industryCode).trim(),
       jobGrade: normalizeJobGrade(jobGrade),
-      isExpert: Boolean(isExpert),
-      platformRole: role,
+      accountKind: 'PERSON',
+      ...roles,
     });
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'USER_CREATED',
       targetType: 'SYS_USER',
       targetId: userId,
@@ -119,8 +134,7 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
         deptCode,
         industryCode,
         jobGrade: normalizeJobGrade(jobGrade),
-        platformRole: role,
-        isExpert: Boolean(isExpert),
+        ...roles,
       },
       clientIp: clientIp,
     });
@@ -130,42 +144,24 @@ export async function createUser(ctx: UseCaseContext, input: { body: ReqBody<'cr
   return created!;
 }
 
+/** 业务管理员修改人员的信息与领导、专家角色。 */
 export async function updateUser(
   ctx: UseCaseContext,
   input: { userId: string; body: ReqBody<'updateUser'> },
 ) {
   const { repos, actor, traceId, clientIp } = ctx;
   const targetId = String(input.userId);
-  const target = await repos.users.findUserById(targetId);
-  if (!target) {
-    throw new DomainError('NOT_FOUND', '未找到指定用户');
-  }
+  const target = await findPerson(ctx, targetId);
 
-  const { displayName, deptCode, industryCode, jobGrade, platformRole, status, isExpert } =
-    input.body;
+  const { displayName, deptCode, industryCode, jobGrade, isLeader, isExpert } = input.body;
   const nextJobGrade =
     jobGrade === undefined ? (target.jobGrade ?? null) : normalizeJobGrade(jobGrade);
-  if (targetId === actor.id && platformRole && platformRole !== actor.platformRole) {
-    throw new DomainError('FORBIDDEN_ROLE', '系统管理员不能修改自己的平台角色');
-  }
-  if (targetId === actor.id && status === 'DISABLED') {
-    throw new DomainError('FORBIDDEN_ROLE', '不能禁用当前登录的管理员账号');
-  }
-
-  if (platformRole && !['SYS_ADMIN', 'BIZ_ADMIN', 'USER'].includes(String(platformRole))) {
-    throw new DomainError('VALIDATION_ERROR', '无效的平台角色');
-  }
-
-  const nextStatus =
-    status === 'DISABLED' ? 'DISABLED' : status === 'ACTIVE' ? 'ACTIVE' : target.status;
-  const nextRole = (platformRole ?? target.platformRole) as PlatformRole;
-  const nextIsExpert = typeof isExpert === 'boolean' ? isExpert : target.isExpert;
-  if (isScoreBlind({ platformRole: nextRole }) && nextIsExpert) {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      '系统管理员实行分数盲视隔离，不能具备专家资格（切换角色前请取消专家资格）',
-    );
-  }
+  const next = {
+    isLeader: typeof isLeader === 'boolean' ? isLeader : target.isLeader,
+    isBizAdmin: target.isBizAdmin,
+    isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
+  };
+  assertNoRoleConflict({ accountKind: 'PERSON', ...next });
 
   await repos.runInTx(async (tx) => {
     await tx.users.updateUser(targetId, {
@@ -173,20 +169,14 @@ export async function updateUser(
       deptCode: deptCode ?? target.deptCode,
       industryCode: industryCode ?? target.industryCode,
       jobGrade: nextJobGrade,
-      platformRole: nextRole,
-      status: nextStatus,
-      isExpert: nextIsExpert,
+      status: target.status,
+      ...next,
     });
-
-    if (nextStatus === 'DISABLED') {
-      await tx.auth.revokeActiveSessionsForUser(targetId);
-    }
-
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
-      action: nextStatus === 'DISABLED' ? 'USER_DISABLED' : 'USER_UPDATED',
+      actorRole: actorRoleOf(actor),
+      action: 'USER_UPDATED',
       targetType: 'SYS_USER',
       targetId,
       diffSnapshot: {
@@ -194,19 +184,181 @@ export async function updateUser(
           deptCode: target.deptCode,
           industryCode: target.industryCode,
           jobGrade: target.jobGrade ?? null,
-          platformRole: target.platformRole,
-          status: target.status,
-          isExpert: target.isExpert,
+          ...rolesSnapshot(target),
         },
         after: {
           deptCode: deptCode ?? target.deptCode,
           industryCode: industryCode ?? target.industryCode,
           jobGrade: nextJobGrade,
-          platformRole: nextRole,
-          status: nextStatus,
-          isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
+          ...next,
         },
       },
+      clientIp: clientIp,
+    });
+  });
+
+  const updated = await repos.users.findUserById(targetId);
+  return updated!;
+}
+
+/** 系统管理员启用或停用账号（人员的账号与管理账号都可以）；停用时撤销其登录会话。 */
+export async function setUserStatus(
+  ctx: UseCaseContext,
+  input: { userId: string; body: ReqBody<'setUserStatus'> },
+) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const targetId = String(input.userId);
+  const target = await findTarget(ctx, targetId);
+  const status: UserStatus = input.body.status;
+  if (targetId === actor.id && status === 'DISABLED') {
+    throw new DomainError('FORBIDDEN_ROLE', '不能停用当前登录的账号');
+  }
+  if (status === target.status) return target;
+
+  await repos.runInTx(async (tx) => {
+    await tx.users.updateUser(targetId, {
+      displayName: target.displayName,
+      deptCode: target.deptCode,
+      industryCode: target.industryCode,
+      jobGrade: target.jobGrade ?? null,
+      status,
+      ...rolesSnapshot(target),
+    });
+    if (status === 'DISABLED') {
+      await tx.auth.revokeActiveSessionsForUser(targetId);
+    }
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actorRoleOf(actor),
+      action: status === 'DISABLED' ? 'USER_DISABLED' : 'USER_ENABLED',
+      targetType: 'SYS_USER',
+      targetId,
+      diffSnapshot: { username: target.username, before: target.status, after: status },
+      clientIp: clientIp,
+    });
+  });
+
+  const updated = await repos.users.findUserById(targetId);
+  return updated!;
+}
+
+/** 系统管理员授权或取消人员的业务管理员角色；领导不兼任业务管理员。 */
+export async function setBizAdmin(
+  ctx: UseCaseContext,
+  input: { userId: string; body: ReqBody<'setBizAdmin'> },
+) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const targetId = String(input.userId);
+  const target = await findPerson(ctx, targetId);
+  const granted = input.body.granted;
+  if (granted === target.isBizAdmin) return target;
+  const next = { ...rolesSnapshot(target), isBizAdmin: granted };
+  assertNoRoleConflict({ accountKind: 'PERSON', ...next });
+
+  await repos.runInTx(async (tx) => {
+    await tx.users.updateUser(targetId, {
+      displayName: target.displayName,
+      deptCode: target.deptCode,
+      industryCode: target.industryCode,
+      jobGrade: target.jobGrade ?? null,
+      status: target.status,
+      ...next,
+    });
+    // 能力随角色改变：撤销登录会话，下次登录按新角色生效
+    await tx.auth.revokeActiveSessionsForUser(targetId);
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actorRoleOf(actor),
+      action: granted ? 'BIZ_ADMIN_GRANTED' : 'BIZ_ADMIN_REVOKED',
+      targetType: 'SYS_USER',
+      targetId,
+      diffSnapshot: { username: target.username, before: rolesSnapshot(target), after: next },
+      clientIp: clientIp,
+    });
+  });
+
+  const updated = await repos.users.findUserById(targetId);
+  return updated!;
+}
+
+/** 系统管理员新增管理账号：不在人员库中，没有业务角色。 */
+export async function createAdminAccount(
+  ctx: UseCaseContext,
+  input: { body: ReqBody<'createAdminAccount'> },
+) {
+  const { repos, services, actor, traceId, clientIp } = ctx;
+  const username = input.body.username.trim();
+  const displayName = input.body.displayName.trim();
+  if (input.body.initPassword.length < PASSWORD_MIN_LENGTH) {
+    throw new DomainError('VALIDATION_ERROR', `初始密码至少 ${PASSWORD_MIN_LENGTH} 位`);
+  }
+  await assertUsernameFree(ctx, username);
+  const userId = crypto.randomUUID();
+  const pwdHash = await services.hashPassword(input.body.initPassword);
+
+  await repos.runInTx(async (tx) => {
+    await tx.users.createUser({
+      id: userId,
+      username,
+      passwordHash: pwdHash,
+      displayName,
+      empNo: null,
+      deptCode: '',
+      industryCode: '',
+      jobGrade: null,
+      accountKind: 'ADMIN',
+      isLeader: false,
+      isBizAdmin: false,
+      isExpert: false,
+    });
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actorRoleOf(actor),
+      action: 'ADMIN_ACCOUNT_CREATED',
+      targetType: 'SYS_USER',
+      targetId: userId,
+      diffSnapshot: { username, displayName },
+      clientIp: clientIp,
+    });
+  });
+
+  const created = await repos.users.findUserById(userId);
+  return created!;
+}
+
+/** 系统管理员修改管理账号的名称。 */
+export async function updateAdminAccount(
+  ctx: UseCaseContext,
+  input: { userId: string; body: ReqBody<'updateAdminAccount'> },
+) {
+  const { repos, actor, traceId, clientIp } = ctx;
+  const targetId = String(input.userId);
+  const target = await findTarget(ctx, targetId);
+  if (!isAdminAccount(target)) {
+    throw new DomainError('VALIDATION_ERROR', '人员的账号由业务管理员在人员管理中维护');
+  }
+  const displayName = input.body.displayName.trim();
+
+  await repos.runInTx(async (tx) => {
+    await tx.users.updateUser(targetId, {
+      displayName,
+      deptCode: target.deptCode,
+      industryCode: target.industryCode,
+      jobGrade: target.jobGrade ?? null,
+      status: target.status,
+      ...rolesSnapshot(target),
+    });
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actorRoleOf(actor),
+      action: 'ADMIN_ACCOUNT_UPDATED',
+      targetType: 'SYS_USER',
+      targetId,
+      diffSnapshot: { username: target.username, before: target.displayName, after: displayName },
       clientIp: clientIp,
     });
   });
@@ -225,10 +377,7 @@ export async function resetUserPassword(
   if (typeof newPassword !== 'string' || newPassword.length < PASSWORD_MIN_LENGTH) {
     throw new DomainError('VALIDATION_ERROR', `重置密码长度至少 ${PASSWORD_MIN_LENGTH} 位`);
   }
-  const target = await repos.users.findUserById(targetId);
-  if (!target) {
-    throw new DomainError('NOT_FOUND', '未找到目标用户');
-  }
+  const target = await findTarget(ctx, targetId);
 
   const pwdHash = await services.hashPassword(newPassword);
   await repos.runInTx(async (tx) => {
@@ -237,7 +386,7 @@ export async function resetUserPassword(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'USER_PWD_RESET',
       targetType: 'SYS_USER',
       targetId,
@@ -249,121 +398,4 @@ export async function resetUserPassword(
   return { reset: true };
 }
 
-export type { ImportUserRow };
-
-/** 从上传的人员导入表（.xlsx）批量导入用户。 */
-export async function importUsersFromExcel(
-  ctx: UseCaseContext,
-  input: { file: UploadedFile | null },
-) {
-  const file = assertXlsxUpload(input.file, {
-    missing: '请上传 .xlsx 文件',
-    wrongType: '仅支持 .xlsx 格式的人员导入表',
-  });
-  const rows = await ctx.services.parseUserImportWorkbook(file.content);
-  return importUsers(ctx, { rows });
-}
-
-/**
- * 逐行导入用户，每行一个事务；缺必填项、初始口令太短或账号已存在的行记入 failedRows，
- * 不影响其他行。初始口令的长度要求与单个新建相同（PASSWORD_MIN_LENGTH）；
- * 表里不填时由解析器补默认口令，默认口令满足这个长度。
- *
- * 口令哈希（Argon2id，每次约 0.2 秒）在事务外做，并按口令原文在本次导入内复用：
- * 导入表多数行用同一个默认初始口令，原来每行都算一次，几百人的表要跑一两分钟；
- * 现在相同的初始口令只算一次。复用的代价是这些账号的哈希相同（盐也相同），
- * 但它们的口令本来就相同、且管理员知道；账号建好后必须改口令（must_change_pwd），
- * 首次改口令时会生成新的盐与哈希。映射只活在这一次调用里，不跨导入保存。
- */
-export async function importUsers(ctx: UseCaseContext, input: { rows: ImportUserRow[] }) {
-  const { repos, services, actor, traceId, clientIp } = ctx;
-  let imported = 0;
-  const failedRows: Array<{ rowNo: number; username: string; reason: string }> = [];
-  const hashByPassword = new Map<string, Promise<string>>();
-  const hashFor = (plain: string): Promise<string> => {
-    let pending = hashByPassword.get(plain);
-    if (!pending) {
-      pending = services.hashPassword(plain);
-      hashByPassword.set(plain, pending);
-    }
-    return pending;
-  };
-
-  for (const r of input.rows) {
-    if (!r.username || !r.displayName || !r.deptCode || !r.industryCode) {
-      failedRows.push({
-        rowNo: r.rowNo,
-        username: r.username,
-        reason: '账号、姓名、部门或行业缺失',
-      });
-      continue;
-    }
-    if (r.initPassword.length < PASSWORD_MIN_LENGTH) {
-      failedRows.push({
-        rowNo: r.rowNo,
-        username: r.username,
-        reason: `初始密码至少 ${PASSWORD_MIN_LENGTH} 位`,
-      });
-      continue;
-    }
-    if (isScoreBlind({ platformRole: r.platformRole }) && Boolean(r.isExpert)) {
-      failedRows.push({
-        rowNo: r.rowNo,
-        username: r.username,
-        reason: '系统管理员实行分数盲视隔离，不能设为评审专家',
-      });
-      continue;
-    }
-    const dup = await repos.users.findUserIdByUsername(r.username);
-    if (dup) {
-      failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
-      continue;
-    }
-    const uid = crypto.randomUUID();
-    const pwdHash = await hashFor(r.initPassword);
-    try {
-      await repos.runInTx(async (tx) => {
-        await tx.users.createUser({
-          id: uid,
-          username: r.username,
-          passwordHash: pwdHash,
-          displayName: r.displayName,
-          empNo: r.empNo ?? null,
-          deptCode: r.deptCode,
-          industryCode: r.industryCode,
-          isExpert: Boolean(r.isExpert),
-          platformRole: r.platformRole,
-        });
-        await tx.audit.recordAuditLog({
-          traceId,
-          actorId: actor.id,
-          actorRole: actor.platformRole,
-          action: 'USER_CREATED',
-          targetType: 'SYS_USER',
-          targetId: uid,
-          diffSnapshot: {
-            source: 'BULK_IMPORT',
-            username: r.username,
-            platformRole: r.platformRole,
-          },
-          clientIp: clientIp,
-        });
-      });
-    } catch (err) {
-      if (await repos.users.findUserIdByUsername(r.username)) {
-        failedRows.push({ rowNo: r.rowNo, username: r.username, reason: '账号已存在' });
-        continue;
-      }
-      throw err;
-    }
-    imported++;
-  }
-
-  ctx.log.info('users.imported', {
-    total: input.rows.length,
-    imported,
-    failed: failedRows.length,
-    distinctPasswords: hashByPassword.size,
-  });
-  return { total: input.rows.length, imported, failedRows };
-}
+export { importUsers, importUsersFromExcel, type ImportUserRow } from './users-import.ts';

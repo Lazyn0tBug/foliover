@@ -6,6 +6,7 @@ import { at, block, bool, listOf, oneOf, p, ref, str, type Facts } from '../defi
 
 const FILE = 'packages/ontology/src/people/model.ts';
 const APP = 'packages/application/src';
+const PERMISSIONS = 'packages/domain/src/common/permissions.ts';
 
 export type BusinessRole = 'LEADER' | 'BIZ_ADMIN' | 'EXPERT';
 
@@ -64,9 +65,9 @@ export const peopleLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['Person', 'ProjectMember'],
     docRef: 'DOC-02 §7.2 第 9 条',
-    implStatus: 'PLANNED',
+    implStatus: 'PARTIAL',
     rule: '有领导角色的人员没有其他角色，也不是项目人员。',
-    implementedBy: at(FILE, 'checkPeopleInvariants'),
+    implementedBy: at(PERMISSIONS, 'roleConflictOf'),
   },
   {
     name: 'roleConflictsByScope',
@@ -84,8 +85,9 @@ export const peopleLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['AdminAccount'],
     docRef: 'DOC-02 §7.2 第 11 条',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     rule: '系统管理员使用管理账号，不在人员库中，没有业务角色；看不到评分模型、分数与意见。',
+    implementedBy: at(PERMISSIONS, 'rolesOf'),
   },
   {
     name: 'personHasOneAccount',
@@ -106,7 +108,7 @@ export const peopleActions: ActionDef<Facts>[] = [
     on: 'Person',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.6',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       name: p('姓名', str, true, 'BIZ_ADMIN'),
       deptCode: p('部门', str, true, 'BIZ_ADMIN'),
@@ -116,7 +118,10 @@ export const peopleActions: ActionDef<Facts>[] = [
     preconditions: [block('loginUnique', '登录名不重复', 'IMPLEMENTED')],
     effects: ['新增人员', '同时开账号，初始口令照现行方式提供，首次登录须修改'],
     audit: '记录新增人、时间与人员',
-    implementedBy: [at(`${APP}/users.ts`, 'createUser')],
+    implementedBy: [
+      at(`${APP}/users.ts`, 'createUser'),
+      at(`${APP}/users-import.ts`, 'importUsers'),
+    ],
   },
   {
     name: 'setRoles',
@@ -129,13 +134,16 @@ export const peopleActions: ActionDef<Facts>[] = [
       personId: p('人员', ref('Person'), true, 'BIZ_ADMIN'),
       roles: p('角色', listOf(oneOf('LEADER', 'EXPERT')), true, 'BIZ_ADMIN'),
     },
-    preconditions: [block('leaderExclusive', '领导不兼任其他业务角色，也不是项目人员', 'PLANNED')],
+    preconditions: [block('leaderExclusive', '领导不兼任其他业务角色，也不是项目人员', 'PARTIAL')],
     effects: [
       '人员的领导、专家角色更新；专家库是有专家角色的人员',
       '业务管理员角色由系统管理员授权',
     ],
     audit: '记录维护人、时间与前后角色',
-    implementedBy: [at(`${APP}/expert-pool.ts`, 'setExpertProfile')],
+    implementedBy: [
+      at(`${APP}/users.ts`, 'updateUser'),
+      at(`${APP}/expert-pool.ts`, 'setExpertProfile'),
+    ],
   },
   {
     name: 'resetPassword',
@@ -156,15 +164,15 @@ export const peopleActions: ActionDef<Facts>[] = [
     on: 'Person',
     actor: 'SYS_ADMIN',
     docRef: 'DOC-02 §8.6',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       personId: p('人员', ref('Person'), true, 'SYS_ADMIN'),
       granted: p('是否业务管理员', bool, true, 'SYS_ADMIN'),
     },
-    preconditions: [block('notLeader', '人员没有领导角色', 'PLANNED')],
+    preconditions: [block('notLeader', '人员没有领导角色', 'IMPLEMENTED')],
     effects: ['人员得到或失去业务管理员角色'],
     audit: '记录授权人、时间、人员与前后角色',
-    implementedBy: [at(`${APP}/users.ts`, 'updateUser')],
+    implementedBy: [at(`${APP}/users.ts`, 'setBizAdmin')],
   },
   {
     name: 'editAiModelConfig',
@@ -193,15 +201,15 @@ export const peopleActions: ActionDef<Facts>[] = [
     on: 'Account',
     actor: 'SYS_ADMIN',
     docRef: 'DOC-02 §8.6',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       accountId: p('账号或管理账号', str, true, 'SYS_ADMIN'),
       status: p('状态', oneOf('ACTIVE', 'DISABLED'), true, 'SYS_ADMIN'),
     },
-    preconditions: [],
+    preconditions: [block('notSelf', '不能停用当前登录的账号', 'IMPLEMENTED')],
     effects: ['账号状态更新；停用的账号不能登录'],
     audit: '记录操作人、时间、账号与前后状态',
-    implementedBy: [at(`${APP}/users.ts`, 'updateUser')],
+    implementedBy: [at(`${APP}/users.ts`, 'setUserStatus')],
   },
   {
     name: 'editAdminAccount',
@@ -209,13 +217,17 @@ export const peopleActions: ActionDef<Facts>[] = [
     on: 'AdminAccount',
     actor: 'SYS_ADMIN',
     docRef: 'DOC-02 §8.6',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       loginName: p('登录名', str, true, 'SYS_ADMIN'),
       displayName: p('名称', str, true, 'SYS_ADMIN'),
     },
-    preconditions: [block('loginUnique', '登录名与人员账号、其他管理账号都不重复', 'PLANNED')],
+    preconditions: [block('loginUnique', '登录名与人员账号、其他管理账号都不重复', 'IMPLEMENTED')],
     effects: ['新增或修改管理账号，初始口令照现行方式提供'],
     audit: '记录操作人、时间与管理账号',
+    implementedBy: [
+      at(`${APP}/users.ts`, 'createAdminAccount'),
+      at(`${APP}/users.ts`, 'updateAdminAccount'),
+    ],
   },
 ];

@@ -52,7 +52,13 @@ describe('auth security and admin management', () => {
         '/api/v1/admin/roles',
       );
     expect(rolesRes.status).toBe(200);
-    expect(rolesRes.body.data.map((r) => r.role)).toEqual(['SYS_ADMIN', 'BIZ_ADMIN', 'USER']);
+    expect(rolesRes.body.data.map((r) => r.role)).toEqual([
+      'SYS_ADMIN',
+      'LEADER',
+      'BIZ_ADMIN',
+      'EXPERT',
+      'MEMBER',
+    ]);
 
     // Model management (one prioritized list)
     const modelsBefore =
@@ -84,14 +90,13 @@ describe('auth security and admin management', () => {
     expect(probe.status).toBe(200);
     expect(probe.body.data.status).toBe('OK');
 
-    // SYS_ADMIN creates user -> forced password change -> admin edits & disables -> instant 401 revocation
-    const secCreate = await adminClient.json<{ id: string }>('/api/v1/admin/users', {
+    // 业务管理员新增人员 -> 首次登录强制改密 -> 业务管理员编辑、系统管理员重置口令 -> 会话立即失效
+    const secCreate = await pmoClient.json<{ id: string }>('/api/v1/admin/users', {
       jsonBody: {
         username: 'e2e_v5_sec',
         displayName: 'E2E 权限测试员',
         deptCode: 'DEPT_QA',
         industryCode: 'IND_ENERGY',
-        platformRole: 'USER',
         isExpert: false,
         initPassword: 'InitPass@2026',
       },
@@ -115,8 +120,8 @@ describe('auth security and admin management', () => {
     expect((await secClient.json('/api/v1/projects')).status).toBe(200);
     expect((await secClient.json('/api/v1/projects', { authMode: 'bearer' })).status).toBe(200);
 
-    // Edit user role/expert & reset password -> immediate revocation
-    const patchUser = await adminClient.json<{ isExpert: boolean }>(
+    // Edit person's expert role & reset password -> immediate revocation
+    const patchUser = await pmoClient.json<{ isExpert: boolean }>(
       `/api/v1/admin/users/${secUserId}`,
       {
         method: 'PATCH',
@@ -137,13 +142,12 @@ describe('auth security and admin management', () => {
     expect((await secClient.json('/api/v1/auth/me', { authMode: 'bearer' })).status).toBe(401);
 
     // Lockout after 5 failed attempts (423)
-    const lockUser = await adminClient.json('/api/v1/admin/users', {
+    const lockUser = await pmoClient.json('/api/v1/admin/users', {
       jsonBody: {
         username: 'e2e_v5_lock',
         displayName: 'E2E 锁定账号',
         deptCode: 'DEPT_RD',
         industryCode: 'IND_GOV',
-        platformRole: 'USER',
         isExpert: false,
         initPassword: 'ValidPass@2026',
       },

@@ -1,10 +1,17 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
-import type { PlatformRole } from '../../../../domain/src/common/types.ts';
+import type { RoleId } from '../../../../domain/src/common/permissions.ts';
 import { mapUserRow } from './row-mappers.ts';
 import { selectByIds } from './select-by-ids.ts';
 import type { UserRepository, ExpertListItem } from '../../../../domain/src/ports/users.ts';
 
-/** 平台用户与专家池的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+/** 业务角色对应的列；只用于拼接固定的条件，不接受外部字符串 */
+const ROLE_COLUMN = {
+  LEADER: 'is_leader',
+  BIZ_ADMIN: 'is_biz_admin',
+  EXPERT: 'is_expert',
+} as const;
+
+/** 人员、账号与专家池的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createUserRepositories(db: DbClient): { users: UserRepository } {
   const users: UserRepository = {
     async listUsers(filter) {
@@ -22,9 +29,13 @@ export function createUserRepositories(db: DbClient): { users: UserRepository } 
         conditions.push(`industry_code = ?`);
         args.push(filter.industryCode);
       }
-      if (filter.platformRole) {
-        conditions.push(`platform_role = ?`);
-        args.push(filter.platformRole);
+      if (filter.accountKind) {
+        conditions.push(`account_kind = ?`);
+        args.push(filter.accountKind);
+      }
+      if (filter.role) {
+        conditions.push(`account_kind = 'PERSON'`);
+        conditions.push(ROLE_COLUMN[filter.role] + ' = 1');
       }
       if (typeof filter.isExpert === 'boolean') {
         conditions.push(`is_expert = ?`);
@@ -49,21 +60,31 @@ export function createUserRepositories(db: DbClient): { users: UserRepository } 
     },
 
     async countUsersByRole() {
-      const rows = db
-        .prepare(`SELECT platform_role, COUNT(*) AS c FROM sys_user GROUP BY platform_role`)
-        .all() as Array<{ platform_role: PlatformRole; c: number }>;
-      const counts: Record<PlatformRole, number> = { SYS_ADMIN: 0, BIZ_ADMIN: 0, USER: 0 };
-      for (const r of rows) {
-        if (r.platform_role in counts) {
-          counts[r.platform_role] = Number(r.c);
-        }
-      }
+      const r = db
+        .prepare(
+          `SELECT
+             SUM(CASE WHEN account_kind = 'ADMIN' THEN 1 ELSE 0 END) AS sys_admin,
+             SUM(CASE WHEN account_kind = 'PERSON' AND is_leader = 1 THEN 1 ELSE 0 END) AS leader,
+             SUM(CASE WHEN account_kind = 'PERSON' AND is_biz_admin = 1 THEN 1 ELSE 0 END) AS biz_admin,
+             SUM(CASE WHEN account_kind = 'PERSON' AND is_expert = 1 THEN 1 ELSE 0 END) AS expert,
+             SUM(CASE WHEN account_kind = 'PERSON' THEN 1 ELSE 0 END) AS member
+           FROM sys_user`,
+        )
+        .get() as Record<string, number | null>;
+      const counts: Record<RoleId, number> = {
+        SYS_ADMIN: Number(r.sys_admin ?? 0),
+        LEADER: Number(r.leader ?? 0),
+        BIZ_ADMIN: Number(r.biz_admin ?? 0),
+        EXPERT: Number(r.expert ?? 0),
+        MEMBER: Number(r.member ?? 0),
+      };
       return counts;
     },
 
     async listExperts(filter) {
       const conditions: string[] = [];
       const args: any[] = [];
+      conditions.push(`u.account_kind = 'PERSON'`);
       if (!filter.includeNonExperts) {
         conditions.push(`u.is_expert = 1`);
       }
@@ -130,8 +151,8 @@ export function createUserRepositories(db: DbClient): { users: UserRepository } 
 
     async createUser(input) {
       db.prepare(
-        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, must_change_pwd)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
+        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, account_kind, is_leader, is_biz_admin, is_expert, status, must_change_pwd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
       ).run(
         input.id,
         input.username,
@@ -141,23 +162,26 @@ export function createUserRepositories(db: DbClient): { users: UserRepository } 
         input.deptCode,
         input.industryCode,
         input.jobGrade ?? null,
+        input.accountKind,
+        input.isLeader ? 1 : 0,
+        input.isBizAdmin ? 1 : 0,
         input.isExpert ? 1 : 0,
-        input.platformRole,
       );
     },
 
     async updateUser(userId, patch) {
       db.prepare(
         `UPDATE sys_user
-         SET display_name = ?, dept_code = ?, industry_code = ?, job_grade = ?, platform_role = ?, status = ?, is_expert = ?, updated_at = datetime('now')
+         SET display_name = ?, dept_code = ?, industry_code = ?, job_grade = ?, status = ?, is_leader = ?, is_biz_admin = ?, is_expert = ?, updated_at = datetime('now')
          WHERE id = ?`,
       ).run(
         patch.displayName,
         patch.deptCode,
         patch.industryCode,
         patch.jobGrade,
-        patch.platformRole,
         patch.status,
+        patch.isLeader ? 1 : 0,
+        patch.isBizAdmin ? 1 : 0,
         patch.isExpert ? 1 : 0,
         userId,
       );

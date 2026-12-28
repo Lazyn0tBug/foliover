@@ -1,5 +1,6 @@
 import { validateOrderedStages } from '../../domain/src/research/actions.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 export async function listStages(
   ctx: UseCaseContext,
@@ -49,7 +50,7 @@ export async function replaceStages(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'STAGES_UPDATED',
       targetType: 'STAGE_DEFINITION',
       targetId: 'GLOBAL_STAGES',

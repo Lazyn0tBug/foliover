@@ -4,7 +4,6 @@ import { listExperts, setExpertProfile, type ExpertListItem } from '../../api/ex
 import { listDictItems, type DictItem } from '../../api/account.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { useCurrentUser } from '../../app/session.tsx';
-import { PLATFORM_ROLE_LABELS } from '../../lib/labels.ts';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
 import { TablePagination } from '../../components/ui/table-pagination.tsx';
@@ -54,7 +53,7 @@ export function ExpertsPoolView() {
     <div className="space-y-4">
       <PageHeader
         title="专家库资格维护"
-        description={`${PLATFORM_ROLE_LABELS[currentUser.platformRole] ?? currentUser.platformRole}（${currentUser.displayName}）可从企业人员库勾选具备独立评审资格的专家；发起评审时系统按项目所属行业自动回避。`}
+        description={`业务管理员（${currentUser.displayName}）可从人员库勾选具备独立评审资格的专家；领导不兼任专家；发起评审时系统按项目所属行业自动回避。`}
       />
 
       <FilterBar

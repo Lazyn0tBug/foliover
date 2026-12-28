@@ -104,16 +104,16 @@ export function checkConventions(failures: string[]): void {
   // 17. 权限（DOC-04 §3）：角色与能力的对应只定义在 packages/domain/src/common/permissions.ts；
   //     路由用 requireCapability(能力) 放行，用例与领域规则用 can / assertCan / isScoreBlind，
   //     前端页面同样用 can / isScoreBlind（经 src/app/permissions.ts 转出）；
-  //     除定义处外，任何代码都不拿 platformRole 和角色名字面量比较
+  //     除定义处外，任何代码都不拿账号种类和字面量比较（判断管理账号用 isAdminAccount）
   const permissionModules = new Set(['packages/domain/src/common/permissions.ts']);
   for (const scanDir of ['apps', 'packages', 'src']) {
     for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
       const relative = rel(file);
       if (permissionModules.has(relative) || relative.includes('/tests/')) continue;
       const content = fs.readFileSync(file, 'utf8');
-      if (/platformRole\s*[!=]==\s*['"](SYS_ADMIN|BIZ_ADMIN|USER)['"]/.test(content)) {
+      if (/accountKind\s*[!=]==\s*['"](ADMIN|PERSON)['"]/.test(content)) {
         failures.push(
-          `Role literal comparison in ${relative}; use can / assertCan / isScoreBlind from packages/domain/src/common/permissions.ts`,
+          `Account kind literal comparison in ${relative}; use can / assertCan / isScoreBlind / isAdminAccount from packages/domain/src/common/permissions.ts`,
         );
       }
       if (/\brequirePlatformRole\(/.test(content)) {

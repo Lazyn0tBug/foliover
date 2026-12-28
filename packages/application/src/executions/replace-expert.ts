@@ -10,6 +10,7 @@ import {
   refreshReviewTaskStatuses,
 } from '../assignments/review-tasks.ts';
 import { lockExecutionChain } from '../reviews/locks.ts';
+import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function replaceExecutionExpert(
   ctx: UseCaseContext,
@@ -99,7 +100,7 @@ export async function replaceExecutionExpert(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'EXPERT_REPLACED',
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,

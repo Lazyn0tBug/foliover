@@ -71,8 +71,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     }
 
     const insUser = db.prepare(
-      `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, must_change_pwd)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
+      `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, account_kind, is_leader, is_biz_admin, is_expert, status, must_change_pwd)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
     );
     for (const u of SEED_USERS) {
       insUser.run(
@@ -84,8 +84,10 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         u.deptCode,
         u.industryCode,
         u.jobGrade,
+        u.accountKind,
+        u.isLeader ? 1 : 0,
+        u.isBizAdmin ? 1 : 0,
         u.isExpert ? 1 : 0,
-        u.role,
         credentialPolicy.mustChangePwd ? 1 : 0,
       );
     }

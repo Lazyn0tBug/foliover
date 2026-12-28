@@ -12,6 +12,7 @@ import type { UseCaseContext, ReqBody } from '../context.ts';
 import { refreshReviewTaskStatuses } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { resumeReviewAfterRevoke } from '../reviews/lifecycle.ts';
+import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function completeExecution(
   ctx: UseCaseContext,
@@ -81,7 +82,7 @@ export async function completeExecution(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'EXECUTION_COMPLETED',
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,
@@ -176,7 +177,7 @@ export async function revokeExecution(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'EXECUTION_REVOKED',
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,

@@ -24,6 +24,7 @@ import {
   newRubricCode,
   syncReviewRubricToItems,
 } from './rubric-baselines.ts';
+import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 /** 导入的对象：某个评审，或评分模型页（只新建评分模型）。 */
 type ImportTarget = { reviewId: string } | { reviewId?: undefined };
@@ -89,7 +90,7 @@ export async function importRubric(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_CREATED',
       targetType: 'RUBRIC',
       targetId: input.rubricId,
@@ -138,7 +139,7 @@ export async function importRubric(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_RUBRIC_IMPORTED',
       targetType: 'REVIEW',
       targetId: reviewId,

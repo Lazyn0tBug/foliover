@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Edit3, KeyRound, Plus, Upload } from 'lucide-react';
+import { Edit3, KeyRound, Plus, ShieldCheck, Upload } from 'lucide-react';
 import { formatDateTime } from '../../../lib/api.ts';
 import * as admin from '../../../api/admin.ts';
 import { listDictItems, type DictItem } from '../../../api/account.ts';
 import { useLatestQuery } from '../../../lib/latest-query.ts';
-import { PLATFORM_ROLE_LABELS } from '../../../lib/labels.ts';
+import { roleLabelOf } from '../../../lib/labels.ts';
+import { can } from '../../../app/permissions.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 import { EditUserModal, CreateUserModal } from './UserModals.tsx';
 import { useCurrentUser } from '../../../app/session.tsx';
@@ -12,8 +13,18 @@ import { Modal } from '../../../components/Modal.tsx';
 import { Notice, FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
 import { PASSWORD_MIN_LENGTH } from '../../../../packages/domain/src/common/password.ts';
 
+/**
+ * 人员列表：同一张表，按登录者的能力显示不同的操作。
+ * - 业务管理员（人员与角色页）：新增、导入、编辑人员信息与领导、专家角色；
+ * - 系统管理员（管理台的人员账号页）：启用与停用账号、重置口令、授权或取消业务管理员。
+ * 只列人员；管理账号在管理台另一页维护。
+ */
 export function UsersAdminTab() {
   const currentUser = useCurrentUser();
+  const canManagePeople = can(currentUser, 'PERSON_MANAGE');
+  const canImport = can(currentUser, 'PERSON_IMPORT');
+  const canManageAccounts = can(currentUser, 'ACCOUNT_MANAGE');
+  const canGrantBizAdmin = can(currentUser, 'BIZ_ADMIN_GRANT');
   const [depts, setDepts] = useState<DictItem[]>([]);
   const [industries, setIndustries] = useState<DictItem[]>([]);
   const [keyword, setKeyword] = useState('');
@@ -35,7 +46,10 @@ export function UsersAdminTab() {
   }, []);
   const userList = useLatestQuery(
     async (signal) => {
-      const uData = await admin.listUsers({ pageSize: 100, keyword: keyword.trim() }, { signal });
+      const uData = await admin.listUsers(
+        { pageSize: 100, keyword: keyword.trim(), accountKind: 'PERSON' },
+        { signal },
+      );
       return uData.items;
     },
     [],
@@ -62,10 +76,26 @@ export function UsersAdminTab() {
   const toggleStatus = async (u: admin.AdminUser) => {
     setBanner(null);
     try {
-      await admin.updateUser(u.id, { status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' });
+      await admin.setUserStatus(u.id, { status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' });
       await loadData();
     } catch (err) {
       setBanner({ type: 'err', text: errorMessage(err, '状态修改失败') });
+    }
+  };
+
+  const toggleBizAdmin = async (u: admin.AdminUser) => {
+    setBanner(null);
+    try {
+      await admin.setBizAdmin(u.id, { granted: !u.isBizAdmin });
+      setBanner({
+        type: 'ok',
+        text: u.isBizAdmin
+          ? `已取消 ${u.displayName} 的业务管理员角色。`
+          : `已授权 ${u.displayName} 为业务管理员。`,
+      });
+      await loadData();
+    } catch (err) {
+      setBanner({ type: 'err', text: errorMessage(err, '授权修改失败') });
     }
   };
 
@@ -107,21 +137,25 @@ export function UsersAdminTab() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap">
-            <Upload className="w-3.5 h-3.5" />
-            批量导入 (.xlsx)
-            <input type="file" accept=".xlsx" onChange={handleBulkImport} className="hidden" />
-          </label>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            新增人员
-          </button>
-        </div>
+        {canManagePeople && (
+          <div className="flex items-center gap-2">
+            {canImport && (
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                <Upload className="w-3.5 h-3.5" />
+                批量导入 (.xlsx)
+                <input type="file" accept=".xlsx" onChange={handleBulkImport} className="hidden" />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              新增人员
+            </button>
+          </div>
+        )}
       </div>
 
       {importResult && (
@@ -151,7 +185,7 @@ export function UsersAdminTab() {
               <tr>
                 <th className="px-4 py-3.5">账号 / 姓名</th>
                 <th className="px-4 py-3.5">部门 / 行业 / 职级</th>
-                <th className="px-4 py-3.5">平台角色 / 专家</th>
+                <th className="px-4 py-3.5">角色</th>
                 <th className="px-4 py-3.5">状态</th>
                 <th className="px-4 py-3.5">最近登录</th>
                 <th className="px-5 py-3 text-right">操作</th>
@@ -175,12 +209,7 @@ export function UsersAdminTab() {
                       <span className="ml-1 text-slate-400">· {u.jobGrade}</span>
                     ) : null}
                   </td>
-                  <td className="px-4 py-3 text-slate-700">
-                    <span>{PLATFORM_ROLE_LABELS[u.platformRole] ?? u.platformRole}</span>
-                    {u.isExpert && (
-                      <span className="ml-1.5 text-emerald-700 font-medium">· 评审专家</span>
-                    )}
-                  </td>
+                  <td className="px-4 py-3 text-slate-700">{roleLabelOf(u)}</td>
                   <td className="px-4 py-3.5">
                     <span
                       className={
@@ -194,26 +223,40 @@ export function UsersAdminTab() {
                     {formatDateTime(u.lastLoginAt)}
                   </td>
                   <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => setEditTarget(u)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      编辑角色/属性
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetTarget(u);
-                        setResetPwd('Foliover@2026');
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
-                    >
-                      <KeyRound className="w-3 h-3" />
-                      重置密码
-                    </button>
-                    {u.id !== currentUser.id && (
+                    {canManagePeople && (
+                      <button
+                        type="button"
+                        onClick={() => setEditTarget(u)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        编辑
+                      </button>
+                    )}
+                    {canGrantBizAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => toggleBizAdmin(u)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        {u.isBizAdmin ? '取消业务管理员' : '授权业务管理员'}
+                      </button>
+                    )}
+                    {canManageAccounts && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetTarget(u);
+                          setResetPwd('Foliover@2026');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded btn-secondary"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        重置密码
+                      </button>
+                    )}
+                    {canManageAccounts && u.id !== currentUser.id && (
                       <button
                         type="button"
                         onClick={() => toggleStatus(u)}
@@ -249,13 +292,12 @@ export function UsersAdminTab() {
       {editTarget && (
         <EditUserModal
           user={editTarget}
-          isSelf={editTarget.id === currentUser.id}
           depts={depts}
           industries={industries}
           onClose={() => setEditTarget(null)}
           onSaved={async () => {
             setEditTarget(null);
-            setBanner({ type: 'ok', text: `已更新 ${editTarget.displayName} 的角色与归属属性。` });
+            setBanner({ type: 'ok', text: `已更新 ${editTarget.displayName} 的信息与角色。` });
             await loadData();
           }}
         />

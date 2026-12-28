@@ -70,7 +70,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
       listDictItems('INDUSTRY'),
       listStages({ includeInactive: false }).then((d) => d.stages),
       canManageProjects
-        ? listUsers({ pageSize: 100 }).then((d) => d.items)
+        ? listUsers({ pageSize: 100, accountKind: 'PERSON' }).then((d) => d.items)
         : Promise.resolve([] as AdminUser[]),
       listBatches().then((d) => d.batches),
     ]).then(([d, i, s, u, b]) => {

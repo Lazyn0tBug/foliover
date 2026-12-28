@@ -8,7 +8,7 @@ import {
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import { isScoreBlind } from '../../common/permissions.ts';
-import type { PlatformRole } from '../../common/types.ts';
+import type { RoleFacts } from '../../common/permissions.ts';
 import type { ExecutionExpertAssignment, ReviewExecution } from '../types.ts';
 
 /**
@@ -45,11 +45,8 @@ export function validateExpertScoreSubmission(params: {
   return normalizeExpertScore(execution.rubricSnapshot, score);
 }
 
-export function assertCanViewExecutionScores(
-  platformRole: PlatformRole,
-  execution: ReviewExecution,
-): void {
-  if (isScoreBlind(platformRole)) {
+export function assertCanViewExecutionScores(viewer: RoleFacts, execution: ReviewExecution): void {
+  if (isScoreBlind(viewer)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止查看任何评审分值与专家意见明细');
   }
   if (!execution.isRevoked && execution.lifecycleStatus === 'SCORING') {

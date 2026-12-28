@@ -1,5 +1,5 @@
 import type { UserRecord } from '../../packages/domain/src/common/types.ts';
-import { can } from '../../packages/domain/src/common/permissions.ts';
+import { can, type RoleFacts } from '../../packages/domain/src/common/permissions.ts';
 
 export { can, isScoreBlind } from '../../packages/domain/src/common/permissions.ts';
 
@@ -14,8 +14,10 @@ export type CurrentUser = Pick<
   | 'displayName'
   | 'deptCode'
   | 'industryCode'
+  | 'accountKind'
+  | 'isLeader'
+  | 'isBizAdmin'
   | 'isExpert'
-  | 'platformRole'
   | 'mustChangePwd'
 >;
 
@@ -27,6 +29,6 @@ export type CurrentUser = Pick<
  */
 
 /** 能进评分模型页：业务管理员，或被登记为专家的用户（看模型说明） */
-export function canOpenRubrics(user: Pick<CurrentUser, 'platformRole' | 'isExpert'>): boolean {
+export function canOpenRubrics(user: RoleFacts): boolean {
   return can(user, 'RUBRIC_MANAGE') || user.isExpert;
 }

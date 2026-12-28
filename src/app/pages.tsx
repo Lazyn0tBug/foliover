@@ -8,6 +8,7 @@ const AdminConsoleView = lazyPage(
   () => import('../features/admin/AdminConsoleView.tsx'),
   'AdminConsoleView',
 );
+const PeopleView = lazyPage(() => import('../features/people/PeopleView.tsx'), 'PeopleView');
 const ExpertsPoolView = lazyPage(
   () => import('../features/experts/ExpertsPoolView.tsx'),
   'ExpertsPoolView',
@@ -127,6 +128,8 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       return <ReviewKindsView />;
     case 'experts':
       return <ExpertsPoolView />;
+    case 'people':
+      return <PeopleView />;
     case 'admin':
       return <AdminConsoleView />;
     case 'todos':

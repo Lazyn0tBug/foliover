@@ -10,7 +10,7 @@ import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-
 // 已开评项目所在的任务锁定不动，且计入每个项目的人数；出错时一个任务也不改。
 // 预案怎么排、回避规则与人数上限的判断在领域层（dispatch.ts、avoidance.ts）测。
 
-const PMO = fakeUser({ id: 'pmo', platformRole: 'BIZ_ADMIN' });
+const PMO = fakeUser({ id: 'pmo', isBizAdmin: true });
 // 专家与项目的部门、行业都错开，不触发回避。
 const expert = (id: string, patch: Partial<UserRecord> = {}) =>
   fakeUser({

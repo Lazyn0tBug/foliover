@@ -215,4 +215,35 @@ describe('没有版本号的旧 SQLite 库', () => {
       ]),
     );
   });
+
+  test('0006 人员角色：系统管理员迁为管理账号，业务管理员迁为角色，其余为人员', () => {
+    const db = memoryDb();
+    const upTo5 = migrations.slice(0, 5);
+    expect(runMigrations(db, upTo5).applied).toEqual(upTo5.map((m) => m.filename));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code, platform_role, is_expert)
+       VALUES ('sys', 'sys', 'x', '系统管理员', 'D', 'I', 'SYS_ADMIN', 1),
+              ('biz', 'biz', 'x', '业务管理员', 'D', 'I', 'BIZ_ADMIN', 1),
+              ('usr', 'usr', 'x', '人员', 'D', 'I', 'USER', 0);`,
+    );
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    const rows = db
+      .prepare(
+        'SELECT id, account_kind, is_leader, is_biz_admin, is_expert FROM sys_user ORDER BY id',
+      )
+      .all();
+    expect(rows).toEqual([
+      { id: 'biz', account_kind: 'PERSON', is_leader: 0, is_biz_admin: 1, is_expert: 1 },
+      { id: 'sys', account_kind: 'ADMIN', is_leader: 0, is_biz_admin: 0, is_expert: 0 },
+      { id: 'usr', account_kind: 'PERSON', is_leader: 0, is_biz_admin: 0, is_expert: 0 },
+    ]);
+    const cols = (db.prepare('PRAGMA table_info(sys_user)').all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    expect(cols).not.toContain('platform_role');
+    expect(() => db.exec(`UPDATE sys_user SET account_kind = 'ROOT' WHERE id = 'usr';`)).toThrow(
+      /CHECK/,
+    );
+  });
 });

@@ -20,6 +20,7 @@ const DEMO_ACCOUNTS = [
   { username: 'zhang_arch', label: '金融专家 (张志远)', role: '可评审非金融行业项目' },
   { username: 'li_sec', label: '能源专家 (李雪梅)', role: '当前有设计评审待打分' },
   { username: 'chen_dev', label: '项目负责人 (陈晨)', role: '查看项目节点 · 上传材料' },
+  { username: 'zhou_lead', label: '领导 (周卫东)', role: '观测全部项目与结果看板 · 只看不改' },
   { username: 'admin', label: '系统管理员', role: '用户/字典/模型配置/健康探针' },
 ];
 

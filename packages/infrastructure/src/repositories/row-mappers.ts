@@ -17,12 +17,7 @@ import type {
   RubricModel,
   RubricSourceType,
 } from '../../../domain/src/review/types.ts';
-import type {
-  PlatformRole,
-  UserRecord,
-  UserStatus,
-  VisibilityScope,
-} from '../../../domain/src/common/types.ts';
+import type { UserRecord, UserStatus, VisibilityScope } from '../../../domain/src/common/types.ts';
 import type { ModelConfigRecord } from '../../../domain/src/ports/models.ts';
 import type {
   DispatchParams,
@@ -71,8 +66,10 @@ export function createRowMappers(c: RowCodec) {
       deptCode: r.dept_code,
       industryCode: r.industry_code,
       jobGrade: r.job_grade ?? null,
+      accountKind: r.account_kind === 'ADMIN' ? 'ADMIN' : 'PERSON',
+      isLeader: Boolean(r.is_leader),
+      isBizAdmin: Boolean(r.is_biz_admin),
       isExpert: Boolean(r.is_expert),
-      platformRole: r.platform_role as PlatformRole,
       status: r.status as UserStatus,
       failedLoginAttempts: Number(r.failed_login_attempts ?? 0),
       lockedUntil: c.time(r.locked_until),

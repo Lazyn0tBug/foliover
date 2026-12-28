@@ -11,7 +11,7 @@ export const Person: ObjectDef = {
   docRef: 'DOC-02 §4.6',
   implStatus: 'PARTIAL',
   implNote:
-    '现行人员与账号同表，由系统管理员维护；领导角色、按范围的兼任冲突与业务管理员维护人员待实施。',
+    '人员与账号同表存储，一行一人；业务管理员维护人员与领导、专家角色，系统管理员授权业务管理员；按范围的兼任冲突待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     name: p('姓名', str, true, 'BIZ_ADMIN'),
@@ -33,8 +33,8 @@ export const Account: ObjectDef = {
   label: '账号',
   description: '人员登录本应用的账号，每位人员一个',
   docRef: 'DOC-02 §4.6',
-  implStatus: 'PARTIAL',
-  implNote: '现行账号就是人员表本身，权限也记在账号上。',
+  implStatus: 'IMPLEMENTED',
+  implNote: '账号与人员同表存储，一行一人；能力按人员的角色计算，不另记在账号上。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     personId: p('人员', ref('Person'), true, 'SYSTEM', '一对一'),
@@ -65,8 +65,8 @@ export const AdminAccount: ObjectDef = {
   label: '管理账号',
   description: '系统管理员的账号；不在人员库中，没有业务角色；负责系统设置与授权业务管理员',
   docRef: 'DOC-02 §4.6',
-  implStatus: 'PLANNED',
-  implNote: '现行系统管理员是人员账号上的一项权限。',
+  implStatus: 'IMPLEMENTED',
+  implNote: '与人员的账号同表存储，以账号种类区分；不出现在人员库与专家库中。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     loginName: p('登录名', str, true, 'SYSTEM', '唯一，与人员的登录名不重复'),

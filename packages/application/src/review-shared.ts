@@ -57,7 +57,7 @@ export async function assertCanViewProject(
     project,
     userId: actor.id,
     userDeptCode: actor.deptCode,
-    platformRole: actor.platformRole,
+    viewer: actor,
     isMember: Boolean(memberRole),
     isAssignedExpert,
   });

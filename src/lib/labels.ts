@@ -1,12 +1,22 @@
 import {
   CAPABILITY_LABELS as DOMAIN_CAPABILITY_LABELS,
   ROLE_DEFINITIONS,
+  rolesOf,
+  type RoleFacts,
+  type RoleId,
 } from '../../packages/domain/src/common/permissions.ts';
 
 /** 角色简称与能力名称都取自权限定义（packages/domain/src/common/permissions.ts），不在前端另写一份。 */
-export const PLATFORM_ROLE_LABELS: Record<string, string> = Object.fromEntries(
+export const ROLE_LABELS = Object.fromEntries(
   ROLE_DEFINITIONS.map((d) => [d.role, d.shortLabel]),
-);
+) as Record<RoleId, string>;
+
+/** 一个人的角色简称，以顿号连接；只有基本角色时显示「人员」，管理账号显示「系统管理员」。 */
+export function roleLabelOf(who: RoleFacts): string {
+  const roles = rolesOf(who);
+  const shown = roles.length > 1 ? roles.filter((r) => r !== 'MEMBER') : roles;
+  return shown.map((r) => ROLE_LABELS[r]).join('、');
+}
 
 /** 项目状态由研发阶段评审通过推出；还没有任何设了状态的阶段通过时显示这个。 */
 export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
@@ -137,10 +147,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   EXECUTION_COMPLETED: '执行确定性汇总出分',
   EXECUTION_REVOKED: '撤回 / 中止评审执行节点',
   EXPERT_POOL_CHANGED: '维护专家资格库',
-  USER_CREATED: '创建人员账号',
-  USER_UPDATED: '更新人员 / 角色信息',
-  USER_DISABLED: '禁用人员账号',
-  USER_PWD_RESET: '重置用户密码',
+  USER_CREATED: '新增人员',
+  USER_UPDATED: '更新人员信息与角色',
+  USER_DISABLED: '停用账号',
+  USER_ENABLED: '启用账号',
+  USER_PWD_RESET: '重置口令',
+  BIZ_ADMIN_GRANTED: '授权业务管理员',
+  BIZ_ADMIN_REVOKED: '取消业务管理员',
+  ADMIN_ACCOUNT_CREATED: '新增管理账号',
+  ADMIN_ACCOUNT_UPDATED: '修改管理账号',
   CONFIG_CHANGED: '更新系统参数',
   DICT_CHANGED: '维护业务字典',
   MODEL_CONFIG_CHANGED: '更新模型端点配置',

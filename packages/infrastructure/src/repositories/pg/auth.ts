@@ -14,7 +14,7 @@ export function createAuthRepositories(q: Sql): { auth: AuthRepository } {
       const rows = await q<Record<string, any>[]>`
         SELECT s.id AS session_id, s.expires_at, s.revoked_at,
                u.id, u.username, u.display_name, u.emp_no, u.dept_code, u.industry_code, u.job_grade,
-               u.is_expert, u.platform_role, u.status, u.failed_login_attempts, u.locked_until,
+               u.account_kind, u.is_leader, u.is_biz_admin, u.is_expert, u.status, u.failed_login_attempts, u.locked_until,
                u.must_change_pwd, u.last_login_at, u.created_at
         FROM sys_session s
         JOIN sys_user u ON u.id = s.user_id

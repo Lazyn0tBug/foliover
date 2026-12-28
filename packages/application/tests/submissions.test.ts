@@ -14,7 +14,7 @@ import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-
 // 最后一位专家第一次提交时提醒业务管理员出分（重新提交不重复提醒）。
 // 评分内容本身的校验在领域层（validateExpertScoreSubmission）测。
 
-const ADMIN = fakeUser({ id: 'admin', platformRole: 'SYS_ADMIN' });
+const ADMIN = fakeUser({ id: 'admin', accountKind: 'ADMIN' });
 const EXP_A = fakeUser({ id: 'exp-a', isExpert: true });
 const EXP_B = fakeUser({ id: 'exp-b', isExpert: true });
 const OUTSIDER = fakeUser({ id: 'outsider', isExpert: true });

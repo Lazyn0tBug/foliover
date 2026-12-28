@@ -10,7 +10,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import { HybridRubricSchema, simulateRubricVerdict } from '../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { assertCan, can } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, assertCan, can } from '../../domain/src/common/permissions.ts';
 import { emptyPreparingSchema } from './review-shared.ts';
 import { baselineView, loadBaseline, newRubricCode } from './rubric-baselines.ts';
 
@@ -181,7 +181,7 @@ export async function createRubric(ctx: UseCaseContext, input: { body: ReqBody<'
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_CREATED',
       targetType: 'RUBRIC',
       targetId: rubricId,
@@ -219,7 +219,7 @@ export async function updateInitialBaseline(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_BASELINE_UPDATED',
       targetType: 'RUBRIC',
       targetId: rubricId,
@@ -268,7 +268,7 @@ export async function confirmInitialBaseline(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_BASELINE_CONFIRMED',
       targetType: 'RUBRIC',
       targetId: rubricId,
@@ -336,7 +336,7 @@ export async function deleteRubric(ctx: UseCaseContext, input: { rubricId: strin
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_DELETED',
       targetType: 'RUBRIC',
       targetId: rubricId,

@@ -10,10 +10,17 @@ import {
   resolveRoute,
 } from '../route-table.ts';
 
-const biz = { platformRole: 'BIZ_ADMIN' as const, isExpert: false };
-const sys = { platformRole: 'SYS_ADMIN' as const, isExpert: false };
-const user = { platformRole: 'USER' as const, isExpert: false };
-const expert = { platformRole: 'USER' as const, isExpert: true };
+const person = {
+  accountKind: 'PERSON' as const,
+  isLeader: false,
+  isBizAdmin: false,
+  isExpert: false,
+};
+const biz = { ...person, isBizAdmin: true };
+const sys = { ...person, accountKind: 'ADMIN' as const };
+const user = person;
+const expert = { ...person, isExpert: true };
+const leader = { ...person, isLeader: true };
 
 describe('matchPattern', () => {
   test('整段匹配并取出参数', () => {
@@ -53,6 +60,7 @@ describe('resolveRoute', () => {
       ['/stages', 'stages', {}],
       ['/review-kinds', 'reviewKinds', {}],
       ['/experts', 'experts', {}],
+      ['/people', 'people', {}],
       ['/admin', 'admin', {}],
     ];
     for (const [path, id, params] of cases) {
@@ -63,7 +71,7 @@ describe('resolveRoute', () => {
   });
 
   test('路由表里的每一项都有测试覆盖到的网址', () => {
-    expect(ROUTES.length).toBe(16);
+    expect(ROUTES.length).toBe(17);
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {
@@ -74,9 +82,12 @@ describe('resolveRoute', () => {
     }
   });
 
-  test('专家库：系统管理员与业务管理员都能进（与服务端 EXPERT_POOL_MANAGE 一致）', () => {
-    expect(resolveRoute('/experts', sys).id).toBe('experts');
+  test('专家库与人员库：只有业务管理员能进（与服务端 EXPERT_POOL_MANAGE、PERSON_MANAGE 一致）', () => {
+    expect(resolveRoute('/experts', sys).id).toBe('todos');
     expect(resolveRoute('/experts', biz).id).toBe('experts');
+    expect(resolveRoute('/people', biz).id).toBe('people');
+    expect(resolveRoute('/people', sys).id).toBe('todos');
+    expect(resolveRoute('/people', leader).id).toBe('todos');
     expect(resolveRoute('/experts', user).id).toBe('todos');
     expect(resolveRoute('/experts', expert).id).toBe('todos');
   });
@@ -85,6 +96,14 @@ describe('resolveRoute', () => {
     expect(resolveRoute('/admin', sys).title).toBe('系统管理与运维');
     expect(resolveRoute('/admin', biz).title).toBe('全链路审计日志');
     expect(resolveRoute('/admin', user).id).toBe('todos');
+    expect(resolveRoute('/admin', leader).id).toBe('todos');
+  });
+
+  test('领导：能看结果看板，不能进维护类页面', () => {
+    expect(resolveRoute('/dashboard', leader).id).toBe('resultsDashboard');
+    for (const path of ['/reviews', '/stages', '/review-kinds', '/experts', '/rubrics']) {
+      expect(resolveRoute(path, leader).id).toBe('todos');
+    }
   });
 
   test('评分模型：业务管理员与专家能进，普通非专家用户与系统管理员回到工作台', () => {
@@ -133,22 +152,26 @@ describe('navItemsFor', () => {
       '/dashboard',
       '/stages',
       '/review-kinds',
+      '/people',
       '/experts',
       '/admin',
     ]);
   });
 
-  test('系统管理员：工作台、项目、专家库、系统管理', () => {
+  test('领导：工作台、项目与结果看板', () => {
+    expect(paths(leader)).toEqual(['/', '/projects', '/dashboard']);
+  });
+
+  test('系统管理员：工作台、项目、系统管理', () => {
     expect(navItemsFor(sys).map((i) => i.label)).toEqual([
       '工作台与待办',
       '项目与阶段治理',
-      '专家库维护',
       '系统管理与运维',
     ]);
   });
 
   test('侧栏给出的入口，路由都放行（入口与 allow 不会各说各话）', () => {
-    for (const u of [user, expert, biz, sys]) {
+    for (const u of [user, expert, leader, biz, sys]) {
       for (const item of navItemsFor(u)) {
         expect(resolveRoute(item.path, u).title).not.toBe(FALLBACK_TITLE);
       }
@@ -182,9 +205,11 @@ describe('permissions', () => {
   test('页面用到的能力：按角色给出', () => {
     expect(can(biz, 'PROJECT_MANAGE')).toBe(true);
     expect(can(sys, 'PROJECT_MANAGE')).toBe(false);
-    expect(can(sys, 'USER_MANAGE')).toBe(true);
-    expect(can(biz, 'USER_MANAGE')).toBe(false);
-    expect(can(sys, 'EXPERT_POOL_MANAGE')).toBe(true);
+    expect(can(sys, 'ACCOUNT_MANAGE')).toBe(true);
+    expect(can(biz, 'ACCOUNT_MANAGE')).toBe(false);
+    expect(can(biz, 'PERSON_MANAGE')).toBe(true);
+    expect(can(sys, 'PERSON_MANAGE')).toBe(false);
+    expect(can(sys, 'EXPERT_POOL_MANAGE')).toBe(false);
     expect(can(user, 'AUDIT_VIEW')).toBe(false);
   });
 

@@ -1,12 +1,13 @@
 /**
- * 平台角色与能力（权限）的唯一定义处。
+ * 角色与能力（权限）的唯一定义处。
  *
- * 以前同一条规则写在三处：API 路由按角色名放行（requirePlatformRole）、用例里各自比较
- * `platformRole === 'BIZ_ADMIN'`、角色目录页（listRoles）另写一份只用于展示的能力清单，
- * 三者靠人工保持一致。现在：
  * - 路由用 requireCapability(能力) 放行，用例用 can / assertCan 判断，前端也引用这里；
  * - 角色目录页直接展示 ROLE_DEFINITIONS，看到的就是实际生效的能力；
- * - 除本文件（和前端 src/app/permissions.ts）外，不再出现角色名字面量的比较（一致性检查会拦）。
+ * - 除本文件（和前端 src/app/permissions.ts）外，不再出现账号种类与角色名字面量的比较（一致性检查会拦）。
+ *
+ * 角色放在人员上：领导、业务管理员、专家可以兼任（领导除外），能力取各角色的并集；每位人员另有
+ * 「人员」这一基本角色（查看可见范围内的项目、作为项目人员与获派专家时的操作）。系统管理员使用
+ * 单独的管理账号，不在人员库中，没有业务角色。
  *
  * 能力分两类：
  * - 闸门能力（GateCapability）：有就能做，没有就 403，由 can / assertCan / requireCapability 判断；
@@ -14,30 +15,45 @@
  *   由领域规则判断，不能拿来当闸门（类型上就不允许）。
  */
 import { DomainError } from './errors.ts';
-import type { PlatformRole, UserRecord } from './types.ts';
+import type { AccountKind, PersonRole, UserRecord } from './types.ts';
 
-export const PLATFORM_ROLES = [
+/** 能力目录里的角色：管理账号、人员的三个业务角色，以及每位人员都有的基本角色。 */
+export type RoleId = 'SYS_ADMIN' | PersonRole | 'MEMBER';
+
+export const ROLE_IDS = [
   'SYS_ADMIN',
+  'LEADER',
   'BIZ_ADMIN',
-  'USER',
-] as const satisfies readonly PlatformRole[];
+  'EXPERT',
+  'MEMBER',
+] as const satisfies readonly RoleId[];
+
+export const PERSON_ROLES = [
+  'LEADER',
+  'BIZ_ADMIN',
+  'EXPERT',
+] as const satisfies readonly PersonRole[];
 
 export type GateCapability =
-  // 系统管理员
-  | 'USER_MANAGE'
-  | 'USER_IMPORT'
+  // 系统管理员（管理账号）
+  | 'ACCOUNT_MANAGE'
+  | 'BIZ_ADMIN_GRANT'
+  | 'ADMIN_ACCOUNT_MANAGE'
   | 'DICT_MANAGE'
   | 'MODEL_MANAGE'
   | 'SYSTEM_CONFIG'
   | 'SYSTEM_MONITOR'
   | 'BACKUP_TRIGGER'
-  // 系统管理员与业务管理员
+  // 多个角色共有
   | 'USER_VIEW'
   | 'ROLE_VIEW'
-  | 'EXPERT_POOL_MANAGE'
   | 'AUDIT_VIEW'
   | 'PROJECT_VIEW_ALL'
+  | 'DASHBOARD_VIEW'
   // 业务管理员
+  | 'PERSON_MANAGE'
+  | 'PERSON_IMPORT'
+  | 'EXPERT_POOL_MANAGE'
   | 'STAGE_MANAGE'
   | 'RUBRIC_MANAGE'
   | 'RUBRIC_COMPILE_EXCEL'
@@ -46,7 +62,6 @@ export type GateCapability =
   | 'ACTIVITY_MANAGE'
   | 'EXECUTION_ORCHESTRATE'
   | 'REVIEW_MANAGE'
-  | 'DASHBOARD_VIEW'
   | 'DASHBOARD_ANALYZE';
 
 export type ScopedCapability =
@@ -58,10 +73,10 @@ export type ScopedCapability =
 export type Capability = GateCapability | ScopedCapability;
 
 export interface RoleDefinition {
-  role: PlatformRole;
+  role: RoleId;
   /** 角色目录页的完整名称 */
   label: string;
-  /** 页眉、用户列表等处的简短名称 */
+  /** 页眉、人员列表等处的简短名称 */
   shortLabel: string;
   description: string;
   /** 盲评分数隔离：看不到任何评审分值、专家意见，审计日志里的评分字段也会被遮盖 */
@@ -72,14 +87,15 @@ export interface RoleDefinition {
 export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   {
     role: 'SYS_ADMIN',
-    label: '系统管理员',
+    label: '系统管理员（管理账号）',
     shortLabel: '系统管理员',
     description:
-      '负责用户账号、角色与组织字典、AI 模型端点与路由、全局参数及安全审计（严格执行评审分数盲视隔离）。',
+      '使用单独的管理账号，不在人员库中、没有业务角色：负责系统设置（AI 模型、系统参数、部门与行业字典、备份）、账号的启用与停用和重置口令、授权业务管理员、维护管理账号与安全审计；看不到评分模型、分数与意见。',
     scoreBlind: true,
     capabilities: [
-      'USER_MANAGE',
-      'USER_IMPORT',
+      'ACCOUNT_MANAGE',
+      'BIZ_ADMIN_GRANT',
+      'ADMIN_ACCOUNT_MANAGE',
       'USER_VIEW',
       'ROLE_VIEW',
       'DICT_MANAGE',
@@ -87,19 +103,29 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'SYSTEM_CONFIG',
       'SYSTEM_MONITOR',
       'BACKUP_TRIGGER',
-      'EXPERT_POOL_MANAGE',
       'AUDIT_VIEW',
       'PROJECT_VIEW_ALL',
     ],
   },
   {
+    role: 'LEADER',
+    label: '领导',
+    shortLabel: '领导',
+    description: '观测各项目集、各项目的进展与结果，只看不改，不兼任其他业务角色。',
+    scoreBlind: false,
+    capabilities: ['PROJECT_VIEW_ALL', 'DASHBOARD_VIEW', 'USER_VIEW', 'ROLE_VIEW'],
+  },
+  {
     role: 'BIZ_ADMIN',
     label: '业务管理员（PMO）',
-    shortLabel: '业务管理员（PMO）',
+    shortLabel: '业务管理员',
     description:
-      '负责有序阶段维护、评分模型工坊与 Excel AI 编译、项目立项、专家库维护及分支链表评审统筹。',
+      '由系统管理员授权，组织研发管理：维护人员、领导与专家角色和专家库，维护阶段、评审种类与评分模型，建立项目与评审，分派专家，录入客观数据，出分、撤回与再评，查看看板与 AI 分析。',
     scoreBlind: false,
     capabilities: [
+      'PERSON_MANAGE',
+      'PERSON_IMPORT',
+      'EXPERT_POOL_MANAGE',
       'STAGE_MANAGE',
       'RUBRIC_MANAGE',
       'RUBRIC_COMPILE_EXCEL',
@@ -109,7 +135,6 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'ACTIVITY_MANAGE',
       'REVIEW_MANAGE',
       'EXECUTION_ORCHESTRATE',
-      'EXPERT_POOL_MANAGE',
       'DASHBOARD_VIEW',
       'DASHBOARD_ANALYZE',
       'USER_VIEW',
@@ -118,34 +143,41 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
-    role: 'USER',
-    label: '普通用户 / 评审专家',
-    shortLabel: '普通员工',
-    description:
-      '项目团队成员按可见范围查看项目进展与已出分结果；具备专家资格时受邀对获派评审活动独立盲评打分。',
+    role: 'EXPERT',
+    label: '专家',
+    shortLabel: '专家',
+    description: '专家库中的人员：查看分派给自己的项目、材料与评分标准，独立打分并写意见。',
     scoreBlind: false,
-    capabilities: [
-      'PROJECT_VIEW_VISIBLE',
-      'ACTIVITY_VIEW_VISIBLE',
-      'EXPERT_SCORE_WHEN_ASSIGNED',
-      'EXECUTION_RESULT_VIEW',
-    ],
+    capabilities: ['EXPERT_SCORE_WHEN_ASSIGNED'],
+  },
+  {
+    role: 'MEMBER',
+    label: '人员（项目人员）',
+    shortLabel: '人员',
+    description:
+      '每位人员都有的基本角色：按可见范围查看项目进展；作为项目人员时查看本项目已出分的结论与意见。',
+    scoreBlind: false,
+    capabilities: ['PROJECT_VIEW_VISIBLE', 'ACTIVITY_VIEW_VISIBLE', 'EXECUTION_RESULT_VIEW'],
   },
 ];
 
 export const CAPABILITY_LABELS: Record<Capability, string> = {
-  USER_MANAGE: '人员账号管理',
-  USER_IMPORT: '批量花名册导入',
-  USER_VIEW: '人员账号查看',
+  ACCOUNT_MANAGE: '账号启用、停用与重置口令',
+  BIZ_ADMIN_GRANT: '授权业务管理员',
+  ADMIN_ACCOUNT_MANAGE: '管理账号维护',
+  USER_VIEW: '人员与账号查看',
   ROLE_VIEW: '角色权限目录查看',
   DICT_MANAGE: '部门/行业字典维护',
-  MODEL_MANAGE: '模型配置（主模型与备用顺序）',
+  MODEL_MANAGE: 'AI 模型配置（主模型与备用顺序）',
   SYSTEM_CONFIG: '系统运行参数配置',
   SYSTEM_MONITOR: '存储与备份运行状态查看',
   BACKUP_TRIGGER: '手工冷备份触发',
-  EXPERT_POOL_MANAGE: '专家资格库维护',
   AUDIT_VIEW: '全链路审计查看',
   PROJECT_VIEW_ALL: '查看全部项目',
+  DASHBOARD_VIEW: '结果看板查看',
+  PERSON_MANAGE: '人员维护（含领导与专家角色）',
+  PERSON_IMPORT: '人员批量导入',
+  EXPERT_POOL_MANAGE: '专家库维护',
   STAGE_MANAGE: '有序阶段目录维护',
   RUBRIC_MANAGE: '评审内修改与确认评分模型',
   RUBRIC_COMPILE_EXCEL: '评审内从 Excel 导入评分模型',
@@ -153,8 +185,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   TASK_MANAGE: '任务派发与维护',
   ACTIVITY_MANAGE: '评审活动与材料说明配置',
   REVIEW_MANAGE: '评审与评审种类维护',
-  EXECUTION_ORCHESTRATE: '发起/退回/换人/出分/撤回',
-  DASHBOARD_VIEW: '结果看板查看',
+  EXECUTION_ORCHESTRATE: '发起/换人/出分/撤回',
   DASHBOARD_ANALYZE: '看板 AI 分析',
   PROJECT_VIEW_VISIBLE: '可见范围项目查看',
   ACTIVITY_VIEW_VISIBLE: '阶段评审活动查看',
@@ -164,19 +195,33 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
 
 const DEFINITION_BY_ROLE = new Map(ROLE_DEFINITIONS.map((d) => [d.role, d]));
 
-type RoleHolder = PlatformRole | Pick<UserRecord, 'platformRole'>;
+/** 判断能力时需要的账号信息 */
+export type RoleFacts = Pick<UserRecord, 'accountKind' | 'isLeader' | 'isBizAdmin' | 'isExpert'>;
 
-function roleOf(who: RoleHolder): PlatformRole {
-  return typeof who === 'string' ? who : who.platformRole;
+export type RoleHolder = RoleId | RoleFacts;
+
+/** 账号具有的全部角色：管理账号只有系统管理员；人员有基本角色，加上兼任的业务角色。 */
+export function rolesOf(who: RoleHolder): RoleId[] {
+  if (typeof who === 'string') return [who];
+  if (who.accountKind === 'ADMIN') return ['SYS_ADMIN'];
+  const roles: RoleId[] = [];
+  if (who.isLeader) roles.push('LEADER');
+  if (who.isBizAdmin) roles.push('BIZ_ADMIN');
+  if (who.isExpert) roles.push('EXPERT');
+  roles.push('MEMBER');
+  return roles;
 }
 
-function definitionOf(who: RoleHolder): RoleDefinition | undefined {
-  return DEFINITION_BY_ROLE.get(roleOf(who));
+/** 审计记录里的操作人角色：各角色以「+」连接，例如 BIZ_ADMIN+EXPERT+MEMBER。 */
+export function actorRoleOf(who: RoleFacts): string {
+  return rolesOf(who).join('+');
 }
 
-/** 是否具备某项闸门能力。未知角色一律没有。 */
+/** 是否具备某项闸门能力：任一角色具备即可。未知角色一律没有。 */
 export function can(who: RoleHolder, capability: GateCapability): boolean {
-  return definitionOf(who)?.capabilities.includes(capability) ?? false;
+  return rolesOf(who).some(
+    (role) => DEFINITION_BY_ROLE.get(role)?.capabilities.includes(capability) ?? false,
+  );
 }
 
 /** 不具备该能力时抛出 FORBIDDEN_ROLE（403），提示文字由调用处给出。 */
@@ -188,10 +233,38 @@ export function assertCan(who: RoleHolder, capability: GateCapability, message: 
 
 /** 是否受盲评分数隔离（看不到任何评审分值与专家意见）。未知角色按隔离处理。 */
 export function isScoreBlind(who: RoleHolder): boolean {
-  return definitionOf(who)?.scoreBlind ?? true;
+  return rolesOf(who).some((role) => DEFINITION_BY_ROLE.get(role)?.scoreBlind ?? true);
 }
 
-/** 把外部传入的角色值规范成平台角色；不认识的值按普通用户处理。 */
-export function parsePlatformRole(value: unknown): PlatformRole {
-  return (PLATFORM_ROLES as readonly unknown[]).includes(value) ? (value as PlatformRole) : 'USER';
+/** 是否为系统管理员的管理账号 */
+export function isAdminAccount(who: Pick<UserRecord, 'accountKind'>): boolean {
+  return who.accountKind === 'ADMIN';
+}
+
+/** 把外部传入的账号种类规范化；不认识的值按人员处理。 */
+export function parseAccountKind(value: unknown): AccountKind {
+  return value === 'ADMIN' ? 'ADMIN' : 'PERSON';
+}
+
+/**
+ * 角色的兼任冲突（不依赖范围的部分）：管理账号没有业务角色；领导不兼任其他业务角色。
+ * 按范围的冲突（组织评审的业务管理员不担任该评审的专家、项目人员不担任本项目的专家等）由评审分派检查。
+ * 返回冲突的说明；没有冲突返回 null。
+ */
+export function roleConflictOf(who: RoleFacts): string | null {
+  if (who.accountKind === 'ADMIN') {
+    return who.isLeader || who.isBizAdmin || who.isExpert
+      ? '管理账号没有业务角色，不能是领导、业务管理员或专家'
+      : null;
+  }
+  if (who.isLeader && (who.isBizAdmin || who.isExpert)) {
+    return '领导不兼任业务管理员或专家';
+  }
+  return null;
+}
+
+/** 有兼任冲突时抛出 VALIDATION_ERROR（400）。 */
+export function assertNoRoleConflict(who: RoleFacts): void {
+  const conflict = roleConflictOf(who);
+  if (conflict) throw new DomainError('VALIDATION_ERROR', conflict);
 }

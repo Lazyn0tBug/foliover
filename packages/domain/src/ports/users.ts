@@ -1,6 +1,7 @@
-import type { PlatformRole, UserRecord, UserStatus } from '../common/types.ts';
+import type { AccountKind, PersonRole, UserRecord, UserStatus } from '../common/types.ts';
+import type { RoleId } from '../common/permissions.ts';
 
-// 平台用户与专家池的仓储接口。
+// 人员、账号与专家池的仓储接口。
 
 export interface ExpertListItem {
   userId: string;
@@ -12,19 +13,22 @@ export interface ExpertListItem {
   pendingCount: number;
 }
 
-/** 平台用户（sys_user）：查询、建立、修改、重置密码，以及专家标记与专家池查询。 */
+/** 人员与账号（sys_user，含管理账号）：查询、建立、修改、重置密码，以及专家标记与专家池查询。 */
 export interface UserRepository {
   listUsers(filter: {
     keyword?: string;
     deptCode?: string;
     industryCode?: string;
-    platformRole?: string;
+    accountKind?: AccountKind;
+    /** 有某个业务角色的人员 */
+    role?: PersonRole;
     isExpert?: boolean;
     status?: string;
     page: number;
     pageSize: number;
   }): Promise<{ items: UserRecord[]; total: number }>;
-  countUsersByRole(): Promise<Record<PlatformRole, number>>;
+  /** 各角色的账号数：SYS_ADMIN 为管理账号数，MEMBER 为人员总数 */
+  countUsersByRole(): Promise<Record<RoleId, number>>;
   listExperts(filter: {
     includeNonExperts?: boolean;
     industryCode?: string;
@@ -44,8 +48,10 @@ export interface UserRepository {
     deptCode: string;
     industryCode: string;
     jobGrade?: string | null;
+    accountKind: AccountKind;
+    isLeader: boolean;
+    isBizAdmin: boolean;
     isExpert: boolean;
-    platformRole: PlatformRole;
   }): Promise<void>;
   updateUser(
     userId: string,
@@ -54,8 +60,9 @@ export interface UserRepository {
       deptCode: string;
       industryCode: string;
       jobGrade: string | null;
-      platformRole: PlatformRole;
       status: UserStatus;
+      isLeader: boolean;
+      isBizAdmin: boolean;
       isExpert: boolean;
     },
   ): Promise<void>;

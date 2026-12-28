@@ -164,19 +164,23 @@ export function checkFrontend(failures: string[]): void {
   }
 
   // 25. 前端不按角色判断（DOC-04 §3 第 9 点，第 17 条的前端补充）：页面按能力判断（can / isScoreBlind / canOpenRubrics），
-  //     角色只用来显示名称。除 src/app/permissions.ts（登录者类型与能力判断）与
-  //     src/features/admin/console/UserModals.tsx（系统管理里编辑用户的角色）外：
-  //     - 不写角色名字面量 'SYS_ADMIN' / 'BIZ_ADMIN'；
-  //     - 读 platformRole 只为显示角色简称，同一行要经 PLATFORM_ROLE_LABELS[…]。
-  //     类型里以字符串写的字段名（如 Pick<CurrentUser, 'platformRole'>）不算。
+  //     角色只用来显示名称（roleLabelOf）。除 src/app/permissions.ts（登录者类型与能力判断）、
+  //     src/lib/labels.ts（角色名称）与人员、账号的维护页（编辑的就是别人的角色）外：
+  //     - 不写角色名字面量 'SYS_ADMIN' / 'BIZ_ADMIN' / 'LEADER'；
+  //     - 不读对象上的 accountKind / isBizAdmin / isLeader（角色只经 can 与 roleLabelOf 使用）；
+  //       按账号种类筛选列表的查询参数不算读。
+  //     类型里以字符串写的字段名（如 Pick<CurrentUser, 'accountKind'>）不算。
   const roleFiles = new Set([
     'src/app/permissions.ts',
+    'src/lib/labels.ts',
+    'src/features/admin/console/UsersAdminTab.tsx',
     'src/features/admin/console/UserModals.tsx',
+    'src/features/admin/console/AdminAccountsTab.tsx',
   ]);
   for (const { relative, text } of frontendSources()) {
     if (roleFiles.has(relative)) continue;
     const noComments = maskSource(text, false);
-    for (const m of noComments.matchAll(/(['"`])(SYS_ADMIN|BIZ_ADMIN)\1/g)) {
+    for (const m of noComments.matchAll(/(['"`])(SYS_ADMIN|BIZ_ADMIN|LEADER)\1/g)) {
       failures.push(
         `${relative}:${lineAt(noComments, m.index)} names role ${m[2]}; decide by capability with can() from src/app/permissions.ts`,
       );
@@ -184,9 +188,9 @@ export function checkFrontend(failures: string[]): void {
     maskSource(text, true)
       .split('\n')
       .forEach((line, index) => {
-        if (/\bplatformRole\b/.test(line) && !line.includes('PLATFORM_ROLE_LABELS[')) {
+        if (/\.\s*(accountKind|isBizAdmin|isLeader)\b/.test(line)) {
           failures.push(
-            `${relative}:${index + 1} reads platformRole; pages decide by capability (can / isScoreBlind) and only show the role through PLATFORM_ROLE_LABELS`,
+            `${relative}:${index + 1} reads a role flag; pages decide by capability (can / isScoreBlind) and only show roles through roleLabelOf`,
           );
         }
       });

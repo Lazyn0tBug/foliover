@@ -7,7 +7,7 @@ import type { Review, RubricBaseline } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
-import { assertCan } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, assertCan } from '../../domain/src/common/permissions.ts';
 import { baselineView, syncReviewRubricToItems } from './rubric-baselines.ts';
 
 /**
@@ -89,7 +89,7 @@ export async function updateReviewRubric(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_BASELINE_UPDATED',
       targetType: 'REVIEW',
       targetId: reviewId,
@@ -164,7 +164,7 @@ export async function confirmReviewRubric(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'RUBRIC_BASELINE_CONFIRMED',
       targetType: 'REVIEW',
       targetId: reviewId,
@@ -198,7 +198,7 @@ export async function freezeReviewRubric(
   await tx.audit.recordAuditLog({
     traceId: ctx.traceId,
     actorId: ctx.actor.id,
-    actorRole: ctx.actor.platformRole,
+    actorRole: actorRoleOf(ctx.actor),
     action: 'RUBRIC_BASELINE_FROZEN',
     targetType: 'REVIEW',
     targetId: review.id,

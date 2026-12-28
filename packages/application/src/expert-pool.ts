@@ -1,5 +1,5 @@
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { isScoreBlind } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, roleConflictOf } from '../../domain/src/common/permissions.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
 export async function listExperts(
@@ -32,8 +32,9 @@ export async function setExpertProfile(
   if (!target) {
     throw new DomainError('NOT_FOUND', '未找到指定用户');
   }
-  if (isExpert && isScoreBlind(target)) {
-    throw new DomainError('VALIDATION_ERROR', '系统管理员实行分数盲视隔离，不能设为评审专家');
+  const conflict = roleConflictOf({ ...target, isExpert });
+  if (conflict) {
+    throw new DomainError('VALIDATION_ERROR', conflict);
   }
 
   await repos.runInTx(async (tx) => {
@@ -41,7 +42,7 @@ export async function setExpertProfile(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'EXPERT_POOL_CHANGED',
       targetType: 'SYS_USER',
       targetId: userId,

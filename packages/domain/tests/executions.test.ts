@@ -136,7 +136,9 @@ function makeExpert(id: string, industryCode = 'IND_TECH'): UserRecord {
     deptCode: 'DEPT_ARCH',
     industryCode,
     isExpert: true,
-    platformRole: 'USER',
+    accountKind: 'PERSON',
+    isLeader: false,
+    isBizAdmin: false,
     status: 'ACTIVE',
     failedLoginAttempts: 0,
     mustChangePwd: false,
@@ -183,6 +185,19 @@ function makeExec(overrides: Partial<ReviewExecution>): ReviewExecution {
     ...overrides,
   };
 }
+
+const SYS_ADMIN_VIEWER = {
+  accountKind: 'ADMIN',
+  isLeader: false,
+  isBizAdmin: false,
+  isExpert: false,
+} as const;
+const BIZ_ADMIN_VIEWER = {
+  accountKind: 'PERSON',
+  isLeader: false,
+  isBizAdmin: true,
+  isExpert: false,
+} as const;
 
 describe('skeleton and branching review executions', () => {
   test('skeleton enforces ordered stages, non-blocking advisory activities, explicit dependsOn, and isOnline materials', () => {
@@ -465,8 +480,8 @@ describe('skeleton and branching review executions', () => {
     });
 
     // While SCORING, SYS_ADMIN and normal score viewing are blocked
-    expect(() => assertCanViewExecutionScores('SYS_ADMIN', e1Scoring)).toThrow(DomainError);
-    expect(() => assertCanViewExecutionScores('BIZ_ADMIN', e1Scoring)).toThrow(DomainError);
+    expect(() => assertCanViewExecutionScores(SYS_ADMIN_VIEWER, e1Scoring)).toThrow(DomainError);
+    expect(() => assertCanViewExecutionScores(BIZ_ADMIN_VIEWER, e1Scoring)).toThrow(DomainError);
 
     const abortPlan = planRevokeOrAbortExecution({
       target: e1Scoring,
@@ -499,8 +514,8 @@ describe('skeleton and branching review executions', () => {
     });
 
     // Revoked execution is viewable read-only by BIZ_ADMIN (still blocked for SYS_ADMIN)
-    assertCanViewExecutionScores('BIZ_ADMIN', e1Aborted);
-    expect(() => assertCanViewExecutionScores('SYS_ADMIN', e1Aborted)).toThrow(DomainError);
+    assertCanViewExecutionScores(BIZ_ADMIN_VIEWER, e1Aborted);
+    expect(() => assertCanViewExecutionScores(SYS_ADMIN_VIEWER, e1Aborted)).toThrow(DomainError);
 
     // Even with allowRetry=false, restarting after abort creates a fresh root execution (depth=1, seq=2)
     const restartPrep = prepareNewExecution({

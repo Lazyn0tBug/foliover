@@ -15,7 +15,7 @@ import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-
 // 绑定本评审的评分模型在确认时同步初始基线、开评时冻结并解除绑定。
 // 修订号比对本身由仓储实现（这里的内存仓储照端口约定模拟）；这里测用例怎样组合读取、写入与审计。
 
-const PMO = fakeUser({ id: 'pmo', displayName: '业务管理员', platformRole: 'BIZ_ADMIN' });
+const PMO = fakeUser({ id: 'pmo', displayName: '业务管理员', isBizAdmin: true });
 const EXPERT = fakeUser({ id: 'expert', isExpert: true });
 
 const schema: HybridRubricSchemaDTO = {

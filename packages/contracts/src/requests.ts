@@ -10,14 +10,21 @@ import { reviewRequests } from './requests/reviews.ts';
 import { taskRequests } from './requests/tasks.ts';
 import { dashboardRequests } from './requests/dashboard.ts';
 import { clientErrorRequests } from './requests/client-errors.ts';
-import { required, UUID_RE, uuidId } from './requests/fields.ts';
+import {
+  AccountKindSchema,
+  PersonRoleSchema,
+  required,
+  UUID_RE,
+  uuidId,
+} from './requests/fields.ts';
 import { LONG_JOB_KINDS } from '../../domain/src/ports/long-jobs.ts';
 
 // 原先就对外导出的字段与结构，位置移到 requests/fields.ts，导出名不变
 export {
   UUID_RE,
   uuidId,
-  PlatformRoleSchema,
+  AccountKindSchema,
+  PersonRoleSchema,
   UserStatusSchema,
   VisibilityScopeSchema,
   ActivityTypeSchema,
@@ -68,7 +75,8 @@ export const Query = {
     keyword: queryText,
     deptCode: queryText,
     industryCode: queryText,
-    platformRole: queryText,
+    accountKind: AccountKindSchema.optional(),
+    role: PersonRoleSchema.optional(),
     isExpert: queryBool,
     status: queryText,
     page: queryPage,

@@ -69,7 +69,7 @@ export interface DashboardAnalysisRunResult {
   toolsUsed: string[];
 }
 
-/** 用户批量导入的一行（由平台服务从上传的 .xlsx 解析而来）。 */
+/** 人员批量导入的一行（由平台服务从上传的 .xlsx 解析而来）。 */
 export interface ImportUserRow {
   rowNo: number;
   username: string;
@@ -77,7 +77,7 @@ export interface ImportUserRow {
   empNo?: string;
   deptCode: string;
   industryCode: string;
-  platformRole: 'SYS_ADMIN' | 'BIZ_ADMIN' | 'USER';
+  isLeader: boolean;
   isExpert: boolean;
   initPassword: string;
 }

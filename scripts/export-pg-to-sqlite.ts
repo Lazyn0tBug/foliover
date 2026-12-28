@@ -56,8 +56,8 @@ async function main(): Promise<void> {
 
     withTransaction(sqliteDb, () => {
       const insUser = sqliteDb.prepare(
-        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, account_kind, is_leader, is_biz_admin, is_expert, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('sys_user')) {
         insUser.run(
@@ -69,8 +69,10 @@ async function main(): Promise<void> {
           r.dept_code,
           r.industry_code,
           r.job_grade ?? null,
+          r.account_kind,
+          booleanToSqliteInt(r.is_leader),
+          booleanToSqliteInt(r.is_biz_admin),
           booleanToSqliteInt(r.is_expert),
-          r.platform_role,
           r.status,
           Number(r.failed_login_attempts ?? 0),
           pgTimestampToSqliteUtc(r.locked_until),

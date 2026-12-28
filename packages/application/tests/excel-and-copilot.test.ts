@@ -16,7 +16,7 @@ function ctxWith(services: Record<string, unknown>): UseCaseContext {
   return {
     repos: {} as UseCaseContext['repos'],
     services: services as unknown as UseCaseContext['services'],
-    actor: { id: 'admin-1', platformRole: 'SYS_ADMIN' } as UseCaseContext['actor'],
+    actor: { id: 'pmo-1', accountKind: 'PERSON', isBizAdmin: true } as UseCaseContext['actor'],
     traceId: 't-1',
     clientIp: null,
     log: { info: () => {}, warn: () => {}, error: () => {} },
@@ -50,7 +50,7 @@ describe('importUsers 的口令哈希', () => {
     displayName: username,
     deptCode: 'DEPT_RD',
     industryCode: 'IND_MFG',
-    platformRole: 'USER',
+    isLeader: false,
     isExpert: false,
     initPassword,
   });
@@ -58,7 +58,7 @@ describe('importUsers 的口令哈希', () => {
   test('同一次导入里相同的初始口令只算一次哈希，失败的行不算', async () => {
     const created: Array<{ username: string; passwordHash: string }> = [];
     const { ctx, recorded } = fakeUseCaseContext({
-      actor: fakeUser({ id: 'admin-1', platformRole: 'SYS_ADMIN' }),
+      actor: fakeUser({ id: 'pmo-1', isBizAdmin: true }),
       repos: {
         users: {
           findUserIdByUsername: async (username: string) =>
@@ -136,7 +136,7 @@ describe('importUsersFromExcel', () => {
           displayName: '',
           deptCode: '',
           industryCode: '',
-          platformRole: 'USER',
+          isLeader: false,
           isExpert: false,
           initPassword: 'x',
         },
@@ -169,7 +169,7 @@ describe('runRubricCopilot', () => {
         traceId: string;
         onStageProgress?: (stage: string) => void;
       }) => {
-        expect(input.actorId).toBe('admin-1');
+        expect(input.actorId).toBe('pmo-1');
         expect(input.traceId).toBe('t-1');
         // AI 调整的追溯记录挂在基线上
         expect((input as { rubricId?: string }).rubricId).toBe('rb-1');

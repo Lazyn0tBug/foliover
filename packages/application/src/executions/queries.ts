@@ -104,7 +104,7 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
   if (!activeAssignment) {
     await assertCanViewProject(repos, actor, activity.projectId);
   }
-  assertCanViewExecutionScores(actor.platformRole, exec);
+  assertCanViewExecutionScores(actor, exec);
 
   const project = await repos.projects.findProjectById(activity.projectId);
   const overall = exec.overallScore;
@@ -158,7 +158,7 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
   if (!activity) throw new DomainError('NOT_FOUND', '活动不存在');
 
   const project = await assertCanViewProject(repos, actor, activity.projectId);
-  assertCanViewExecutionScores(actor.platformRole, exec);
+  assertCanViewExecutionScores(actor, exec);
 
   const overall = exec.overallScore;
   if (!isOverallScore(overall)) {

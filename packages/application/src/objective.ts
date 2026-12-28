@@ -13,7 +13,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { HybridRubricSchemaDTO, ObjectiveEntryViewDTO } from '../../rubric-core/src/index.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
-import { can } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
 
 function isEditable(execution: ReviewExecution): boolean {
   return execution.lifecycleStatus === 'PREPARING' && !execution.isRevoked;
@@ -78,7 +78,7 @@ export async function saveExecutionObjective(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'OBJECTIVE_DATA_SAVED',
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,

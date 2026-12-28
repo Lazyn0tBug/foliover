@@ -5,6 +5,7 @@ import {
   normalizeProjectBatchInput,
 } from '../../domain/src/research/actions.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
+import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 /**
  * 项目批次只是项目的一个属性，按批次查看就是项目的筛选子集。
@@ -50,7 +51,7 @@ export async function createBatch(ctx: UseCaseContext, input: { body: ReqBody<'c
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'BATCH_CREATED',
       targetType: 'PROJECT_BATCH',
       targetId: batchId,
@@ -84,7 +85,7 @@ export async function updateBatch(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'BATCH_UPDATED',
       targetType: 'PROJECT_BATCH',
       targetId: batchId,
@@ -117,7 +118,7 @@ export async function deleteBatch(ctx: UseCaseContext, input: { batchId: string 
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'BATCH_DELETED',
       targetType: 'PROJECT_BATCH',
       targetId: batchId,
@@ -156,7 +157,7 @@ export async function setProjectsBatch(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'PROJECTS_BATCH_SET',
       targetType: 'PROJECT_BATCH',
       targetId: batchId ?? '-',

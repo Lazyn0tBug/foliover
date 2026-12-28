@@ -11,6 +11,7 @@ import {
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { assertBaselineSelectable } from '../../domain/src/review/rubric-model.ts';
 import { resolveItemExpertIds } from './assignments/review-tasks.ts';
+import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 export async function createActivity(
   ctx: UseCaseContext,
@@ -84,7 +85,7 @@ export async function createActivity(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'ACTIVITY_CREATED',
       targetType: 'ACTIVITY',
       targetId: activityId,
@@ -316,7 +317,7 @@ export async function updateActivity(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'ACTIVITY_UPDATED',
       targetType: 'ACTIVITY',
       targetId: activityId,

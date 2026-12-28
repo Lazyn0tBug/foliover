@@ -1,4 +1,4 @@
-// 系统管理：角色、人员、系统参数、字典维护、审计日志、健康与备份、AI 模型。
+// 系统管理：角色、人员与账号、管理账号、系统参数、字典维护、审计日志、健康与备份、AI 模型。
 import type * as models from '../../packages/application/src/models.ts';
 import type * as system from '../../packages/application/src/system.ts';
 import type * as users from '../../packages/application/src/users.ts';
@@ -53,6 +53,48 @@ export const resetUserPassword = (
   sendJson<UseCaseResult<typeof users.resetUserPassword>>(
     'POST',
     `/admin/users/${seg(userId)}/reset-password`,
+    body,
+    opts,
+  );
+
+/** 启用或停用账号（系统管理员）。 */
+export const setUserStatus = (userId: string, body: Body<'setUserStatus'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof users.setUserStatus>>(
+    'PUT',
+    `/admin/users/${seg(userId)}/status`,
+    body,
+    opts,
+  );
+
+/** 授权或取消业务管理员（系统管理员）。 */
+export const setBizAdmin = (userId: string, body: Body<'setBizAdmin'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof users.setBizAdmin>>(
+    'PUT',
+    `/admin/users/${seg(userId)}/biz-admin`,
+    body,
+    opts,
+  );
+
+// ---- 管理账号 ----
+export const listAdminAccounts = (query: QueryParams<'listUsers'> = {}, opts?: CallOptions) =>
+  getJson<UserPage>(withQuery('/admin/admin-accounts', query), opts);
+
+export const createAdminAccount = (body: Body<'createAdminAccount'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof users.createAdminAccount>>(
+    'POST',
+    '/admin/admin-accounts',
+    body,
+    opts,
+  );
+
+export const updateAdminAccount = (
+  userId: string,
+  body: Body<'updateAdminAccount'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof users.updateAdminAccount>>(
+    'PATCH',
+    `/admin/admin-accounts/${seg(userId)}`,
     body,
     opts,
   );

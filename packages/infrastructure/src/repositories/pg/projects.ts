@@ -143,7 +143,7 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
 
     async listActiveBizAdminIds() {
       const rows = await q<{ id: string }[]>`
-        SELECT id FROM sys_user WHERE platform_role = 'BIZ_ADMIN' AND status = 'ACTIVE'
+        SELECT id FROM sys_user WHERE account_kind = 'PERSON' AND is_biz_admin AND status = 'ACTIVE'
       `;
       return rows.map((r) => r.id);
     },

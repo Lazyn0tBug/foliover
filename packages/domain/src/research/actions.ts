@@ -1,6 +1,6 @@
 import { DomainError } from '../common/errors.ts';
 import { can } from '../common/permissions.ts';
-import type { PlatformRole } from '../common/types.ts';
+import type { RoleFacts } from '../common/permissions.ts';
 import type {
   Activity,
   MaterialRef,
@@ -198,12 +198,12 @@ export function canViewSkeletonProject(params: {
   project: SkeletonProject;
   userId: string;
   userDeptCode: string;
-  platformRole: PlatformRole;
+  viewer: RoleFacts;
   isMember: boolean;
   isAssignedExpert: boolean;
 }): boolean {
-  const { project, userId, userDeptCode, platformRole, isMember, isAssignedExpert } = params;
-  if (can(platformRole, 'PROJECT_VIEW_ALL')) {
+  const { project, userId, userDeptCode, viewer, isMember, isAssignedExpert } = params;
+  if (can(viewer, 'PROJECT_VIEW_ALL')) {
     return true;
   }
   if (project.ownerId === userId || isMember || isAssignedExpert) {

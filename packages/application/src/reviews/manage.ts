@@ -35,6 +35,7 @@ import { copyIntoReviewBaseline, syncReviewRubricToItems } from '../rubric-basel
 import { detachProjectsFromReviewTasks } from '../assignments/review-tasks.ts';
 import { loadReview, uniqueIds } from '../review-shared.ts';
 import { getReview } from './queries.ts';
+import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 /** 选用基线：初始基线，或已冻结的评审基线（临时基线不能选）。 */
 async function loadSelectableBaseline(repos: RepositoryBundle, baselineId: string) {
@@ -165,7 +166,7 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_CREATED',
       targetType: 'REVIEW',
       targetId: reviewId,
@@ -246,7 +247,7 @@ export async function updateReview(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_UPDATED',
       targetType: 'REVIEW',
       targetId: reviewId,
@@ -306,7 +307,7 @@ export async function setReviewProjects(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_PROJECTS_SET',
       targetType: 'REVIEW',
       targetId: reviewId,
@@ -367,7 +368,7 @@ export async function discardReview(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_DISCARDED',
       targetType: 'REVIEW',
       targetId: reviewId,

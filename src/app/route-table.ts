@@ -1,4 +1,4 @@
-import type { GateCapability } from '../../packages/domain/src/common/permissions.ts';
+import type { GateCapability, RoleFacts } from '../../packages/domain/src/common/permissions.ts';
 import { can, canOpenRubrics, type CurrentUser } from './permissions.ts';
 
 /**
@@ -25,9 +25,10 @@ export type RouteId =
   | 'stages'
   | 'reviewKinds'
   | 'experts'
+  | 'people'
   | 'admin';
 
-type UserForRoute = Pick<CurrentUser, 'platformRole' | 'isExpert'>;
+type UserForRoute = RoleFacts & Partial<Pick<CurrentUser, 'id'>>;
 
 export interface RouteDef {
   id: RouteId;
@@ -42,7 +43,7 @@ export interface RouteDef {
 const needs = (capability: GateCapability) => (user: UserForRoute) => can(user, capability);
 
 /** 管理台：系统管理员看到账号、模型与运维；业务管理员只看到审计日志 */
-const canManageSystem = (user: UserForRoute) => can(user, 'USER_MANAGE');
+const canManageSystem = (user: UserForRoute) => can(user, 'ACCOUNT_MANAGE');
 
 export const ROUTES: readonly RouteDef[] = [
   { id: 'todos', pattern: '/', title: '工作台与待办' },
@@ -75,6 +76,7 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'stages', pattern: '/stages', title: '全局有序阶段目录', allow: needs('STAGE_MANAGE') },
   { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: needs('REVIEW_MANAGE') },
   { id: 'experts', pattern: '/experts', title: '专家库维护', allow: needs('EXPERT_POOL_MANAGE') },
+  { id: 'people', pattern: '/people', title: '人员与角色', allow: needs('PERSON_MANAGE') },
   {
     id: 'admin',
     pattern: '/admin',
@@ -132,6 +134,7 @@ export type NavIconKey =
   | 'stages'
   | 'reviewKinds'
   | 'experts'
+  | 'people'
   | 'admin';
 
 export interface NavItem {
@@ -168,6 +171,9 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   }
   if (can(user, 'REVIEW_MANAGE')) {
     items.push({ path: '/review-kinds', label: '评审种类', icon: 'reviewKinds' });
+  }
+  if (can(user, 'PERSON_MANAGE')) {
+    items.push({ path: '/people', label: '人员与角色', icon: 'people' });
   }
   if (can(user, 'EXPERT_POOL_MANAGE')) {
     items.push({ path: '/experts', label: '专家库维护', icon: 'experts' });

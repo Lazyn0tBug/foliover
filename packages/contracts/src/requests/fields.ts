@@ -35,8 +35,10 @@ export const clipped = (max: number) =>
     .max(20_000, { error: '文本过长' })
     .transform((s) => (s.length > max ? `${s.slice(0, max)}…` : s));
 
-export const PlatformRoleSchema = z.enum(['SYS_ADMIN', 'BIZ_ADMIN', 'USER'], {
-  error: '无效的平台角色',
+export const AccountKindSchema = z.enum(['PERSON', 'ADMIN'], { error: '无效的账号种类' });
+
+export const PersonRoleSchema = z.enum(['LEADER', 'BIZ_ADMIN', 'EXPERT'], {
+  error: '无效的人员角色',
 });
 
 export const UserStatusSchema = z.enum(['ACTIVE', 'DISABLED'], { error: '无效的账号状态' });

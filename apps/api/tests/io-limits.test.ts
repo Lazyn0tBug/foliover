@@ -93,16 +93,21 @@ describe('请求体大小限制', () => {
   let api: ApiHarness;
   let app: ApiApp;
   let adminToken: string;
+  let pmoToken: string;
 
   beforeAll(async () => {
     api = await createApiHarness('io-limits');
     app = api.app;
-    const res = await app.request(`${BASE}/auth/login`, {
-      method: 'POST',
-      headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: SEED_PASSWORD }),
-    });
-    adminToken = ((await res.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    const loginToken = async (username: string) => {
+      const res = await app.request(`${BASE}/auth/login`, {
+        method: 'POST',
+        headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password: SEED_PASSWORD }),
+      });
+      return ((await res.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    };
+    adminToken = await loginToken('admin');
+    pmoToken = await loginToken('pmo');
   });
 
   afterAll(async () => {
@@ -135,9 +140,10 @@ describe('请求体大小限制', () => {
 
     const form = new FormData();
     form.set('file', new File([Buffer.alloc(2 * MB)], 'users.xlsx'));
+    // 人员导入由业务管理员做；上限由系统管理员配置
     const res = await app.request(`${BASE}/admin/users/import`, {
       method: 'POST',
-      headers: { ...SAME_ORIGIN, Authorization: `Bearer ${adminToken}` },
+      headers: { ...SAME_ORIGIN, Authorization: `Bearer ${pmoToken}` },
       body: form,
     });
     expect(res.status).toBe(413);

@@ -8,7 +8,7 @@ function ctxWith(notifications: Record<string, unknown>, actorId = 'u1'): UseCas
   return {
     repos: { notifications } as unknown as UseCaseContext['repos'],
     services: {} as UseCaseContext['services'],
-    actor: { id: actorId, platformRole: 'USER' } as UseCaseContext['actor'],
+    actor: { id: actorId, accountKind: 'PERSON' } as UseCaseContext['actor'],
     traceId: 't-1',
     clientIp: null,
     log: { info: () => {}, warn: () => {}, error: () => {} },

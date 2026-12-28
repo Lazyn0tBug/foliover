@@ -3,7 +3,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import { maskScoresRecursively } from './admin-shared.ts';
 import { performBackup } from './maintenance.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 import { startLongJob } from './long-jobs.ts';
 
 export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody<'upsertDict'> }) {
@@ -26,7 +26,7 @@ export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'DICT_CHANGED',
       targetType: 'SYS_DICT',
       targetId: `${dictType}:${dictCode}`,
@@ -60,7 +60,7 @@ export async function setConfig(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'CONFIG_CHANGED',
       targetType: 'SYS_CONFIG',
       targetId: configKey,
@@ -166,7 +166,7 @@ export async function triggerBackup(ctx: UseCaseContext) {
   await repos.audit.recordAuditLog({
     traceId,
     actorId: actor.id,
-    actorRole: actor.platformRole,
+    actorRole: actorRoleOf(actor),
     action: 'BACKUP_RUN',
     targetType: 'SYS_BACKUP',
     targetId: result.backupFile,

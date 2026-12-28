@@ -22,6 +22,7 @@ import {
   assertReviewRubricReady,
 } from '../../../domain/src/review/rubric-model.ts';
 import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
+import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function createExecution(
   ctx: UseCaseContext,
@@ -173,7 +174,7 @@ export async function createExecution(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: startImmediately ? 'EXECUTION_STARTED' : 'EXECUTION_CREATED',
       targetType: 'REVIEW_EXECUTION',
       targetId: executionId,

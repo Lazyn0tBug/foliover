@@ -1,5 +1,6 @@
 import { validateReviewKinds } from '../../domain/src/review/kinds.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
+import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 /** 评审种类词表（默认只含启用的种类）。 */
 export async function listReviewKinds(
@@ -45,7 +46,7 @@ export async function replaceReviewKinds(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'REVIEW_KINDS_UPDATED',
       targetType: 'REVIEW_KIND',
       targetId: 'GLOBAL_REVIEW_KINDS',

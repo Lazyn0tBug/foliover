@@ -315,6 +315,7 @@
     "user_id": "NOT NULL"
   },
   "sys_user": {
+    "account_kind": "NOT NULL",
     "created_at": "NOT NULL",
     "dept_code": "NOT NULL",
     "display_name": "NOT NULL",
@@ -322,13 +323,14 @@
     "failed_login_attempts": "NOT NULL",
     "id": "NOT NULL",
     "industry_code": "NOT NULL",
+    "is_biz_admin": "NOT NULL",
     "is_expert": "NOT NULL",
+    "is_leader": "NOT NULL",
     "job_grade": "NULL",
     "last_login_at": "NULL",
     "locked_until": "NULL",
     "must_change_pwd": "NOT NULL",
     "password_hash": "NOT NULL",
-    "platform_role": "NOT NULL",
     "status": "NOT NULL",
     "updated_at": "NOT NULL",
     "username": "NOT NULL"

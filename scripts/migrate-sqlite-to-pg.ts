@@ -101,8 +101,8 @@ async function main(): Promise<void> {
     await sql.begin(async (tx) => {
       for (const r of allRows('sys_user')) {
         await tx`
-          INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, is_expert, platform_role, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
-          VALUES (${r.id}, ${r.username}, ${r.password_hash}, ${r.display_name}, ${r.emp_no}, ${r.dept_code}, ${r.industry_code}, ${r.job_grade ?? null}, ${sqliteIntToBoolean(r.is_expert)}, ${r.platform_role}, ${r.status}, ${r.failed_login_attempts}, ${sqliteTextToPgTimestamp(r.locked_until)}, ${sqliteIntToBoolean(r.must_change_pwd)}, ${sqliteTextToPgTimestamp(r.last_login_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, account_kind, is_leader, is_biz_admin, is_expert, status, failed_login_attempts, locked_until, must_change_pwd, last_login_at, created_at, updated_at)
+          VALUES (${r.id}, ${r.username}, ${r.password_hash}, ${r.display_name}, ${r.emp_no}, ${r.dept_code}, ${r.industry_code}, ${r.job_grade ?? null}, ${r.account_kind}, ${sqliteIntToBoolean(r.is_leader)}, ${sqliteIntToBoolean(r.is_biz_admin)}, ${sqliteIntToBoolean(r.is_expert)}, ${r.status}, ${r.failed_login_attempts}, ${sqliteTextToPgTimestamp(r.locked_until)}, ${sqliteIntToBoolean(r.must_change_pwd)}, ${sqliteTextToPgTimestamp(r.last_login_at)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

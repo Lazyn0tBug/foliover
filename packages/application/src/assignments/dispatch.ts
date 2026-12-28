@@ -10,7 +10,7 @@ import {
 import { assertReviewNotClosed } from '../../../domain/src/review/reviews.ts';
 import type { Review } from '../../../domain/src/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { isScoreBlind } from '../../../domain/src/common/permissions.ts';
+import { actorRoleOf, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 import type { UserRecord } from '../../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
 import {
@@ -285,7 +285,7 @@ export async function confirmDispatch(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'TASK_DISPATCHED',
       targetType: 'REVIEW',
       targetId: review.id,

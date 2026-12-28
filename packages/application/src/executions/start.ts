@@ -24,6 +24,7 @@ import {
   assertBaselineSelectable,
   assertReviewRubricReady,
 } from '../../../domain/src/review/rubric-model.ts';
+import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,
@@ -104,7 +105,7 @@ export async function updateExecution(
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'EXECUTION_UPDATED',
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,
@@ -201,7 +202,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
-      actorRole: actor.platformRole,
+      actorRole: actorRoleOf(actor),
       action: 'EXECUTION_STARTED',
       targetType: 'REVIEW_EXECUTION',
       targetId: execId,

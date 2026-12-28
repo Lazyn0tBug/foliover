@@ -17,6 +17,7 @@ export const SEED_USER_IDS = {
   wang_qa: '11111111-1111-4111-8111-111111111105', // DEPT_QA / IND_GOV
   zhao_mfg: '11111111-1111-4111-8111-111111111106', // DEPT_BIZ / IND_MFG
   chen_dev: '11111111-1111-4111-8111-111111111107',
+  zhou_lead: '11111111-1111-4111-8111-111111111108',
 } as const;
 
 export type SeedUsername = keyof typeof SEED_USER_IDS;

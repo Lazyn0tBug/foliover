@@ -1,8 +1,8 @@
 /**
- * 请求体·系统管理：字典、用户、专家标记、系统配置、AI 模型（routes-auth-admin.ts，前端 admin.ts / experts.ts）。
+ * 请求体·系统管理：字典、人员与账号、管理账号、专家标记、系统配置、AI 模型（routes-auth-admin.ts，前端 admin.ts / experts.ts）。
  */
 import { z } from 'zod';
-import { nullableText, PlatformRoleSchema, required, UserStatusSchema, uuidId } from './fields.ts';
+import { nullableText, required, UserStatusSchema, uuidId } from './fields.ts';
 
 /** 模型端點只允許 http(s) 與內建 mock://，避免被拿去打 file:// 之類的內部位址。 */
 const modelBaseUrl = required('接口地址').refine((v) => /^(https?|mock):\/\//i.test(v), {
@@ -25,18 +25,32 @@ export const adminRequests = {
     deptCode: required('部门'),
     industryCode: required('行业'),
     jobGrade: nullableText('职级'),
-    platformRole: PlatformRoleSchema.optional(),
+    isLeader: z.boolean().optional(),
     isExpert: z.boolean().optional(),
     initPassword: z.string({ error: '初始密码至少 8 位' }).min(8, { error: '初始密码至少 8 位' }),
   }),
+  /** 人员的信息与领导、专家角色（业务管理员）；业务管理员角色由系统管理员授权，账号状态另有接口 */
   updateUser: z.object({
     displayName: required('姓名').optional(),
     deptCode: required('部门').optional(),
     industryCode: required('行业').optional(),
     jobGrade: nullableText('职级'),
-    platformRole: PlatformRoleSchema.optional(),
-    status: UserStatusSchema.optional(),
+    isLeader: z.boolean().optional(),
     isExpert: z.boolean().optional(),
+  }),
+  setUserStatus: z.object({
+    status: UserStatusSchema,
+  }),
+  setBizAdmin: z.object({
+    granted: z.boolean({ error: '缺少布尔字段 granted' }),
+  }),
+  createAdminAccount: z.object({
+    username: required('登录名'),
+    displayName: required('名称'),
+    initPassword: z.string({ error: '初始密码至少 8 位' }).min(8, { error: '初始密码至少 8 位' }),
+  }),
+  updateAdminAccount: z.object({
+    displayName: required('名称'),
   }),
   resetPassword: z.object({
     newPassword: z

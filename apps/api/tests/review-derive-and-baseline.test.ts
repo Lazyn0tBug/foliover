@@ -93,19 +93,22 @@ describe('review derive, review baseline edits and discard', () => {
     pmo = await api.login('pmo');
     expert = await api.login('zhang_arch');
 
-    // 第二位业务管理员
+    // 第二位业务管理员：业务管理员新增人员，系统管理员授权
     const sys = await api.login('admin');
-    const created = await api.call(sys, 'POST', '/admin/users', {
+    const created = await api.call<{ id: string }>(pmo, 'POST', '/admin/users', {
       username: 'biz_admin_2',
       displayName: '周宁（第二位业务管理员）',
       empNo: 'E7402',
       deptCode: 'DEPT_PMO',
       industryCode: 'IND_GOV',
-      platformRole: 'BIZ_ADMIN',
       isExpert: false,
       initPassword: 'InitPass@2026',
     });
     expect(created.status).toBe(200);
+    const granted = await api.call(sys, 'PUT', `/admin/users/${created.json.data.id}/biz-admin`, {
+      granted: true,
+    });
+    expect(granted.status).toBe(200);
     admin2 = await api.login('biz_admin_2', 'InitPass@2026');
     const changed = await api.call(admin2, 'POST', '/auth/change-password', {
       oldPassword: 'InitPass@2026',
