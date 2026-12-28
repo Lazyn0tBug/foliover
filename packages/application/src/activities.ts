@@ -12,6 +12,7 @@ import type { UseCaseContext, ReqBody } from './context.ts';
 import { assertBaselineSelectable } from '../../domain/src/review/rubric-model.ts';
 import { resolveItemExpertIds } from './assignments/review-tasks.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
+import { findStage, type StageCode } from '../../domain/src/research/stages.ts';
 
 export async function createActivity(
   ctx: UseCaseContext,
@@ -42,10 +43,9 @@ export async function createActivity(
     throw new DomainError('VALIDATION_ERROR', '活动标题与所属阶段编码不能为空');
   }
 
-  const stages = await repos.stages.listStageDefinitions(false);
-  const stage = stages.find((s) => s.stageCode === stageCode);
+  const stage = findStage(stageCode);
   if (!stage) {
-    throw new DomainError('VALIDATION_ERROR', `未找到启用的阶段定义: ${stageCode}`);
+    throw new DomainError('VALIDATION_ERROR', `环节编码 ${stageCode} 不存在`);
   }
 
   const dependsOnActivityId = body.dependsOnActivityId
@@ -212,13 +212,12 @@ export async function updateActivity(
       throw new DomainError('INVALID_STATE_TRANSITION', '评审项的阶段由所属评审决定，不能单独修改');
     }
   }
-  let stagePatch: { stageCode: string; stageName: string; stageOrder: number } | undefined;
+  let stagePatch: { stageCode: StageCode; stageName: string; stageOrder: number } | undefined;
   if (body.stageCode) {
     const sc = String(body.stageCode).trim().toUpperCase();
-    const stages = await repos.stages.listStageDefinitions(false);
-    const found = stages.find((s) => s.stageCode === sc);
+    const found = findStage(sc);
     if (!found) {
-      throw new DomainError('VALIDATION_ERROR', `阶段编码 ${sc} 不存在或未启用`);
+      throw new DomainError('VALIDATION_ERROR', `环节编码 ${sc} 不存在`);
     }
     stagePatch = {
       stageCode: found.stageCode,

@@ -323,4 +323,76 @@ describe('没有版本号的旧 SQLite 库', () => {
     runMigrations(db);
     expect(db.prepare('SELECT code FROM project_set').all()).toEqual([{ code: 'B1' }]);
   });
+
+  test('0008 五个环节：原阶段按编码并入，评审种类、评审、评审项随之改，项目不再有手工当前阶段', () => {
+    const db = memoryDb();
+    runMigrations(db, migrations.slice(0, 7));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');
+       INSERT INTO stage_definition (stage_code, name, sort_order, project_status_label) VALUES
+         ('INITIATION', '立项', 1, '开始'), ('DESIGN', '设计', 2, NULL), ('DEVELOPMENT', '研发', 3, NULL),
+         ('PRE_ACCEPTANCE', '初验', 4, '研发完成'), ('FINAL_ACCEPTANCE', '终验', 5, '交付'),
+         ('POST_AUDIT', '后评价', 6, NULL);
+       INSERT INTO project_set (id, code, name) VALUES ('s1', 'S1', '项目集一');
+       INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, current_stage_code, project_set_id)
+       VALUES ('p1', 'P1', '项目一', 'D', 'I', 'u1', 'DESIGN', 's1');
+       INSERT INTO review_kind (kind_code, name, stage_code) VALUES
+         ('DESIGN_REVIEW', '系统设计评审', 'DESIGN'), ('PRE_REVIEW', '初验评审', 'PRE_ACCEPTANCE');
+       INSERT INTO review (id, review_code, title, kind_code, stage_code, created_by)
+       VALUES ('r1', 'R1', '初验评审', 'PRE_REVIEW', 'PRE_ACCEPTANCE', 'u1');
+       INSERT INTO activity (id, project_id, stage_code, stage_name, stage_order, title, created_by) VALUES
+         ('a1', 'p1', 'DEVELOPMENT', '研发', 3, '研发检查', 'u1'),
+         ('a2', 'p1', 'POST_AUDIT', '后评价', 6, '后评价', 'u1'),
+         ('a3', 'p1', 'FINAL_ACCEPTANCE', '终验', 5, '终验评审', 'u1');
+       INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, output_json, model_name, created_by)
+       VALUES ('d1', 'OVERVIEW', 'OVERVIEW:s1:DESIGN:-', '{"type":"OVERVIEW","projectSetId":"s1","stageCode":"design"}', 'f', '{}', 'm', 'u1');`,
+    );
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    expect(
+      db
+        .prepare('SELECT stage_code, name, sort_order FROM stage_definition ORDER BY sort_order')
+        .all(),
+    ).toEqual([
+      { stage_code: 'INITIATION', name: '立项', sort_order: 1 },
+      { stage_code: 'DAILY', name: '日常管理', sort_order: 2 },
+      { stage_code: 'INITIAL_ACCEPTANCE', name: '初验', sort_order: 3 },
+      { stage_code: 'FINAL_ACCEPTANCE', name: '终验', sort_order: 4 },
+      { stage_code: 'DELIVERY', name: '交付', sort_order: 5 },
+    ]);
+    expect(
+      db.prepare('SELECT kind_code, stage_code FROM review_kind ORDER BY kind_code').all(),
+    ).toEqual([
+      { kind_code: 'DESIGN_REVIEW', stage_code: 'DAILY' },
+      { kind_code: 'PRE_REVIEW', stage_code: 'INITIAL_ACCEPTANCE' },
+    ]);
+    expect(db.prepare('SELECT stage_code FROM review').get()).toEqual({
+      stage_code: 'INITIAL_ACCEPTANCE',
+    });
+    expect(
+      db.prepare('SELECT id, stage_code, stage_name, stage_order FROM activity ORDER BY id').all(),
+    ).toEqual([
+      { id: 'a1', stage_code: 'DAILY', stage_name: '日常管理', stage_order: 2 },
+      { id: 'a2', stage_code: 'DAILY', stage_name: '日常管理', stage_order: 2 },
+      { id: 'a3', stage_code: 'FINAL_ACCEPTANCE', stage_name: '终验', stage_order: 4 },
+    ]);
+    const projectColumns = (
+      db.prepare('PRAGMA table_info(project)').all() as Array<{ name: string }>
+    ).map((c) => c.name);
+    expect(projectColumns).not.toContain('current_stage_code');
+    expect(db.prepare('SELECT id, project_set_id FROM project').all()).toEqual([
+      { id: 'p1', project_set_id: 's1' },
+    ]);
+    const analysis = db
+      .prepare(`SELECT scope_key, scope_json FROM dashboard_analysis WHERE id = 'd1'`)
+      .get() as { scope_key: string; scope_json: string };
+    expect(analysis.scope_key).toBe('OVERVIEW:s1:DAILY:-');
+    expect(JSON.parse(analysis.scope_json).stageCode).toBe('DAILY');
+    // 外键仍然有效：只认五个环节
+    expect(() =>
+      db.exec(`INSERT INTO review_kind (kind_code, name, stage_code) VALUES ('X', 'x', 'DESIGN');`),
+    ).toThrow(/FOREIGN KEY/);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
 });

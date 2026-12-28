@@ -19,7 +19,7 @@ type StageOption = Stage;
 
 /**
  * 评审种类词表维护页（业务管理员）。种类只停用不删除。
- * 种类只用于分类与绑定阶段，不带默认评分模型与再评规则；评审的评分模型派生自往次评审或另选。
+ * 种类只用于分类与绑定环节，不带默认评分模型与再评规则；评审的评分模型派生自往次评审或另选。
  */
 export function ReviewKindsView() {
   const [revision, setRevision] = useState(1);
@@ -38,7 +38,7 @@ export function ReviewKindsView() {
     try {
       const [kindData, stageData] = await Promise.all([
         listReviewKinds({ includeInactive: true }),
-        listStages({ includeInactive: true }),
+        listStages(),
       ]);
       setRevision(kindData.revision);
       setKinds(kindData.kinds);
@@ -66,7 +66,7 @@ export function ReviewKindsView() {
       setBanner({ type: 'err', text: `评审种类编码 ${code} 已存在` });
       return;
     }
-    const firstStage = stages.find((s) => s.isActive)?.stageCode ?? '';
+    const firstStage = stages[0]?.stageCode ?? '';
     setKinds((prev) => [
       ...prev,
       {
@@ -111,7 +111,7 @@ export function ReviewKindsView() {
     <div className="space-y-4">
       <PageHeader
         title="评审种类"
-        description="评审种类说明“评什么”：所属研发阶段与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。"
+        description="评审种类说明“评什么”：所属环节与能否中途加入项目，可随时新增或停用。评分模型与再评规则不跟种类走，新建评审时派生自往次评审或另选。"
         actions={
           canManageKinds
             ? [
@@ -159,7 +159,7 @@ export function ReviewKindsView() {
               <tr>
                 <th className="text-left font-medium px-4 py-2">编码</th>
                 <th className="text-left font-medium px-3 py-2">名称</th>
-                <th className="text-left font-medium px-3 py-2">研发阶段</th>
+                <th className="text-left font-medium px-3 py-2">环节</th>
                 <th className="text-left font-medium px-3 py-2">允许后加入项目</th>
                 <th className="text-left font-medium px-3 py-2">启用</th>
               </tr>
@@ -187,7 +187,6 @@ export function ReviewKindsView() {
                       {stages.map((s) => (
                         <option key={s.stageCode} value={s.stageCode}>
                           {s.name}
-                          {s.isActive ? '' : '（已停用）'}
                         </option>
                       ))}
                     </select>

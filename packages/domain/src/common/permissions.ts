@@ -54,7 +54,6 @@ export type GateCapability =
   | 'PERSON_MANAGE'
   | 'PERSON_IMPORT'
   | 'EXPERT_POOL_MANAGE'
-  | 'STAGE_MANAGE'
   | 'RUBRIC_MANAGE'
   | 'RUBRIC_COMPILE_EXCEL'
   | 'PROJECT_MANAGE'
@@ -126,7 +125,6 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'PERSON_MANAGE',
       'PERSON_IMPORT',
       'EXPERT_POOL_MANAGE',
-      'STAGE_MANAGE',
       'RUBRIC_MANAGE',
       'RUBRIC_COMPILE_EXCEL',
       'PROJECT_MANAGE',
@@ -178,7 +176,6 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   PERSON_MANAGE: '人员维护（含领导与专家角色）',
   PERSON_IMPORT: '人员批量导入',
   EXPERT_POOL_MANAGE: '专家库维护',
-  STAGE_MANAGE: '有序阶段目录维护',
   RUBRIC_MANAGE: '评审内修改与确认评分模型',
   RUBRIC_COMPILE_EXCEL: '评审内从 Excel 导入评分模型',
   PROJECT_MANAGE: '研发项目立项与维护（含项目集）',

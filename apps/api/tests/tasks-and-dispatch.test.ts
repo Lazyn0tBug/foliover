@@ -25,7 +25,6 @@ describe('tasks and dispatch', () => {
       deptCode: 'DEPT_RD',
       industryCode,
       ownerId: SEED_USER_IDS.chen_dev,
-      currentStageCode: 'INITIATION',
       visibilityScope: 'RESTRICTED',
       memberIds: [],
     });

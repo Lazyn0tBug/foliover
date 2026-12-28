@@ -62,34 +62,24 @@ describe('full-chain regression and security', () => {
     await env.close();
   });
 
-  test('Scenario 2: Ordered stages, Excel import into a review -> Copilot job -> calibration, confirm & start freezes the baseline', async () => {
-    // Stage catalog read & reorder/save
+  test('Scenario 2: Fixed stages, Excel import into a review -> Copilot job -> calibration, confirm & start freezes the baseline', async () => {
+    // 五个环节固定：能读，不能改
     const stageGet = await pmoClient.json<{
-      revision: number;
-      stages: Array<{ stageCode: string; name: string; sortOrder: number; isActive: boolean }>;
-    }>('/api/v1/stages?includeInactive=true');
+      stages: Array<{ stageCode: string; name: string; sortOrder: number }>;
+    }>('/api/v1/stages');
     expect(stageGet.status).toBe(200);
-    expect(stageGet.body.data.stages.length).toBeGreaterThanOrEqual(5);
-
-    const stagePut = await pmoClient.json<{
-      revision: number;
-      stages: Array<{ stageCode: string }>;
-    }>('/api/v1/stages', {
+    expect(stageGet.body.data.stages.map((s) => s.name)).toEqual([
+      '立项',
+      '日常管理',
+      '初验',
+      '终验',
+      '交付',
+    ]);
+    const stagePut = await pmoClient.json('/api/v1/stages', {
       method: 'PUT',
-      jsonBody: {
-        stages: [
-          ...stageGet.body.data.stages.map((s) => ({
-            stageCode: s.stageCode,
-            name: s.name,
-            sortOrder: s.sortOrder,
-            isActive: s.isActive,
-          })),
-          { stageCode: 'RELEASE_GATE', name: '上线准出验证', sortOrder: 6, isActive: true },
-        ],
-      },
+      jsonBody: { stages: [] },
     });
-    expect(stagePut.status).toBe(200);
-    expect(stagePut.body.data.stages.some((s) => s.stageCode === 'RELEASE_GATE')).toBe(true);
+    expect(stagePut.status).toBe(404);
 
     // 1. Excel 导入到一个评审里（评分模型的修改都在评审中进行）
     const calProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
@@ -100,7 +90,6 @@ describe('full-chain regression and security', () => {
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
         ownerId: USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [],
       },
@@ -300,7 +289,6 @@ describe('full-chain regression and security', () => {
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
         ownerId: USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [],
       },
@@ -364,7 +352,6 @@ describe('full-chain regression and security', () => {
         deptCode: 'DEPT_BIZ',
         industryCode: 'IND_MFG',
         ownerId: USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [USER_IDS.zhao_mfg],
       },
@@ -381,7 +368,6 @@ describe('full-chain regression and security', () => {
         deptCode: 'DEPT_RD',
         industryCode: 'IND_GOV',
         ownerId: USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'DEPT_ONLY',
         memberIds: [],
       },

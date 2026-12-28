@@ -64,7 +64,6 @@ describe('B 组：查询次数不随项目数增长', () => {
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
         ownerId: SEED_USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [],
       });
@@ -183,7 +182,6 @@ describe('B 组：查询次数不随项目数增长', () => {
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
         ownerId: SEED_USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [],
       });

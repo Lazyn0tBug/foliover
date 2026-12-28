@@ -35,25 +35,15 @@ import {
   getReviewRubric,
   updateReviewRubric,
 } from '../../../packages/application/src/review-rubric.ts';
-import { listStages, replaceStages } from '../../../packages/application/src/stages.ts';
+import { listStages } from '../../../packages/application/src/stages.ts';
 
 export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
-  // ==================== 3.2 Ordered Stage Catalog ====================
+  // ==================== 3.2 五个环节（固定） ====================
   app.get('/stages', requireAuth, async (c) => {
     try {
-      const query = parseQuery(c, Query.includeInactive);
-      return sendOk(c, await listStages(useCaseContext(c, repos), { query }));
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.put('/stages', requireAuth, requireCapability('STAGE_MANAGE'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.replaceStages);
-      return sendOk(c, await replaceStages(useCaseContext(c, repos), { body }));
+      return sendOk(c, await listStages(useCaseContext(c, repos)));
     } catch (err) {
       return sendError(c, err);
     }

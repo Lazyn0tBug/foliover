@@ -1,4 +1,5 @@
 import type { VisibilityScope } from '../common/types.ts';
+import type { StageCode } from './stages.ts';
 
 export type ActivityType = 'REVIEW' | 'MONTHLY_AUDIT' | 'CHECKPOINT';
 
@@ -22,16 +23,6 @@ export interface MaterialRef {
   mimeType?: string;
 }
 
-export interface SkeletonStageDefinition {
-  stageCode: string;
-  name: string;
-  sortOrder: number;
-  isActive: boolean;
-  /** 该阶段评审通过后项目呈现的状态，如“开始”“研发完成”“交付”；为空表示不改变项目状态。 */
-  projectStatusLabel?: string | null;
-  revision: number;
-}
-
 export interface SkeletonProject {
   id: string;
   projectCode: string;
@@ -40,7 +31,6 @@ export interface SkeletonProject {
   deptCode: string;
   industryCode: string;
   ownerId: string;
-  currentStageCode?: string | null;
   visibilityScope: VisibilityScope;
   /** 所属项目集：每个项目必属一个。 */
   projectSetId: string;
@@ -59,18 +49,11 @@ export interface ProjectSet {
   updatedAt: string;
 }
 
-/** 由研发阶段评审结果得出的项目状态。 */
-export interface ProjectProgress {
-  /** 给出该状态的阶段编码；尚无评审通过的阶段时为 null。 */
-  stageCode: string | null;
-  label: string;
-}
-
 export interface Activity {
   id: string;
   projectId: string;
   activityType: ActivityType;
-  stageCode: string;
+  stageCode: StageCode;
   stageName: string;
   stageOrder: number;
   title: string;

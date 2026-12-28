@@ -13,7 +13,6 @@ import {
   projectReviewActivityState,
   sortActivitiesByStageAndOrder,
   validateMaterialRefs,
-  validateOrderedStages,
   type Activity,
   type ExecutionExpertAssignment,
   type ExecutionSubmission,
@@ -122,7 +121,6 @@ const project: SkeletonProject = {
   deptCode: 'DEPT_RD',
   industryCode: 'IND_FIN',
   ownerId: 'u_owner',
-  currentStageCode: 'INITIATION',
   visibilityScope: 'PUBLIC_INTERNAL',
   projectSetId: 'set_1',
   createdAt: '2026-11-01T00:00:00Z',
@@ -201,24 +199,7 @@ const BIZ_ADMIN_VIEWER = {
 } as const;
 
 describe('skeleton and branching review executions', () => {
-  test('skeleton enforces ordered stages, non-blocking advisory activities, explicit dependsOn, and isOnline materials', () => {
-    const stages = validateOrderedStages(
-      [
-        { stageCode: 'ACCEPTANCE', name: '初验', sortOrder: 3, isActive: true },
-        { stageCode: 'INITIATION', name: '立项', sortOrder: 1, isActive: true },
-        { stageCode: 'DESIGN', name: '架构设计', sortOrder: 2, isActive: true },
-      ],
-      new Set(['INITIATION']),
-    );
-    expect(stages.map((s) => s.stageCode)).toEqual(['INITIATION', 'DESIGN', 'ACCEPTANCE']);
-
-    expect(() =>
-      validateOrderedStages([
-        { stageCode: 'INITIATION', name: '立项', sortOrder: 1, isActive: true },
-        { stageCode: 'DESIGN', name: '设计', sortOrder: 1, isActive: true },
-      ]),
-    ).toThrow(DomainError);
-
+  test('skeleton orders activities by stage, keeps advisory activities non-blocking, enforces explicit dependsOn, and isOnline materials', () => {
     const aInit = makeActivity({
       id: 'act_init',
       stageCode: 'INITIATION',
@@ -227,7 +208,7 @@ describe('skeleton and branching review executions', () => {
     });
     const aAccept = makeActivity({
       id: 'act_acc',
-      stageCode: 'ACCEPTANCE',
+      stageCode: 'INITIAL_ACCEPTANCE',
       stageOrder: 3,
       sortOrder: 1,
       status: 'PENDING',

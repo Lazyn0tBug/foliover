@@ -57,7 +57,6 @@ describe('resolveRoute', () => {
       ['/executions/e1/manage', 'executionManage', { execId: 'e1' }],
       ['/executions/e1/result', 'executionResult', { execId: 'e1' }],
       ['/rubrics', 'rubrics', {}],
-      ['/stages', 'stages', {}],
       ['/review-kinds', 'reviewKinds', {}],
       ['/experts', 'experts', {}],
       ['/people', 'people', {}],
@@ -71,11 +70,11 @@ describe('resolveRoute', () => {
   });
 
   test('路由表里的每一项都有测试覆盖到的网址', () => {
-    expect(ROUTES.length).toBe(17);
+    expect(ROUTES.length).toBe(16);
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {
-    for (const path of ['/reviews', '/reviews/r1', '/dashboard', '/stages', '/review-kinds']) {
+    for (const path of ['/reviews', '/reviews/r1', '/dashboard', '/review-kinds']) {
       expect(resolveRoute(path, user)).toEqual({ id: 'todos', params: {}, title: FALLBACK_TITLE });
       expect(resolveRoute(path, sys).id).toBe('todos');
       expect(resolveRoute(path, biz).id).not.toBe('todos');
@@ -101,7 +100,7 @@ describe('resolveRoute', () => {
 
   test('领导：能看结果看板，不能进维护类页面', () => {
     expect(resolveRoute('/dashboard', leader).id).toBe('resultsDashboard');
-    for (const path of ['/reviews', '/stages', '/review-kinds', '/experts', '/rubrics']) {
+    for (const path of ['/reviews', '/review-kinds', '/experts', '/rubrics']) {
       expect(resolveRoute(path, leader).id).toBe('todos');
     }
   });
@@ -150,7 +149,6 @@ describe('navItemsFor', () => {
       '/rubrics',
       '/reviews',
       '/dashboard',
-      '/stages',
       '/review-kinds',
       '/people',
       '/experts',

@@ -2,11 +2,7 @@ import type { ActivityRepository } from './activities.ts';
 import type { AgentTraceRepository } from './agent-traces.ts';
 import type { AuditRepository } from './audit.ts';
 import type { AuthRepository } from './auth.ts';
-import type {
-  ProjectSetRepository,
-  ReviewKindRepository,
-  StageCatalogRepository,
-} from './catalog.ts';
+import type { ProjectSetRepository, ReviewKindRepository } from './catalog.ts';
 import type { DashboardAnalysisRepository, DashboardRepository } from './dashboard.ts';
 import type { ReviewExecutionRepository } from './executions.ts';
 import type { LongJobRepository } from './long-jobs.ts';
@@ -26,7 +22,6 @@ export interface RepositoryBundle {
   users: UserRepository;
   systemConfig: SystemConfigRepository;
   models: ModelConfigRepository;
-  stages: StageCatalogRepository;
   projectSets: ProjectSetRepository;
   reviewKinds: ReviewKindRepository;
   reviews: ReviewRepository;

@@ -1,5 +1,5 @@
 /**
- * 跨项目评审。一次评审属于一个评审种类与研发阶段，包含若干项目；
+ * 跨项目评审。一次评审属于一个评审种类与环节，包含若干项目；
  * 每个项目在评审内有一个评审项（activity.review_id）。评分模型只在评审层设置，
  * 评审内所有评审项共用；专家来自评审任务分派。
  * 新建评审时明确选“派生自”往次评审（复制其已冻结的评审基线）、选一份可选用的基线（初始基线或已冻结的评审基线），
@@ -20,11 +20,8 @@ import type { Review, ReviewExecution, RubricBaseline } from '../../../domain/sr
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
 import { validateMaterialRefs } from '../../../domain/src/research/actions.ts';
-import type {
-  Activity,
-  MaterialRef,
-  SkeletonStageDefinition,
-} from '../../../domain/src/research/types.ts';
+import { findStage, type Stage } from '../../../domain/src/research/stages.ts';
+import type { Activity, MaterialRef } from '../../../domain/src/research/types.ts';
 import {
   assertBaselineSelectable,
   assertReviewRubricEditable,
@@ -59,7 +56,7 @@ async function createReviewItem(
   params: {
     review: Review;
     baseline: RubricBaseline | undefined;
-    stage: SkeletonStageDefinition;
+    stage: Stage;
     projectId: string;
     actorId: string;
   },
@@ -90,13 +87,9 @@ async function createReviewItem(
   return activityId;
 }
 
-async function findReviewStage(
-  repos: RepositoryBundle,
-  stageCode: string,
-): Promise<SkeletonStageDefinition> {
-  const stages = await repos.stages.listStageDefinitions(true);
-  const stage = stages.find((s) => s.stageCode === stageCode);
-  if (!stage) throw new DomainError('VALIDATION_ERROR', `评审所属阶段 ${stageCode} 不存在`);
+function findReviewStage(stageCode: string): Stage {
+  const stage = findStage(stageCode);
+  if (!stage) throw new DomainError('VALIDATION_ERROR', `评审所属环节 ${stageCode} 不存在`);
   return stage;
 }
 
@@ -107,13 +100,7 @@ export async function createReview(ctx: UseCaseContext, input: { body: ReqBody<'
   const kind = assertReviewKindUsable(
     await repos.reviewKinds.findReviewKind(body.kindCode.trim().toUpperCase()),
   );
-  const stage = await findReviewStage(repos, kind.stageCode);
-  if (!stage.isActive) {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      `评审种类「${kind.name}」绑定的阶段已停用，不能新建评审`,
-    );
-  }
+  const stage = findReviewStage(kind.stageCode);
 
   // 派生自往次评审（复制其已冻结的评审基线）与选用基线二选一；都不传即暂不带评分模型。
   const derivedId = body.derivedFromReviewId?.trim() || null;
@@ -298,7 +285,7 @@ export async function setReviewProjects(
       reviewId,
       plan.removeItems.map((i) => i.projectId),
     );
-    const stage = await findReviewStage(tx, review.stageCode);
+    const stage = findReviewStage(review.stageCode);
     const baseline = await tx.rubrics.findReviewBaseline(reviewId);
     for (const projectId of plan.addProjectIds) {
       await createReviewItem(tx, { review, baseline, stage, projectId, actorId: actor.id });

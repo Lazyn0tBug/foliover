@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listUsers, type AdminUser } from '../../api/admin.ts';
-import { listProjectSets, type ProjectSet, type StageOption } from '../../api/catalog.ts';
+import { listProjectSets, type ProjectSet } from '../../api/catalog.ts';
 import {
   setProjectMembers,
   updateProject,
@@ -14,13 +14,11 @@ import { Notice } from '../../components/Notice.tsx';
 
 export function EditProjectModal({
   project,
-  stages,
   canEditProjectSet,
   onClose,
   onSaved,
 }: {
   project: ProjectRecord;
-  stages: StageOption[];
   canEditProjectSet: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -33,7 +31,6 @@ export function EditProjectModal({
   }, [canEditProjectSet]);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
-  const [currentStageCode, setCurrentStageCode] = useState(project.currentStageCode ?? '');
   const [visibilityScope, setVisibilityScope] = useState(project.visibilityScope);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,7 +43,6 @@ export function EditProjectModal({
       await updateProject(project.id, {
         name: name.trim(),
         description: description.trim() || null,
-        currentStageCode: currentStageCode || null,
         visibilityScope,
         ...(canEditProjectSet && projectSetId !== project.projectSetId ? { projectSetId } : {}),
       });
@@ -59,7 +55,7 @@ export function EditProjectModal({
   };
 
   return (
-    <Modal title="调整项目属性与阶段" size="md" onClose={onClose} closeDisabled={saving}>
+    <Modal title="调整项目属性" size="md" onClose={onClose} closeDisabled={saving}>
       {error && <Notice>{error}</Notice>}
       <form onSubmit={handleSave} className="space-y-3 text-xs">
         <div>
@@ -70,25 +66,6 @@ export function EditProjectModal({
             onChange={(e) => setName(e.target.value)}
             className="input w-full px-3 py-1.5"
           />
-        </div>
-        <div>
-          <div>
-            <label className="block text-slate-700 mb-1">当前阶段</label>
-            <select
-              value={currentStageCode}
-              onChange={(e) => setCurrentStageCode(e.target.value)}
-              className="input w-full px-2.5 py-1.5 bg-white"
-            >
-              {stages.map((s) => (
-                <option key={s.stageCode} value={s.stageCode}>
-                  {s.sortOrder}. {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <p className="mt-1 text-[11px] text-slate-500">
-            项目状态不在这里改：哪个研发阶段的评审通过，项目就显示该阶段设定的状态。
-          </p>
         </div>
         <div>
           <label className="block text-slate-700 mb-1">可见范围</label>

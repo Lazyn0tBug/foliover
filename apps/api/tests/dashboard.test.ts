@@ -58,14 +58,14 @@ describe('results dashboard', () => {
     expect(data.byProjectSet.map((b: any) => b.projectSetId)).toEqual([SEED_PROJECT_SET1_ID]);
     expect(data.byStage.map((s: any) => s.stageCode)).toEqual([
       'INITIATION',
-      'DESIGN',
-      'PRE_ACCEPTANCE',
+      'DAILY',
+      'INITIAL_ACCEPTANCE',
     ]);
     expect(data.byReview).toHaveLength(3);
     expect(data.items).toBeNull();
 
     // 按阶段、按评审筛选
-    const design = await api.call(pmo, 'GET', '/dashboard/overview?stageCode=design');
+    const design = await api.call(pmo, 'GET', '/dashboard/overview?stageCode=daily');
     expect(design.json.data.totals.itemCount).toBe(1);
     const one = await api.call(pmo, 'GET', `/dashboard/overview?reviewId=${SEED_REVIEW_DESIGN_ID}`);
     expect(one.status).toBe(200);
@@ -125,7 +125,6 @@ describe('results dashboard', () => {
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
         ownerId: SEED_USER_IDS.chen_dev,
-        currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [SEED_USER_IDS.chen_dev],
         projectSetId,

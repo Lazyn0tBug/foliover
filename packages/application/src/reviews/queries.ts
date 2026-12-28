@@ -8,6 +8,7 @@ import { isBaselineConfirmed } from '../../../domain/src/review/rubric-model.ts'
 import type { QueryInput, UseCaseContext } from '../context.ts';
 import { loadReview } from '../review-shared.ts';
 import { groupBy, listActiveReviewTasks } from '../assignments/review-tasks.ts';
+import { STAGES } from '../../../domain/src/research/stages.ts';
 
 const REVIEW_STATUSES: ReadonlySet<string> = new Set(['PLANNING', 'IN_PROGRESS', 'CLOSED']);
 
@@ -36,7 +37,7 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
     repos.reviewKinds.findReviewKind(review.kindCode),
     repos.rubrics.findReviewBaseline(review.id),
     repos.activities.listActivitiesByReview(review.id),
-    repos.stages.listStageDefinitions(true),
+    Promise.resolve(STAGES),
     repos.projectSets.listProjectSets(),
     review.derivedFromReviewId
       ? repos.reviews.findReviewById(review.derivedFromReviewId)

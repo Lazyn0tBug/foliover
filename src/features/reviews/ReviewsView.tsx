@@ -14,7 +14,7 @@ import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
 import { TablePagination } from '../../components/ui/table-pagination.tsx';
 
-/** 跨项目评审列表（业务管理员）。一个评审按研发阶段针对若干项目开展。 */
+/** 跨项目评审列表（业务管理员）。一个评审按环节针对若干项目开展。 */
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kinds, setKinds] = useState<KindOption[]>([]);
   const [rubrics, setRubrics] = useState<RubricBaselineOption[]>([]);
@@ -64,7 +64,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
     <div className="space-y-4">
       <PageHeader
         title="评审"
-        description="一个评审针对某个研发阶段，可包含多个项目；评分模型（含再评规则）在评审中设置，可派生自往次评审。"
+        description="一个评审针对某个环节，可包含多个项目；评分模型（含再评规则）在评审中设置，可派生自往次评审。"
       />
 
       <FeedbackNotice feedback={banner} />

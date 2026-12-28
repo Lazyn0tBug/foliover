@@ -7,6 +7,8 @@ import type {
 } from '../../../../domain/src/ports/projects.ts';
 import crypto from 'node:crypto';
 import { mapProjectRow } from './row-mappers.ts';
+import type { ActivityStatus } from '../../../../domain/src/research/types.ts';
+import type { StageCode } from '../../../../domain/src/research/stages.ts';
 
 /** 项目与项目成员的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRepository } {
@@ -14,12 +16,11 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
     async listProjects(filter) {
       const projectSetId = filter?.projectSetId ?? null;
       const rows = await q<Record<string, any>[]>`
-        SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS project_set_name,
+        SELECT p.*, u.display_name AS owner_name, pb.name AS project_set_name,
           (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
           (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
         FROM project p
         LEFT JOIN sys_user u ON u.id = p.owner_id
-        LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
         LEFT JOIN project_set pb ON pb.id = p.project_set_id
         WHERE (${projectSetId}::uuid IS NULL OR p.project_set_id = ${projectSetId})
         ORDER BY p.updated_at DESC, p.created_at DESC
@@ -27,27 +28,31 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
       return rows.map((r): SkeletonProjectListItem => ({
         project: mapProjectRow(r),
         ownerName: r.owner_name ?? null,
-        currentStageName: r.current_stage_name ?? null,
         projectSetName: r.project_set_name ?? null,
         activityCount: Number(r.activity_count ?? 0),
         passedCount: Number(r.passed_count ?? 0),
       }));
     },
 
-    async listPassedReviewStages(projectIds) {
+    async listReviewItemResults(projectIds) {
       if (projectIds && projectIds.length === 0) return [];
       // 只查需要的项目，避免详情页读出全部评审项再筛。
+      type Row = { project_id: string; stage_code: string; status: string };
       const rows = projectIds
-        ? await q<{ project_id: string; stage_code: string }[]>`
-            SELECT DISTINCT project_id, stage_code FROM activity
-            WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+        ? await q<Row[]>`
+            SELECT DISTINCT project_id, stage_code, status FROM activity
+            WHERE activity_type = 'REVIEW' AND status IN ('PASSED', 'FAILED_FINAL')
               AND project_id = ANY(${projectIds}::uuid[])
           `
-        : await q<{ project_id: string; stage_code: string }[]>`
-            SELECT DISTINCT project_id, stage_code FROM activity
-            WHERE activity_type = 'REVIEW' AND status = 'PASSED'
+        : await q<Row[]>`
+            SELECT DISTINCT project_id, stage_code, status FROM activity
+            WHERE activity_type = 'REVIEW' AND status IN ('PASSED', 'FAILED_FINAL')
           `;
-      return rows.map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
+      return rows.map((r) => ({
+        projectId: r.project_id,
+        stageCode: r.stage_code as StageCode,
+        status: r.status as ActivityStatus,
+      }));
     },
 
     async listMemberProjectIds(userId) {
@@ -150,8 +155,8 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
 
     async createProject(input) {
       await q`
-        INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
-        VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, ${input.visibilityScope}, ${input.projectSetId ?? null})
+        INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id)
+        VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.visibilityScope}, ${input.projectSetId})
       `;
       await q`
         INSERT INTO project_member (id, project_id, user_id, project_role)
@@ -173,7 +178,6 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
       const update = new UpdateBuilder('postgres', 'project')
         .set('name', patch.name)
         .set('description', patch.description)
-        .set('current_stage_code', patch.currentStageCode)
         .set('visibility_scope', patch.visibilityScope)
         .set('project_set_id', patch.projectSetId);
       if (!update.hasChanges) return;

@@ -1,5 +1,6 @@
 import type { ExpertScoreDTO, HybridRubricSchemaDTO } from '../../rubric-core/src/hybrid-types.ts';
 import type { MaterialRef } from '../../domain/src/research/types.ts';
+import type { StageCode } from '../../domain/src/research/stages.ts';
 
 export const SEED_DICTS: Array<[string, string, string, number]> = [
   ['DEPT', 'DEPT_PMO', '项目管理办公室（PMO）', 1],
@@ -135,20 +136,6 @@ export const SEED_USERS = [
 ] as const;
 
 export const SEED_MOCK_MODEL_ID = '22222222-2222-4222-8222-222222222201';
-
-/** projectStatusLabel：该阶段评审通过后，项目显示的状态；为空表示该阶段不改变项目状态。 */
-export const SEED_STAGES: Array<{
-  stageCode: string;
-  name: string;
-  sortOrder: number;
-  projectStatusLabel: string | null;
-}> = [
-  { stageCode: 'INITIATION', name: '立项', sortOrder: 1, projectStatusLabel: '开始' },
-  { stageCode: 'DESIGN', name: '设计', sortOrder: 2, projectStatusLabel: null },
-  { stageCode: 'DEVELOPMENT', name: '研发', sortOrder: 3, projectStatusLabel: null },
-  { stageCode: 'PRE_ACCEPTANCE', name: '初验', sortOrder: 4, projectStatusLabel: '研发完成' },
-  { stageCode: 'FINAL_ACCEPTANCE', name: '终验', sortOrder: 5, projectStatusLabel: '交付' },
-];
 
 /**
  * 种子评分模型按 3.0 编写。
@@ -453,7 +440,7 @@ export const SEED_PROJECT_SETS: Array<{
 export const SEED_REVIEW_KINDS: Array<{
   kindCode: string;
   name: string;
-  stageCode: string;
+  stageCode: StageCode;
   allowLateJoin: boolean;
   sortOrder: number;
 }> = [
@@ -467,14 +454,14 @@ export const SEED_REVIEW_KINDS: Array<{
   {
     kindCode: 'DESIGN_REVIEW',
     name: '系统设计评审',
-    stageCode: 'DESIGN',
+    stageCode: 'DAILY',
     allowLateJoin: false,
     sortOrder: 2,
   },
   {
     kindCode: 'PRE_ACCEPT_REVIEW',
     name: '初验评审',
-    stageCode: 'PRE_ACCEPTANCE',
+    stageCode: 'INITIAL_ACCEPTANCE',
     allowLateJoin: false,
     sortOrder: 3,
   },
@@ -508,7 +495,7 @@ export const SEED_REVIEWS: Array<{
   reviewCode: string;
   title: string;
   kindCode: string;
-  stageCode: string;
+  stageCode: StageCode;
   /** 评审基线（SEED_RUBRICS 的 reviewBaselineId）；已开评的评审其基线已冻结 */
   baselineId: string;
   status: 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
@@ -529,7 +516,7 @@ export const SEED_REVIEWS: Array<{
     reviewCode: 'RV-2026-002',
     title: '数字孪生底座系统设计评审',
     kindCode: 'DESIGN_REVIEW',
-    stageCode: 'DESIGN',
+    stageCode: 'DAILY',
     baselineId: '33333333-3333-4333-8333-333333333302',
     status: 'IN_PROGRESS',
     activityIds: [SEED_ACT2_DESIGN_ID],
@@ -539,7 +526,7 @@ export const SEED_REVIEWS: Array<{
     reviewCode: 'RV-2026-003',
     title: '数字孪生底座初验评审',
     kindCode: 'PRE_ACCEPT_REVIEW',
-    stageCode: 'PRE_ACCEPTANCE',
+    stageCode: 'INITIAL_ACCEPTANCE',
     baselineId: '33333333-3333-4333-8333-333333333303',
     status: 'PLANNING',
     activityIds: [SEED_ACT3_PRE_ACCEPT_ID],

@@ -12,28 +12,25 @@ import {
   type StageGroup,
 } from './project-detail.ts';
 
-/** 按有序阶段分组的活动看板 */
+/** 按五个环节分组的活动看板 */
 export function StageBoard({
   groups,
   activities,
   currentStageCode,
-  canEditProject,
   canManageActivities,
   canManageReviews,
   viewer,
-  onSwitchStage,
   onCreateActivity,
   onNavigate,
 }: {
   groups: StageGroup[];
   /** 项目全部活动：算总数、查前置依赖 */
   activities: ProjectActivity[];
+  /** 项目的当前环节；项目已有结局时为空 */
   currentStageCode: string | null | undefined;
-  canEditProject: boolean;
   canManageActivities: boolean;
   canManageReviews: boolean;
   viewer: { scoreBlind: boolean; canOrchestrate: boolean };
-  onSwitchStage: (stageCode: string) => void;
   onCreateActivity: (stageCode: string) => void;
   onNavigate: (route: string) => void;
 }) {
@@ -43,14 +40,13 @@ export function StageBoard({
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">按有序阶段分组的活动看板</h2>
+          <h2 className="text-sm font-semibold text-slate-900">按环节分组的活动看板</h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            每个阶段可灵活挂接 0
-            至多个评审活动；同阶段或跨阶段活动间支持声明前置依赖，且允许并行筹备待启动节点
+            立项、日常管理、初验、终验、交付五个环节；当前环节由评审结果推出，不手工切换
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums text-slate-500">
-          {groups.length} 个阶段 · {activityCount} 项活动
+          {groups.length} 个环节 · {activityCount} 项活动
         </span>
       </div>
 
@@ -67,24 +63,15 @@ export function StageBoard({
               <div className="px-5 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-xs tabular-nums text-slate-400">
-                    STAGE {String(stage.sortOrder).padStart(2, '0')}
+                    环节 {stage.sortOrder}
                   </span>
                   <span className="text-sm font-semibold text-slate-900">{stage.name}</span>
                   <span className="font-mono text-[11px] text-slate-500">{stage.stageCode}</span>
                   {isCurrentStage && (
-                    <span className="text-xs font-medium text-blue-700">· 当前关注阶段</span>
+                    <span className="text-xs font-medium text-blue-700">· 当前环节</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {canEditProject && !isCurrentStage && (
-                    <button
-                      type="button"
-                      onClick={() => onSwitchStage(stage.stageCode)}
-                      className="px-2.5 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50"
-                    >
-                      设为当前阶段
-                    </button>
-                  )}
                   {canManageActivities && (
                     <button
                       type="button"
@@ -98,7 +85,7 @@ export function StageBoard({
               </div>
 
               {stageActs.length === 0 ? (
-                <div className="px-5 py-4 text-xs text-slate-400">本阶段暂无活动。</div>
+                <div className="px-5 py-4 text-xs text-slate-400">本环节暂无活动。</div>
               ) : (
                 <div className="divide-y divide-slate-100">
                   {stageActs.map((act) => (

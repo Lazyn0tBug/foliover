@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { getProject, updateProject, type ProjectDetail } from '../../../api/projects.ts';
+import { getProject, type ProjectDetail } from '../../../api/projects.ts';
 import { errorMessage } from '../../../lib/errors.ts';
 
-/** 项目详情页的数据读写：读项目（含阶段、活动、成员），切换当前阶段后重读。 */
+/** 项目详情页的数据：读项目（含环节、活动、成员）。当前环节由推出得到，不在页面上切换。 */
 export function useProjectDetail(projectId: string) {
   const [data, setData] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,15 +24,5 @@ export function useProjectDetail(projectId: string) {
     void reload();
   }, [projectId]);
 
-  const switchStage = async (nextStageCode: string) => {
-    setError(null);
-    try {
-      await updateProject(projectId, { currentStageCode: nextStageCode });
-      await reload();
-    } catch (err) {
-      setError(errorMessage(err, '切换项目阶段失败'));
-    }
-  };
-
-  return { data, loading, error, reload, switchStage };
+  return { data, loading, error, reload };
 }

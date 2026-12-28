@@ -21,10 +21,6 @@ const ResultsDashboardView = lazyPage(
   () => import('../features/dashboard/ResultsDashboardView.tsx'),
   'ResultsDashboardView',
 );
-const StageCatalogView = lazyPage(
-  () => import('../features/stages/StageCatalogView.tsx'),
-  'StageCatalogView',
-);
 const ReviewKindsView = lazyPage(
   () => import('../features/review-kinds/ReviewKindsView.tsx'),
   'ReviewKindsView',
@@ -122,8 +118,6 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       );
     case 'rubrics':
       return <RubricsView />;
-    case 'stages':
-      return <StageCatalogView />;
     case 'reviewKinds':
       return <ReviewKindsView />;
     case 'experts':

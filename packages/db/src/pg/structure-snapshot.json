@@ -114,7 +114,6 @@
   },
   "project": {
     "created_at": "NOT NULL",
-    "current_stage_code": "NULL",
     "dept_code": "NOT NULL",
     "description": "NULL",
     "id": "NOT NULL",
@@ -268,14 +267,9 @@
     "updated_at": "NOT NULL"
   },
   "stage_definition": {
-    "is_active": "NOT NULL",
     "name": "NOT NULL",
-    "project_status_label": "NULL",
-    "revision": "NOT NULL",
     "sort_order": "NOT NULL",
-    "stage_code": "NOT NULL",
-    "updated_at": "NOT NULL",
-    "updated_by": "NULL"
+    "stage_code": "NOT NULL"
   },
   "sys_config": {
     "config_key": "NOT NULL",

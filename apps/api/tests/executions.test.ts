@@ -25,31 +25,18 @@ describe('review stages, branching executions, export and blindness', () => {
     const { token: expGovToken, user: expGov } = await api.loginSession('wang_qa');
     const { user: expMfg } = await api.loginSession('zhao_mfg');
 
-    // List ordered stages and perform safe update (append 1 optional stage)
-    const stagesRes = await api.call<{ revision: number; stages: any[] }>(
-      pmoToken,
-      'GET',
-      '/stages',
-    );
+    // 五个环节固定：能读，不能改
+    const stagesRes = await api.call<{ stages: any[] }>(pmoToken, 'GET', '/stages');
     expect(stagesRes.status).toBe(200);
-    const updatedStagesRes = await api.call<{ revision: number; stages: any[] }>(
-      pmoToken,
-      'PUT',
-      '/stages',
-      {
-        stages: [
-          ...stagesRes.json.data.stages.map((s) => ({
-            stageCode: s.stageCode,
-            name: s.name,
-            sortOrder: s.sortOrder,
-            isActive: s.isActive,
-          })),
-          { stageCode: 'POST_AUDIT', name: '后评价', sortOrder: 6, isActive: true },
-        ],
-      },
-    );
-    expect(updatedStagesRes.status).toBe(200);
-    expect(updatedStagesRes.json.data.stages.length).toBe(6);
+    expect(stagesRes.json.data.stages.map((s) => s.stageCode)).toEqual([
+      'INITIATION',
+      'DAILY',
+      'INITIAL_ACCEPTANCE',
+      'FINAL_ACCEPTANCE',
+      'DELIVERY',
+    ]);
+    const replaceStages = await api.call(pmoToken, 'PUT', '/stages', { stages: [] });
+    expect(replaceStages.status).toBe(404);
 
     // Create a manufacturing project (industry IND_MFG)
     const projRes = await api.call<any>(pmoToken, 'POST', '/projects', {

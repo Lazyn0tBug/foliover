@@ -27,7 +27,6 @@ import {
   SEED_DESIGN_DISPATCH_PARAMS,
   SEED_REVIEW_DESIGN_ID,
   SEED_RUBRICS,
-  SEED_STAGES,
   SEED_SUB_ZHANG_ID,
   SEED_USERS,
   SEED_ZHANG_DESIGN_SCORE,
@@ -89,13 +88,6 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       VALUES (${SEED_MOCK_MODEL_ID}, '内网离线 Mock 模型（内置编译助手）', 'OPENAI_COMPATIBLE', 'CHAT', 1, 'mock://local-rubric-copilot', 'mock', 'mock-****local', 'foliover-copilot-local', true, NOW(), 'OK', 4, ${adminId})
     `;
 
-    for (const st of SEED_STAGES) {
-      await tx`
-        INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by)
-        VALUES (${st.stageCode}, ${st.name}, ${st.sortOrder}, true, 1, ${st.projectStatusLabel}, ${pmoId})
-      `;
-    }
-
     // 评分模型与初始基线（已确认）；评审基线在评审之后写入
     for (const r of SEED_RUBRICS) {
       await tx`
@@ -149,8 +141,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     }
 
     await tx`
-      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
-      VALUES (${SEED_PROJ1_ID}, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ${chenId}, 'DESIGN', 'PUBLIC_INTERNAL', ${SEED_PROJECT_SET1_ID})
+      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id)
+      VALUES (${SEED_PROJ1_ID}, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于日常管理环节的系统设计混合评审。', 'DEPT_RD', 'IND_MFG', ${chenId}, 'PUBLIC_INTERNAL', ${SEED_PROJECT_SET1_ID})
     `;
     await tx`
       INSERT INTO project_member (id, project_id, user_id, project_role)
@@ -193,7 +185,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     await tx`
       INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
-      VALUES (${SEED_ACT2_DESIGN_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ${tx.json(SEED_DESIGN_MATERIALS as any)}, 'IN_PROGRESS', ${SEED_EXEC2_DESIGN_ID}, ${pmoId})
+      VALUES (${SEED_ACT2_DESIGN_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'DAILY', '日常管理', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ${tx.json(SEED_DESIGN_MATERIALS as any)}, 'IN_PROGRESS', ${SEED_EXEC2_DESIGN_ID}, ${pmoId})
     `;
     await tx`
       INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
@@ -238,7 +230,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     await tx`
       INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
-      VALUES (${SEED_ACT3_PRE_ACCEPT_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'PRE_ACCEPTANCE', '初验', 4, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ${SEED_ACT2_DESIGN_ID}, ${tx.json([] as any)}, 'PENDING', ${pmoId})
+      VALUES (${SEED_ACT3_PRE_ACCEPT_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'INITIAL_ACCEPTANCE', '初验', 3, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ${SEED_ACT2_DESIGN_ID}, ${tx.json([] as any)}, 'PENDING', ${pmoId})
     `;
     await tx`
       INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
@@ -251,8 +243,8 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     `;
 
     await tx`
-      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
-      VALUES (${SEED_PROJ2_ID}, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ${chenId}, 'INITIATION', 'PUBLIC_INTERNAL', ${SEED_PROJECT_SET1_ID})
+      INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id)
+      VALUES (${SEED_PROJ2_ID}, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ${chenId}, 'PUBLIC_INTERNAL', ${SEED_PROJECT_SET1_ID})
     `;
     await tx`
       INSERT INTO project_member (id, project_id, user_id, project_role)

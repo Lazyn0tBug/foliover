@@ -81,7 +81,7 @@ export function CreateActivityModal({
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block font-medium text-slate-700 mb-1">所属阶段 *</label>
+            <label className="block font-medium text-slate-700 mb-1">所属环节 *</label>
             <select
               value={stageCode}
               onChange={(e) => setStageCode(e.target.value)}

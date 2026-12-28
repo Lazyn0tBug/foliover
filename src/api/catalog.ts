@@ -1,4 +1,4 @@
-// 目录类数据：有序阶段、评审种类、项目集。
+// 目录类数据：五个环节、评审种类、项目集。
 import type * as projectSets from '../../packages/application/src/project-sets.ts';
 import type * as kinds from '../../packages/application/src/review-kinds.ts';
 import type * as stages from '../../packages/application/src/stages.ts';
@@ -15,19 +15,15 @@ import {
 
 export type StageList = UseCaseResult<typeof stages.listStages>;
 export type Stage = StageList['stages'][number];
-/** 选择阶段的下拉框只用到这几项（阶段目录与项目详情里的阶段都满足）。 */
+/** 选择环节的下拉框只用到这几项（环节列表与项目详情里的环节都满足）。 */
 export type StageOption = Pick<Stage, 'stageCode' | 'name' | 'sortOrder'>;
 export type ReviewKindList = UseCaseResult<typeof kinds.listReviewKinds>;
 export type ReviewKind = ReviewKindList['kinds'][number];
 export type ProjectSetList = UseCaseResult<typeof projectSets.listProjectSets>;
 export type ProjectSet = ProjectSetList['projectSets'][number];
 
-// ---- 有序阶段 ----
-export const listStages = (query: QueryParams<'includeInactive'> = {}, opts?: CallOptions) =>
-  getJson<StageList>(withQuery('/stages', query), opts);
-
-export const replaceStages = (body: Body<'replaceStages'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof stages.replaceStages>>('PUT', '/stages', body, opts);
+// ---- 五个环节（固定） ----
+export const listStages = (opts?: CallOptions) => getJson<StageList>('/stages', opts);
 
 // ---- 评审种类 ----
 export const listReviewKinds = (query: QueryParams<'includeInactive'> = {}, opts?: CallOptions) =>

@@ -183,7 +183,7 @@ export type ExecutionObjectiveRowInput = Omit<
 > & { enteredAt?: string };
 
 /**
- * 评审种类。长期存在、可新增修改停用的评审类别（如“初验评审”），绑定一个研发阶段。
+ * 评审种类。长期存在、可新增修改停用的评审类别（如“初验评审”），绑定一个环节。
  * 种类只用于分类，不带出评分模型与再评规则；评审的评分模型派生自往次评审或另选基线。
  */
 export interface ReviewKind {
@@ -201,7 +201,7 @@ export interface ReviewKind {
 export type ReviewStatus = 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
 
 /**
- * 一次评审（如“26 年第一批立项评审”）。属于一个评审种类与研发阶段，
+ * 一次评审（如“26 年第一批立项评审”）。属于一个评审种类与环节，
  * 评分模型只在评审层选用：评审有自己的一份评审基线（rubric_baseline.review_id），评审内所有评审项共用；
  * 每个项目在评审内有一个评审项。再评规则是评分模型的一部分（schemaJson.defaultRetryPolicy），评审不另存。
  */

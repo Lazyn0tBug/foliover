@@ -44,7 +44,7 @@ export const Project: ObjectDef = {
   docRef: 'DOC-02 §4.1',
   implStatus: 'PARTIAL',
   implNote:
-    '项目必属一个项目集，业务管理员仍可移到另一个项目集；当前环节按评审推出，日常管理与结局（未立项、研发中止）待实施。',
+    '项目必属一个项目集，业务管理员仍可移到另一个项目集；当前环节与结局暂由评审项的结果推出，确认登记落地后改由确认登记推出，已交付待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),

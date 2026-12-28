@@ -95,7 +95,7 @@ export const Query = {
     pageSize: queryPageSize(20),
   }),
   listProjects: z.object({
-    /** 按项目状态筛选：阶段编码（该阶段评审通过后的状态），或 NONE 表示未开始。 */
+    /** 按项目进展筛选：环节编码（进行中且处于该环节），或结局编码 DELIVERED / NOT_INITIATED / TERMINATED。 */
     progress: queryText,
     keyword: queryText,
     industryCode: queryText,

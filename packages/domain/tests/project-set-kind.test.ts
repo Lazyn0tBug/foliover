@@ -2,9 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   assertProjectSetExists,
   assertReviewKindUsable,
-  deriveProjectProgress,
   normalizeProjectSetInput,
-  validateOrderedStages,
   validateReviewKinds,
 } from '../src/index.ts';
 
@@ -99,54 +97,5 @@ describe('project projectSets', () => {
     };
     expect(assertProjectSetExists(projectSet).id).toBe('b1');
     expect(() => assertProjectSetExists(undefined)).toThrow('不存在');
-  });
-});
-
-describe('project progress follows the R&D stages', () => {
-  const stages = [
-    { stageCode: 'INITIATION', sortOrder: 1, projectStatusLabel: '开始' },
-    { stageCode: 'DESIGN', sortOrder: 2, projectStatusLabel: null },
-    { stageCode: 'PRE_ACCEPTANCE', sortOrder: 4, projectStatusLabel: '研发完成' },
-    { stageCode: 'FINAL_ACCEPTANCE', sortOrder: 5, projectStatusLabel: '交付' },
-  ];
-
-  test('nothing passed yet reads as not started', () => {
-    expect(deriveProjectProgress(stages, new Set())).toEqual({ stageCode: null, label: '未开始' });
-  });
-
-  test('the status changes only when that stage review passes', () => {
-    expect(deriveProjectProgress(stages, new Set(['INITIATION'])).label).toBe('开始');
-    // 设计阶段没有设定项目状态：通过后仍显示「开始」
-    expect(deriveProjectProgress(stages, new Set(['INITIATION', 'DESIGN'])).label).toBe('开始');
-    expect(
-      deriveProjectProgress(stages, new Set(['INITIATION', 'DESIGN', 'PRE_ACCEPTANCE'])),
-    ).toEqual({ stageCode: 'PRE_ACCEPTANCE', label: '研发完成' });
-    expect(deriveProjectProgress(stages, new Set(['FINAL_ACCEPTANCE'])).label).toBe('交付');
-  });
-
-  test('stage catalog keeps an optional, trimmed status label of at most 20 characters', () => {
-    const [a, b] = validateOrderedStages([
-      {
-        stageCode: 'INITIATION',
-        name: '立项',
-        sortOrder: 1,
-        isActive: true,
-        projectStatusLabel: ' 开始 ',
-      },
-      { stageCode: 'DESIGN', name: '设计', sortOrder: 2, isActive: true, projectStatusLabel: '  ' },
-    ]);
-    expect(a.projectStatusLabel).toBe('开始');
-    expect(b.projectStatusLabel).toBeNull();
-    expect(() =>
-      validateOrderedStages([
-        {
-          stageCode: 'INITIATION',
-          name: '立项',
-          sortOrder: 1,
-          isActive: true,
-          projectStatusLabel: '一二三四五六七八九十一二三四五六七八九十一',
-        },
-      ]),
-    ).toThrow('20');
   });
 });

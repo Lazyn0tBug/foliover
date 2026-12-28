@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DictItem } from '../../api/account.ts';
 import type { AdminUser } from '../../api/admin.ts';
-import type { ProjectSet, StageOption } from '../../api/catalog.ts';
+import type { ProjectSet } from '../../api/catalog.ts';
 import { createProject, type VisibilityScope } from '../../api/projects.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
@@ -11,7 +11,6 @@ export function CreateProjectModal({
   depts,
   industries,
   users,
-  stages,
   projectSets,
   onClose,
   onCreated,
@@ -19,7 +18,6 @@ export function CreateProjectModal({
   depts: DictItem[];
   industries: DictItem[];
   users: AdminUser[];
-  stages: StageOption[];
   projectSets: ProjectSet[];
   onClose: () => void;
   onCreated: (projectId: string) => void;
@@ -34,7 +32,6 @@ export function CreateProjectModal({
   const [ownerId, setOwnerId] = useState(
     users.find((u) => u.username === 'chen_dev')?.id ?? users[0]?.id ?? '',
   );
-  const [currentStageCode, setCurrentStageCode] = useState(stages[0]?.stageCode ?? 'INITIATION');
   const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>('PUBLIC_INTERNAL');
   // 每个项目必属一个项目集：默认选第一个
   const [projectSetId, setProjectSetId] = useState(projectSets[0]?.id ?? '');
@@ -54,7 +51,6 @@ export function CreateProjectModal({
         deptCode,
         industryCode,
         ownerId,
-        currentStageCode,
         visibilityScope,
         memberIds,
         projectSetId,
@@ -83,20 +79,9 @@ export function CreateProjectModal({
               className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-mono"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">当前所处阶段</label>
-            <select
-              value={currentStageCode}
-              onChange={(e) => setCurrentStageCode(e.target.value)}
-              className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
-            >
-              {stages.map((st) => (
-                <option key={st.stageCode} value={st.stageCode}>
-                  {st.sortOrder}. {st.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <p className="self-end text-[11px] text-slate-500">
+            新项目从立项环节开始；当前环节随评审结果推出，不手工设定。
+          </p>
         </div>
 
         <div>

@@ -3,71 +3,14 @@ import { UpdateBuilder } from '../update-builder.ts';
 import type {
   ProjectSetRepository,
   ReviewKindRepository,
-  StageCatalogRepository,
 } from '../../../../domain/src/ports/catalog.ts';
-import { mapStageRow, mapProjectSetRow, mapReviewKindRow } from './row-mappers.ts';
+import { mapProjectSetRow, mapReviewKindRow } from './row-mappers.ts';
 
-/** 阶段目录、项目集、评审种类的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+/** 项目集、评审种类的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createCatalogRepositories(db: DbClient): {
-  stages: StageCatalogRepository;
   projectSets: ProjectSetRepository;
   reviewKinds: ReviewKindRepository;
 } {
-  const stages: StageCatalogRepository = {
-    async listStageDefinitions(includeInactive) {
-      const rows = db
-        .prepare(
-          `SELECT stage_code, name, sort_order, is_active, project_status_label, revision
-           FROM stage_definition
-           ${includeInactive ? '' : 'WHERE is_active = 1'}
-           ORDER BY sort_order ASC, stage_code ASC`,
-        )
-        .all() as Array<Record<string, any>>;
-      return rows.map(mapStageRow);
-    },
-
-    async listUsedStageCodes() {
-      const rows = db
-        .prepare(
-          `SELECT DISTINCT stage_code FROM activity
-           UNION
-           SELECT DISTINCT current_stage_code AS stage_code FROM project WHERE current_stage_code IS NOT NULL`,
-        )
-        .all() as Array<{ stage_code: string }>;
-      return rows.map((r) => r.stage_code);
-    },
-
-    async replaceStageDefinitions(params) {
-      // Clear active sort_order index slots first so arbitrary reordering never violates uq_stage_def_order
-      db.prepare(`UPDATE stage_definition SET is_active = 0`).run();
-
-      const upsert = db.prepare(
-        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, project_status_label, revision, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-         ON CONFLICT (stage_code) DO UPDATE SET
-           name = excluded.name,
-           sort_order = excluded.sort_order,
-           is_active = excluded.is_active,
-           project_status_label = excluded.project_status_label,
-           revision = excluded.revision,
-           updated_by = excluded.updated_by,
-           updated_at = datetime('now')`,
-      );
-
-      for (const s of params.stages) {
-        upsert.run(
-          s.stageCode,
-          s.name,
-          s.sortOrder,
-          s.isActive ? 1 : 0,
-          s.projectStatusLabel ?? null,
-          params.nextRevision,
-          params.actorId,
-        );
-      }
-    },
-  };
-
   const projectSets: ProjectSetRepository = {
     async listProjectSets() {
       const rows = db
@@ -177,5 +120,5 @@ export function createCatalogRepositories(db: DbClient): {
     },
   };
 
-  return { stages, projectSets, reviewKinds };
+  return { projectSets, reviewKinds };
 }

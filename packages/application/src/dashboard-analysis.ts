@@ -77,7 +77,7 @@ async function resolveScope(
   }
   if (stageCode) {
     const s = overview.byStage.find((x) => x.stageCode === stageCode);
-    labels.push(`研发阶段 ${s?.stageName ?? stageCode}`);
+    labels.push(`环节 ${s?.stageName ?? stageCode}`);
   }
   if (reviewId) {
     const r = overview.byReview.find((x) => x.reviewId === reviewId);

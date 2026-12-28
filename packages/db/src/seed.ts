@@ -24,7 +24,6 @@ import {
   SEED_DESIGN_DISPATCH_PARAMS,
   SEED_REVIEW_DESIGN_ID,
   SEED_RUBRICS,
-  SEED_STAGES,
   SEED_SUB_ZHANG_ID,
   SEED_USERS,
   SEED_ZHANG_DESIGN_SCORE,
@@ -97,13 +96,6 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         (id, display_name, provider_type, capability_type, priority, base_url, api_key_encrypted, api_key_mask, model_name, is_active, last_tested_at, last_test_status, last_test_latency_ms, created_by)
        VALUES (?, ?, 'OPENAI_COMPATIBLE', 'CHAT', 1, 'mock://local-rubric-copilot', 'mock', 'mock-****local', 'foliover-copilot-local', 1, datetime('now'), 'OK', 4, ?)`,
     ).run(SEED_MOCK_MODEL_ID, '内网离线 Mock 模型（内置编译助手）', adminId);
-
-    const insStage = db.prepare(
-      `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by) VALUES (?, ?, ?, 1, 1, ?, ?)`,
-    );
-    for (const st of SEED_STAGES) {
-      insStage.run(st.stageCode, st.name, st.sortOrder, st.projectStatusLabel, pmoId);
-    }
 
     // 评分模型与初始基线（已确认）；评审基线在评审之后写入
     const insRubric = db.prepare(
@@ -180,10 +172,10 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       insProjectSet.run(b.id, b.code, b.name, b.description, b.sortOrder);
     }
 
-    // Project 1: PRJ-2026-001 (in DESIGN stage, 1 PASSED + 1 IN_PROGRESS + 1 PENDING soft-dependent)
+    // Project 1: PRJ-2026-001 (in DAILY stage, 1 PASSED + 1 IN_PROGRESS + 1 PENDING soft-dependent)
     db.prepare(
-      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
-       VALUES (?, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ?, 'DESIGN', 'PUBLIC_INTERNAL', ?)`,
+      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id)
+       VALUES (?, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于日常管理环节的系统设计混合评审。', 'DEPT_RD', 'IND_MFG', ?, 'PUBLIC_INTERNAL', ?)`,
     ).run(SEED_PROJ1_ID, chenId, SEED_PROJECT_SET1_ID);
     db.prepare(
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
@@ -257,7 +249,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     // Activity 2: 设计评审 IN_PROGRESS（混合评分模型；张已提交，李未提交）
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
-       VALUES (?, ?, 'REVIEW', 'DESIGN', '设计', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,
+       VALUES (?, ?, 'REVIEW', 'DAILY', '日常管理', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,
     ).run(
       SEED_ACT2_DESIGN_ID,
       SEED_PROJ1_ID,
@@ -307,7 +299,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     // Activity 3: 初验准出（依赖设计评审通过，demonstrates soft explicit dependency）
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
-       VALUES (?, ?, 'REVIEW', 'PRE_ACCEPTANCE', '初验', 4, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ?, '[]', 'PENDING', ?)`,
+       VALUES (?, ?, 'REVIEW', 'INITIAL_ACCEPTANCE', '初验', 3, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ?, '[]', 'PENDING', ?)`,
     ).run(SEED_ACT3_PRE_ACCEPT_ID, SEED_PROJ1_ID, SEED_ACT2_DESIGN_ID, pmoId);
     db.prepare(
       `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json)
@@ -327,8 +319,8 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     // Project 2: PRJ-2026-002
     db.prepare(
-      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
-       VALUES (?, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ?, 'INITIATION', 'PUBLIC_INTERNAL', ?)`,
+      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id)
+       VALUES (?, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ?, 'PUBLIC_INTERNAL', ?)`,
     ).run(SEED_PROJ2_ID, chenId, SEED_PROJECT_SET1_ID);
     db.prepare(
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,

@@ -21,6 +21,7 @@ import {
 import type { UseCaseContext } from './context.ts';
 import { getDashboardOverview } from './dashboard.ts';
 import { loadProjectProgress } from './projects.ts';
+import { STAGES } from '../../domain/src/research/stages.ts';
 
 export interface ResolvedScope {
   scope: DashboardAnalysisScope;
@@ -66,7 +67,7 @@ export function buildDashboardAnalysisDataSource(
       const [reviews, stages, projectSets, depts, industries, projects, progressOf] =
         await Promise.all([
           repos.reviews.listReviews({}),
-          repos.stages.listStageDefinitions(true),
+          Promise.resolve(STAGES),
           repos.projectSets.listProjectSets(),
           repos.systemConfig.listDicts('DEPT', true),
           repos.systemConfig.listDicts('INDUSTRY', true),

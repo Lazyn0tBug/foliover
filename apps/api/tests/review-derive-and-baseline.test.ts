@@ -61,7 +61,6 @@ describe('review derive, review baseline edits and discard', () => {
       deptCode: 'DEPT_RD',
       industryCode: 'IND_HEALTH',
       ownerId: SEED_USER_IDS.chen_dev,
-      currentStageCode: 'INITIATION',
       visibilityScope: 'RESTRICTED',
       memberIds: [],
     });

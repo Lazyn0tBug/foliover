@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectActivity } from '../../../../api/projects.ts';
-import { PROJECT_PROGRESS_NOT_STARTED } from '../../../../lib/labels.ts';
 import {
   activityMaterials,
   canEditProject,
@@ -12,40 +11,47 @@ import {
   stageGroups,
 } from '../project-detail.ts';
 
-const stage = (stageCode: string, sortOrder: number, isActive = true) =>
-  ({ stageCode, sortOrder, isActive, name: stageCode }) as never;
+const stage = (stageCode: string, sortOrder: number) =>
+  ({ stageCode, sortOrder, name: stageCode }) as never;
 const act = (p: Partial<ProjectActivity>) =>
   ({ id: 'a', stageCode: 'S1', sortOrder: 0, materials: [], ...p }) as ProjectActivity;
 const mat = (isOnline: boolean) => ({ id: 'm', title: 't', isOnline }) as never;
 
 describe('stageGroups', () => {
-  test('按阶段顺序；停用阶段只在是当前阶段或挂了活动时显示', () => {
+  test('五个环节按顺序都显示，没有活动的环节也显示', () => {
     const groups = stageGroups({
-      stages: [stage('S3', 3), stage('S1', 1), stage('OFF', 2, false), stage('CUR', 4, false)],
+      stages: [stage('DAILY', 2), stage('INITIATION', 1), stage('DELIVERY', 5)],
       activities: [],
-      project: { currentStageCode: 'CUR' },
     });
-    expect(groups.map((g) => g.stage.stageCode)).toEqual(['S1', 'S3', 'CUR']);
+    expect(groups.map((g) => g.stage.stageCode)).toEqual(['INITIATION', 'DAILY', 'DELIVERY']);
   });
-  test('停用但挂了活动的阶段仍显示，组内活动按顺序', () => {
+  test('组内活动按顺序', () => {
     const groups = stageGroups({
-      stages: [stage('OFF', 1, false)],
+      stages: [stage('DAILY', 2)],
       activities: [
-        act({ id: 'b', stageCode: 'OFF', sortOrder: 2 }),
-        act({ id: 'a', stageCode: 'OFF', sortOrder: 1 }),
+        act({ id: 'b', stageCode: 'DAILY', sortOrder: 2 }),
+        act({ id: 'a', stageCode: 'DAILY', sortOrder: 1 }),
       ],
-      project: { currentStageCode: null },
     });
     expect(groups[0]?.activities.map((a) => a.id)).toEqual(['a', 'b']);
   });
 });
 
 describe('projectProgressMeta', () => {
-  test('有阶段通过时显示进度，否则未开始', () => {
-    expect(projectProgressMeta({ stageCode: 'S2', label: '已过方案评审' } as never).label).toBe(
-      '已过方案评审',
-    );
-    expect(projectProgressMeta(null as never).label).toBe(PROJECT_PROGRESS_NOT_STARTED);
+  test('进行中显示当前环节，否则显示结局', () => {
+    expect(
+      projectProgressMeta({ stageCode: 'DAILY', outcome: 'ONGOING', label: '日常管理' }).label,
+    ).toBe('日常管理');
+    const terminated = projectProgressMeta({
+      stageCode: null,
+      outcome: 'TERMINATED',
+      label: '研发中止',
+    });
+    expect(terminated.label).toBe('研发中止');
+    expect(terminated.tone).toBe('text-slate-500');
+    expect(
+      projectProgressMeta({ stageCode: null, outcome: 'DELIVERED', label: '已交付' }).tone,
+    ).toBe('text-emerald-700');
   });
 });
 
@@ -63,10 +69,12 @@ describe('canEditProject', () => {
 });
 
 describe('defaultNewActivityStage', () => {
-  test('当前阶段，其次第一个阶段，最后立项阶段', () => {
-    expect(defaultNewActivityStage({ currentStageCode: 'S2' }, [{ stageCode: 'S1' }])).toBe('S2');
-    expect(defaultNewActivityStage({ currentStageCode: null }, [{ stageCode: 'S1' }])).toBe('S1');
-    expect(defaultNewActivityStage({ currentStageCode: null }, [])).toBe('INITIATION');
+  test('当前环节；项目已有结局时用第一个环节，都没有时用立项', () => {
+    expect(defaultNewActivityStage({ stageCode: 'DAILY' }, [{ stageCode: 'INITIATION' }])).toBe(
+      'DAILY',
+    );
+    expect(defaultNewActivityStage({ stageCode: null }, [{ stageCode: 'DAILY' }])).toBe('DAILY');
+    expect(defaultNewActivityStage({ stageCode: null }, [])).toBe('INITIATION');
   });
 });
 

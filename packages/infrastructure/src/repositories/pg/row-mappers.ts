@@ -12,7 +12,6 @@ export const pgRowCodec: RowCodec = {
 export const {
   mapUserRow,
   mapModelRow,
-  mapStageRow,
   mapProjectRow,
   mapProjectSetRow,
   mapReviewKindRow,

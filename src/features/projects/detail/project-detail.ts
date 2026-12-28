@@ -1,6 +1,5 @@
 import type { MaterialRef } from '../../../../packages/domain/src/research/types.ts';
 import type { ProjectActivity, ProjectDetail } from '../../../api/projects.ts';
-import { PROJECT_PROGRESS_NOT_STARTED } from '../../../lib/labels.ts';
 
 /**
  * 项目详情页的纯规则（不碰网络与界面，配单测）：
@@ -14,37 +13,31 @@ export interface StageGroup {
   activities: ProjectActivity[];
 }
 
-/**
- * 看板分组：按阶段顺序；只显示启用的、当前所在的、或已挂了活动的阶段
- * （停用但有活动的阶段仍要显示，否则活动看不到）。组内活动按顺序排。
- */
-export function stageGroups(
-  data: Pick<ProjectDetail, 'stages' | 'activities'> & {
-    project: Pick<ProjectDetail['project'], 'currentStageCode'>;
-  },
-): StageGroup[] {
+/** 看板分组：五个环节按顺序都显示，组内活动按顺序排。 */
+export function stageGroups(data: Pick<ProjectDetail, 'stages' | 'activities'>): StageGroup[] {
   const stages = [...data.stages].sort((a, b) => a.sortOrder - b.sortOrder);
   const acts = data.activities;
-  return stages
-    .filter(
-      (s) =>
-        s.isActive ||
-        s.stageCode === data.project.currentStageCode ||
-        acts.some((a) => a.stageCode === s.stageCode),
-    )
-    .map((stage) => ({
-      stage,
-      activities: acts
-        .filter((a) => a.stageCode === stage.stageCode)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    }));
+  return stages.map((stage) => ({
+    stage,
+    activities: acts
+      .filter((a) => a.stageCode === stage.stageCode)
+      .sort((a, b) => a.sortOrder - b.sortOrder),
+  }));
 }
 
-/** 项目状态由研发阶段评审通过推出，不能手工修改；还没有阶段通过时显示「未开始」。 */
+/**
+ * 项目的进展由推出得到，不能手工修改：进行中显示当前环节，否则显示结局
+ * （已交付、未立项、研发中止）。
+ */
 export function projectProgressMeta(progress: ProjectDetail['progress']) {
-  return progress?.stageCode
-    ? { label: progress.label, tone: 'text-blue-700' }
-    : { label: PROJECT_PROGRESS_NOT_STARTED, tone: 'text-slate-500' };
+  switch (progress.outcome) {
+    case 'ONGOING':
+      return { label: progress.label, tone: 'text-blue-700' };
+    case 'DELIVERED':
+      return { label: progress.label, tone: 'text-emerald-700' };
+    default:
+      return { label: progress.label, tone: 'text-slate-500' };
+  }
 }
 
 /** 能改项目属性与成员：有项目管理能力，或是项目负责人（创建者或负责人成员）。 */
@@ -58,12 +51,12 @@ export function canEditProject(
   return members.find((m) => m.userId === userId)?.role === 'OWNER';
 }
 
-/** 新建活动时默认挂到的阶段：当前阶段，否则第一个阶段，都没有时用立项阶段。 */
+/** 新建活动时默认挂到的环节：当前环节；项目已有结局时用第一个环节。 */
 export function defaultNewActivityStage(
-  project: Pick<ProjectDetail['project'], 'currentStageCode'>,
+  progress: Pick<ProjectDetail['progress'], 'stageCode'>,
   stages: ReadonlyArray<Pick<Stage, 'stageCode'>>,
 ): string {
-  return project.currentStageCode ?? stages[0]?.stageCode ?? 'INITIATION';
+  return progress.stageCode ?? stages[0]?.stageCode ?? 'INITIATION';
 }
 
 /** 活动的材料列表（旧数据可能不是数组） */

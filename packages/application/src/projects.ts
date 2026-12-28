@@ -4,14 +4,20 @@ import type { VisibilityScope } from '../../domain/src/common/types.ts';
 import {
   assertProjectSetExists,
   canViewSkeletonProject,
-  deriveProjectProgress,
   sortActivitiesByStageAndOrder,
 } from '../../domain/src/research/actions.ts';
-import type { ProjectProgress } from '../../domain/src/research/types.ts';
+import {
+  matchesProgressFilter,
+  projectProgressOf,
+  projectRecordFromReviewItems,
+  type ProjectProgress,
+  type StageReviewItemResult,
+} from '../../domain/src/research/stages.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
+import { STAGES } from '../../domain/src/research/stages.ts';
 
 export async function listProjects(
   ctx: UseCaseContext,
@@ -44,9 +50,8 @@ export async function listProjects(
     });
     if (!ok) return false;
     if (industryCode && row.project.industryCode !== industryCode) return false;
-    if (progressFilter) {
-      const code = progressOf(row.project.id).stageCode ?? 'NONE';
-      if (code !== progressFilter) return false;
+    if (progressFilter && !matchesProgressFilter(progressOf(row.project.id), progressFilter)) {
+      return false;
     }
     if (
       keyword &&
@@ -61,7 +66,6 @@ export async function listProjects(
   return visible.map((row) => ({
     ...row.project,
     ownerName: row.ownerName,
-    currentStageName: row.currentStageName,
     projectSetName: row.projectSetName ?? null,
     progress: progressOf(row.project.id),
     activityCount: row.activityCount,
@@ -70,24 +74,23 @@ export async function listProjects(
 }
 
 /**
- * 项目状态由研发阶段评审通过推出（含已停用的阶段，避免历史结果丢失）。
- * 返回按项目查状态的函数；一次读取，列表与详情共用。
+ * 项目的当前环节与结局由推出得到，不手工设置（DOC-02 §7.1）。确认登记尚未落地，
+ * 暂由评审项的结果代为推出（projectRecordFromReviewItems）。
+ * 返回按项目查进展的函数；一次读取，列表与详情共用。
  */
 export async function loadProjectProgress(
   repos: RepositoryContext,
   projectIds?: string[],
 ): Promise<(projectId: string) => ProjectProgress> {
-  const [stages, passed] = await Promise.all([
-    repos.stages.listStageDefinitions(true),
-    repos.projects.listPassedReviewStages(projectIds),
-  ]);
-  const byProject = new Map<string, Set<string>>();
-  for (const p of passed) {
-    const set = byProject.get(p.projectId) ?? new Set<string>();
-    set.add(p.stageCode);
-    byProject.set(p.projectId, set);
+  const results = await repos.projects.listReviewItemResults(projectIds);
+  const byProject = new Map<string, StageReviewItemResult[]>();
+  for (const r of results) {
+    const list = byProject.get(r.projectId) ?? [];
+    list.push({ stageCode: r.stageCode, status: r.status });
+    byProject.set(r.projectId, list);
   }
-  return (projectId) => deriveProjectProgress(stages, byProject.get(projectId) ?? new Set());
+  return (projectId) =>
+    projectProgressOf(projectRecordFromReviewItems(byProject.get(projectId) ?? []));
 }
 
 export async function createProject(
@@ -101,9 +104,6 @@ export async function createProject(
   const deptCode = String(body.deptCode ?? '').trim();
   const industryCode = String(body.industryCode ?? '').trim();
   const ownerId = String(body.ownerId ?? actor.id).trim();
-  const requestedStageCode = body.currentStageCode
-    ? String(body.currentStageCode).trim().toUpperCase()
-    : null;
   const visibilityScope: VisibilityScope =
     body.visibilityScope === 'DEPT_ONLY' || body.visibilityScope === 'RESTRICTED'
       ? body.visibilityScope
@@ -126,16 +126,6 @@ export async function createProject(
     throw new DomainError('VALIDATION_ERROR', '项目负责人不存在或已停用');
   }
 
-  const stages = await repos.stages.listStageDefinitions(false);
-  let currentStageCode = requestedStageCode;
-  if (currentStageCode) {
-    if (!stages.some((s) => s.stageCode === currentStageCode)) {
-      throw new DomainError('VALIDATION_ERROR', `阶段编码 ${currentStageCode} 不存在或已停用`);
-    }
-  } else {
-    currentStageCode = stages[0]?.stageCode ?? null;
-  }
-
   // 每个项目必属一个项目集（DOC-02 §7.2）
   const projectSetId = assertProjectSetExists(
     await repos.projectSets.findProjectSetById(String(body.projectSetId).trim()),
@@ -151,7 +141,6 @@ export async function createProject(
       deptCode,
       industryCode,
       ownerId,
-      currentStageCode,
       visibilityScope,
       memberIds,
       projectSetId,
@@ -168,7 +157,6 @@ export async function createProject(
         name,
         deptCode,
         industryCode,
-        currentStageCode,
         visibilityScope,
         projectSetId,
       },
@@ -187,7 +175,7 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
 
   const [members, stages, rawActivities] = await Promise.all([
     repos.projects.listProjectMembersWithUsers(projectId),
-    repos.stages.listStageDefinitions(true),
+    Promise.resolve(STAGES),
     repos.activities.listActivitiesByProject(projectId),
   ]);
 
@@ -236,13 +224,11 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
     };
   });
 
-  const currentStage = stages.find((s) => s.stageCode === project.currentStageCode) ?? null;
   const progress = (await loadProjectProgress(repos, [projectId]))(projectId);
 
   return {
     project,
     progress,
-    currentStage,
     stages,
     members,
     activities: enrichedActivities,
@@ -266,15 +252,6 @@ export async function updateProject(
   }
 
   const body = input.body;
-  let nextStageCode = body.currentStageCode;
-  if (nextStageCode !== undefined && nextStageCode !== null) {
-    nextStageCode = String(nextStageCode).trim().toUpperCase();
-    const stages = await repos.stages.listStageDefinitions(true);
-    if (!stages.some((s) => s.stageCode === nextStageCode)) {
-      throw new DomainError('VALIDATION_ERROR', `阶段编码 ${nextStageCode} 不存在`);
-    }
-  }
-
   // 项目集归属：仅业务管理员可调整，只能移到另一个项目集，不能移出；不传表示不变。
   let nextProjectSetId: string | undefined;
   if (body.projectSetId !== undefined && body.projectSetId !== project.projectSetId) {
@@ -302,7 +279,6 @@ export async function updateProject(
             ? String(body.description).trim()
             : null
           : undefined,
-      currentStageCode: nextStageCode,
       visibilityScope: nextVis,
       projectSetId: nextProjectSetId,
     });
@@ -314,7 +290,7 @@ export async function updateProject(
       targetType: 'PROJECT',
       targetId: projectId,
       diffSnapshot: {
-        currentStageCode: nextStageCode ?? project.currentStageCode,
+        ...(nextVis !== undefined ? { visibilityScope: nextVis } : {}),
         ...(nextProjectSetId !== undefined ? { projectSetId: nextProjectSetId } : {}),
       },
       clientIp: clientIp,

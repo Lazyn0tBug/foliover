@@ -33,7 +33,6 @@ import type {
   MaterialRef,
   ProjectSet,
   SkeletonProject,
-  SkeletonStageDefinition,
 } from '../../../domain/src/research/types.ts';
 import type {
   ExecutionOutcome,
@@ -110,17 +109,6 @@ export function createRowMappers(c: RowCodec) {
     };
   }
 
-  function mapStageRow(r: Record<string, any>): SkeletonStageDefinition {
-    return {
-      stageCode: r.stage_code,
-      name: r.name,
-      sortOrder: Number(r.sort_order),
-      isActive: Boolean(r.is_active),
-      revision: Number(r.revision ?? 1),
-      projectStatusLabel: r.project_status_label ?? null,
-    };
-  }
-
   function mapProjectRow(r: Record<string, any>): SkeletonProject {
     return {
       id: r.id,
@@ -130,7 +118,6 @@ export function createRowMappers(c: RowCodec) {
       deptCode: r.dept_code,
       industryCode: r.industry_code,
       ownerId: r.owner_id,
-      currentStageCode: r.current_stage_code ?? null,
       visibilityScope: r.visibility_scope as VisibilityScope,
       projectSetId: r.project_set_id ?? null,
       createdAt: c.timeRequired(r.created_at),
@@ -403,7 +390,6 @@ export function createRowMappers(c: RowCodec) {
   return {
     mapUserRow,
     mapModelRow,
-    mapStageRow,
     mapProjectRow,
     mapProjectSetRow,
     mapReviewKindRow,

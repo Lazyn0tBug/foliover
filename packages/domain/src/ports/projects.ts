@@ -1,5 +1,6 @@
 import type { VisibilityScope } from '../common/types.ts';
-import type { SkeletonProject } from '../research/types.ts';
+import type { ActivityStatus, SkeletonProject } from '../research/types.ts';
+import type { StageCode } from '../research/stages.ts';
 
 // 项目与项目成员的仓储接口。
 
@@ -15,7 +16,6 @@ export interface ProjectMemberDetail {
 export interface SkeletonProjectListItem {
   project: SkeletonProject;
   ownerName?: string | null;
-  currentStageName?: string | null;
   projectSetName?: string | null;
   activityCount: number;
   passedCount: number;
@@ -23,10 +23,13 @@ export interface SkeletonProjectListItem {
 
 export interface SkeletonProjectRepository {
   listProjects(filter?: { projectSetId?: string }): Promise<SkeletonProjectListItem[]>;
-  /** 各项目已有评审活动通过的阶段（用于得出项目状态）。不传 projectIds 表示全部项目。 */
-  listPassedReviewStages(
+  /**
+   * 各项目已有结果的评审项（通过，或未通过不可再评）及其环节，用于推出项目的当前环节与结局。
+   * 不传 projectIds 表示全部项目。
+   */
+  listReviewItemResults(
     projectIds?: string[],
-  ): Promise<Array<{ projectId: string; stageCode: string }>>;
+  ): Promise<Array<{ projectId: string; stageCode: StageCode; status: ActivityStatus }>>;
   listMemberProjectIds(userId: string): Promise<string[]>;
   listExpertAssignedProjectIds(userId: string): Promise<string[]>;
   findProjectById(projectId: string): Promise<SkeletonProject | undefined>;
@@ -50,7 +53,6 @@ export interface SkeletonProjectRepository {
     deptCode: string;
     industryCode: string;
     ownerId: string;
-    currentStageCode?: string | null;
     visibilityScope: VisibilityScope;
     memberIds: string[];
     projectSetId: string;
@@ -60,7 +62,6 @@ export interface SkeletonProjectRepository {
     patch: {
       name?: string;
       description?: string | null;
-      currentStageCode?: string | null;
       visibilityScope?: VisibilityScope;
       projectSetId?: string;
     },

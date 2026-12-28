@@ -9,7 +9,7 @@ import {
   sqliteTextToPgTimestamp,
 } from '../packages/db/src/pg/converters.ts';
 import { runPgMigrations } from '../packages/db/src/pg/migrate.ts';
-import { listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
+import { FIXED_ROW_TABLES, listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
   let sqlitePath = process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
@@ -87,6 +87,7 @@ async function main(): Promise<void> {
     }
 
     for (const tbl of tables) {
+      if (FIXED_ROW_TABLES.has(tbl)) continue;
       const rows = await sql.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
       if ((rows[0]?.c ?? 0) > 0) {
         throw new Error(
@@ -155,14 +156,7 @@ async function main(): Promise<void> {
         `;
       }
 
-      // Domain B
-      for (const r of allRows('stage_definition')) {
-        await tx`
-          INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by, updated_at)
-          VALUES (${r.stage_code}, ${r.name}, ${r.sort_order}, ${sqliteIntToBoolean(r.is_active)}, ${r.revision ?? 1}, ${r.project_status_label ?? null}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.updated_at)})
-        `;
-      }
-
+      // Domain B（五个环节由迁移写入，不复制）
       for (const r of allRows('project_set')) {
         await tx`
           INSERT INTO project_set (id, code, name, description, sort_order, created_at, updated_at)
@@ -172,8 +166,8 @@ async function main(): Promise<void> {
 
       for (const r of allRows('project')) {
         await tx`
-          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.current_stage_code}, ${r.visibility_scope}, ${r.project_set_id ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.visibility_scope}, ${r.project_set_id ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

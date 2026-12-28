@@ -20,6 +20,7 @@ export * from './ports/dashboard.ts';
 export * from './ports/repository-context.ts';
 export * from './research/types.ts';
 export * from './research/actions.ts';
+export * from './research/stages.ts';
 export * from './review/types.ts';
 export * from './review/execution/state.ts';
 export * from './review/execution/create.ts';

@@ -1,17 +1,7 @@
 import type { ReviewKind } from '../review/types.ts';
-import type { ProjectSet, SkeletonStageDefinition } from '../research/types.ts';
+import type { ProjectSet } from '../research/types.ts';
 
-// 研发阶段目录、项目集与评审种类的仓储接口。
-
-export interface StageCatalogRepository {
-  listStageDefinitions(includeInactive: boolean): Promise<SkeletonStageDefinition[]>;
-  listUsedStageCodes(): Promise<string[]>;
-  replaceStageDefinitions(params: {
-    stages: Array<Omit<SkeletonStageDefinition, 'revision'>>;
-    nextRevision: number;
-    actorId: string;
-  }): Promise<void>;
-}
+// 项目集与评审种类的仓储接口。环节固定为五个，定义在 research/stages.ts，不经仓储读取。
 
 /** 项目集。 */
 export interface ProjectSetRepository {

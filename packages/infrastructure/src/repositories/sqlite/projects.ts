@@ -7,6 +7,8 @@ import type {
 } from '../../../../domain/src/ports/projects.ts';
 import crypto from 'node:crypto';
 import { mapProjectRow } from './row-mappers.ts';
+import type { ActivityStatus } from '../../../../domain/src/research/types.ts';
+import type { StageCode } from '../../../../domain/src/research/stages.ts';
 import { selectByIds } from './select-by-ids.ts';
 
 /** 项目与项目成员的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
@@ -22,12 +24,11 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
       const rows = db
         .prepare(
-          `SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS project_set_name,
+          `SELECT p.*, u.display_name AS owner_name, pb.name AS project_set_name,
              (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id) AS activity_count,
              (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
            FROM project p
            LEFT JOIN sys_user u ON u.id = p.owner_id
-           LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
            LEFT JOIN project_set pb ON pb.id = p.project_set_id
            ${whereSql}
            ORDER BY p.updated_at DESC, p.created_at DESC`,
@@ -37,24 +38,27 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       return rows.map((r): SkeletonProjectListItem => ({
         project: mapProjectRow(r),
         ownerName: r.owner_name ?? null,
-        currentStageName: r.current_stage_name ?? null,
         projectSetName: r.project_set_name ?? null,
         activityCount: Number(r.activity_count ?? 0),
         passedCount: Number(r.passed_count ?? 0),
       }));
     },
 
-    async listPassedReviewStages(projectIds) {
+    async listReviewItemResults(projectIds) {
       const ids = projectIds ?? [];
       if (projectIds && ids.length === 0) return [];
       const inSql = projectIds ? `AND project_id IN (${ids.map(() => '?').join(', ')})` : '';
       const rows = db
         .prepare(
-          `SELECT DISTINCT project_id, stage_code FROM activity
-           WHERE activity_type = 'REVIEW' AND status = 'PASSED' ${inSql}`,
+          `SELECT DISTINCT project_id, stage_code, status FROM activity
+           WHERE activity_type = 'REVIEW' AND status IN ('PASSED', 'FAILED_FINAL') ${inSql}`,
         )
-        .all(...ids) as Array<{ project_id: string; stage_code: string }>;
-      return rows.map((r) => ({ projectId: r.project_id, stageCode: r.stage_code }));
+        .all(...ids) as Array<{ project_id: string; stage_code: string; status: string }>;
+      return rows.map((r) => ({
+        projectId: r.project_id,
+        stageCode: r.stage_code as StageCode,
+        status: r.status as ActivityStatus,
+      }));
     },
 
     async listMemberProjectIds(userId) {
@@ -168,8 +172,8 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
 
     async createProject(input) {
       db.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         input.id,
         input.projectCode,
@@ -178,9 +182,8 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
         input.deptCode,
         input.industryCode,
         input.ownerId,
-        input.currentStageCode ?? null,
         input.visibilityScope,
-        input.projectSetId ?? null,
+        input.projectSetId,
       );
 
       const insMem = db.prepare(
@@ -198,7 +201,6 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       const update = new UpdateBuilder('sqlite', 'project')
         .set('name', patch.name)
         .set('description', patch.description)
-        .set('current_stage_code', patch.currentStageCode)
         .set('visibility_scope', patch.visibilityScope)
         .set('project_set_id', patch.projectSetId);
       if (!update.hasChanges) return;

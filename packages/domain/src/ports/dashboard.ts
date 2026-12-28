@@ -11,7 +11,7 @@ import type { DashboardItemRow } from '../review/dashboard.ts';
 export interface DashboardRepository {
   /**
    * 列出评审项（挂在评审下的评审活动）及其轮次数、当前打分进度人数。
-   * 过滤条件之间为“与”；projectSetId 按项目所属项目集，stageCode 按评审项的研发阶段。
+   * 过滤条件之间为“与”；projectSetId 按项目所属项目集，stageCode 按评审项的环节。
    */
   listDashboardItems(filter: {
     projectSetId?: string;

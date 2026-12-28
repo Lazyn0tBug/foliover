@@ -13,7 +13,7 @@ import { Card, CardContent } from '../../components/ui/card.tsx';
 import { Notice } from '../../components/Notice.tsx';
 
 /**
- * 结果看板（规则统计）。只读，以整体视图为主：按项目集、研发阶段、评审查看评审项的
+ * 结果看板（规则统计）。只读，以整体视图为主：按项目集、环节、评审查看评审项的
  * 结果分布、再评次数与打分进度（只含人数）。不监察、不排名专家，不展示按专家统计的打分。
  * 下方的 AI 分析按当前筛选范围生成。
  */
@@ -169,11 +169,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
   useEffect(() => {
     void (async () => {
       try {
-        const [b, s, r] = await Promise.all([
-          listProjectSets(),
-          listStages({ includeInactive: true }),
-          listReviews(),
-        ]);
+        const [b, s, r] = await Promise.all([listProjectSets(), listStages(), listReviews()]);
         setProjectSets(b.projectSets);
         setStages(s.stages);
         setReviews(r.reviews);
@@ -199,7 +195,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
     <div className="space-y-4">
       <PageHeader
         title="结果看板"
-        description="按项目集、阶段、评审筛选查看评审结果分布与再评次数"
+        description="按项目集、环节、评审筛选查看评审结果分布与再评次数"
       />
 
       <FilterBar
@@ -211,7 +207,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
             options: projectSets.map((b) => ({ value: b.id, label: b.name })),
           },
           {
-            label: '研发阶段',
+            label: '环节',
             value: stageCode,
             onChange: setStageCode,
             options: stages.map((s) => ({ value: s.stageCode, label: s.name })),
@@ -434,7 +430,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
             defaultCollapsed
           />
           <GroupTable
-            title="按研发阶段"
+            title="按环节"
             rows={data.byStage}
             nameOf={(r) => r.stageName}
             onPick={(r) => setStageCode(r.stageCode)}

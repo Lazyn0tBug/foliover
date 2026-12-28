@@ -57,7 +57,7 @@ export function createDashboardAnalysisTools(
     {
       name: 'get_overview',
       description:
-        '读取本次分析范围的看板统计：结果分布、再评次数、打分进度人数，以及按项目集、研发阶段、评审的分组。',
+        '读取本次分析范围的看板统计：结果分布、再评次数、打分进度人数，以及按项目集、环节、评审的分组。',
       permissionLevel: 'READ_ONLY',
       parameters: z.object({}),
       execute: () => safely(() => dataSource.getOverview()),
@@ -65,7 +65,7 @@ export function createDashboardAnalysisTools(
     {
       name: 'list_projects',
       description:
-        '列出范围内的项目（编号、名称、部门、行业、项目集、项目状态）及其各评审项的评审编号、研发阶段、状态与轮次数。',
+        '列出范围内的项目（编号、名称、部门、行业、项目集、项目进展）及其各评审项的评审编号、环节、状态与轮次数。',
       permissionLevel: 'READ_ONLY',
       parameters: z.object({}),
       execute: () => safely(() => dataSource.listProjects()),
@@ -73,7 +73,7 @@ export function createDashboardAnalysisTools(
     {
       name: 'get_project_detail',
       description:
-        '读取某个项目各研发阶段的评审结果：每轮的结论、得分、及格线、各评分项汇总、否决项、总结意见、废止原因与材料清单；打分中的轮次只有人数。',
+        '读取某个项目各环节的评审结果：每轮的结论、得分、及格线、各评分项汇总、否决项、总结意见、废止原因与材料清单；打分中的轮次只有人数。',
       permissionLevel: 'READ_ONLY',
       parameters: z.object({ projectCode: z.string().trim().min(1, '请给出项目编号') }),
       execute: (p: { projectCode: string }) =>

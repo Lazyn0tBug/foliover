@@ -12,7 +12,6 @@ export const sqliteRowCodec: RowCodec = {
 export const {
   mapUserRow,
   mapModelRow,
-  mapStageRow,
   mapProjectRow,
   mapProjectSetRow,
   mapReviewKindRow,

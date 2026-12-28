@@ -11,7 +11,8 @@ import {
 } from '../../api/catalog.ts';
 import { listProjects, type ProjectListItem } from '../../api/projects.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
-import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
+import { VISIBILITY_LABELS } from '../../lib/labels.ts';
+import { PROJECT_OUTCOME_LABELS } from '../../../packages/domain/src/research/stages.ts';
 import { ProjectSetManageModal, type ProjectSetItem } from './ProjectSetManageModal.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 import { CreateProjectModal } from './CreateProjectModal.tsx';
@@ -73,7 +74,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
     void Promise.all([
       listDictItems('DEPT'),
       listDictItems('INDUSTRY'),
-      listStages({ includeInactive: false }).then((d) => d.stages),
+      listStages().then((d) => d.stages),
       canManageProjects
         ? listUsers({ pageSize: 100, accountKind: 'PERSON' }).then((d) => d.items)
         : Promise.resolve([] as AdminUser[]),
@@ -89,8 +90,6 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
 
   const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
   const indMap = Object.fromEntries(industries.map((i) => [i.code, i.label]));
-  /** 项目状态跟研发阶段走：哪个阶段评审通过，就显示该阶段设定的状态。 */
-  const progressOptions = stages.filter((s) => s.projectStatusLabel);
 
   const toggle = (id: string, on: boolean) =>
     setSelected((prev) => {
@@ -129,7 +128,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
     <div className="space-y-4">
       <PageHeader
         title="项目与阶段活动治理"
-        description="极简骨架视图：Project — 有序 Stage — 动态可插拔评审活动；点击进入项目按阶段分组管理活动与分支评审记录"
+        description="项目 — 五个环节 — 评审活动；项目所处的环节与结局由评审结果推出，点击进入项目按环节分组管理活动与分支评审记录"
       />
 
       {/* Filters */}
@@ -153,15 +152,14 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
             options: projectSets.map((b) => ({ value: b.id, label: b.name })),
           },
           {
-            label: '状态',
+            label: '进展',
             value: progressFilter,
             onChange: setProgressFilter,
             options: [
-              { value: 'NONE', label: PROJECT_PROGRESS_NOT_STARTED },
-              ...progressOptions.map((s) => ({
-                value: s.stageCode,
-                label: `${s.projectStatusLabel}（${s.name}评审通过）`,
-              })),
+              ...stages.map((s) => ({ value: s.stageCode, label: `进行中 · ${s.name}` })),
+              { value: 'DELIVERED', label: PROJECT_OUTCOME_LABELS.DELIVERED },
+              { value: 'NOT_INITIATED', label: PROJECT_OUTCOME_LABELS.NOT_INITIATED },
+              { value: 'TERMINATED', label: PROJECT_OUTCOME_LABELS.TERMINATED },
             ],
           },
         ]}
@@ -247,8 +245,8 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                 <th className="py-3 px-4">项目名称</th>
                 <th className="py-3 px-4">部门 / 所属行业</th>
                 <th className="py-3 px-4">负责人</th>
-                <th className="py-3 px-4">当前阶段 / 活动进展</th>
-                <th className="py-3 px-4">项目状态</th>
+                <th className="py-3 px-4">当前环节 / 活动进展</th>
+                <th className="py-3 px-4">项目结局</th>
                 <th className="py-3 px-4">可见范围</th>
                 <th className="py-3 px-4 text-right">操作</th>
               </tr>
@@ -283,7 +281,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                 </tr>
               ) : (
                 pagedProjects.map((p) => {
-                  const started = Boolean(p.progress?.stageCode);
+                  const ongoing = p.progress.outcome === 'ONGOING';
                   return (
                     <tr
                       key={p.id}
@@ -321,7 +319,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap tabular-nums">
                         <span className="font-medium text-slate-800">
-                          {p.currentStageName ?? p.currentStageCode ?? '未设定'}
+                          {ongoing ? p.progress.label : '—'}
                         </span>
                         <span className="mx-1.5 text-slate-300">·</span>
                         <span className="text-slate-600 font-mono">
@@ -330,9 +328,9 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         <span
-                          className={`font-medium ${started ? 'text-blue-700' : 'text-slate-500'}`}
+                          className={`font-medium ${ongoing ? 'text-blue-700' : 'text-slate-500'}`}
                         >
-                          {p.progress?.label ?? PROJECT_PROGRESS_NOT_STARTED}
+                          {PROJECT_OUTCOME_LABELS[p.progress.outcome]}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
@@ -376,7 +374,6 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           depts={depts}
           industries={industries}
           users={users}
-          stages={stages}
           projectSets={projectSets}
           onClose={() => setShowCreate(false)}
           onCreated={(pid) => {

@@ -172,7 +172,6 @@ describe('cross-project reviews', () => {
       deptCode: 'DEPT_BIZ',
       industryCode: 'IND_MFG',
       ownerId: SEED_USER_IDS.chen_dev,
-      currentStageCode: 'INITIATION',
       visibilityScope: 'RESTRICTED',
       memberIds: [],
     });

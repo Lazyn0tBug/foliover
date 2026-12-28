@@ -215,24 +215,7 @@ async function main(): Promise<void> {
         );
       }
 
-      // Domain B
-      const insStage = sqliteDb.prepare(
-        `INSERT INTO stage_definition (stage_code, name, sort_order, is_active, revision, project_status_label, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const r of rowsOf('stage_definition')) {
-        insStage.run(
-          r.stage_code,
-          r.name,
-          Number(r.sort_order),
-          booleanToSqliteInt(r.is_active),
-          Number(r.revision ?? 1),
-          r.project_status_label ?? null,
-          r.updated_by ?? null,
-          pgTimestampToSqliteUtc(r.updated_at),
-        );
-      }
-
+      // Domain B（五个环节由迁移写入，不复制）
       const insProjectSet = sqliteDb.prepare(
         `INSERT INTO project_set (id, code, name, description, sort_order, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -250,8 +233,8 @@ async function main(): Promise<void> {
       }
 
       const insProj = sqliteDb.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, visibility_scope, project_set_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('project')) {
         insProj.run(
@@ -262,7 +245,6 @@ async function main(): Promise<void> {
           r.dept_code,
           r.industry_code,
           r.owner_id,
-          r.current_stage_code ?? null,
           r.visibility_scope,
           r.project_set_id ?? null,
           pgTimestampToSqliteUtc(r.created_at),

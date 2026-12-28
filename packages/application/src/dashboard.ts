@@ -1,7 +1,7 @@
 /**
  * 结果看板（规则统计）。
  * 看板只读，不改变任何业务状态：整体视图用仓储的只读聚合查询取评审项行，再由领域纯函数分组汇总；
- * 单项目视图读取项目各研发阶段的评审项与执行节点，意见按轮次汇总（每轮只含本轮）。
+ * 单项目视图读取项目各环节的评审项与执行节点，意见按轮次汇总（每轮只含本轮）。
  * 打分中的轮次也给出已提交专家的明细（用户确认：看板放宽盲评，已提交的可看，未提交的看不到；
  * 但本轮的同组专家不可看，只给提交人数）；
  * 已废止的轮次只给状态与原因。明细不署名，按提交先后编号；整体视图不提供按专家统计的打分，提交进度只含人数。
@@ -18,6 +18,7 @@ import { sumExpertScore } from '../../rubric-core/src/index.ts';
 import type { QueryInput, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
 import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
+import { STAGES } from '../../domain/src/research/stages.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,7 +37,7 @@ export async function getDashboardOverview(
   const reviewId = input.query.reviewId || undefined;
 
   const [stages, projectSets, reviews] = await Promise.all([
-    repos.stages.listStageDefinitions(true),
+    Promise.resolve(STAGES),
     repos.projectSets.listProjectSets(),
     repos.reviews.listReviews({}),
   ]);
@@ -47,7 +48,7 @@ export async function getDashboardOverview(
     }
   }
   if (stageCode && !stages.some((s) => s.stageCode === stageCode)) {
-    throw new DomainError('NOT_FOUND', `研发阶段 ${stageCode} 不存在`);
+    throw new DomainError('NOT_FOUND', `环节 ${stageCode} 不存在`);
   }
   if (reviewId) {
     assertIdShape(reviewId, '评审');
@@ -59,7 +60,7 @@ export async function getDashboardOverview(
   const rows = await repos.dashboard.listDashboardItems({ projectSetId, stageCode, reviewId });
 
   const stageOrder = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
-  const stageByCode = new Map(stages.map((s) => [s.stageCode, s]));
+  const stageByCode = new Map<string, (typeof stages)[number]>(stages.map((s) => [s.stageCode, s]));
   const projectSetOrder = [...projectSets].sort(
     (a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code),
   );
@@ -88,7 +89,7 @@ export async function getDashboardOverview(
         {
           projectSetId: key,
           code: key ? (projectSetById.get(key)?.code ?? null) : null,
-          projectSetName: key ? (projectSetById.get(key)?.name ?? key) : '未分批',
+          projectSetName: key ? (projectSetById.get(key)?.name ?? key) : '（无项目集）',
         },
         stats,
       ),
@@ -149,7 +150,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
   }
 
   const [stages, projectSet, activities, progressOf] = await Promise.all([
-    repos.stages.listStageDefinitions(true),
+    Promise.resolve(STAGES),
     project.projectSetId ? repos.projectSets.findProjectSetById(project.projectSetId) : undefined,
     repos.activities.listActivitiesByProject(projectId),
     loadProjectProgress(repos, [projectId]),
@@ -269,7 +270,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
     };
   });
 
-  // 按研发阶段分组成时间线（阶段顺序，阶段内按评审项顺序）。
+  // 按环节分组成时间线（环节顺序，环节内按评审项顺序）。
   const stageCodes = [...new Set(reviewItems.map((a) => a.stageCode))];
   const timeline = stageCodes.map((code) => {
     const stage = stageByCode.get(code);

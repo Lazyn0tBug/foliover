@@ -130,44 +130,37 @@ describe('project projectSets and review kinds', () => {
     expect(noSet.status).toBe(400);
   });
 
-  test('project status follows passed stage reviews, not a manual field', async () => {
+  test('current stage and outcome are derived from review results, not a manual field', async () => {
     const list = (await api.call(pmo, 'GET', '/projects')).json.data as any[];
     const p1 = list.find((p) => p.id === SEED_PROJ1_ID);
     const p2 = list.find((p) => p.id === SEED_PROJ2_ID);
     expect(p1.status).toBeUndefined();
-    expect(p1.progress).toEqual({ stageCode: 'INITIATION', label: '开始' });
-    expect(p2.progress).toEqual({ stageCode: null, label: '未开始' });
+    expect(p1.currentStageCode).toBeUndefined();
+    // 项目一的立项评审已通过，进入日常管理；项目二还在立项
+    expect(p1.progress).toEqual({ stageCode: 'DAILY', outcome: 'ONGOING', label: '日常管理' });
+    expect(p2.progress).toEqual({ stageCode: 'INITIATION', outcome: 'ONGOING', label: '立项' });
 
-    const started = (await api.call(pmo, 'GET', '/projects?progress=INITIATION')).json
+    const daily = (await api.call(pmo, 'GET', '/projects?progress=DAILY')).json.data as any[];
+    expect(daily.map((p) => p.id)).toEqual([SEED_PROJ1_ID]);
+    const initiation = (await api.call(pmo, 'GET', '/projects?progress=INITIATION')).json
       .data as any[];
-    expect(started.map((p) => p.id)).toEqual([SEED_PROJ1_ID]);
-    const notStarted = (await api.call(pmo, 'GET', '/projects?progress=NONE')).json.data as any[];
-    expect(notStarted.map((p) => p.id)).toEqual([SEED_PROJ2_ID]);
+    expect(initiation.map((p) => p.id)).toEqual([SEED_PROJ2_ID]);
+    const terminated = (await api.call(pmo, 'GET', '/projects?progress=TERMINATED')).json
+      .data as any[];
+    expect(terminated).toEqual([]);
 
     const detail = await api.call(pmo, 'GET', `/projects/${SEED_PROJ1_ID}`);
-    expect(detail.json.data.progress.label).toBe('开始');
+    expect(detail.json.data.progress.label).toBe('日常管理');
+    expect(detail.json.data.stages).toHaveLength(5);
 
-    // 一个手工状态字段会被忽略，状态不变
+    // 手工的状态或当前环节字段会被忽略，项目进展不变
     const manual = await api.call(pmo, 'PATCH', `/projects/${SEED_PROJ2_ID}`, {
       status: 'ARCHIVED',
+      currentStageCode: 'FINAL_ACCEPTANCE',
     });
     expect(manual.status).toBe(200);
     const p2After = (await api.call(pmo, 'GET', `/projects/${SEED_PROJ2_ID}`)).json.data;
-    expect(p2After.progress.label).toBe('未开始');
-
-    // 阶段目录里改名，项目状态随之改名
-    const flow = (await api.call(pmo, 'GET', '/stages?includeInactive=true')).json.data;
-    const stages = (flow.stages as any[]).map((s) => ({
-      stageCode: s.stageCode,
-      name: s.name,
-      sortOrder: s.sortOrder,
-      isActive: s.isActive,
-      projectStatusLabel: s.stageCode === 'INITIATION' ? '已立项' : s.projectStatusLabel,
-    }));
-    const saved = await api.call(pmo, 'PUT', '/stages', { stages });
-    expect(saved.status).toBe(200);
-    const p1After = (await api.call(pmo, 'GET', `/projects/${SEED_PROJ1_ID}`)).json.data;
-    expect(p1After.progress.label).toBe('已立项');
+    expect(p2After.progress.label).toBe('立项');
   });
 
   test('project owner cannot move a project between projectSets', async () => {
@@ -192,7 +185,7 @@ describe('project projectSets and review kinds', () => {
         {
           kindCode: 'SECURITY_REVIEW',
           name: '安全专项评审',
-          stageCode: 'DEVELOPMENT',
+          stageCode: 'DAILY',
           allowLateJoin: false,
         },
       ],
@@ -201,13 +194,13 @@ describe('project projectSets and review kinds', () => {
     expect(saved.json.data.revision).toBe(current.revision + 1);
     const all = saved.json.data.kinds as any[];
     expect(all.find((k) => k.kindCode === 'FINAL_ACCEPT_REVIEW').isActive).toBe(false);
-    expect(all.find((k) => k.kindCode === 'SECURITY_REVIEW').stageCode).toBe('DEVELOPMENT');
+    expect(all.find((k) => k.kindCode === 'SECURITY_REVIEW').stageCode).toBe('DAILY');
 
     const activeOnly = (await api.call(chen, 'GET', '/review-kinds')).json.data.kinds as any[];
     expect(activeOnly.some((k) => k.kindCode === 'FINAL_ACCEPT_REVIEW')).toBe(false);
 
     const badStage = await api.call(pmo, 'PUT', '/review-kinds', {
-      kinds: [{ kindCode: 'X_REVIEW', name: 'x', stageCode: 'NO_SUCH_STAGE' }],
+      kinds: [{ kindCode: 'X_REVIEW', name: 'x', stageCode: 'DESIGN' }],
     });
     expect(badStage.status).toBe(400);
   });

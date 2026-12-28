@@ -18,9 +18,6 @@ export function roleLabelOf(who: RoleFacts): string {
   return shown.map((r) => ROLE_LABELS[r]).join('、');
 }
 
-/** 项目状态由研发阶段评审通过推出；还没有任何设了状态的阶段通过时显示这个。 */
-export const PROJECT_PROGRESS_NOT_STARTED = '未开始';
-
 export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string }> = {
   PENDING: { label: '待筹备', tone: 'text-slate-500' },
   IN_PROGRESS: { label: '评审推进中', tone: 'text-blue-700' },

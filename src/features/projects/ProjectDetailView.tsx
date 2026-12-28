@@ -23,12 +23,12 @@ interface ProjectDetailViewProps {
 }
 
 /**
- * 项目详情页：页头、阶段活动看板、材料清单与成员、三个弹窗。
+ * 项目详情页：页头、环节活动看板、材料清单与成员、三个弹窗。
  * 规则在 detail/project-detail.ts，数据读写在 detail/useProjectDetail.ts，
  * 各区块展示在 detail/ 下的组件里；本组件只管界面状态与组装。
  */
 export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDetailViewProps) {
-  const { data, loading, error, reload, switchStage } = useProjectDetail(projectId);
+  const { data, loading, error, reload } = useProjectDetail(projectId);
   const [showCreateActivity, setShowCreateActivity] = useState<string | null>(null);
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [showEditProject, setShowEditProject] = useState(false);
@@ -42,7 +42,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
   const scoreBlind = isScoreBlind(currentUser);
 
   if (loading && !data) {
-    return <div className="p-8 text-xs text-slate-400">正在加载项目阶段与活动看板...</div>;
+    return <div className="p-8 text-xs text-slate-400">正在加载项目环节与活动看板...</div>;
   }
 
   if (!data) {
@@ -60,7 +60,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
     );
   }
 
-  const { project, progress, currentStage, stages, members, activities } = data;
+  const { project, progress, stages, members, activities } = data;
   const projMeta = projectProgressMeta(progress);
   const isMember = members.some((m) => m.userId === currentUser.id);
   const canEditProject = canEditProjectRule(canManageProjects, currentUser.id, project, members);
@@ -87,8 +87,6 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
             <span>部门 {project.deptCode}</span>
             <span aria-hidden="true">·</span>
             <span>所属行业 {project.industryCode}</span>
-            <span aria-hidden="true">·</span>
-            <span>当前阶段 {currentStage?.name ?? project.currentStageCode ?? '未设定'}</span>
             <span aria-hidden="true">·</span>
             <span>{VISIBILITY_LABELS[project.visibilityScope] ?? project.visibilityScope}</span>
           </div>
@@ -121,7 +119,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
           {canManageActivities && (
             <button
               type="button"
-              onClick={() => setShowCreateActivity(defaultNewActivityStage(project, stages))}
+              onClick={() => setShowCreateActivity(defaultNewActivityStage(progress, stages))}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -154,12 +152,10 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
       <StageBoard
         groups={stageGroups(data)}
         activities={activities}
-        currentStageCode={project.currentStageCode}
-        canEditProject={canEditProject}
+        currentStageCode={progress.stageCode}
         canManageActivities={canManageActivities}
         canManageReviews={canManageReviews}
         viewer={{ scoreBlind, canOrchestrate }}
-        onSwitchStage={(code) => void switchStage(code)}
         onCreateActivity={setShowCreateActivity}
         onNavigate={onNavigate}
       />
@@ -173,7 +169,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         <CreateActivityModal
           projectId={projectId}
           defaultStageCode={showCreateActivity}
-          stages={stages.filter((s) => s.isActive)}
+          stages={stages}
           existingActivities={activities}
           onClose={() => setShowCreateActivity(null)}
           onCreated={async (actId) => {
@@ -199,7 +195,6 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
       {showEditProject && (
         <EditProjectModal
           project={project}
-          stages={stages}
           canEditProjectSet={canManageProjects}
           onClose={() => setShowEditProject(false)}
           onSaved={async () => {

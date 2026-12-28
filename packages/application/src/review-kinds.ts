@@ -1,6 +1,7 @@
 import { validateReviewKinds } from '../../domain/src/review/kinds.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
+import { STAGES } from '../../domain/src/research/stages.ts';
 
 /** 评审种类词表（默认只含启用的种类）。 */
 export async function listReviewKinds(
@@ -27,14 +28,9 @@ export async function replaceReviewKinds(
   const { repos, actor, traceId, clientIp } = ctx;
   const rawKinds = Array.isArray(input.body.kinds) ? input.body.kinds : [];
 
-  const [stages, existing] = await Promise.all([
-    repos.stages.listStageDefinitions(true),
-    repos.reviewKinds.listReviewKinds(true),
-  ]);
-  const validated = validateReviewKinds(rawKinds, {
-    stageCodes: new Set(stages.map((s) => s.stageCode)),
-    activeStageCodes: new Set(stages.filter((s) => s.isActive).map((s) => s.stageCode)),
-  });
+  const existing = await repos.reviewKinds.listReviewKinds(true);
+  const stageCodes = new Set<string>(STAGES.map((s) => s.stageCode));
+  const validated = validateReviewKinds(rawKinds, { stageCodes, activeStageCodes: stageCodes });
   const nextRevision = existing.reduce((acc, k) => Math.max(acc, k.revision ?? 1), 0) + 1;
 
   await repos.runInTx(async (tx) => {

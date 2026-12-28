@@ -23,10 +23,7 @@ export const conventionActions: ActionDef<Facts>[] = [
     ],
     effects: ['任务模板更新，不影响已创建的项目集'],
     audit: '记录维护人、时间与前后内容',
-    implementedBy: [
-      at(`${APP}/stages.ts`, 'replaceStages'),
-      at(`${APP}/review-kinds.ts`, 'replaceReviewKinds'),
-    ],
+    implementedBy: [at(`${APP}/review-kinds.ts`, 'replaceReviewKinds')],
   },
   {
     name: 'editMetaTaskTemplate',
