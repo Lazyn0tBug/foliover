@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { mapProjectRow } from './row-mappers.ts';
 import { selectByIds } from './select-by-ids.ts';
 
-/** 骨架项目与项目成员的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+/** 项目与项目成员的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createProjectRepositories(db: DbClient): { projects: SkeletonProjectRepository } {
   const projects: SkeletonProjectRepository = {
     async listProjects(filter) {

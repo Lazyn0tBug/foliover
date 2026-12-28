@@ -15,8 +15,8 @@ import type {
   ReviewActivitySpec,
   ReviewExecution,
   ReviewExecutionSummary,
-} from '../activities/review/types.ts';
-import type { MaterialRef } from '../skeleton/types.ts';
+} from '../review/types.ts';
+import type { MaterialRef } from '../research/types.ts';
 
 // 评审执行节点：执行、专家指派、提交与客观数据（同一事务内一起改）的仓储接口。
 

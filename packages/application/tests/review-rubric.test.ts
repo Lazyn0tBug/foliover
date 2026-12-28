@@ -5,12 +5,8 @@ import {
   getReviewRubric,
   updateReviewRubric,
 } from '../src/review-rubric.ts';
-import { listFormulaErrors } from '../../domain/src/activities/review/rubric-model.ts';
-import type {
-  Review,
-  RubricBaseline,
-  RubricModel,
-} from '../../domain/src/activities/review/types.ts';
+import { listFormulaErrors } from '../../domain/src/review/rubric-model.ts';
+import type { Review, RubricBaseline, RubricModel } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-context.ts';

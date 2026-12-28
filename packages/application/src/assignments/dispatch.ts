@@ -6,21 +6,25 @@ import crypto from 'node:crypto';
 import {
   excludeConflictingCandidates,
   type ExpertCandidateDTO,
-} from '../../domain/src/activities/review/experts.ts';
-import { assertReviewNotClosed } from '../../domain/src/activities/review/reviews.ts';
-import type { Review } from '../../domain/src/activities/review/types.ts';
-import { DomainError } from '../../domain/src/common/errors.ts';
-import { isScoreBlind } from '../../domain/src/common/permissions.ts';
-import type { UserRecord } from '../../domain/src/common/types.ts';
-import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
+} from '../../../domain/src/review/experts.ts';
+import { assertReviewNotClosed } from '../../../domain/src/review/reviews.ts';
+import type { Review } from '../../../domain/src/review/types.ts';
+import { DomainError } from '../../../domain/src/common/errors.ts';
+import { isScoreBlind } from '../../../domain/src/common/permissions.ts';
+import type { UserRecord } from '../../../domain/src/common/types.ts';
+import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
 import {
   isTaskLocked,
   normalizeDispatchParams,
   planDispatch,
   validateDispatchTasks,
-} from '../../domain/src/tasks/dispatch.ts';
-import type { DispatchParams, DispatchPlan, Task } from '../../domain/src/tasks/types.ts';
-import type { ReqBody, UseCaseContext } from './context.ts';
+} from '../../../domain/src/review/assignments/dispatch.ts';
+import type {
+  DispatchParams,
+  DispatchPlan,
+  Task,
+} from '../../../domain/src/review/assignments/types.ts';
+import type { ReqBody, UseCaseContext } from '../context.ts';
 import {
   listActiveReviewTasks,
   loadReviewItemStates,
@@ -30,7 +34,7 @@ import {
   type ReviewItemState,
 } from './review-tasks.ts';
 import { buildDispatchProjects, buildTaskViews } from './tasks.ts';
-import { loadReview, uniqueIds } from './review-shared.ts';
+import { loadReview, uniqueIds } from '../review-shared.ts';
 
 /**
  * 分派的出发点：评审下未取消的任务分成两类——

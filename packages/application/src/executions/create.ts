@@ -3,14 +3,14 @@
  * 专家名单只能由任务分派产生，不接受手工指定（assertNoManualExperts）。
  */
 import crypto from 'node:crypto';
-import { prepareNewExecution } from '../../../domain/src/activities/review/execution/create.ts';
-import { assertObjectiveDataComplete } from '../../../domain/src/activities/review/objective.ts';
+import { prepareNewExecution } from '../../../domain/src/review/execution/create.ts';
+import { assertObjectiveDataComplete } from '../../../domain/src/review/objective.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../../domain/src/common/types.ts';
 import {
   assertExecutionKeepsReviewRubric,
   assertReviewNotClosed,
-} from '../../../domain/src/activities/review/reviews.ts';
+} from '../../../domain/src/review/reviews.ts';
 import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import { defaultRetryPolicy, emptyPreparingSchema } from '../review-shared.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
@@ -20,8 +20,8 @@ import { carryForwardObjective } from '../objective.ts';
 import {
   assertBaselineSelectable,
   assertReviewRubricReady,
-} from '../../../domain/src/activities/review/rubric-model.ts';
-import { resolveItemExpertIds } from '../review-tasks.ts';
+} from '../../../domain/src/review/rubric-model.ts';
+import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
 
 export async function createExecution(
   ctx: UseCaseContext,

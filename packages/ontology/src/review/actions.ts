@@ -128,8 +128,8 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     effects: ['每位专家一个评审分派，包含分配给这位专家的项目'],
     audit: '记录分配人、时间与分配结果',
     implementedBy: [
-      at(`${DOMAIN}/tasks/dispatch.ts`, 'planDispatch'),
-      at(`${APP}/dispatch.ts`, 'confirmDispatch'),
+      at(`${DOMAIN}/review/assignments/dispatch.ts`, 'planDispatch'),
+      at(`${APP}/assignments/dispatch.ts`, 'confirmDispatch'),
     ],
     concept: 'Dispatch',
   },
@@ -248,7 +248,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     effects: ['按冻结的基线算出总分，应用本轮分数上限', '得出通过或未通过'],
     audit: '记录出分人、时间、总分与结果',
     implementedBy: [
-      at(`${DOMAIN}/activities/review/execution/finish.ts`, 'completeReviewExecution'),
+      at(`${DOMAIN}/review/execution/finish.ts`, 'completeReviewExecution'),
       at(`${APP}/executions/finish.ts`, 'completeExecution'),
     ],
   },
@@ -272,7 +272,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     effects: ['该轮标为撤回，保留记录，不计入评审次数', '撤回之后的处理以后实现'],
     audit: '记录撤回人、时间、轮次与原因',
     implementedBy: [
-      at(`${DOMAIN}/activities/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
+      at(`${DOMAIN}/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
       at(`${APP}/executions/finish.ts`, 'revokeExecution'),
     ],
   },
@@ -296,9 +296,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       '这一次还没有结论，所以不受能否撤回的限制',
     ],
     audit: '记录中止人、时间、轮次与原因',
-    implementedBy: [
-      at(`${DOMAIN}/activities/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
-    ],
+    implementedBy: [at(`${DOMAIN}/review/execution/finish.ts`, 'planRevokeOrAbortExecution')],
   },
   {
     name: 'selectReviewModel',

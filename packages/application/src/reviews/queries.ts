@@ -1,13 +1,13 @@
 /**
  * 跨项目评审的查看：评审列表与评审详情（含评审项、执行与任务概况）。
  */
-import { hasReviewItemStarted } from '../../../domain/src/activities/review/reviews.ts';
-import type { ReviewStatus } from '../../../domain/src/activities/review/types.ts';
+import { hasReviewItemStarted } from '../../../domain/src/review/reviews.ts';
+import type { ReviewStatus } from '../../../domain/src/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { isBaselineConfirmed } from '../../../domain/src/activities/review/rubric-model.ts';
+import { isBaselineConfirmed } from '../../../domain/src/review/rubric-model.ts';
 import type { QueryInput, UseCaseContext } from '../context.ts';
 import { loadReview } from '../review-shared.ts';
-import { groupBy, listActiveReviewTasks } from '../review-tasks.ts';
+import { groupBy, listActiveReviewTasks } from '../assignments/review-tasks.ts';
 
 const REVIEW_STATUSES: ReadonlySet<string> = new Set(['PLANNING', 'IN_PROGRESS', 'CLOSED']);
 

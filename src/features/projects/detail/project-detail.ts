@@ -1,4 +1,4 @@
-import type { MaterialRef } from '../../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../../packages/domain/src/research/types.ts';
 import type { ProjectActivity, ProjectDetail } from '../../../api/projects.ts';
 import { PROJECT_PROGRESS_NOT_STARTED } from '../../../lib/labels.ts';
 

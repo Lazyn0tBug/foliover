@@ -2,8 +2,8 @@ import type {
   DashboardAnalysisHead,
   DashboardAnalysisRecord,
   DashboardAnalysisScope,
-} from '../activities/review/dashboard-analysis.ts';
-import type { DashboardItemRow } from '../activities/review/dashboard.ts';
+} from '../review/dashboard-analysis.ts';
+import type { DashboardItemRow } from '../review/dashboard.ts';
 
 // 看板数据与看板 AI 分析存档的仓储接口。
 

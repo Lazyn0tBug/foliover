@@ -1,10 +1,10 @@
 /**
  * 评审执行写操作前的加锁与查找：按评审项（活动）或执行节点锁住所在链，并找出评审项所属评审。
  */
-import type { Review, ReviewExecution } from '../../../domain/src/activities/review/types.ts';
+import type { Review, ReviewExecution } from '../../../domain/src/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
-import type { Activity } from '../../../domain/src/skeleton/types.ts';
+import type { Activity } from '../../../domain/src/research/types.ts';
 
 /**
  * 审查第 1 项：加锁顺序统一为 评审 → 评审项 → 执行节点。评分模型的修改、改选、废弃与关闭评审

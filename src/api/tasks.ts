@@ -1,6 +1,6 @@
 // 评审任务：派发（预览、确认）、任务列表与详情、修改、调整项目，以及换人时的候选专家。
-import type * as dispatchUc from '../../packages/application/src/dispatch.ts';
-import type * as uc from '../../packages/application/src/tasks.ts';
+import type * as dispatchUc from '../../packages/application/src/assignments/dispatch.ts';
+import type * as uc from '../../packages/application/src/assignments/tasks.ts';
 import {
   type Body,
   type CallOptions,

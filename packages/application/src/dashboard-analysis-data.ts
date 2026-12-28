@@ -5,13 +5,13 @@
 import type {
   DashboardAnalysisDataSource,
   DashboardAnalysisScope,
-} from '../../domain/src/activities/review/dashboard-analysis.ts';
+} from '../../domain/src/review/dashboard-analysis.ts';
 import {
   type DashboardItemRow,
   summarizeDashboardItems,
-} from '../../domain/src/activities/review/dashboard.ts';
-import { sortActivitiesByStageAndOrder } from '../../domain/src/skeleton/actions.ts';
-import { isOverallScore } from '../../domain/src/activities/review/types.ts';
+} from '../../domain/src/review/dashboard.ts';
+import { sortActivitiesByStageAndOrder } from '../../domain/src/research/actions.ts';
+import { isOverallScore } from '../../domain/src/review/types.ts';
 import {
   describeItemRule,
   itemSource,

@@ -4,13 +4,13 @@ import type {
   DashboardAnalysisOutput,
   DashboardAnalysisRecord,
   DashboardAnalysisScope,
-} from '../../../../domain/src/activities/review/dashboard-analysis.ts';
+} from '../../../../domain/src/review/dashboard-analysis.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import type {
   DashboardAnalysisRepository,
   DashboardRepository,
 } from '../../../../domain/src/ports/dashboard.ts';
-import type { ActivityStatus } from '../../../../domain/src/skeleton/types.ts';
+import type { ActivityStatus } from '../../../../domain/src/research/types.ts';
 import { DASHBOARD_ANALYSIS_HEAD_COLUMNS } from '../columns.ts';
 import { parseJsonColumn } from '../json-column.ts';
 import { selectByIds } from './select-by-ids.ts';

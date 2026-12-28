@@ -4,9 +4,9 @@ import type {
   ExecutionExpertAssignment,
   ExecutionSubmission,
   ReviewExecution,
-} from '../../domain/src/activities/review/types.ts';
+} from '../../domain/src/review/types.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
-import type { Activity, SkeletonProject } from '../../domain/src/skeleton/types.ts';
+import type { Activity, SkeletonProject } from '../../domain/src/research/types.ts';
 import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-context.ts';
 

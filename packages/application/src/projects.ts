@@ -6,8 +6,8 @@ import {
   canViewSkeletonProject,
   deriveProjectProgress,
   sortActivitiesByStageAndOrder,
-} from '../../domain/src/skeleton/actions.ts';
-import type { ProjectProgress } from '../../domain/src/skeleton/types.ts';
+} from '../../domain/src/research/actions.ts';
+import type { ProjectProgress } from '../../domain/src/research/types.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
 import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';

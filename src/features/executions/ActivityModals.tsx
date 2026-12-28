@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import { updateActivity, type ActivityDetail } from '../../api/executions.ts';
 import { getProject, type ProjectActivity } from '../../api/projects.ts';
 import {

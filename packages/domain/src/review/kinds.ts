@@ -1,4 +1,4 @@
-import { DomainError } from '../../common/errors.ts';
+import { DomainError } from '../common/errors.ts';
 import type { ReviewKind } from './types.ts';
 
 export interface ReviewKindInput {

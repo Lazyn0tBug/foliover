@@ -1,5 +1,5 @@
 import { ExternalLink, FileText } from 'lucide-react';
-import type { MaterialRef } from '../../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../../packages/domain/src/research/types.ts';
 import type { ProjectActivity, ProjectMember } from '../../../api/projects.ts';
 import { activityMaterials, hasAnyMaterials } from './project-detail.ts';
 

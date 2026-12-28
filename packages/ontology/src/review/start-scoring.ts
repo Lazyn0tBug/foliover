@@ -136,7 +136,7 @@ export const startScoring: ActionDef<StartScoringContext> = {
   ],
   audit: '记录开评人、时间、评审会与评审项',
   implementedBy: [
-    at('packages/domain/src/activities/review/execution/start.ts', 'assertCanStartExecution'),
+    at('packages/domain/src/review/execution/start.ts', 'assertCanStartExecution'),
     at('packages/application/src/executions/start.ts', 'startExecution'),
   ],
 };

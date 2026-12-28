@@ -1,5 +1,5 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
-import type { ExecutionLifecycleStatus } from '../../../../domain/src/activities/review/types.ts';
+import type { ExecutionLifecycleStatus } from '../../../../domain/src/review/types.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import type {

@@ -10,11 +10,11 @@ import {
   type DashboardAnalysisRecord,
   type DashboardAnalysisScope,
   dashboardAnalysisScopeKey,
-} from '../../domain/src/activities/review/dashboard-analysis.ts';
+} from '../../domain/src/review/dashboard-analysis.ts';
 import {
   type DashboardItemRow,
   summarizeDashboardItems,
-} from '../../domain/src/activities/review/dashboard.ts';
+} from '../../domain/src/review/dashboard.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
 import { getDashboardOverview } from './dashboard.ts';

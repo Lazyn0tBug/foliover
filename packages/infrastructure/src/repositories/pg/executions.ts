@@ -2,7 +2,7 @@ import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
 import { EXECUTION_SUMMARY_COLUMNS } from '../columns.ts';
 import { toIsoString } from '../../../../db/src/pg/converters.ts';
-import type { ExecutionLifecycleStatus } from '../../../../domain/src/activities/review/types.ts';
+import type { ExecutionLifecycleStatus } from '../../../../domain/src/review/types.ts';
 import type {
   AdminExecutionTodo,
   ExecutionAssignmentWithUser,

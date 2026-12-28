@@ -21,7 +21,7 @@
    - `packages/domain` 与 `packages/rubric-core` 零外部框架/数据库驱动依赖，由 `scripts/check-consistency.ts` 静态门禁强制守卫。
    - **本体模型 `packages/ontology`**：按 `DOC-02-ONTOLOGY-DESIGN` 宣告对象、属性、状态、关系、逻辑与动作（`kernel.ts` 是描述方式与完整性检查，`define.ts` 是共用简写，按领域分目录：`research/` 研发管理、`tasks/` 任务与元任务、`review/` 评审、评分模型与评审分派、`check/` 检查、`materials/` 资料与材料、`people/` 人员与权限、`notifications/` 通知、`capability/` 能力与成果；各目录的 `objects.ts` 写对象与关系，其余文件写逻辑与动作；`index.ts` 汇总全部领域），不执行业务；动作仍由领域层与用例层实现，模型用 `implementedBy` 写明实现位置，由它的单元测试核对；对象、属性、动作与推出值与 `DOC-02-ONTOLOGY-DESIGN` 一致，由一致性检查第 29 条核对。与领域层一样不得引用框架、数据库驱动与日志（一致性检查第 2 条）。`bun run ontology:page` 由模型生成可读页面。
    - **用例层 `packages/application`**：每个业务动作一个用例函数（如 `createProject`、`startExecution`、`submitMySubmission`、`revokeExecution`），接收 `UseCaseContext`（仓储、平台服务端口、当前用户、追踪号、客户端 IP）与已校验的请求数据，负责权限判定、事务（`runInTx`）、审计与通知编排。用例只依赖 domain / contracts / rubric-core 与 `packages/domain/src/ports` 中的端口（`RepositoryContext`、`PlatformServices`），**不得引用** Hono、数据库驱动或 `packages/infrastructure`；端口由 `apps/api/src/platform-services.ts` 注入实现。
-   - **评审执行按同一套分组放在两层**：领域规则在 `packages/domain/src/activities/review/execution/`（`state.ts` 状态推导、`create.ts` 新建、`start.ts` 开评前检查、`scores.ts` 评分校验与可见性、`replace-expert.ts` 换专家、`finish.ts` 完成与撤回），用例在 `packages/application/src/executions/`（`create.ts` 新建、`start.ts` 筹备中修改与开评、`replace-expert.ts`、`finish.ts`、`submission.ts` 专家本人评分、`queries.ts` 查看与导出）。改一种操作时两层各看同名文件即可。跨项目评审的用例同样按操作分在 `packages/application/src/reviews/`：`queries.ts` 列表与详情、`manage.ts` 新建、修改、调整关联项目与废弃、`lifecycle.ts` 评审状态随评审项推进（开评、撤回后恢复、关闭）、`locks.ts` 执行用例写操作前按“评审 → 评审项 → 执行节点”加锁。几个用例文件都要用的小工具（按编号取评审、编号去重、默认再评规则、查看项目的权限）放在 `review-shared.ts`。其他较长的用例文件按职责拆出：分派在 `dispatch.ts`（任务本身在 `tasks.ts`），评分模型的导入与 AI 调整在 `review-rubric-import.ts`，看板分析的只读数据源在 `dashboard-analysis-data.ts`。一致性检查第 12 条按解析后的路径判断依赖，所以用例层可以有子目录。按 §1.1 第 2 条的子域重排时，按操作分文件、两层同名的做法不变。
+   - **评审执行按同一套分组放在两层**：领域规则在 `packages/domain/src/review/execution/`（`state.ts` 状态推导、`create.ts` 新建、`start.ts` 开评前检查、`scores.ts` 评分校验与可见性、`replace-expert.ts` 换专家、`finish.ts` 完成与撤回），用例在 `packages/application/src/executions/`（`create.ts` 新建、`start.ts` 筹备中修改与开评、`replace-expert.ts`、`finish.ts`、`submission.ts` 专家本人评分、`queries.ts` 查看与导出）。改一种操作时两层各看同名文件即可。跨项目评审的用例同样按操作分在 `packages/application/src/reviews/`：`queries.ts` 列表与详情、`manage.ts` 新建、修改、调整关联项目与废弃、`lifecycle.ts` 评审状态随评审项推进（开评、撤回后恢复、关闭）、`locks.ts` 执行用例写操作前按“评审 → 评审项 → 执行节点”加锁。几个用例文件都要用的小工具（按编号取评审、编号去重、默认再评规则、查看项目的权限）放在 `review-shared.ts`。其他较长的用例文件按职责拆出：评审分派在 `assignments/`（`dispatch.ts` 分派、`tasks.ts` 评审任务本身、`review-tasks.ts` 任务视图），评分模型的导入与 AI 调整在 `review-rubric-import.ts`，看板分析的只读数据源在 `dashboard-analysis-data.ts`。一致性检查第 12 条按解析后的路径判断依赖，所以用例层可以有子目录。按 §1.1 第 2 条的子域重排时，按操作分文件、两层同名的做法不变。
    - **维护动作也是用例**：数据库备份与 AI 执行记录清理在 `packages/application/src/maintenance.ts`，接收只含仓储、备份存放端口（`BackupStorage`）、追踪号与日志的 `MaintenanceContext`，审计记 `actorRole = SYSTEM`。手动备份（系统管理员）与每日自动备份走同一份流程；`apps/worker` 只负责调度（何时做、失败后 30 分钟再试、错误日志限流），从环境变量读出开关与钟点后传给用例。两个应用之间不互相引用，只有 `apps/api/src/index.ts` 内嵌 worker 时可以启动它的调度循环（一致性检查第 18 条）。
    - **接口层路由只做三件事**：鉴权与角色守卫、用 zod 解析请求（请求体、查询参数与路径参数；系统里的编号都是 UUID，入口先检查格式：路径上的不对回 `404`，请求体与查询里的不对回 `400`）、调用用例并返回统一响应。仅与协议强相关的端点（登录/登出的会话 Cookie、Excel 上传）保留在路由中。以上边界同样由一致性门禁守卫。
    - **接口层的公共部分在 `apps/api/src/http/`**：`context.ts`（每个请求挂在上下文上的变量类型）、`responses.ts`（统一成功与错误响应、错误日志）、`request.ts`（请求体、查询、路径参数与上传文件的 zod 校验，一致性检查第 10 条只允许这里直接读请求）、`trace.ts`（客户端 IP 与追踪号、每请求一条访问日志）、`security.ts`（来源校验与安全响应头）、`session.ts`（会话令牌、登录校验、按能力放行、会话 Cookie）、`use-case.ts`（为用例组装调用上下文）。路由文件按需从这几个文件引入。
@@ -29,19 +29,29 @@
 2. **领域模块与任务种类边界**：
    - 领域层按本体设计的模块分子域，与 `packages/ontology` 的目录一一对应：
 
-     | 子域                  | 内容                                                                           | 现状                                                             |
-     | :-------------------- | :----------------------------------------------------------------------------- | :--------------------------------------------------------------- |
-     | `research/`           | 项目集、项目、项目人员；项目的当前环节与结局的推出                             | `skeleton/` 的 `Project`、`ProjectBatch`、`StageDefinition`      |
-     | `tasks/`              | 任务模板的复制、任务、任务项、元任务、组织安排、确认登记；任务状态与开始的判定 | 无；现有 `tasks/` 是评审分派，迁到 `review/assignments/`         |
-     | `review/`             | 评审、评审会、评审项、评审轮次、打分、客观数据、评审模型、评审规则的冻结与推出 | `activities/review/`                                             |
-     | `review/assignments/` | 评审分派、专家组、回避与兼任冲突、分派引擎                                     | `tasks/` 的 `Task`、`TaskProject`、`avoidance.ts`、`dispatch.ts` |
-     | `materials/`          | 文档类别、材料清单、资料与版本、材料齐缺                                       | `skeleton/` 的 `MaterialRef`（含 `isOnline`）                    |
-     | `check/`              | 检查、评价项、检查轮次、检查记录                                               | 无                                                               |
-     | `capability/`         | 能力入库、能力与成果目录                                                       | 无                                                               |
-     | `people/`             | 人员、角色、账号、管理账号、兼任冲突、权限定义                                 | `common/permissions.ts` 与用户的 `platformRole`                  |
-     | `notifications/`      | 站内通知与按元任务的通知规则                                                   | 用例层的通知编排                                                 |
+     | 子域                  | 内容                                                                           | 现状                                                                                       |
+     | :-------------------- | :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
+     | `research/`           | 项目集、项目、项目人员；项目的当前环节与结局的推出                             | 现为原 `skeleton/`：`Project`、`ProjectBatch`、`StageDefinition`，以及暂放的 `MaterialRef` |
+     | `tasks/`              | 任务模板的复制、任务、任务项、元任务、组织安排、确认登记；任务状态与开始的判定 | 空；原有的评审任务已移到 `review/assignments/`                                             |
+     | `review/`             | 评审、评审会、评审项、评审轮次、打分、客观数据、评审模型、评审规则的冻结与推出 | 已在 `review/`（原 `activities/review/`）；评审规则仍在评分模型基线里                      |
+     | `review/assignments/` | 评审分派、专家组、回避与兼任冲突、分派引擎                                     | 已在 `review/assignments/`（原 `tasks/`），仍是评审任务 `Task`、`TaskProject`              |
+     | `materials/`          | 文档类别、材料清单、资料与版本、材料齐缺                                       | 无；`MaterialRef`（含 `isOnline`）暂在 `research/`                                         |
+     | `check/`              | 检查、评价项、检查轮次、检查记录                                               | 无                                                                                         |
+     | `capability/`         | 能力入库、能力与成果目录                                                       | 无                                                                                         |
+     | `people/`             | 人员、角色、账号、管理账号、兼任冲突、权限定义                                 | `common/permissions.ts` 与用户的 `platformRole`                                            |
+     | `notifications/`      | 站内通知与按元任务的通知规则                                                   | 用例层的通知编排                                                                           |
 
-   - **任务与任务种类**：`tasks/` 只认识任务、任务项、元任务、组织安排与确认登记，不引用 `review/`、`check/`、`capability/`；评审、检查、确认、能力入库是任务的种类，各自经 `TaskKindHandler` 端口注册（给出任务项的结论、是否可以确认、对项目环节与结局的影响）。这条边界沿用现有「骨架不引用活动」的门禁，由一致性检查守卫。
+   - **任务与任务种类**：`tasks/` 只认识任务、任务项、元任务、组织安排与确认登记，不引用 `review/`、`check/`、`capability/`；评审、检查、确认、能力入库是任务的种类，各自经 `TaskKindHandler` 端口注册（给出任务项的结论、是否可以确认、对项目环节与结局的影响）。由一致性检查第 11 条守卫：`research/` 与 `tasks/` 不引用任务种类与评分模型内核，`review/assignments/` 不引用评审的其他部分；领域层只允许本体模块名作为子目录。
+   - **本体的三层落在代码里**：
+
+     | 本体   | 内容                   | 代码                                                                                 |
+     | :----- | :--------------------- | :----------------------------------------------------------------------------------- |
+     | 语义层 | 对象、属性、关系、状态 | 领域层的类型与状态定义，基础设施层的表与仓储                                         |
+     | 动作层 | 逻辑与动作             | 推出值、不变量与动作的前提条件在领域层；动作的流程（权限、事务、审计、通知）在用例层 |
+     | 动态层 | AI 辅助的决策          | `packages/agent-harness`，经用例层调用，只读语义数据，改数据一律经动作               |
+
+     本体的层说明业务有什么、怎样推出与改变、怎样辅助决策；代码的层说明代码之间谁依赖谁。两套层的名称不重叠；一个代码层可以承载几层本体的内容（例如领域层既有语义层的类型，也有动作层的规则），依赖方向不变。`packages/ontology` 宣告本体三层的内容，不属于任何代码层。
+
    - **评分模型内核不变**：`packages/rubric-core` 仍只管评分模型的校验、公式与出分，不认识评审规则、轮次与环节。
    - **推出值集中在领域层**：项目的当前环节与结局、任务的状态、评审项的状态、材料齐缺都是纯函数，由领域层计算，用例层与读模型只调用，不另存可推出的状态；需要按状态筛选的列表由仓储按推出所需的事实列查询，不存派生列。
 
@@ -165,11 +175,11 @@ function reviewItemStatus(
 - **确认**：在单事务内重新运行回避与兼任冲突检查，校验每个项目的人数与每人上限（人工调整也不能突破），再写入评审分派与分派项目，并通知专家。分派台手动加项目时不列出该专家要回避的项目，所以正常只会出现人数不足。
 - **与轮次的衔接**：开评时，轮次的专家由包含该项目的全部评审分派给出；再评时专家沿用（只在更换专家时变化），评分模型基线沿用；更换专家时把该项目移到新专家的分派（没有则新建），并再次检查回避与兼任冲突。
 - **锁定**：评审分派内任一评审项开评后锁定，只有更换专家可改动。
-- **现状**：评审分派即现有的评审任务（`task`、`task_project`），引擎在 `packages/domain/src/tasks/`，经 `TaskTypeHandler` 注册；没有正式评审会的挑选方式与专家组，回避对所有评审都检查。
+- **现状**：评审分派即现有的评审任务（`task`、`task_project`），引擎在 `packages/domain/src/review/assignments/`，经 `TaskTypeHandler` 注册；没有正式评审会的挑选方式与专家组，回避对所有评审都检查。
 
 ### 2.6 结果看板读模型
 
-- 看板只读，不改变任何业务状态。用例层 `dashboard` 通过仓储端口的只读聚合查询计算，不在领域对象上增加统计字段：仓储端口 `DashboardRepository.listDashboardItems` 按筛选条件返回评审项行（状态、已开评轮次数、当前打分中的专家人数与已提交人数），分组汇总由领域纯函数（`activities/review/dashboard.ts`）完成。
+- 看板只读，不改变任何业务状态。用例层 `dashboard` 通过仓储端口的只读聚合查询计算，不在领域对象上增加统计字段：仓储端口 `DashboardRepository.listDashboardItems` 按筛选条件返回评审项行（状态、已开评轮次数、当前打分中的专家人数与已提交人数），分组汇总由领域纯函数（`review/dashboard.ts`）完成。
 - **整体视图**：按项目集、环节、评审维度统计评审项的状态分布（未开评、评审中、通过、未通过可再评、已出意见、终止立项、研发中止）、再评次数（已开评且未废止的轮次减一，筹备中的不计）、进行中评审的专家提交进度（只含人数，不含分数）；选定一次评审时另给出各评审项进度。
 - **单项目视图**：项目在各环节的评审结果时间线与专家意见汇编，意见按轮次汇总（每轮只含本轮）。已出分轮次给结论、得分与本轮已提交专家的明细；打分中的轮次给提交人数与已提交专家的明细（总分与总体意见），未提交的不显示，本轮分配的专家（含已被更换的）看这一轮时只给提交人数、不给明细；已废止的轮次只给状态与原因。明细按提交先后编号，不署名。
 - **可见性**：整体视图仅 `BIZ_ADMIN`；单项目视图对 `BIZ_ADMIN` 与该项目成员开放（系统管理员拒绝）。这是盲评隔离的一个明确例外（用户确认）：打分期间，看板可显示已提交专家的明细，未提交专家的分数与意见仍看不到，同组专家也看不到本轮明细；评审结果页、执行详情与导出的盲评规则不变。不提供按专家统计的打分数据。
@@ -221,7 +231,7 @@ function reviewItemStatus(
    - 一致性门禁第 16 条检查：SQLite 仓储里映射 `*_at` / `*_until` 列必须经 `sqliteTimeToIso`；`src/` 下除 `api.ts` 外不得 `new Date(参数)` 或调用 `toLocaleDateString` / `toLocaleTimeString`。
 8. **列表读取不逐条查询**：列表与详情接口里「每行再查一次」的写法（N+1）在本机数据库上感觉不到，库放到另一台机器后每次往返多 0.5~1 ms，几百次就是几百毫秒。
    - 需要按一组 id 取关联数据时，用仓储的批量方法：`findProjectsByIds`、`findUsersByIds`、`findReviewsByIds`、`listProjectMemberIdsByProjectIds`、`listReviewSpecsByActivityIds`、`listExecutionSummariesByActivityIds`、`listExecutionsByActivityIds`、`listActiveAssignmentsByExecutionIds`、`listAssignmentsByExecutionIds`、`listSubmissionsByExecutionIds`。SQLite 按 500 个一块拼 `IN (?, …)`（单条语句的参数个数有上限），PostgreSQL 用 `= ANY($1::uuid[])`；空列表直接返回、重复 id 只查一次、不存在的 id 略过。
-   - 取回后在应用层按 id 建 `Map` 或用 `groupBy`（`review-tasks.ts`）分组，再组装视图。
+   - 取回后在应用层按 id 建 `Map` 或用 `groupBy`（`assignments/review-tasks.ts`）分组，再组装视图。
    - 任务列表（`buildTaskViews`）、评审详情（`getReview`）、项目详情（`getProjectDetail`）与单项目看板（`getProjectDashboard`）的查询次数为常数级，不随项目数、评审项数或任务数线性增长，由 `apps/api/tests/query-count.test.ts` 守住。
    - 事务里的写入循环（通知、审计、逐个改任务）条数少且要逐条校验，不在此列。
    - **列表不读大 JSON 列**：执行节点的三份快照（评分模型、SOP、材料）开评时整份复制，单份可达十几 KB；只看状态、轮次与分数的地方用 `listExecutionSummariesByActivityIds` 取概要（列清单在 `repositories/columns.ts`，测试守住它覆盖表里其余全部列），要快照时按单个评审项或单个节点取。看板 AI 分析的历史只取编号、模型与时间（`listAnalysisHeads`），全文只读最新或打开的那一次。
@@ -282,6 +292,8 @@ function reviewItemStatus(
 
 本文正文写目标架构，与现有实现不同处写明「现状」，不标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-06-IMPL-PLAN` 与 git 记录。
 
+- **2026-12-28（本体三层）**：§1.1 增加本体的语义层、动作层、动态层与代码分层的对应：两套层各管一件事，名称不重叠，本体的一层可以落在几个代码层里。
+- **2026-12-28（P7.3）**：领域层按模块重排：`skeleton/` 改为 `research/`，`activities/review/` 改为 `review/`，`tasks/` 改为 `review/assignments/`，用例层的评审分派移到 `assignments/`；§1.1 的对照表写明已重排，一致性检查第 11 条改为领域模块边界。
 - **2026-12-28（目标架构）**：按业务模型、本体设计与新版需求改为目标架构：领域层按本体模块分子域，任务与任务种类的边界取代骨架与活动；§2.1 改为环节、结局与任务的推出；评审规则从评分模型移到评审模型；§2.3、§2.4 改为评审轮次与评审项状态、评审确认；§2.5 改为评审分派、回避与兼任冲突；§3 第 2、3 条改为人员上的角色与资料版本；与现状不同处写明「现状」。
 - **2026-12-28**：新增 §5 业务流程的结构：流程的组织（任务层级、主线、平行、屏障、中止、元任务与三段、资料）与 AI 的位置，自业务模型移入。
 - **2026-12-25（重新编号）**：本文由 DOC-02 改为 DOC-04；原 `DOC-00` 拆为业务模型 `DOC-01-BUSINESS-MODEL` 与本体设计 `DOC-02-ONTOLOGY-DESIGN`，本文的上游依据与引用随之改指，其他文档的编号同步顺延。

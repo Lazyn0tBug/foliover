@@ -212,7 +212,7 @@ export const reviewLogic: LogicDef[] = [
     docRef: 'DOC-02 §7.1',
     implStatus: 'IMPLEMENTED',
     rule: '有冻结时间为已冻结；所确认的修订号等于修订号为已确认；否则编制中。',
-    implementedBy: at(`${DOMAIN}/activities/review/rubric-model.ts`, 'isBaselineConfirmed'),
+    implementedBy: at(`${DOMAIN}/review/rubric-model.ts`, 'isBaselineConfirmed'),
   },
   {
     name: 'avoidance',
@@ -222,7 +222,7 @@ export const reviewLogic: LogicDef[] = [
     docRef: 'DOC-02 §7.1',
     implStatus: 'IMPLEMENTED',
     rule: '同行业、同部门、本项目人员，任一命中即回避（专家组评审）。',
-    implementedBy: at(`${DOMAIN}/tasks/avoidance.ts`, 'evaluateAvoidance'),
+    implementedBy: at(`${DOMAIN}/review/assignments/avoidance.ts`, 'evaluateAvoidance'),
   },
   {
     name: 'scoreUnique',

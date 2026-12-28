@@ -1,4 +1,4 @@
-import { DomainError } from '../common/errors.ts';
+import { DomainError } from '../../common/errors.ts';
 import {
   ALL_AVOIDANCE_REASONS,
   describeAvoidance,

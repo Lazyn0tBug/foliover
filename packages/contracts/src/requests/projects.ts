@@ -2,7 +2,7 @@
  * 请求体·项目、活动与评审执行（routes-projects-reviews.ts，前端 projects.ts / executions.ts）。
  */
 import { z } from 'zod';
-import type { MaterialRef } from '../../../domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../domain/src/research/types.ts';
 import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/hybrid-types.ts';
 import {
   ActivityTypeSchema,

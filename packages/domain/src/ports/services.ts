@@ -14,7 +14,7 @@ import type {
   DashboardAnalysisDataSource,
   DashboardAnalysisOutput,
   DashboardAnalysisScopeType,
-} from '../activities/review/dashboard-analysis.ts';
+} from '../review/dashboard-analysis.ts';
 
 export interface ExecutionExportInput {
   projectName: string;

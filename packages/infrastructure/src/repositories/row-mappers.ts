@@ -16,7 +16,7 @@ import type {
   RubricBaselineSummary,
   RubricModel,
   RubricSourceType,
-} from '../../../domain/src/activities/review/types.ts';
+} from '../../../domain/src/review/types.ts';
 import type {
   PlatformRole,
   UserRecord,
@@ -30,7 +30,7 @@ import type {
   TaskSourceType,
   TaskStatus,
   TaskType,
-} from '../../../domain/src/tasks/types.ts';
+} from '../../../domain/src/review/assignments/types.ts';
 import type {
   Activity,
   ActivityStatus,
@@ -39,7 +39,7 @@ import type {
   ProjectBatch,
   SkeletonProject,
   SkeletonStageDefinition,
-} from '../../../domain/src/skeleton/types.ts';
+} from '../../../domain/src/research/types.ts';
 import type {
   ExecutionOutcome,
   ExpertScoreDTO,

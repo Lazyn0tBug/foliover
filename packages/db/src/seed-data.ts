@@ -1,5 +1,5 @@
 import type { ExpertScoreDTO, HybridRubricSchemaDTO } from '../../rubric-core/src/hybrid-types.ts';
-import type { MaterialRef } from '../../domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../domain/src/research/types.ts';
 
 export const SEED_DICTS: Array<[string, string, string, number]> = [
   ['DEPT', 'DEPT_PMO', '项目管理办公室（PMO）', 1],

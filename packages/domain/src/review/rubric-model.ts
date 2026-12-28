@@ -4,8 +4,8 @@ import {
   type FormulaIssueDTO,
   type HybridRubricSchemaDTO,
   type RetryPolicyDTO,
-} from '../../../../rubric-core/src/index.ts';
-import { DomainError } from '../../common/errors.ts';
+} from '../../../rubric-core/src/index.ts';
+import { DomainError } from '../common/errors.ts';
 import type { Review, RubricBaseline, RubricModel } from './types.ts';
 
 /**

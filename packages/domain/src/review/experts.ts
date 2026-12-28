@@ -1,12 +1,12 @@
-import { DomainError } from '../../common/errors.ts';
-import { isScoreBlind } from '../../common/permissions.ts';
-import type { UserRecord } from '../../common/types.ts';
+import { DomainError } from '../common/errors.ts';
+import { isScoreBlind } from '../common/permissions.ts';
+import type { UserRecord } from '../common/types.ts';
 import {
   describeAvoidance,
   evaluateAvoidance,
   type AvoidanceContext,
   type AvoidanceProject,
-} from '../../tasks/avoidance.ts';
+} from './assignments/avoidance.ts';
 
 /** 可分配给评审的候选专家（已按三条回避规则过滤）。 */
 export interface ExpertCandidateDTO {

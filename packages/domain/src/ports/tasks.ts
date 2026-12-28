@@ -1,4 +1,4 @@
-import type { Task, TaskSourceType, TaskStatus, TaskType } from '../tasks/types.ts';
+import type { Task, TaskSourceType, TaskStatus, TaskType } from '../review/assignments/types.ts';
 
 // 任务的仓储接口。
 

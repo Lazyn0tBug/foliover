@@ -7,15 +7,12 @@ import {
   resolveAttemptScoreCap,
   type HybridRubricSchemaDTO,
   type RetryPolicyDTO,
-} from '../../../../../rubric-core/src/index.ts';
-import { DomainError } from '../../../common/errors.ts';
-import type { UserRecord } from '../../../common/types.ts';
+} from '../../../../rubric-core/src/index.ts';
+import { DomainError } from '../../common/errors.ts';
+import type { UserRecord } from '../../common/types.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
-import {
-  assertActivityDependencySatisfied,
-  validateMaterialRefs,
-} from '../../../skeleton/actions.ts';
-import type { Activity, MaterialRef, SkeletonProject } from '../../../skeleton/types.ts';
+import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../research/actions.ts';
+import type { Activity, MaterialRef, SkeletonProject } from '../../research/types.ts';
 import type { ReviewExecution } from '../types.ts';
 import { findActiveMainChainTail, projectReviewActivityState } from './state.ts';
 

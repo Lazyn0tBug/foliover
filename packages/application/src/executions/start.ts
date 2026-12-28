@@ -2,28 +2,28 @@
  * 筹备中的评审执行：修改材料、评分模型与分数上限，以及开始评审（开始前按任务同步专家名单）。
  */
 import crypto from 'node:crypto';
-import { assertCanStartExecution } from '../../../domain/src/activities/review/execution/start.ts';
-import { assertObjectiveDataComplete } from '../../../domain/src/activities/review/objective.ts';
+import { assertCanStartExecution } from '../../../domain/src/review/execution/start.ts';
+import { assertObjectiveDataComplete } from '../../../domain/src/review/objective.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
 import {
   assertExecutionKeepsReviewRubric,
   assertReviewNotClosed,
-} from '../../../domain/src/activities/review/reviews.ts';
-import { validateMaterialRefs } from '../../../domain/src/skeleton/actions.ts';
-import type { MaterialRef } from '../../../domain/src/skeleton/types.ts';
+} from '../../../domain/src/review/reviews.ts';
+import { validateMaterialRefs } from '../../../domain/src/research/actions.ts';
+import type { MaterialRef } from '../../../domain/src/research/types.ts';
 import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { assertNoManualExperts } from './create.ts';
-import { resolveItemExpertIds } from '../review-tasks.ts';
+import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { recomputeExecutionObjective } from '../objective.ts';
 import {
   assertBaselineSelectable,
   assertReviewRubricReady,
-} from '../../../domain/src/activities/review/rubric-model.ts';
+} from '../../../domain/src/review/rubric-model.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,

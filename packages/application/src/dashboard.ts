@@ -11,9 +11,9 @@ import {
   type DashboardGroupStats,
   groupDashboardItems,
   summarizeDashboardItems,
-} from '../../domain/src/activities/review/dashboard.ts';
-import { sortActivitiesByStageAndOrder } from '../../domain/src/skeleton/actions.ts';
-import { isOverallScore } from '../../domain/src/activities/review/types.ts';
+} from '../../domain/src/review/dashboard.ts';
+import { sortActivitiesByStageAndOrder } from '../../domain/src/research/actions.ts';
+import { isOverallScore } from '../../domain/src/review/types.ts';
 import { sumExpertScore } from '../../rubric-core/src/index.ts';
 import type { QueryInput, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';

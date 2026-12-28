@@ -11,8 +11,8 @@ import {
   assertRubricNotBound,
   listFormulaErrors,
   parseReviewRubricSchema,
-} from '../../domain/src/activities/review/rubric-model.ts';
-import type { RubricBaseline } from '../../domain/src/activities/review/types.ts';
+} from '../../domain/src/review/rubric-model.ts';
+import type { RubricBaseline } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';

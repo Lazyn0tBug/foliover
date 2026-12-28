@@ -12,8 +12,8 @@ import {
   AI_TRACE_RETENTION_DAYS,
   aiTraceRetentionCutoff,
   planAiTracePurge,
-} from '../../domain/src/activities/review/ai-trace-retention.ts';
-import type { DashboardAnalysisScope } from '../../domain/src/activities/review/dashboard-analysis.ts';
+} from '../../domain/src/review/ai-trace-retention.ts';
+import type { DashboardAnalysisScope } from '../../domain/src/review/dashboard-analysis.ts';
 import { localDateKey } from '../../domain/src/common/local-date.ts';
 import type { BackupStorage } from '../../domain/src/ports/services.ts';
 import type { AnonymousUseCaseContext } from './context.ts';

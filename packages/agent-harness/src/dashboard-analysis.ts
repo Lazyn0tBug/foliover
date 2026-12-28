@@ -9,7 +9,7 @@ import {
   type DashboardAnalysisDataSource,
   type DashboardAnalysisOutput,
   checkDashboardAnalysisRefs,
-} from '../../domain/src/activities/review/dashboard-analysis.ts';
+} from '../../domain/src/review/dashboard-analysis.ts';
 import type {
   DashboardAnalysisRunInput,
   DashboardAnalysisRunResult,

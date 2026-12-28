@@ -1,4 +1,4 @@
-import type { ActivityStatus } from '../../skeleton/types.ts';
+import type { ActivityStatus } from '../research/types.ts';
 
 /**
  * 结果看板读模型（规则统计）。

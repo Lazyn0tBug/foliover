@@ -5,10 +5,10 @@ import {
   buildHybridSubmissionValidator,
   normalizeExpertScore,
   type ExpertScoreDTO,
-} from '../../../../../rubric-core/src/index.ts';
-import { DomainError } from '../../../common/errors.ts';
-import { isScoreBlind } from '../../../common/permissions.ts';
-import type { PlatformRole } from '../../../common/types.ts';
+} from '../../../../rubric-core/src/index.ts';
+import { DomainError } from '../../common/errors.ts';
+import { isScoreBlind } from '../../common/permissions.ts';
+import type { PlatformRole } from '../../common/types.ts';
 import type { ExecutionExpertAssignment, ReviewExecution } from '../types.ts';
 
 /**

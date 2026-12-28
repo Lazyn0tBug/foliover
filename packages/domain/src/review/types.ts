@@ -4,9 +4,9 @@ import type {
   HybridRubricSchemaDTO,
   OverallScoreDTO,
   RetryPolicyDTO,
-} from '../../../../rubric-core/src/hybrid-types.ts';
-import type { MaterialRef } from '../../skeleton/types.ts';
-import type { DispatchParams } from '../../tasks/types.ts';
+} from '../../../rubric-core/src/hybrid-types.ts';
+import type { MaterialRef } from '../research/types.ts';
+import type { DispatchParams } from './assignments/types.ts';
 
 export type ExecutionLifecycleStatus = 'PREPARING' | 'SCORING' | 'COMPLETED';
 

@@ -2,10 +2,13 @@
  * 打分中更换专家：作废原分配、建立新分配，并同步任务与项目归属。
  */
 import crypto from 'node:crypto';
-import { assertCanReplaceExecutionExpert } from '../../../domain/src/activities/review/execution/replace-expert.ts';
+import { assertCanReplaceExecutionExpert } from '../../../domain/src/review/execution/replace-expert.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { moveProjectOnReplacement, refreshReviewTaskStatuses } from '../review-tasks.ts';
+import {
+  moveProjectOnReplacement,
+  refreshReviewTaskStatuses,
+} from '../assignments/review-tasks.ts';
 import { lockExecutionChain } from '../reviews/locks.ts';
 
 export async function replaceExecutionExpert(

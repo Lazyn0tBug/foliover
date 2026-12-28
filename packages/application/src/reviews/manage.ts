@@ -9,34 +9,30 @@
  * 本文件：新建、修改、调整关联项目与废弃评审。
  */
 import crypto from 'node:crypto';
-import { assertReviewKindUsable } from '../../../domain/src/activities/review/kinds.ts';
+import { assertReviewKindUsable } from '../../../domain/src/review/kinds.ts';
 import {
   assertReviewNotClosed,
   formatReviewCode,
   normalizeReviewTitle,
   planReviewProjects,
-} from '../../../domain/src/activities/review/reviews.ts';
-import type {
-  Review,
-  ReviewExecution,
-  RubricBaseline,
-} from '../../../domain/src/activities/review/types.ts';
+} from '../../../domain/src/review/reviews.ts';
+import type { Review, ReviewExecution, RubricBaseline } from '../../../domain/src/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
-import { validateMaterialRefs } from '../../../domain/src/skeleton/actions.ts';
+import { validateMaterialRefs } from '../../../domain/src/research/actions.ts';
 import type {
   Activity,
   MaterialRef,
   SkeletonStageDefinition,
-} from '../../../domain/src/skeleton/types.ts';
+} from '../../../domain/src/research/types.ts';
 import {
   assertBaselineSelectable,
   assertReviewRubricEditable,
   retryPolicyOfRubric,
-} from '../../../domain/src/activities/review/rubric-model.ts';
+} from '../../../domain/src/review/rubric-model.ts';
 import type { ReqBody, UseCaseContext } from '../context.ts';
 import { copyIntoReviewBaseline, syncReviewRubricToItems } from '../rubric-baselines.ts';
-import { detachProjectsFromReviewTasks } from '../review-tasks.ts';
+import { detachProjectsFromReviewTasks } from '../assignments/review-tasks.ts';
 import { loadReview, uniqueIds } from '../review-shared.ts';
 import { getReview } from './queries.ts';
 

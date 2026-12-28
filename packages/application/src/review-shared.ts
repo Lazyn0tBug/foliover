@@ -1,9 +1,9 @@
-import type { Review, ReviewExecutionSummary } from '../../domain/src/activities/review/types.ts';
+import type { Review, ReviewExecutionSummary } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
-import { canViewSkeletonProject } from '../../domain/src/skeleton/actions.ts';
-import type { SkeletonProject } from '../../domain/src/skeleton/types.ts';
+import { canViewSkeletonProject } from '../../domain/src/research/actions.ts';
+import type { SkeletonProject } from '../../domain/src/research/types.ts';
 import type { HybridRubricSchemaDTO, RetryPolicyDTO } from '../../rubric-core/src/index.ts';
 import { isScoreBlind } from '../../domain/src/common/permissions.ts';
 

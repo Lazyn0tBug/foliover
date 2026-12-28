@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Edit3, Plus } from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import * as executionsApi from '../../api/executions.ts';
 import { ACTIVITY_STATUS_META } from '../../lib/labels.ts';
 import { PreparingExecutionEditor } from './PreparingExecutionEditor.tsx';

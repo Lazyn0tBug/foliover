@@ -7,8 +7,8 @@ import {
   buildObjectiveEntryView,
   planObjectiveSave,
   recomputeObjectiveRows,
-} from '../../domain/src/activities/review/objective.ts';
-import type { ReviewExecution } from '../../domain/src/activities/review/types.ts';
+} from '../../domain/src/review/objective.ts';
+import type { ReviewExecution } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { HybridRubricSchemaDTO, ObjectiveEntryViewDTO } from '../../rubric-core/src/index.ts';

@@ -49,7 +49,7 @@
   - 主模型失败不降低它下一次的优先级：每次执行仍从主模型开始，一次执行内已切走的模型不再重试。
 - **工具权限物理降级**：Harness 仅开放 `READ_ONLY` 与 `DRAFT_WRITE` 权限工具，**物理上不存在修改正式评审记录、发布模板或篡改分数的工具**；
 - **全链路追溯**：每次 Excel 编译与对话微调均写入 `agent_run_trace`（不含明文 API Key）。
-- **执行记录的保留**：`agent_run_trace` 一条记录同时满足两条才清除：生成已超过 90 天，且能对到评审、对到的评审都已关闭（`CLOSED`）。评分模型编译的记录中，Excel 导入的挂在新建的评分模型上，AI 调整的挂在所调整的基线上；用到该评分模型或该基线的评审都已关闭才清除，没有评审用到的（只在评分模型页调整的初始基线、已删除的评分模型、所属评审已废弃的基线）一律保留；看板分析只有范围指定了某个评审的才可能清除，看板上的分析结果本身保留（`trace_record_id` 置空）。对不到评审的记录（没有评审用到的版本、项目或批次范围的分析、失败的分析、其他种类）一律保留。由 Worker 每 15 天执行一次（与每日备份同一个开关 `DAILY_MAINTENANCE_ENABLED`、同在 `MAINTENANCE_CRON_HOUR` 之后），有清除时写一条系统审计 `AI_TRACE_PURGE`，日志事件 `ai_trace.purge_completed` / `ai_trace.purge_failed`（失败 30 分钟后再试）。规则在 `packages/domain/src/activities/review/ai-trace-retention.ts`。
+- **执行记录的保留**：`agent_run_trace` 一条记录同时满足两条才清除：生成已超过 90 天，且能对到评审、对到的评审都已关闭（`CLOSED`）。评分模型编译的记录中，Excel 导入的挂在新建的评分模型上，AI 调整的挂在所调整的基线上；用到该评分模型或该基线的评审都已关闭才清除，没有评审用到的（只在评分模型页调整的初始基线、已删除的评分模型、所属评审已废弃的基线）一律保留；看板分析只有范围指定了某个评审的才可能清除，看板上的分析结果本身保留（`trace_record_id` 置空）。对不到评审的记录（没有评审用到的版本、项目或批次范围的分析、失败的分析、其他种类）一律保留。由 Worker 每 15 天执行一次（与每日备份同一个开关 `DAILY_MAINTENANCE_ENABLED`、同在 `MAINTENANCE_CRON_HOUR` 之后），有清除时写一条系统审计 `AI_TRACE_PURGE`，日志事件 `ai_trace.purge_completed` / `ai_trace.purge_failed`（失败 30 分钟后再试）。规则在 `packages/domain/src/review/ai-trace-retention.ts`。
 
 ---
 

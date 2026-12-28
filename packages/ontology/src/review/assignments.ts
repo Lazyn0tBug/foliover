@@ -113,6 +113,6 @@ export const assignmentLogic: LogicDef[] = [
     docRef: 'DOC-02 §7.1',
     implStatus: 'IMPLEMENTED',
     rule: '分派的项目在该轮都已提交打分即已完成；评审会关闭前更换专家即已取消。',
-    implementedBy: at('packages/domain/src/tasks/dispatch.ts', 'projectTaskStatus'),
+    implementedBy: at('packages/domain/src/review/assignments/dispatch.ts', 'projectTaskStatus'),
   },
 ];

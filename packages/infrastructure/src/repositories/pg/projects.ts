@@ -8,7 +8,7 @@ import type {
 import crypto from 'node:crypto';
 import { mapProjectRow } from './row-mappers.ts';
 
-/** 骨架项目与项目成员的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
+/** 项目与项目成员的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRepository } {
   const projects: SkeletonProjectRepository = {
     async listProjects(filter) {

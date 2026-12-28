@@ -64,7 +64,7 @@ export const rubricActions: ActionDef<Facts>[] = [
     effects: ['基线已确认，记下确认人、时间与修订号', '绑定时同步到评分模型的初始基线'],
     audit: '记录确认人、时间与修订号',
     implementedBy: [
-      at('packages/domain/src/activities/review/rubric-model.ts', 'assertRubricConfirmable'),
+      at('packages/domain/src/review/rubric-model.ts', 'assertRubricConfirmable'),
       at(`${APP}/rubrics.ts`, 'confirmInitialBaseline'),
     ],
   },

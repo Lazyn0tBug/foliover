@@ -1,4 +1,4 @@
-import { validateReviewKinds } from '../../domain/src/activities/review/kinds.ts';
+import { validateReviewKinds } from '../../domain/src/review/kinds.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
 /** 评审种类词表（默认只含启用的种类）。 */

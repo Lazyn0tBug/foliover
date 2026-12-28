@@ -7,10 +7,10 @@ import {
   type ExecutionOutcome,
   type OverallScoreDTO,
   type RetryPolicyDTO,
-} from '../../../../../rubric-core/src/index.ts';
+} from '../../../../rubric-core/src/index.ts';
 import { toStoredObjectiveValues } from '../objective.ts';
-import { DomainError } from '../../../common/errors.ts';
-import type { ActivityProjectionResult } from '../../../skeleton/types.ts';
+import { DomainError } from '../../common/errors.ts';
+import type { ActivityProjectionResult } from '../../research/types.ts';
 import type {
   AbortedExecutionSummary,
   ExecutionExpertAssignment,

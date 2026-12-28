@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ExternalLink, FileText, Send } from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import type {
   ItemScoreDTO,
   ObjectiveEntryItemDTO,

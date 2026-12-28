@@ -7,8 +7,8 @@ import {
   isBaselineConfirmed,
   listFormulaErrors,
   retryPolicyOfRubric,
-} from '../../domain/src/activities/review/rubric-model.ts';
-import type { Review, RubricBaseline } from '../../domain/src/activities/review/types.ts';
+} from '../../domain/src/review/rubric-model.ts';
+import type { Review, RubricBaseline } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import { recomputeExecutionObjective } from './objective.ts';

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   checkDashboardAnalysisRefs,
   dashboardAnalysisScopeKey,
-} from '../src/activities/review/dashboard-analysis.ts';
+} from '../src/review/dashboard-analysis.ts';
 
 describe('dashboard analysis rules', () => {
   test('one key per scope: the same filters share history, case of the stage code ignored', () => {

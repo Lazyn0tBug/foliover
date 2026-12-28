@@ -2,12 +2,12 @@ import crypto from 'node:crypto';
 import {
   hasReviewItemStarted,
   isTerminalReviewItemStatus,
-} from '../../domain/src/activities/review/reviews.ts';
-import type { Review, ReviewExecutionSummary } from '../../domain/src/activities/review/types.ts';
-import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
-import type { Activity } from '../../domain/src/skeleton/types.ts';
-import { projectTaskStatus } from '../../domain/src/tasks/dispatch.ts';
-import type { Task, TaskStatus } from '../../domain/src/tasks/types.ts';
+} from '../../../domain/src/review/reviews.ts';
+import type { Review, ReviewExecutionSummary } from '../../../domain/src/review/types.ts';
+import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
+import type { Activity } from '../../../domain/src/research/types.ts';
+import { projectTaskStatus } from '../../../domain/src/review/assignments/dispatch.ts';
+import type { Task, TaskStatus } from '../../../domain/src/review/assignments/types.ts';
 
 /**
  * 评审任务的处理器（DOC-02 §3.3 评审分派；TaskTypeHandler 的 REVIEW 实现）：

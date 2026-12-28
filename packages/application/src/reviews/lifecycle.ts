@@ -4,10 +4,10 @@
 import {
   assertCanCloseReview,
   isTerminalReviewItemStatus,
-} from '../../../domain/src/activities/review/reviews.ts';
-import type { Review } from '../../../domain/src/activities/review/types.ts';
+} from '../../../domain/src/review/reviews.ts';
+import type { Review } from '../../../domain/src/review/types.ts';
 import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
-import type { Activity, ActivityStatus } from '../../../domain/src/skeleton/types.ts';
+import type { Activity, ActivityStatus } from '../../../domain/src/research/types.ts';
 import type { UseCaseContext } from '../context.ts';
 import { freezeReviewRubric } from '../review-rubric.ts';
 import { loadReview } from '../review-shared.ts';

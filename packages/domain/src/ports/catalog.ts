@@ -1,5 +1,5 @@
-import type { ReviewKind } from '../activities/review/types.ts';
-import type { ProjectBatch, SkeletonStageDefinition } from '../skeleton/types.ts';
+import type { ReviewKind } from '../review/types.ts';
+import type { ProjectBatch, SkeletonStageDefinition } from '../research/types.ts';
 
 // 研发阶段目录、项目批次与评审种类的仓储接口。
 

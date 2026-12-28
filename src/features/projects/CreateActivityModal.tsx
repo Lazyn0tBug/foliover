@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import type { StageOption } from '../../api/catalog.ts';
 import { createActivity, type ProjectActivity } from '../../api/projects.ts';
 import { ACTIVITY_STATUS_META } from '../../lib/labels.ts';

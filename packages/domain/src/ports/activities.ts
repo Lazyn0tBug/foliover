@@ -1,4 +1,4 @@
-import type { Activity, ActivityStatus, ActivityType, MaterialRef } from '../skeleton/types.ts';
+import type { Activity, ActivityStatus, ActivityType, MaterialRef } from '../research/types.ts';
 
 // 评审项（活动）的仓储接口。
 

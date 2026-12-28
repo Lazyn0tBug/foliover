@@ -1,9 +1,9 @@
 /**
  * 评审执行的查看与导出：执行详情、评分进度、评审结果与结果工作簿。
  */
-import { assertCanViewExecutionScores } from '../../../domain/src/activities/review/execution/scores.ts';
-import { objectiveProgress } from '../../../domain/src/activities/review/objective.ts';
-import { isOverallScore } from '../../../domain/src/activities/review/types.ts';
+import { assertCanViewExecutionScores } from '../../../domain/src/review/execution/scores.ts';
+import { objectiveProgress } from '../../../domain/src/review/objective.ts';
+import { isOverallScore } from '../../../domain/src/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { assertCanViewProject, sanitizeExecutionForRole } from '../review-shared.ts';
 import type { UseCaseContext } from '../context.ts';

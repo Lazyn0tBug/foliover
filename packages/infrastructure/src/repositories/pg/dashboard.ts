@@ -7,12 +7,12 @@ import type {
   DashboardAnalysisOutput,
   DashboardAnalysisRecord,
   DashboardAnalysisScope,
-} from '../../../../domain/src/activities/review/dashboard-analysis.ts';
+} from '../../../../domain/src/review/dashboard-analysis.ts';
 import type {
   DashboardAnalysisRepository,
   DashboardRepository,
 } from '../../../../domain/src/ports/dashboard.ts';
-import type { ActivityStatus } from '../../../../domain/src/skeleton/types.ts';
+import type { ActivityStatus } from '../../../../domain/src/research/types.ts';
 
 /** 看板统计与看板 AI 分析的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createDashboardRepositories(q: Sql): {

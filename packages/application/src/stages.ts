@@ -1,4 +1,4 @@
-import { validateOrderedStages } from '../../domain/src/skeleton/actions.ts';
+import { validateOrderedStages } from '../../domain/src/research/actions.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 
 export async function listStages(

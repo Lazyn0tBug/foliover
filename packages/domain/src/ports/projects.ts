@@ -1,5 +1,5 @@
 import type { VisibilityScope } from '../common/types.ts';
-import type { SkeletonProject } from '../skeleton/types.ts';
+import type { SkeletonProject } from '../research/types.ts';
 
 // 项目与项目成员的仓储接口。
 

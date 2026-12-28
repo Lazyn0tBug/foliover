@@ -2,8 +2,8 @@
  * 专家本人的评分：查看自己的评分表与已填内容，提交或重新提交评分。
  */
 import crypto from 'node:crypto';
-import { validateExpertScoreSubmission } from '../../../domain/src/activities/review/execution/scores.ts';
-import { buildObjectiveEntryView } from '../../../domain/src/activities/review/objective.ts';
+import { validateExpertScoreSubmission } from '../../../domain/src/review/execution/scores.ts';
+import { buildObjectiveEntryView } from '../../../domain/src/review/objective.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { ExpertScoreDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';

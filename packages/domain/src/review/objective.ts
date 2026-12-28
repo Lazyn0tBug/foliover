@@ -20,8 +20,8 @@ import {
   type ObjectiveItemResultDTO,
   type ObjectiveValueDTO,
   type StoredObjectiveValueDTO,
-} from '../../../../rubric-core/src/index.ts';
-import { DomainError } from '../../common/errors.ts';
+} from '../../../rubric-core/src/index.ts';
+import { DomainError } from '../common/errors.ts';
 import type {
   ExecutionObjectiveRowInput,
   ExecutionObjectiveValue,

@@ -4,8 +4,8 @@ import {
   aiTraceRetentionCutoff,
   planAiTracePurge,
   type AiTraceReviewRef,
-} from '../src/activities/review/ai-trace-retention.ts';
-import type { DashboardAnalysisScope } from '../src/activities/review/dashboard-analysis.ts';
+} from '../src/review/ai-trace-retention.ts';
+import type { DashboardAnalysisScope } from '../src/review/dashboard-analysis.ts';
 
 /** AI 执行记录的清除规则：超过 90 天（调用方筛过）且对到的评审都已关闭才清除。 */
 describe('AI 执行记录保留规则', () => {

@@ -3,7 +3,7 @@ import {
   type DashboardItemRow,
   groupDashboardItems,
   summarizeDashboardItems,
-} from '../src/activities/review/dashboard.ts';
+} from '../src/review/dashboard.ts';
 
 const row = (patch: Partial<DashboardItemRow>): DashboardItemRow => ({
   activityId: 'a',

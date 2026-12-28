@@ -2,8 +2,8 @@
  * 请求体·研发阶段、项目批次与评审种类（routes-stages-rubrics.ts / routes-batches-kinds.ts，前端 catalog.ts）。
  */
 import { z } from 'zod';
-import type { ReviewKindInput } from '../../../domain/src/activities/review/kinds.ts';
-import type { OrderedStageInput } from '../../../domain/src/skeleton/actions.ts';
+import type { ReviewKindInput } from '../../../domain/src/review/kinds.ts';
+import type { OrderedStageInput } from '../../../domain/src/research/actions.ts';
 import { domainChecked, idList, nullableText, optionalText, required, uuidId } from './fields.ts';
 
 export const catalogRequests = {

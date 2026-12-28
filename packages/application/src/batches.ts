@@ -3,7 +3,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import {
   assertBatchExists,
   normalizeProjectBatchInput,
-} from '../../domain/src/skeleton/actions.ts';
+} from '../../domain/src/research/actions.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 
 /**

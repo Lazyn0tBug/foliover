@@ -1,24 +1,24 @@
-import { assertReviewNotClosed } from '../../domain/src/activities/review/reviews.ts';
-import { DomainError } from '../../domain/src/common/errors.ts';
-import type { UserRecord } from '../../domain/src/common/types.ts';
-import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
+import { assertReviewNotClosed } from '../../../domain/src/review/reviews.ts';
+import { DomainError } from '../../../domain/src/common/errors.ts';
+import type { UserRecord } from '../../../domain/src/common/types.ts';
+import type { RepositoryBundle } from '../../../domain/src/ports/repository-context.ts';
 import {
   assertTaskAdjustable,
   isTaskLocked,
   projectTaskStatus,
   validateDispatchTasks,
   type DispatchProject,
-} from '../../domain/src/tasks/dispatch.ts';
-import type { Task, TaskStatus } from '../../domain/src/tasks/types.ts';
-import type { QueryInput, ReqBody, UseCaseContext } from './context.ts';
+} from '../../../domain/src/review/assignments/dispatch.ts';
+import type { Task, TaskStatus } from '../../../domain/src/review/assignments/types.ts';
+import type { QueryInput, ReqBody, UseCaseContext } from '../context.ts';
 import {
   listActiveReviewTasks,
   loadReviewItemStates,
   startedProjectIds,
   type ReviewItemState,
 } from './review-tasks.ts';
-import { can } from '../../domain/src/common/permissions.ts';
-import { uniqueIds } from './review-shared.ts';
+import { can } from '../../../domain/src/common/permissions.ts';
+import { uniqueIds } from '../review-shared.ts';
 
 /**
  * 通用任务与分派（DOC-02 §3.3 评审分派、§8.3）。

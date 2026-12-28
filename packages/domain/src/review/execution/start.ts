@@ -4,12 +4,12 @@
 import {
   HybridRubricSchema,
   type HybridRubricSchemaDTO,
-} from '../../../../../rubric-core/src/index.ts';
-import { DomainError } from '../../../common/errors.ts';
-import type { UserRecord } from '../../../common/types.ts';
+} from '../../../../rubric-core/src/index.ts';
+import { DomainError } from '../../common/errors.ts';
+import type { UserRecord } from '../../common/types.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
-import { assertActivityDependencySatisfied } from '../../../skeleton/actions.ts';
-import type { Activity, SkeletonProject } from '../../../skeleton/types.ts';
+import { assertActivityDependencySatisfied } from '../../research/actions.ts';
+import type { Activity, SkeletonProject } from '../../research/types.ts';
 import type { ReviewExecution } from '../types.ts';
 
 export function assertCanStartExecution(params: {

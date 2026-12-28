@@ -39,5 +39,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, skeleton/task/activity boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels, frontend API types, frontend requests, API layer any, frontend roles, file length, deployment ports, dev ports and hosts, ontology document and model).',
+  'foliover consistency check passed (package metadata, layer isolation, repository boundary, Hono gateway, offline assets, env vars, zod request/env boundaries, domain module boundary, application layer, doc scripts, cross-platform paths, structured logging, frontend error messages, UTC timestamps, permissions, app boundaries, test naming, comment version labels, doc version labels, frontend API types, frontend requests, API layer any, frontend roles, file length, deployment ports, dev ports and hosts, ontology document and model).',
 );

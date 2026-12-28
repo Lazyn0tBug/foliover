@@ -5,11 +5,11 @@ import crypto from 'node:crypto';
 import {
   completeReviewExecution,
   planRevokeOrAbortExecution,
-} from '../../../domain/src/activities/review/execution/finish.ts';
+} from '../../../domain/src/review/execution/finish.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { defaultRetryPolicy } from '../review-shared.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { refreshReviewTaskStatuses } from '../review-tasks.ts';
+import { refreshReviewTaskStatuses } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { resumeReviewAfterRevoke } from '../reviews/lifecycle.ts';
 

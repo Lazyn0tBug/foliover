@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { confirmDispatch } from '../src/dispatch.ts';
-import type { Review, ReviewExecution } from '../../domain/src/activities/review/types.ts';
+import { confirmDispatch } from '../src/assignments/dispatch.ts';
+import type { Review, ReviewExecution } from '../../domain/src/review/types.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
-import type { Activity, SkeletonProject } from '../../domain/src/skeleton/types.ts';
-import type { Task } from '../../domain/src/tasks/types.ts';
+import type { Activity, SkeletonProject } from '../../domain/src/research/types.ts';
+import type { Task } from '../../domain/src/review/assignments/types.ts';
 import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-context.ts';
 
 // 确认分派预案：未锁定任务里范围内的项目被拿掉（空了就取消），同一承办人的新项目并回他保留的任务，

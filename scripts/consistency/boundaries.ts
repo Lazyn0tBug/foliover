@@ -1,11 +1,11 @@
 /**
- * 一致性检查·分层与依赖边界：领域与评分核心、仓储、Hono 网关、骨架与任务、用例层、应用之间。
+ * 一致性检查·分层与依赖边界：领域与评分核心、仓储、Hono 网关、领域模块、用例层、应用之间。
  */
 import fs from 'node:fs';
 import path from 'pathe';
 import { ROOT, rel, walkTsFiles } from './shared.ts';
 
-/** 分层与依赖边界：领域与评分核心、仓储、Hono 网关、骨架与任务、用例层、应用之间 */
+/** 分层与依赖边界：领域与评分核心、仓储、Hono 网关、领域模块、用例层、应用之间 */
 export function checkBoundaries(failures: string[]): void {
   // 2. Domain & rubric-core layer isolation (DOC-08 Gate #1)
   const forbiddenDomainImports = [
@@ -73,36 +73,59 @@ export function checkBoundaries(failures: string[]): void {
     }
   }
 
-  // 11. 骨架与活动插件边界（DOC-04 §1.1）：skeleton/ 与 tasks/ 不得引用任何活动细节；领域层只保留 common / ports / skeleton / activities / tasks
+  // 11. 领域模块边界（DOC-04 §1.1）：领域层按本体模块分子域；研发管理与通用任务不得引用任务种类（评审、检查、能力）
+  //     与评分模型内核；评审分派不得引用评审的其他部分
   const domainSrc = path.join(ROOT, 'packages/domain/src');
-  for (const file of walkTsFiles(path.join(domainSrc, 'skeleton'))) {
-    for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
-      if (/activities\//.test(m[1]) || /rubric-core/.test(m[1])) {
+  const taskKindModules = /(^|\/)(review|check|capability)\/|rubric-core/;
+  const importsOf = (file: string) =>
+    [...fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+  for (const dir of ['research', 'tasks']) {
+    for (const file of walkTsFiles(path.join(domainSrc, dir))) {
+      for (const spec of importsOf(file)) {
+        if (taskKindModules.test(spec)) {
+          failures.push(
+            `Domain module boundary violation in ${rel(file)}: ${dir}/ must not import task-kind module "${spec}"`,
+          );
+        }
+      }
+    }
+  }
+  for (const file of walkTsFiles(path.join(domainSrc, 'review/assignments'))) {
+    for (const spec of importsOf(file)) {
+      const target = rel(path.resolve(path.dirname(file), spec));
+      if (
+        /rubric-core/.test(spec) ||
+        (target.startsWith('packages/domain/src/review/') &&
+          !target.startsWith('packages/domain/src/review/assignments/'))
+      ) {
         failures.push(
-          `Skeleton boundary violation in ${rel(file)}: skeleton must not import "${m[1]}"`,
+          `Assignment boundary violation in ${rel(file)}: review/assignments must not import "${spec}"`,
         );
       }
     }
   }
-  // tasks/ 是通用任务子域，不得引用任何活动细节（DOC-04 §1.1）
-  for (const file of walkTsFiles(path.join(domainSrc, 'tasks'))) {
-    for (const m of fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)) {
-      if (/activities\//.test(m[1]) || /rubric-core/.test(m[1])) {
-        failures.push(`Task boundary violation in ${rel(file)}: tasks must not import "${m[1]}"`);
-      }
-    }
-  }
-  const allowedDomainDirs = new Set(['common', 'ports', 'skeleton', 'activities', 'tasks']);
+  const allowedDomainDirs = new Set([
+    'common',
+    'ports',
+    'research',
+    'tasks',
+    'review',
+    'materials',
+    'check',
+    'capability',
+    'people',
+    'notifications',
+  ]);
   for (const entry of fs.readdirSync(domainSrc, { withFileTypes: true })) {
     if (entry.isDirectory() && !allowedDomainDirs.has(entry.name)) {
       failures.push(
-        `Unexpected domain module packages/domain/src/${entry.name}; new business logic belongs under skeleton/, tasks/ or activities/<type>/`,
+        `Unexpected domain module packages/domain/src/${entry.name}; business logic belongs under one of the ontology modules (${[...allowedDomainDirs].join(', ')})`,
       );
     }
   }
 
   // 12. 用例层边界（DOC-04 §2）：packages/application 只编排领域规则，依赖 domain / contracts / rubric-core 与端口，
-  //     不碰 HTTP、数据库驱动与 infrastructure；API 路由不直接调用骨架或活动插件的规则，而是调用用例；
+  //     不碰 HTTP、数据库驱动与 infrastructure；API 路由不直接调用领域模块的规则，而是调用用例；
   //     路由也不直接引用 agent-harness 与 infrastructure（日志工具除外），这些能力经平台服务端口交给用例
   // 相对路径按所在文件解析后再判断，用例层可以分子目录（如 executions/）
   const allowedApplicationDirs = [
@@ -133,7 +156,11 @@ export function checkBoundaries(failures: string[]): void {
   for (const file of walkTsFiles(path.join(ROOT, 'apps/api/src'))) {
     if (!/\/routes-[^/]+\.ts$/.test(file)) continue;
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
-      if (/packages\/domain\/src\/(skeleton|activities|tasks)\//.test(m[1])) {
+      if (
+        /packages\/domain\/src\/(research|tasks|review|materials|check|capability|people|notifications)\//.test(
+          m[1],
+        )
+      ) {
         failures.push(
           `Route ${rel(file)} imports domain rules "${m[1]}" directly; move the flow into packages/application`,
         );

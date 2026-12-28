@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { projectReviewActivityState } from '../../domain/src/activities/review/execution/state.ts';
+import { projectReviewActivityState } from '../../domain/src/review/execution/state.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { validateMaterialRefs } from '../../domain/src/skeleton/actions.ts';
+import { validateMaterialRefs } from '../../domain/src/research/actions.ts';
 import { validateRetryPolicy } from '../../rubric-core/src/index.ts';
 import {
   defaultRetryPolicy,
@@ -9,8 +9,8 @@ import {
   sanitizeExecutionForRole,
 } from './review-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
-import { assertBaselineSelectable } from '../../domain/src/activities/review/rubric-model.ts';
-import { resolveItemExpertIds } from './review-tasks.ts';
+import { assertBaselineSelectable } from '../../domain/src/review/rubric-model.ts';
+import { resolveItemExpertIds } from './assignments/review-tasks.ts';
 
 export async function createActivity(
   ctx: UseCaseContext,

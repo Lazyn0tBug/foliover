@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Ban, Info, Save } from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import { listBatches } from '../../api/catalog.ts';
 import { listProjects } from '../../api/projects.ts';
 import * as reviews from '../../api/reviews.ts';

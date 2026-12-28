@@ -1,5 +1,5 @@
 import { ExternalLink, FileText, Link2 } from 'lucide-react';
-import type { MaterialRef } from '../../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../../packages/domain/src/research/types.ts';
 import type { RetryPolicyDTO } from '../../../../packages/rubric-core/src/index.ts';
 import type { ActivityDetail } from '../../../api/executions.ts';
 import { ACTIVITY_STATUS_META } from '../../../lib/labels.ts';

@@ -1,5 +1,5 @@
-import type { Review, ReviewStatus } from '../activities/review/types.ts';
-import type { DispatchParams } from '../tasks/types.ts';
+import type { Review, ReviewStatus } from '../review/types.ts';
+import type { DispatchParams } from '../review/assignments/types.ts';
 
 // 评审的仓储接口。
 

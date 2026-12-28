@@ -1,5 +1,5 @@
-import { DomainError } from '../../common/errors.ts';
-import type { Activity, ActivityStatus } from '../../skeleton/types.ts';
+import { DomainError } from '../common/errors.ts';
+import type { Activity, ActivityStatus } from '../research/types.ts';
 import type { Review, ReviewExecution, ReviewKind } from './types.ts';
 
 /** 评审项的终态：通过、未通过不可再评、已关闭。未通过可再评不算终态。 */

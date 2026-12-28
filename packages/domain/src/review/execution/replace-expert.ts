@@ -1,9 +1,9 @@
 /**
  * 打分中更换专家前的检查：执行须在打分中、原专家的分配有效、须写原因、新专家不在名单中且满足回避规则。
  */
-import { DomainError } from '../../../common/errors.ts';
-import type { UserRecord } from '../../../common/types.ts';
-import type { AvoidanceProject } from '../../../tasks/avoidance.ts';
+import { DomainError } from '../../common/errors.ts';
+import type { UserRecord } from '../../common/types.ts';
+import type { AvoidanceProject } from '../assignments/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
 import type { ExecutionExpertAssignment, ExecutionSubmission, ReviewExecution } from '../types.ts';
 

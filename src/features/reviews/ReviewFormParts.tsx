@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Lock, Plus, Trash2 } from 'lucide-react';
-import type { MaterialRef } from '../../../packages/domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import type { BatchOption, ProjectOption } from './review-types.ts';
 
 /** 按批次筛选、勾选项目。批次只是项目的一个属性，这里只是筛选。 */

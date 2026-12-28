@@ -4,7 +4,7 @@ import type {
   RubricBaselineSummary,
   RubricModel,
   RubricSourceType,
-} from '../activities/review/types.ts';
+} from '../review/types.ts';
 
 // 评分模型与基线的仓储接口。
 

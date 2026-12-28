@@ -5,13 +5,13 @@ import {
   confirmDispatch,
   listReplacementCandidates,
   previewDispatch,
-} from '../../../packages/application/src/dispatch.ts';
+} from '../../../packages/application/src/assignments/dispatch.ts';
 import {
   getTask,
   listTasks,
   setTaskProjects,
   updateTask,
-} from '../../../packages/application/src/tasks.ts';
+} from '../../../packages/application/src/assignments/tasks.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError, sendOk } from './http/responses.ts';
 import { parseJsonBody, parseQuery, pathId } from './http/request.ts';

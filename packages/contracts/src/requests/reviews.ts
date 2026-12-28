@@ -2,7 +2,7 @@
  * 请求体·跨项目评审与评审的评分模型（routes-reviews.ts / routes-stages-rubrics.ts，前端 reviews.ts / rubrics.ts）。
  */
 import { z } from 'zod';
-import type { MaterialRef } from '../../../domain/src/skeleton/types.ts';
+import type { MaterialRef } from '../../../domain/src/research/types.ts';
 import type {
   HybridRubricSchemaDTO,
   HybridSimulationCaseInput,

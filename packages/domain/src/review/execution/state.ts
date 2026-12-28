@@ -1,8 +1,8 @@
 /**
  * 评审执行链的状态推导：从分支链表推出评审活动的状态（DOC-04 §2.4），找出主链上仍有效的最后一次执行。
  */
-import type { RetryPolicyDTO } from '../../../../../rubric-core/src/index.ts';
-import type { ActivityProjectionResult } from '../../../skeleton/types.ts';
+import type { RetryPolicyDTO } from '../../../../rubric-core/src/index.ts';
+import type { ActivityProjectionResult } from '../../research/types.ts';
 import type { ReviewExecution } from '../types.ts';
 
 /**
