@@ -41,7 +41,7 @@ bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，
 | **DOC-05** | [`docs/05_api.md`](docs/05_api.md)                   | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                             |
 | **DOC-06** | [`docs/06_db.md`](docs/06_db.md)                     | 数据持久化：28 张表、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界                 |
 | **DOC-07** | [`docs/07_ai_harness.md`](docs/07_ai_harness.md)     | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析             |
-| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)       | 实施规划：P0~P6 已完成，及其后的工程整理与审查修正（历史进度见 [`todo.md`](todo.md)）          |
+| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)       | 实施规划：P0~P6 已完成；P7 按业务模型与本体迁移的步骤（历史进度见 [`todo.md`](todo.md)）       |
 | 本体设计   | [`docs/ontology-design.md`](docs/ontology-design.md) | 本体设计：约定层与实例层、对象、关系、状态、逻辑、动作、权限与能力规划                         |
 
 可点击的 H5 原型放在 [`prototype/`](prototype/README.md)，是设计讨论的快照，不参与构建与检查；与本体设计的差异写在它的说明里。
