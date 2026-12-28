@@ -23,8 +23,13 @@ import { reviewLogic } from './review/logic.ts';
 import { reviewObjects, reviewRelations } from './review/objects.ts';
 import { rubricActions } from './review/rubric-actions.ts';
 import { startScoring } from './review/start-scoring.ts';
-import { taskLogic } from './tasks/model.ts';
 import { tasksObjects, tasksRelations } from './tasks/objects.ts';
+import { assignmentLogic, assignmentObjects, assignmentRelations } from './review/assignments.ts';
+import {
+  notificationLogic,
+  notificationObjects,
+  notificationRelations,
+} from './notifications/objects.ts';
 
 export * from './kernel.ts';
 export * from './research/logic.ts';
@@ -48,11 +53,12 @@ export { findDerivationCycle } from './capability/model.ts';
 /** 领域的划分，与本体设计第 3、4 节的分组一致，供可读页面分组 */
 export const domains: readonly { label: string; objects: readonly string[] }[] = [
   { label: '研发管理', objects: researchObjects.map((o) => o.name) },
-  { label: '评审', objects: reviewObjects.map((o) => o.name) },
+  { label: '任务与元任务', objects: tasksObjects.map((o) => o.name) },
+  { label: '评审', objects: [...reviewObjects, ...assignmentObjects].map((o) => o.name) },
   { label: '检查', objects: checkObjects.map((o) => o.name) },
-  { label: '材料', objects: materialsObjects.map((o) => o.name) },
+  { label: '资料与材料', objects: materialsObjects.map((o) => o.name) },
   { label: '人员与权限', objects: peopleObjects.map((o) => o.name) },
-  { label: '任务与通知', objects: tasksObjects.map((o) => o.name) },
+  { label: '通知', objects: notificationObjects.map((o) => o.name) },
   { label: '能力与成果', objects: capabilityObjects.map((o) => o.name) },
 ];
 
@@ -66,20 +72,24 @@ const typed = [
 export const ontology: Ontology = {
   objects: [
     ...researchObjects,
+    ...tasksObjects,
     ...reviewObjects,
+    ...assignmentObjects,
     ...checkObjects,
     ...materialsObjects,
     ...peopleObjects,
-    ...tasksObjects,
+    ...notificationObjects,
     ...capabilityObjects,
   ],
   relations: [
     ...researchRelations,
+    ...tasksRelations,
     ...reviewRelations,
+    ...assignmentRelations,
     ...checkRelations,
     ...materialsRelations,
     ...peopleRelations,
-    ...tasksRelations,
+    ...notificationRelations,
     ...capabilityRelations,
   ],
   logic: [
@@ -88,7 +98,8 @@ export const ontology: Ontology = {
     ...checkLogic,
     ...materialLogic,
     ...peopleLogic,
-    ...taskLogic,
+    ...assignmentLogic,
+    ...notificationLogic,
     ...capabilityLogic,
   ],
   actions: [

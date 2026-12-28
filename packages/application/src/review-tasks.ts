@@ -10,7 +10,7 @@ import { projectTaskStatus } from '../../domain/src/tasks/dispatch.ts';
 import type { Task, TaskStatus } from '../../domain/src/tasks/types.ts';
 
 /**
- * 评审任务的处理器（DOC-02 §3.6 任务；TaskTypeHandler 的 REVIEW 实现）：
+ * 评审任务的处理器（DOC-02 §3.3 评审分派；TaskTypeHandler 的 REVIEW 实现）：
  * 任务模块只认识项目与承办人，这里把“项目”翻译成该评审里的评审项，
  * 提供锁定判断（评审项已开评）、完成投影（评审项进入终态）与评审项的参与专家。
  */

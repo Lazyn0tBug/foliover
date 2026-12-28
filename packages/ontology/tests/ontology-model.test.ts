@@ -52,21 +52,21 @@ describe('本体模型的完整性', () => {
     expect([...listed].sort()).toEqual(ontology.objects.map((o) => o.name).sort());
   });
 
-  test('细化的对象指向已有对象，抽象对象只有子环节与节点项', () => {
+  test('细化的对象指向已有对象，抽象对象只有任务项', () => {
     const abstract = ontology.objects.filter((o) => o.abstract).map((o) => o.name);
-    expect(abstract.sort()).toEqual(['Node', 'NodeItem']);
+    expect(abstract.sort()).toEqual(['TaskItem']);
     const specialized = Object.fromEntries(
       ontology.objects.flatMap((o) => (o.specializes ? [[o.name, o.specializes]] : [])),
     );
     expect(specialized).toMatchObject({
-      Review: 'Node',
-      Check: 'Node',
-      ConfirmNode: 'Node',
-      CapabilityIntake: 'Node',
-      ReviewItem: 'NodeItem',
-      CheckItem: 'NodeItem',
-      ConfirmItem: 'NodeItem',
-      CapabilityList: 'NodeItem',
+      Review: 'Task',
+      Check: 'Task',
+      ConfirmTask: 'Task',
+      CapabilityIntake: 'Task',
+      ReviewItem: 'TaskItem',
+      CheckItem: 'TaskItem',
+      ConfirmItem: 'TaskItem',
+      CapabilityList: 'TaskItem',
       ReviewSession: 'Arrangement',
     });
   });

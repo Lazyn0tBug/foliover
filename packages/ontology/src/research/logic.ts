@@ -1,6 +1,6 @@
 /**
  * 研发管理的推出值与不变量（DOC-02 §7）：项目的环节与结局、项目集是否结束、环节是否完成，
- * 以及项目集、节点项与确认登记的不变量。
+ * 以及项目集、任务项与确认登记的不变量。
  */
 import type { LogicDef } from '../kernel.ts';
 import { at } from '../define.ts';
@@ -41,8 +41,8 @@ export function currentGateStage(r: ProjectRecord): GateStage | null {
   return 'DELIVERY';
 }
 
-/** 已立项、终验评审确认未完成且结局为进行中，即在日常管理中 */
-export function isInDailyManagement(r: ProjectRecord): boolean {
+/** 已立项、终验评审确认未完成且结局为进行中，即在月报检查范围内 */
+export function isInMonthlyCheck(r: ProjectRecord): boolean {
   return projectOutcome(r) === 'ONGOING' && r.initiation === 'INITIATED' && !r.finalReviewConfirmed;
 }
 
@@ -132,14 +132,14 @@ export const researchLogic: LogicDef[] = [
     implementedBy: at(FILE, 'currentGateStage'),
   },
   {
-    name: 'projectInDailyManagement',
-    label: '项目是否在日常管理',
+    name: 'projectInMonthlyCheck',
+    label: '项目是否在月报检查范围内',
     kind: 'DERIVED',
     on: ['Project'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PLANNED',
     rule: '已立项，且终验评审确认未完成，且结局为进行中。',
-    implementedBy: at(FILE, 'isInDailyManagement'),
+    implementedBy: at(FILE, 'isInMonthlyCheck'),
   },
   {
     name: 'projectOutcome',
@@ -165,68 +165,59 @@ export const researchLogic: LogicDef[] = [
     name: 'stageCompleted',
     label: '环节是否完成',
     kind: 'DERIVED',
-    on: ['Stage', 'Confirmation'],
+    on: ['Task', 'Confirmation'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '对一个项目，环节约定的结束点（一个或几个确认）都已完成；持续环节没有结束点。',
+    rule: '对一个项目，环节的结束点（一个或几个下级任务）都已完成。',
     implementedBy: at(FILE, 'isStageCompleted'),
   },
   {
-    name: 'virtualConfirmed',
-    label: '虚拟确认是否完成',
+    name: 'taskStatus',
+    label: '任务的状态',
     kind: 'DERIVED',
-    on: ['ConfirmNode'],
+    on: ['Task', 'TaskItem'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PLANNED',
-    rule: '前面的节点都已完成即完成，例如初验完成、交付确认；不保存登记。',
-  },
-  {
-    name: 'nodeStatus',
-    label: '子环节的状态',
-    kind: 'DERIVED',
-    on: ['Node', 'NodeItem'],
-    docRef: 'DOC-02 §7.1',
-    implStatus: 'PLANNED',
-    rule: '尚无开始的轮次或提交为组织中；范围内每个节点项都有结论并完成确认登记为已完成；其余为进行中。',
+    rule: '任务未开始为组织中；范围内每个任务项都有结论并完成确认为已完成；其余为进行中。',
   },
   {
     name: 'projectInOneSet',
     label: '项目必属且只属一个项目集',
     kind: 'INVARIANT',
-    on: ['Project', 'ProjectSet', 'NodeItem'],
+    on: ['Project', 'ProjectSet', 'TaskItem'],
     docRef: 'DOC-02 §7.2 第 1 条',
     implStatus: 'PARTIAL',
-    rule: '项目建立后不改项目集；节点项、组织安排的项目都属于子环节所在的项目集。',
+    rule: '项目建立后不改项目集；任务项、组织安排的项目都属于任务所在的项目集。',
     implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
     name: 'nodeItemUnique',
-    label: '每个项目在一个子环节至多一个节点项',
+    label: '每个项目在一个任务至多一个任务项',
     kind: 'INVARIANT',
-    on: ['NodeItem'],
+    on: ['TaskItem'],
     docRef: 'DOC-02 §7.2 第 2 条',
     implStatus: 'PARTIAL',
-    rule: '项目 × 子环节唯一。',
+    rule: '项目 × 任务唯一。',
     implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
     name: 'endedProjectNotScoped',
-    label: '有了结局的项目不进入此后开始的子环节',
+    label: '有了结局的项目不进入此后开始的任务',
     kind: 'INVARIANT',
-    on: ['Project', 'NodeItem'],
+    on: ['Project', 'TaskItem'],
     docRef: 'DOC-02 §7.2 第 3 条',
     implStatus: 'PLANNED',
-    rule: '结局为未立项或研发中止的项目，不再加入子环节的范围；结局确定后不再改变。',
+    rule: '结局为未立项或研发中止的项目，不再加入任务的范围；结局确定后不再改变。',
     implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
     name: 'conventionCopied',
-    label: '约定复制，不引用',
+    label: '模板复制，不引用',
     kind: 'INVARIANT',
-    on: ['NodeDef', 'Node', 'MaterialList', 'EvaluationItem'],
+    on: ['TaskDef', 'Task', 'MetaTask', 'MaterialList', 'EvaluationItem'],
     docRef: 'DOC-02 §7.2 第 7 条',
     implStatus: 'PARTIAL',
-    rule: '创建项目集时复制约定；改约定不改已创建项目集的子环节、材料清单、评价项与评分模型。',
+    rule: '创建项目集时复制模板；改模板不改已创建项目集的任务、元任务、材料清单、评价项与评分模型；共享目录引用，不复制。',
   },
   {
     name: 'oneValidConfirmation',

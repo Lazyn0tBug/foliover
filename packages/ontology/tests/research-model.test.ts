@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   checkResearchInvariants,
   currentGateStage,
-  isInDailyManagement,
+  isInMonthlyCheck,
   isProjectSetEnded,
   isStageCompleted,
   projectOutcome,
@@ -44,11 +44,11 @@ describe('项目的环节与结局', () => {
   });
 
   test('已立项到终验评审确认之间在日常管理中，研发中止后不在', () => {
-    expect(isInDailyManagement(fresh)).toBe(false);
+    expect(isInMonthlyCheck(fresh)).toBe(false);
     const initiated = { ...fresh, initiation: 'INITIATED' as const };
-    expect(isInDailyManagement(initiated)).toBe(true);
-    expect(isInDailyManagement({ ...initiated, finalReviewConfirmed: true })).toBe(false);
-    expect(isInDailyManagement({ ...initiated, researchTerminated: true })).toBe(false);
+    expect(isInMonthlyCheck(initiated)).toBe(true);
+    expect(isInMonthlyCheck({ ...initiated, finalReviewConfirmed: true })).toBe(false);
+    expect(isInMonthlyCheck({ ...initiated, researchTerminated: true })).toBe(false);
   });
 
   test('项目集在每个项目都有结局后结束；环节以结束点都完成为完成', () => {

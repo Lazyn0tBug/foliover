@@ -134,7 +134,7 @@ export const terminateResearch: ActionDef<RoundDecisionContext> = {
       holds: (c) => c.reasonGiven,
     },
   ],
-  effects: ['评审项研发中止', '项目的结局为研发中止，不再进入后续子环节'],
+  effects: ['评审项研发中止', '项目的结局为研发中止，不再进入后续任务'],
   audit: '记录判定人、时间、评审项与原因',
 };
 
@@ -142,7 +142,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
   {
     name: 'assignFromGroup',
     label: '从专家组分配专家',
-    on: 'Task',
+    on: 'ReviewAssignment',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
     implStatus: 'PARTIAL',
@@ -156,7 +156,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       block('withinLimit', '不超过每位专家的项目上限', 'IMPLEMENTED'),
       warn('enoughPerProject', '每个项目都分到了所需人数', 'IMPLEMENTED'),
     ],
-    effects: ['每位专家一个任务，包含分配给这位专家的项目'],
+    effects: ['每位专家一个评审分派，包含分配给这位专家的项目'],
     audit: '记录分配人、时间与分配结果',
     implementedBy: [
       at(`${DOMAIN}/tasks/dispatch.ts`, 'planDispatch'),
@@ -167,7 +167,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
   {
     name: 'selectExperts',
     label: '挑选专家',
-    on: 'Task',
+    on: 'ReviewAssignment',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
     implStatus: 'PLANNED',
@@ -179,13 +179,13 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       block('expertsTagged', '人员有专家身份', 'IMPLEMENTED'),
       block('notSysAdmin', '不是系统管理员', 'IMPLEMENTED'),
     ],
-    effects: ['每位专家一个任务，包含全部参评项目'],
+    effects: ['每位专家一个评审分派，包含全部参评项目'],
     audit: '记录挑选人、时间与专家',
   },
   {
     name: 'replaceExpert',
     label: '更换专家',
-    on: 'Task',
+    on: 'ReviewAssignment',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
     implStatus: 'PARTIAL',
@@ -199,7 +199,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       block('notSubmitted', '原专家在该轮未提交', 'IMPLEMENTED'),
       block('replacementQualified', '替换的专家满足同样的前提条件', 'PARTIAL'),
     ],
-    effects: ['原任务取消', '新专家得到任务'],
+    effects: ['原评审分派取消', '新专家得到评审分派'],
     audit: '记录操作人、时间、前后专家与原因',
     implementedBy: [at(`${APP}/executions/replace-expert.ts`, 'replaceExecutionExpert')],
   },
@@ -238,7 +238,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       opinion: p('意见', str, false, 'EXPERT'),
     },
     preconditions: [
-      block('ownTask', '任务属于本人', 'IMPLEMENTED'),
+      block('ownTask', '评审分派属于本人', 'IMPLEMENTED'),
       block('roundScoring', '轮次在打分中', 'IMPLEMENTED'),
     ],
     effects: ['打分已提交'],
@@ -259,7 +259,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     },
     preconditions: [
       block('roundScoring', '轮次在打分中', 'PLANNED'),
-      block('expertHasTask', '该专家有该项目的任务', 'PLANNED'),
+      block('expertHasTask', '该专家分派了该项目', 'PLANNED'),
     ],
     effects: ['按评估项的行与格读回，打分已提交，方式为上传打分表'],
     audit: '记录上传人、时间、专家与文件校验值',

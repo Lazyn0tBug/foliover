@@ -117,7 +117,7 @@ export const startScoring: ActionDef<StartScoringContext> = {
     '按再评规则写入本轮的分数上限',
     '评审内第一次开评时冻结评审基线，解除评分模型的绑定',
     '冻结本轮的客观数据与项目文档基线',
-    '含该项目的评审任务锁定',
+    '含该项目的评审分派锁定',
   ],
   audit: '记录开评人、时间、评审会与评审项',
   implementedBy: [

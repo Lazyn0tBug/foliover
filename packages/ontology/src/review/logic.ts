@@ -251,10 +251,10 @@ export const reviewLogic: LogicDef[] = [
     name: 'groupReviewAvoidance',
     label: '专家组评审不命中回避',
     kind: 'INVARIANT',
-    on: ['Task', 'Review'],
+    on: ['ReviewAssignment', 'Review'],
     docRef: 'DOC-02 §7.2 第 8 条',
     implStatus: 'IMPLEMENTED',
-    rule: '专家组评审的任务不命中回避；正式评审会的专家选择不做回避校验。',
+    rule: '专家组评审的评审分派不命中回避；正式评审会的专家选择不做回避校验。',
   },
   {
     name: 'acceptanceNotRevoked',

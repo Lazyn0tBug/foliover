@@ -1,5 +1,5 @@
 /**
- * 评审与评分模型的对象与关系（DOC-02 §4.2）。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
+ * 评审、评审模型与评分模型的对象与关系（DOC-02 §4.3）。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
  */
 import type { ObjectDef, RelationDef } from '../kernel.ts';
 import { bool, int, listOf, num, oneOf, p, ref, shape, str, time } from '../define.ts';
@@ -7,18 +7,19 @@ import { bool, int, listOf, num, oneOf, p, ref, shape, str, time } from '../defi
 export const Review: ObjectDef = {
   name: 'Review',
   label: '评审',
-  description: '细化子环节：一次评审，例如「25 年第一批 · 初验评审」',
-  docRef: 'DOC-02 §4.2',
+  description: '细化任务：一次评审，例如「25 年第一批 · 初验评审」',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
-  implNote: '现行的评审落在评审会这一级；上移到评审、增加评审方式与专家组待实施。',
-  specializes: 'Node',
+  implNote: '现行的评审落在评审会这一级；上移到评审、改用评审模型与专家组待实施。',
+  specializes: 'Task',
   properties: {
-    reviewMode: p(
-      '评审方式',
-      oneOf('EXPERT_GROUP', 'FORMAL_MEETING'),
+    reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN', '默认取任务约定的'),
+    reviewRules: p(
+      '评审规则',
+      shape('评审模型'),
       true,
       'SYSTEM',
-      '复制自约定',
+      '选用评审模型时复制，可改；开评时冻结',
     ),
     rubricBaselineId: p(
       '评分模型基线',
@@ -27,10 +28,8 @@ export const Review: ObjectDef = {
       'BIZ_ADMIN',
       '开评前须确认，开评时冻结',
     ),
-    requiredExperts: p('专家人数', int, true, 'BIZ_ADMIN', '复制自约定，可改'),
     expertGroupId: p('专家组', ref('ExpertGroup'), false, 'BIZ_ADMIN', '专家组评审必填'),
     maxProjectsPerExpert: p('每位专家的项目上限', int, false, 'BIZ_ADMIN', '专家组评审用'),
-    allowRevoke: p('允许撤回', bool, true, 'SYSTEM', '复制自约定'),
   },
 };
 
@@ -38,23 +37,23 @@ export const ReviewSession: ObjectDef = {
   name: 'ReviewSession',
   label: '评审会',
   description: '细化组织安排：评审的一场会议或一次组织；一个评审可以有多场',
-  docRef: 'DOC-02 §4.2',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
   implNote: '现行的评审即评审会。',
   specializes: 'Arrangement',
   properties: {
-    sessionCode: p('编码', str, true, 'SYSTEM', '废弃后不复用；本场专家由任务推出'),
+    sessionCode: p('编码', str, true, 'SYSTEM', '废弃后不复用；本场专家由评审分派推出'),
   },
 };
 
 export const ReviewItem: ObjectDef = {
   name: 'ReviewItem',
   label: '评审项',
-  description: '细化节点项：项目在一个评审中的那一份',
-  docRef: 'DOC-02 §4.2',
+  description: '细化任务项：项目在一个评审中的那一份',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
   implNote: '现行结果为通过、未通过可再评、未通过不可再评；改为按再评规则推出的状态待实施。',
-  specializes: 'NodeItem',
+  specializes: 'TaskItem',
   properties: {
     status: p(
       '状态',
@@ -110,7 +109,7 @@ export const ReviewRound: ObjectDef = {
   name: 'ReviewRound',
   label: '评审轮次',
   description: '评审项的一次评审：第一次、第二次……；每次在某一场评审会进行',
-  docRef: 'DOC-02 §4.2',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
   implNote:
     '现行为执行节点（完成态、结果、撤回标记与分支链表已实施）；序号与分数上限按轮次写入待实施。',
@@ -152,7 +151,7 @@ export const ExpertGroup: ObjectDef = {
   name: 'ExpertGroup',
   label: '专家组',
   description: '从人员库中组成的一组专家，用于专家组评审',
-  docRef: 'DOC-02 §4.2',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
@@ -166,7 +165,7 @@ export const Score: ObjectDef = {
   name: 'Score',
   label: '打分',
   description: '一位专家在一个评审轮次中的打分与意见；在线打分，或线下打分后上传打分表',
-  docRef: 'DOC-02 §4.2',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
   implNote: '在线打分已实施；线下打分表待实施。',
   properties: {
@@ -205,7 +204,7 @@ export const ObjectiveData: ObjectDef = {
   name: 'ObjectiveData',
   label: '客观数据',
   description: '评分模型客观项的数据，例如成果检查得出的应完成与已完成个数',
-  docRef: 'DOC-02 §4.2',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
@@ -217,11 +216,40 @@ export const ObjectiveData: ObjectDef = {
   },
 };
 
+export const ReviewModel: ObjectDef = {
+  name: 'ReviewModel',
+  label: '评审模型',
+  description: '评审怎样进行：性质、组织方式、专家人数、次数与分数上限、能否撤回、确认依据',
+  docRef: 'DOC-02 §4.3',
+  implStatus: 'PLANNED',
+  implNote: '现行的再评规则写在评分模型基线里；移到评审模型待实施。',
+  properties: {
+    id: p('标识', str, true, 'SYSTEM'),
+    code: p('编码', str, true, 'SYSTEM'),
+    name: p('名称', str, true, 'BIZ_ADMIN', '如验收评审模型、文档评审模型、建议性评审模型'),
+    nature: p('性质', oneOf('DECISIVE', 'ADVISORY'), true, 'BIZ_ADMIN', '建议性评审不决定结局'),
+    reviewMode: p('组织方式', oneOf('EXPERT_GROUP', 'FORMAL_MEETING'), true, 'BIZ_ADMIN'),
+    requiredExperts: p(
+      '专家人数',
+      int,
+      false,
+      'BIZ_ADMIN',
+      '正式评审会为每场的人数，专家组评审为每个项目的人数',
+    ),
+    maxRounds: p('最多次数', int, true, 'BIZ_ADMIN', '建议性评审为 1'),
+    scoreCaps: p('各次分数上限', listOf(num), false, 'BIZ_ADMIN', '按次序给出，为空即满分'),
+    allowRevoke: p('能否撤回', bool, true, 'BIZ_ADMIN', '验收评审模型为否'),
+    confirmBasis: p('确认依据', oneOf('SIGNED_MATERIAL', 'SCORE_RESULT'), true, 'BIZ_ADMIN'),
+    description: p('说明', str, false, 'BIZ_ADMIN'),
+    isActive: p('启用', bool, true, 'BIZ_ADMIN'),
+  },
+};
+
 export const RubricModel: ObjectDef = {
   name: 'RubricModel',
   label: '评分模型',
-  description: '评审的评分标准：评估项、计分与判定规则、再评规则',
-  docRef: 'DOC-02 §4.2',
+  description: '评审的评分标准：评估项、来源与结论的算法',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
@@ -235,7 +263,7 @@ export const RubricBaseline: ObjectDef = {
   name: 'RubricBaseline',
   label: '评分模型基线',
   description: '评分模型的一份具体内容；评审用自己的一份，开评后冻结',
-  docRef: 'DOC-02 §4.2',
+  docRef: 'DOC-02 §4.3',
   implStatus: 'IMPLEMENTED',
   implNote: '现行基线归评审会一级；上移到评审待实施。',
   properties: {
@@ -248,7 +276,7 @@ export const RubricBaseline: ObjectDef = {
       shape('评分模型'),
       true,
       'BIZ_ADMIN',
-      '维度、评估项、计分方式、公式、及格线、再评规则、评分细则',
+      '维度、评估项、计分方式、公式、及格线、评分细则',
     ),
     revision: p('修订号', int, true, 'SYSTEM', '保存时须带打开时的修订号'),
     confirmedBy: p('确认人', ref('Person'), false, 'BIZ_ADMIN'),
@@ -285,11 +313,21 @@ export const reviewObjects: ObjectDef[] = [
   ExpertGroup,
   Score,
   ObjectiveData,
+  ReviewModel,
   RubricModel,
   RubricBaseline,
 ];
 
 export const reviewRelations: RelationDef[] = [
+  {
+    name: 'reviewReviewModel',
+    label: '评审的评审模型',
+    from: 'Review',
+    to: 'ReviewModel',
+    cardinality: 'MANY_TO_ONE',
+    required: true,
+    viaProperty: 'reviewModelId',
+  },
   {
     name: 'reviewRubricBaseline',
     label: '评审的评分模型基线',

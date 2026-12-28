@@ -1,5 +1,5 @@
 /**
- * 能力与成果的对象与关系（DOC-02 §4.7）。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
+ * 能力与成果的对象与关系（DOC-02 §4.8）。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
  */
 import type { ObjectDef, RelationDef } from '../kernel.ts';
 import { oneOf, p, ref, str, time } from '../define.ts';
@@ -7,20 +7,20 @@ import { oneOf, p, ref, str, time } from '../define.ts';
 export const CapabilityIntake: ObjectDef = {
   name: 'CapabilityIntake',
   label: '能力入库',
-  description: '细化子环节：交付环节的能力入库',
-  docRef: 'DOC-02 §4.7',
+  description: '细化任务：交付环节的能力入库',
+  docRef: 'DOC-02 §4.8',
   implStatus: 'PLANNED',
-  specializes: 'Node',
+  specializes: 'Task',
   properties: {},
 };
 
 export const CapabilityList: ObjectDef = {
   name: 'CapabilityList',
   label: '能力清单',
-  description: '细化节点项：项目在能力入库中上传的拟入库清单',
-  docRef: 'DOC-02 §4.7',
+  description: '细化任务项：项目在能力入库中上传的拟入库清单',
+  docRef: 'DOC-02 §4.8',
   implStatus: 'PLANNED',
-  specializes: 'NodeItem',
+  specializes: 'TaskItem',
   properties: {
     materialId: p('清单文件', ref('Material'), false, 'SYSTEM', '线下准备的清单文件'),
     uploadedBy: p('上传人', ref('Person'), false, 'SYSTEM'),
@@ -50,7 +50,7 @@ export const CapabilityListEntry: ObjectDef = {
   name: 'CapabilityListEntry',
   label: '拟入库条目',
   description: '能力清单中的一项能力或成果',
-  docRef: 'DOC-02 §4.7',
+  docRef: 'DOC-02 §4.8',
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
@@ -82,7 +82,7 @@ export const Capability: ObjectDef = {
   name: 'Capability',
   label: '能力',
   description: '项目交付的可复用的模块、agent、业务模型',
-  docRef: 'DOC-02 §4.7',
+  docRef: 'DOC-02 §4.8',
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
@@ -105,7 +105,7 @@ export const CapabilityRelation: ObjectDef = {
   name: 'CapabilityRelation',
   label: '能力关系',
   description: '能力之间的依赖、派生、复用',
-  docRef: 'DOC-02 §4.7',
+  docRef: 'DOC-02 §4.8',
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
@@ -119,7 +119,7 @@ export const Achievement: ObjectDef = {
   name: 'Achievement',
   label: '成果',
   description: '专利、软著等可登记的成果',
-  docRef: 'DOC-02 §4.7',
+  docRef: 'DOC-02 §4.8',
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
