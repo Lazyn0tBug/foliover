@@ -136,9 +136,27 @@ describe('开评的前提条件', () => {
     reviewMode: 'EXPERT_GROUP',
     requiredExperts: 3,
     experts: [
-      { personId: 'e1', isExpert: true, avoidanceHit: false },
-      { personId: 'e2', isExpert: true, avoidanceHit: false },
-      { personId: 'e3', isExpert: true, avoidanceHit: false },
+      {
+        personId: 'e1',
+        isExpert: true,
+        avoidanceHit: false,
+        isOrganizer: false,
+        isProjectMember: false,
+      },
+      {
+        personId: 'e2',
+        isExpert: true,
+        avoidanceHit: false,
+        isOrganizer: false,
+        isProjectMember: false,
+      },
+      {
+        personId: 'e3',
+        isExpert: true,
+        avoidanceHit: false,
+        isOrganizer: false,
+        isProjectMember: false,
+      },
     ],
     objectiveComplete: true,
     itemClosed: false,
@@ -171,8 +189,20 @@ describe('开评的前提条件', () => {
       ...ready,
       baseline: { confirmed: true, savedAfterConfirm: true, formulaErrorCount: 0 },
       experts: [
-        { personId: 'e1', isExpert: true, avoidanceHit: false },
-        { personId: 'e2', isExpert: true, avoidanceHit: true },
+        {
+          personId: 'e1',
+          isExpert: true,
+          avoidanceHit: false,
+          isOrganizer: false,
+          isProjectMember: false,
+        },
+        {
+          personId: 'e2',
+          isExpert: true,
+          avoidanceHit: true,
+          isOrganizer: false,
+          isProjectMember: false,
+        },
       ],
       itemClosed: true,
     });
@@ -189,9 +219,23 @@ describe('开评的前提条件', () => {
     const result = checkAction(startScoring, {
       ...ready,
       reviewMode: 'FORMAL_MEETING',
-      experts: ready.experts.map((e) => ({ ...e, avoidanceHit: true })),
+      experts: ready.experts.map((e) => ({
+        ...e,
+        avoidanceHit: true,
+        isOrganizer: false,
+        isProjectMember: false,
+      })),
     });
     expect(result.allowed).toBe(true);
+  });
+
+  test('组织评审的业务管理员或参评项目的项目人员担任专家时拦截，正式评审会也一样', () => {
+    const result = checkAction(startScoring, {
+      ...ready,
+      reviewMode: 'FORMAL_MEETING',
+      experts: ready.experts.map((e, i) => ({ ...e, isProjectMember: i === 0 })),
+    });
+    expect(result.blocked.map((b) => b.id)).toEqual(['noRoleConflict']);
   });
 
   test('没有评审基线时，确认与公式两条都拦截', () => {

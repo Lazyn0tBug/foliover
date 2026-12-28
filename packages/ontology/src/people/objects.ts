@@ -2,7 +2,7 @@
  * 人员与权限的对象与关系（DOC-02 §4.6）。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
  */
 import type { ObjectDef, RelationDef } from '../kernel.ts';
-import { bool, listOf, oneOf, p, ref, str } from '../define.ts';
+import { bool, int, listOf, oneOf, p, ref, str } from '../define.ts';
 
 export const Person: ObjectDef = {
   name: 'Person',
@@ -22,8 +22,8 @@ export const Person: ObjectDef = {
       '角色',
       listOf(oneOf('LEADER', 'BIZ_ADMIN', 'EXPERT')),
       true,
-      'BIZ_ADMIN',
-      '可空；项目人员由项目人员关系推出；专家库是有专家角色的人员',
+      ['BIZ_ADMIN', 'SYS_ADMIN'],
+      '可空；业务管理员由系统管理员授权；项目人员由项目人员关系推出',
     ),
   },
 };
@@ -63,7 +63,7 @@ export const Account: ObjectDef = {
 export const AdminAccount: ObjectDef = {
   name: 'AdminAccount',
   label: '管理账号',
-  description: '系统管理员的账号；不在人员库中，没有业务角色',
+  description: '系统管理员的账号；不在人员库中，没有业务角色；负责系统设置与授权业务管理员',
   docRef: 'DOC-02 §4.6',
   implStatus: 'PLANNED',
   implNote: '现行系统管理员是人员账号上的一项权限。',
@@ -76,7 +76,25 @@ export const AdminAccount: ObjectDef = {
   },
 };
 
-export const peopleObjects: ObjectDef[] = [Person, Account, AdminAccount];
+export const AiModelConfig: ObjectDef = {
+  name: 'AiModelConfig',
+  label: 'AI 模型配置',
+  description: '本应用调用的大模型接口，例如解析评分表所用的模型；由系统管理员配置',
+  docRef: 'DOC-02 §4.6',
+  implStatus: 'IMPLEMENTED',
+  implNote: '现行为模型配置（models）。',
+  properties: {
+    id: p('标识', str, true, 'SYSTEM'),
+    displayName: p('显示名称', str, true, 'SYS_ADMIN'),
+    baseUrl: p('接口地址', str, true, 'SYS_ADMIN'),
+    modelName: p('模型标识', str, true, 'SYS_ADMIN'),
+    apiKeyMask: p('密钥（遮蔽）', str, true, 'SYSTEM', '密钥加密保存，只显示遮蔽后的样子'),
+    timeoutMs: p('超时（毫秒）', int, true, 'SYS_ADMIN'),
+    sortOrder: p('次序', int, true, 'SYS_ADMIN', '按次序选用'),
+  },
+};
+
+export const peopleObjects: ObjectDef[] = [Person, Account, AdminAccount, AiModelConfig];
 
 export const peopleRelations: RelationDef[] = [
   {

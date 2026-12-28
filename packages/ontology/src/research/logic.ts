@@ -187,7 +187,7 @@ export const researchLogic: LogicDef[] = [
     on: ['Task', 'TaskItem'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PLANNED',
-    rule: '任务未开始为组织中；范围内每个任务项都有结论并完成确认为已完成；其余为进行中。',
+    rule: '任务尚未被操作为组织中；范围内每个任务项都有结论并完成确认为已完成；其余为进行中。',
   },
   {
     name: 'projectInOneSet',

@@ -1,27 +1,35 @@
 /**
  * 评审的其余动作（DOC-02 §8.3）：分配或挑选专家、更换专家、录入客观数据、打分、出分、
- * 再评、撤回、判定终止立项与研发中止、评审确认、维护专家组。
+ * 再评、撤回、中止、选用评审模型、评审确认、维护专家组。
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, int, listOf, p, ref, shape, str, warn, type Facts } from '../define.ts';
-import { roundsExhausted, type ReviewRule, type ReviewStage, type RoundFact } from './logic.ts';
+import {
+  reviewItemStatus,
+  roundsExhausted,
+  type ReviewRule,
+  type ReviewStage,
+  type RoundFact,
+} from './logic.ts';
 
 const APP = 'packages/application/src';
 const DOMAIN = 'packages/domain/src';
 
-/** 再评与判定所需的事实：评审所在的环节、评审规则与该评审项的轮次 */
+/** 再评与评审确认所需的事实：评审所在的环节、评审规则与该评审项的轮次 */
 export interface RoundDecisionContext {
   stage: ReviewStage;
   rule: ReviewRule;
   rounds: readonly RoundFact[];
-  terminated: boolean;
-  reasonGiven: boolean;
+  /** 评审规则的确认依据为签字材料时，签字材料是否已提供 */
+  signedMaterialProvided: boolean;
 }
 
 const lastFailed = (c: RoundDecisionContext) => {
   const live = c.rounds.filter((r) => !r.isRevoked && r.lifecycle === 'COMPLETED');
   return live.length > 0 && live.at(-1)?.outcome === 'FAILED';
 };
+
+const CONCLUDED = new Set(['PASSED', 'ADVISED', 'INITIATION_TERMINATED', 'RESEARCH_TERMINATED']);
 
 export const startNextRound: ActionDef<RoundDecisionContext> = {
   name: 'startNextRound',
@@ -36,6 +44,13 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
   },
   preconditions: [
     {
+      id: 'decisive',
+      level: 'BLOCK',
+      label: '是决定性评审',
+      implStatus: 'PLANNED',
+      holds: (c) => c.rule.nature === 'DECISIVE',
+    },
+    {
       id: 'lastFailed',
       level: 'BLOCK',
       label: '上一轮未通过',
@@ -49,93 +64,47 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
       implStatus: 'PARTIAL',
       holds: (c) => !roundsExhausted(c.rule, c.rounds),
     },
-    {
-      id: 'notTerminated',
-      level: 'BLOCK',
-      label: '评审项未终结',
-      implStatus: 'PLANNED',
-      holds: (c) => !c.terminated,
-    },
   ],
-  effects: ['新建一轮，接在最后一个未撤回的轮次之后，不覆盖历史'],
+  effects: [
+    '新建一轮，接在最后一个未撤回的轮次之后，不覆盖历史',
+    '项目人员整改、更新评审材料后再评，沿用同一评审模型与评分模型',
+  ],
   audit: '记录操作人、时间、评审项与评审会',
   implementedBy: [at(`${APP}/executions/create.ts`, 'createExecution')],
 };
 
-export const terminateInitiation: ActionDef<RoundDecisionContext> = {
-  name: 'terminateInitiation',
-  label: '判定终止立项',
-  on: 'ReviewItem',
+export const confirmReview: ActionDef<RoundDecisionContext> = {
+  name: 'confirmReview',
+  label: '评审确认',
+  on: 'Confirmation',
   actor: 'BIZ_ADMIN',
   docRef: 'DOC-02 §8.3',
   implStatus: 'PLANNED',
   params: {
     reviewItemId: p('评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
-    reason: p('原因', str, true, 'BIZ_ADMIN'),
+    materialIds: p('签字材料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
   },
   preconditions: [
     {
-      id: 'initiationReview',
+      id: 'itemConcluded',
       level: 'BLOCK',
-      label: '评审在立项环节',
+      label: '评审项已有结论：通过、已出意见、终止立项或研发中止',
       implStatus: 'PLANNED',
-      holds: (c) => c.stage === 'INITIATION',
+      holds: (c) => CONCLUDED.has(reviewItemStatus(c.rule, c.stage, c.rounds)),
     },
     {
-      id: 'exhausted',
+      id: 'signedMaterial',
       level: 'BLOCK',
-      label: '评审次数已用尽',
+      label: '确认依据为签字材料时，签字材料已提供',
       implStatus: 'PLANNED',
-      holds: (c) => roundsExhausted(c.rule, c.rounds),
-    },
-    {
-      id: 'reasonGiven',
-      level: 'BLOCK',
-      label: '填写了原因',
-      implStatus: 'PLANNED',
-      holds: (c) => c.reasonGiven,
+      holds: (c) => c.rule.confirmBasis !== 'SIGNED_MATERIAL' || c.signedMaterialProvided,
     },
   ],
-  effects: ['评审项终止立项', '项目的结局为未立项'],
-  audit: '记录判定人、时间、评审项与原因',
-};
-
-export const terminateResearch: ActionDef<RoundDecisionContext> = {
-  name: 'terminateResearch',
-  label: '判定研发中止',
-  on: 'ReviewItem',
-  actor: 'BIZ_ADMIN',
-  docRef: 'DOC-02 §8.3',
-  implStatus: 'PLANNED',
-  params: {
-    reviewItemId: p('评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
-    reason: p('原因', str, true, 'BIZ_ADMIN'),
-  },
-  preconditions: [
-    {
-      id: 'notInitiation',
-      level: 'BLOCK',
-      label: '评审不在立项环节',
-      implStatus: 'PLANNED',
-      holds: (c) => c.stage !== 'INITIATION',
-    },
-    {
-      id: 'exhausted',
-      level: 'BLOCK',
-      label: '评审次数已用尽',
-      implStatus: 'PLANNED',
-      holds: (c) => roundsExhausted(c.rule, c.rounds),
-    },
-    {
-      id: 'reasonGiven',
-      level: 'BLOCK',
-      label: '填写了原因',
-      implStatus: 'PLANNED',
-      holds: (c) => c.reasonGiven,
-    },
+  effects: [
+    '评审项的确认登记，项目人员看到结论与意见',
+    '终止立项时项目结局为未立项；研发中止时项目结局为研发中止',
   ],
-  effects: ['评审项研发中止', '项目的结局为研发中止，不再进入后续任务'],
-  audit: '记录判定人、时间、评审项与原因',
+  audit: '记录确认人、时间、评审项与依据',
 };
 
 export const reviewFactActions: ActionDef<Facts>[] = [
@@ -176,8 +145,8 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       expertIds: p('专家', listOf(ref('Person')), true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('expertsTagged', '人员有专家身份', 'IMPLEMENTED'),
-      block('notSysAdmin', '不是系统管理员', 'IMPLEMENTED'),
+      block('expertsTagged', '人员有专家角色', 'IMPLEMENTED'),
+      block('noRoleConflict', '不是组织评审的业务管理员，也不是参评项目的项目人员', 'PLANNED'),
     ],
     effects: ['每位专家一个评审分派，包含全部参评项目'],
     audit: '记录挑选人、时间与专家',
@@ -295,11 +264,12 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       reason: p('原因', str, true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('revokeAllowed', '评审允许撤回（初验、终验评审不允许）', 'PARTIAL'),
+      block('revokeAllowed', '评审规则允许撤回', 'PARTIAL'),
+      block('roundCompleted', '轮次已出分', 'IMPLEMENTED'),
       block('lastRound', '只能撤回最后一个未撤回的轮次', 'IMPLEMENTED'),
       block('reasonGiven', '填写了原因', 'IMPLEMENTED'),
     ],
-    effects: ['该轮标为撤回，保留记录，不计入评审次数', '打分中撤回时按已出分并撤回收口'],
+    effects: ['该轮标为撤回，保留记录，不计入评审次数', '撤回之后的处理以后实现'],
     audit: '记录撤回人、时间、轮次与原因',
     implementedBy: [
       at(`${DOMAIN}/activities/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
@@ -307,22 +277,47 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     ],
   },
   {
-    name: 'confirmReview',
-    label: '评审确认',
-    on: 'Confirmation',
+    name: 'abortRound',
+    label: '中止一轮',
+    on: 'ReviewRound',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.3',
+    implStatus: 'PARTIAL',
+    params: {
+      roundId: p('评审轮次', ref('ReviewRound'), true, 'BIZ_ADMIN'),
+      reason: p('原因', str, true, 'BIZ_ADMIN'),
+    },
+    preconditions: [
+      block('roundScoring', '轮次在打分中', 'IMPLEMENTED'),
+      block('reasonGiven', '填写了原因', 'IMPLEMENTED'),
+    ],
+    effects: [
+      '该轮标为中止，按撤回处理，保留记录，不计入评审次数',
+      '这一次还没有结论，所以不受能否撤回的限制',
+    ],
+    audit: '记录中止人、时间、轮次与原因',
+    implementedBy: [
+      at(`${DOMAIN}/activities/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
+    ],
+  },
+  {
+    name: 'selectReviewModel',
+    label: '选用评审模型',
+    on: 'Review',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
     implStatus: 'PLANNED',
     params: {
-      reviewItemId: p('评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
-      materialIds: p('签字材料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
+      reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
+      reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN'),
+      requiredExperts: p('专家人数', int, false, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('itemConcluded', '评审项已有结论', 'PLANNED'),
-      block('signedMaterial', '正式评审会的签字材料已上传', 'PLANNED'),
+      block('modelActive', '评审模型已启用', 'PLANNED'),
+      block('notStarted', '评审尚未开评', 'PLANNED'),
     ],
-    effects: ['评审项的确认登记'],
-    audit: '记录登记人、时间与评审项',
+    effects: ['复制评审模型为本评审的评审规则，可以调整专家人数', '评审开评后评审规则不再改变'],
+    audit: '记录选用人、时间、评审与评审模型',
   },
   {
     name: 'editExpertGroup',
@@ -335,7 +330,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       name: p('名称', str, true, 'BIZ_ADMIN'),
       memberIds: p('成员', listOf(ref('Person')), true, 'BIZ_ADMIN'),
     },
-    preconditions: [block('membersAreExperts', '成员有专家身份', 'PLANNED')],
+    preconditions: [block('membersAreExperts', '成员有专家角色', 'PLANNED')],
     effects: ['专家组更新'],
     audit: '记录维护人、时间与前后成员',
   },

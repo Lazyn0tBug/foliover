@@ -152,7 +152,7 @@ export const ExpertGroup: ObjectDef = {
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     name: p('名称', str, true, 'BIZ_ADMIN'),
-    memberIds: p('成员', listOf(ref('Person')), true, 'BIZ_ADMIN', '须有专家身份'),
+    memberIds: p('成员', listOf(ref('Person')), true, 'BIZ_ADMIN', '须有专家角色'),
     isActive: p('启用', bool, true, 'BIZ_ADMIN'),
   },
 };

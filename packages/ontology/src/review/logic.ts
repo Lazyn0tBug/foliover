@@ -18,6 +18,8 @@ export interface ReviewRule {
   caps: readonly (number | null)[];
   /** 已出分的一次评审能否撤回 */
   allowRevoke: boolean;
+  /** 确认依据：签字材料，或评分结果 */
+  confirmBasis: 'SIGNED_MATERIAL' | 'SCORE_RESULT';
 }
 
 /** 评审所在的环节；次数用尽仍未通过的结局由它决定 */

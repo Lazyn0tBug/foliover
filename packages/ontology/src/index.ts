@@ -13,12 +13,7 @@ import { peopleObjects, peopleRelations } from './people/objects.ts';
 import { conventionActions, projectSetActions } from './research/actions.ts';
 import { researchLogic } from './research/logic.ts';
 import { researchObjects, researchRelations } from './research/objects.ts';
-import {
-  reviewFactActions,
-  startNextRound,
-  terminateInitiation,
-  terminateResearch,
-} from './review/actions.ts';
+import { confirmReview, reviewFactActions, startNextRound } from './review/actions.ts';
 import { reviewLogic } from './review/logic.ts';
 import { reviewObjects, reviewRelations } from './review/objects.ts';
 import { rubricActions } from './review/rubric-actions.ts';
@@ -36,7 +31,7 @@ export * from './research/logic.ts';
 export * from './review/logic.ts';
 export { startScoring } from './review/start-scoring.ts';
 export type { StartScoringContext } from './review/start-scoring.ts';
-export { startNextRound, terminateInitiation, terminateResearch } from './review/actions.ts';
+export { confirmReview, startNextRound } from './review/actions.ts';
 export type { RoundDecisionContext } from './review/actions.ts';
 export { acceptanceTestResult, duplicateMonths } from './check/model.ts';
 export type { TestRoundRecord } from './check/model.ts';
@@ -62,12 +57,7 @@ export const domains: readonly { label: string; objects: readonly string[] }[] =
   { label: '能力与成果', objects: capabilityObjects.map((o) => o.name) },
 ];
 
-const typed = [
-  startScoring,
-  startNextRound,
-  terminateInitiation,
-  terminateResearch,
-] as ActionDef<unknown>[];
+const typed = [startScoring, startNextRound, confirmReview] as ActionDef<unknown>[];
 
 export const ontology: Ontology = {
   objects: [

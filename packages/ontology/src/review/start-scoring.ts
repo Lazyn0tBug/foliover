@@ -10,10 +10,18 @@ export interface StartScoringContext {
   baseline: { confirmed: boolean; savedAfterConfirm: boolean; formulaErrorCount: number } | null;
   reviewMode: 'EXPERT_GROUP' | 'FORMAL_MEETING';
   requiredExperts: number;
-  experts: readonly { personId: string; isExpert: boolean; avoidanceHit: boolean }[];
+  experts: readonly {
+    personId: string;
+    isExpert: boolean;
+    avoidanceHit: boolean;
+    /** 是组织这个评审的业务管理员 */
+    isOrganizer: boolean;
+    /** 是参评项目的项目人员 */
+    isProjectMember: boolean;
+  }[];
   /** 评分模型含客观项时，客观数据是否录完；不含客观项为是 */
   objectiveComplete: boolean;
-  /** 评审项已有结局（通过、终止立项、研发中止），或次数已用尽 */
+  /** 评审项已有结论（通过、已出意见、终止立项、研发中止），或次数已用尽 */
   itemClosed: boolean;
   /** 只用于提示 */
   missingMaterials: readonly string[];
@@ -65,14 +73,21 @@ export const startScoring: ActionDef<StartScoringContext> = {
     {
       id: 'expertsTagged',
       level: 'BLOCK',
-      label: '每位专家都有专家身份',
+      label: '每位专家都有专家角色',
       implStatus: 'PLANNED',
       holds: (c) => c.experts.every((e) => e.isExpert),
     },
     {
+      id: 'noRoleConflict',
+      level: 'BLOCK',
+      label: '组织评审的业务管理员与参评项目的项目人员不担任专家',
+      implStatus: 'PLANNED',
+      holds: (c) => c.experts.every((e) => !e.isOrganizer && !e.isProjectMember),
+    },
+    {
       id: 'avoidanceClear',
       level: 'BLOCK',
-      label: '专家组评审的专家不命中回避',
+      label: '专家组评审的专家不命中回避（同行业、同部门）',
       implStatus: 'IMPLEMENTED',
       holds: (c) => c.reviewMode !== 'EXPERT_GROUP' || c.experts.every((e) => !e.avoidanceHit),
     },
@@ -115,7 +130,7 @@ export const startScoring: ActionDef<StartScoringContext> = {
   effects: [
     '轮次由筹备中转为打分中，记下开评时间',
     '按评审规则写入本轮的分数上限',
-    '评审内第一次开评时冻结评审基线，解除评分模型的绑定',
+    '评审内第一次开评时冻结评审规则与评审基线，解除评分模型的绑定',
     '冻结本轮的客观数据与项目文档基线',
     '含该项目的评审分派锁定',
   ],

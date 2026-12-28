@@ -79,7 +79,7 @@ export const Task: ObjectDef = {
     name: p('名称', str, true, 'BIZ_ADMIN', '复制自模板，可改'),
     taskKind: p('任务种类', oneOf(...TASK_KINDS), true, 'SYSTEM', '复制自模板'),
     sortOrder: p('次序', int, true, 'BIZ_ADMIN', '复制自模板，可改'),
-    startedAt: p('开始时间', time, false, 'SYSTEM', '开始后元任务不再改变'),
+    startedAt: p('开始时间', time, false, 'SYSTEM', '任务被操作即开始；开始后元任务不再改变'),
     status: p('状态', oneOf('ORGANIZING', 'IN_PROGRESS', 'COMPLETED'), true, 'DERIVED'),
   },
   states: [
@@ -94,7 +94,7 @@ export const Task: ObjectDef = {
       ],
       initial: 'ORGANIZING',
       transitions: [
-        { from: 'ORGANIZING', to: 'IN_PROGRESS', by: '任务开始' },
+        { from: 'ORGANIZING', to: 'IN_PROGRESS', by: '任务被操作' },
         { from: 'IN_PROGRESS', to: 'COMPLETED', by: '范围内每个任务项都有了结论并完成确认' },
       ],
     },

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   acceptanceTestResult,
   checkAction,
+  confirmReview,
   checkPeopleInvariants,
   checkReviewInvariants,
   checkVersionsAppendOnly,
@@ -13,8 +14,6 @@ import {
   reviewItemStatus,
   roundsExhausted,
   startNextRound,
-  terminateInitiation,
-  terminateResearch,
   type ReviewRule,
   type ReviewStage,
   type RoundDecisionContext,
@@ -39,14 +38,22 @@ const DESIGN: ReviewRule = {
   maxRounds: 3,
   caps: [null, 85, 85],
   allowRevoke: true,
+  confirmBasis: 'SCORE_RESULT',
 };
 const ACCEPTANCE: ReviewRule = {
   nature: 'DECISIVE',
   maxRounds: 2,
   caps: [null, 80],
   allowRevoke: false,
+  confirmBasis: 'SIGNED_MATERIAL',
 };
-const ADVISORY: ReviewRule = { nature: 'ADVISORY', maxRounds: 1, caps: [], allowRevoke: true };
+const ADVISORY: ReviewRule = {
+  nature: 'ADVISORY',
+  maxRounds: 1,
+  caps: [],
+  allowRevoke: true,
+  confirmBasis: 'SCORE_RESULT',
+};
 
 describe('评审项的状态与评审规则', () => {
   test('按有效链的最后一轮推出状态；次数用尽的结局由环节决定', () => {
@@ -87,32 +94,32 @@ describe('评审项的状态与评审规则', () => {
     ).toBe(false);
   });
 
-  test('再评、判定终止立项与判定研发中止按环节与次数拦截', () => {
+  test('再评按性质与次数拦截；评审确认要有结论，签字材料按确认依据要求', () => {
     const ctx = (
       rule: ReviewRule,
       rounds: RoundFact[],
       stage: ReviewStage = 'FINAL_ACCEPTANCE',
-    ): RoundDecisionContext => ({
-      stage,
-      rule,
-      rounds,
-      terminated: false,
-      reasonGiven: true,
-    });
+      signedMaterialProvided = true,
+    ): RoundDecisionContext => ({ stage, rule, rounds, signedMaterialProvided });
+    const one = [done('R1', null, 'FAILED')];
     const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
     expect(checkAction(startNextRound, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual([
       'notExhausted',
     ]);
     expect(checkAction(startNextRound, ctx(DESIGN, two, 'DAILY')).allowed).toBe(true);
-    expect(checkAction(terminateResearch, ctx(ACCEPTANCE, two)).allowed).toBe(true);
     expect(
-      checkAction(terminateResearch, ctx(DESIGN, two, 'DAILY')).blocked.map((b) => b.id),
-    ).toEqual(['exhausted']);
-    expect(checkAction(terminateResearch, ctx(ACCEPTANCE, two, 'INITIATION')).allowed).toBe(false);
-    expect(checkAction(terminateInitiation, ctx(ACCEPTANCE, two, 'INITIATION')).allowed).toBe(true);
-    expect(checkAction(terminateInitiation, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual(
-      ['initiationReview'],
-    );
+      checkAction(startNextRound, ctx(ADVISORY, one, 'INITIATION')).blocked.map((b) => b.id),
+    ).toEqual(['decisive', 'notExhausted']);
+    expect(checkAction(confirmReview, ctx(ACCEPTANCE, one)).blocked.map((b) => b.id)).toEqual([
+      'itemConcluded',
+    ]);
+    expect(checkAction(confirmReview, ctx(ACCEPTANCE, two, 'INITIATION')).allowed).toBe(true);
+    expect(
+      checkAction(confirmReview, ctx(ACCEPTANCE, two, 'INITIATION', false)).blocked.map(
+        (b) => b.id,
+      ),
+    ).toEqual(['signedMaterial']);
+    expect(checkAction(confirmReview, ctx(ADVISORY, one, 'INITIATION', false)).allowed).toBe(true);
   });
 
   test('评审的不变量：每轮一份打分、一条有效链、上限与规则一致、不允许撤回的不撤回', () => {
