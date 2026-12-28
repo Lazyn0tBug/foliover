@@ -26,12 +26,12 @@ export function createReviewRepositories(db: DbClient): {
         conditions.push('r.status = ?');
         args.push(filter.status);
       }
-      if (filter.batchId) {
+      if (filter.projectSetId) {
         conditions.push(
           `EXISTS (SELECT 1 FROM activity a2 JOIN project p2 ON p2.id = a2.project_id
-                   WHERE a2.review_id = r.id AND p2.batch_id = ?)`,
+                   WHERE a2.review_id = r.id AND p2.project_set_id = ?)`,
         );
-        args.push(filter.batchId);
+        args.push(filter.projectSetId);
       }
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const rows = db

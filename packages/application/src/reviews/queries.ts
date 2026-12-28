@@ -24,7 +24,7 @@ export async function listReviews(
     stageCode: q.stageCode ? q.stageCode.toUpperCase() : undefined,
     kindCode: q.kindCode ? q.kindCode.toUpperCase() : undefined,
     status: (status || undefined) as ReviewStatus | undefined,
-    batchId: q.batchId || undefined,
+    projectSetId: q.projectSetId || undefined,
   });
   return { reviews };
 }
@@ -32,17 +32,17 @@ export async function listReviews(
 export async function getReview(ctx: UseCaseContext, input: { reviewId: string }) {
   const { repos } = ctx;
   const review = await loadReview(repos, String(input.reviewId));
-  const [kind, baseline, items, stages, batches, derivedFrom] = await Promise.all([
+  const [kind, baseline, items, stages, projectSets, derivedFrom] = await Promise.all([
     repos.reviewKinds.findReviewKind(review.kindCode),
     repos.rubrics.findReviewBaseline(review.id),
     repos.activities.listActivitiesByReview(review.id),
     repos.stages.listStageDefinitions(true),
-    repos.batches.listBatches(),
+    repos.projectSets.listProjectSets(),
     review.derivedFromReviewId
       ? repos.reviews.findReviewById(review.derivedFromReviewId)
       : undefined,
   ]);
-  const batchNames = new Map(batches.map((b) => [b.id, b.name]));
+  const projectSetNames = new Map(projectSets.map((b) => [b.id, b.name]));
   const tasks = await listActiveReviewTasks(repos, review.id);
   const assigneesByProject = new Map<string, string[]>();
   for (const task of tasks) {
@@ -80,7 +80,9 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
             id: project.id,
             projectCode: project.projectCode,
             name: project.name,
-            batchName: project.batchId ? (batchNames.get(project.batchId) ?? null) : null,
+            projectSetName: project.projectSetId
+              ? (projectSetNames.get(project.projectSetId) ?? null)
+              : null,
           }
         : null,
       executionCount: executions.filter((e) => !e.isRevoked).length,

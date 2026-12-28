@@ -1,5 +1,5 @@
 // 评审页面共用的类型：都取自 src/api 里的接口类型，不另外手写。
-import type { Batch, ReviewKind } from '../../api/catalog.ts';
+import type { ProjectSet, ReviewKind } from '../../api/catalog.ts';
 import type { ProjectListItem } from '../../api/projects.ts';
 import type { ReviewDetail, ReviewList } from '../../api/reviews.ts';
 
@@ -9,8 +9,8 @@ export type KindOption = Pick<
   'kindCode' | 'name' | 'stageCode' | 'allowLateJoin' | 'isActive'
 >;
 
-/** 批次下拉框用到的字段。 */
-export type BatchOption = Pick<Batch, 'id' | 'name'>;
+/** 项目集下拉框用到的字段。 */
+export type ProjectSetOption = Pick<ProjectSet, 'id' | 'name'>;
 
 /** 评审列表的一行。 */
 export type ReviewRow = ReviewList['reviews'][number];

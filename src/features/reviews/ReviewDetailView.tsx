@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Ban, Info, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
-import { listBatches } from '../../api/catalog.ts';
+import { listProjectSets } from '../../api/catalog.ts';
 import { listProjects } from '../../api/projects.ts';
 import * as reviews from '../../api/reviews.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
@@ -13,7 +13,7 @@ import {
   REVIEW_STATUS_META,
 } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { BatchOption, ProjectOption, ReviewDetail } from './review-types.ts';
+import type { ProjectSetOption, ProjectOption, ReviewDetail } from './review-types.ts';
 import { ProjectPicker, MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
 import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { useConfirm } from '../../components/ConfirmDialog.tsx';
@@ -27,7 +27,7 @@ export function ReviewDetailView({
   onNavigate: (path: string) => void;
 }) {
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
-  const [batches, setBatches] = useState<BatchOption[]>([]);
+  const [projectSets, setProjectSets] = useState<ProjectSetOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [title, setTitle] = useState('');
   const [materials, setMaterials] = useState<MaterialRef[]>([]);
@@ -55,8 +55,8 @@ export function ReviewDetailView({
 
   useEffect(() => {
     void load();
-    void Promise.all([listBatches(), listProjects()]).then(([b, p]) => {
-      setBatches(b.batches);
+    void Promise.all([listProjectSets(), listProjects()]).then(([b, p]) => {
+      setProjectSets(b.projectSets);
       setProjects(p);
     });
   }, [reviewId]);
@@ -310,7 +310,7 @@ export function ReviewDetailView({
                   ? projects
                   : projects.filter((p) => detail.items.some((i) => i.activity.projectId === p.id))
               }
-              batches={batches}
+              projectSets={projectSets}
               selected={selected}
               locked={startedProjects}
               onChange={setSelected}
@@ -345,7 +345,7 @@ export function ReviewDetailView({
             <thead className="bg-slate-50 text-slate-500">
               <tr>
                 <th className="text-left font-medium px-4 py-2">项目</th>
-                <th className="text-left font-medium px-3 py-2">批次</th>
+                <th className="text-left font-medium px-3 py-2">项目集</th>
                 <th className="text-left font-medium px-3 py-2">项目材料</th>
                 <th className="text-left font-medium px-3 py-2">专家</th>
                 <th className="text-left font-medium px-3 py-2">评审项状态</th>
@@ -370,7 +370,7 @@ export function ReviewDetailView({
                       </span>
                       <span className="text-slate-900">{i.project?.name ?? '项目已不存在'}</span>
                     </td>
-                    <td className="px-3 py-2 text-slate-600">{i.project?.batchName ?? '—'}</td>
+                    <td className="px-3 py-2 text-slate-600">{i.project?.projectSetName ?? '—'}</td>
                     <td className="px-3 py-2 text-slate-600 tabular-nums">
                       {(i.activity.materials ?? []).length} 份
                     </td>

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { listBatches, listReviewKinds } from '../../api/catalog.ts';
+import { listProjectSets, listReviewKinds } from '../../api/catalog.ts';
 import { listProjects } from '../../api/projects.ts';
 import { listReviews } from '../../api/reviews.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { loadSelectableBaselines, type RubricBaselineOption } from '../../lib/rubric-options.ts';
 import { REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
+import type { KindOption, ProjectSetOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { CreateReviewModal } from './CreateReviewModal.tsx';
 import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
@@ -18,11 +18,11 @@ import { TablePagination } from '../../components/ui/table-pagination.tsx';
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kinds, setKinds] = useState<KindOption[]>([]);
   const [rubrics, setRubrics] = useState<RubricBaselineOption[]>([]);
-  const [batches, setBatches] = useState<BatchOption[]>([]);
+  const [projectSets, setProjectSets] = useState<ProjectSetOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [kindFilter, setKindFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [batchFilter, setBatchFilter] = useState('');
+  const [projectSetFilter, setProjectSetFilter] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
 
@@ -30,12 +30,12 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
   const list = useLatestQuery(
     async (signal) => {
       const data = await listReviews(
-        { kindCode: kindFilter, status: statusFilter, batchId: batchFilter },
+        { kindCode: kindFilter, status: statusFilter, projectSetId: projectSetFilter },
         { signal },
       );
       return data.reviews;
     },
-    [kindFilter, statusFilter, batchFilter],
+    [kindFilter, statusFilter, projectSetFilter],
     { initial: [] as ReviewRow[], errorText: '加载评审失败' },
   );
   const { data: reviews, loading } = list;
@@ -44,13 +44,13 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
     void Promise.all([
       listReviewKinds({ includeInactive: true }),
       loadSelectableBaselines(),
-      listBatches(),
+      listProjectSets(),
       listProjects(),
     ])
       .then(([k, r, b, p]) => {
         setKinds(k.kinds);
         setRubrics(r);
-        setBatches(b.batches);
+        setProjectSets(b.projectSets);
         setProjects(p);
       })
       .catch((err) => setBanner({ type: 'err', text: errorMessage(err, '加载基础数据失败') }));
@@ -87,10 +87,10 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
             })),
           },
           {
-            label: '批次',
-            value: batchFilter,
-            onChange: setBatchFilter,
-            options: batches.map((b) => ({ value: b.id, label: b.name })),
+            label: '项目集',
+            value: projectSetFilter,
+            onChange: setProjectSetFilter,
+            options: projectSets.map((b) => ({ value: b.id, label: b.name })),
           },
         ]}
         count={reviews.length > 0 ? `共 ${reviews.length} 条` : null}
@@ -208,7 +208,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
           kinds={kinds}
           rubrics={rubrics}
           projects={projects}
-          batches={batches}
+          projectSets={projectSets}
           onClose={() => setShowCreate(false)}
           onCreated={(id) => {
             setShowCreate(false);

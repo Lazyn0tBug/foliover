@@ -63,7 +63,7 @@ describe('worker 清理 AI 执行记录', () => {
   async function createAnalysis(
     traceRecordId: string,
     scope:
-      | { type: 'OVERVIEW'; reviewId?: string | null; batchId?: string | null }
+      | { type: 'OVERVIEW'; reviewId?: string | null; projectSetId?: string | null }
       | { type: 'PROJECT'; projectId: string },
   ): Promise<string> {
     const id = crypto.randomUUID();

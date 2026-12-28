@@ -1,16 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
-  SEED_USER_IDS,
-  SEED_RUBRIC_INIT_ID,
-  SEED_RUBRIC_GATE_ID,
-  SEED_BASELINE_INIT_ID,
   SEED_BASELINE_DESIGN_ID,
   SEED_BASELINE_GATE_ID,
-  SEED_REVIEW_BASELINE_INIT_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_PROJECT_SET1_ID,
   SEED_REVIEW_BASELINE_DESIGN_ID,
   SEED_REVIEW_BASELINE_GATE_ID,
+  SEED_REVIEW_BASELINE_INIT_ID,
   SEED_REVIEW_INIT_ID,
+  SEED_RUBRIC_GATE_ID,
+  SEED_RUBRIC_INIT_ID,
+  SEED_USER_IDS,
 } from './support/seed.ts';
 
 /**
@@ -230,6 +231,7 @@ describe('review rubric baselines', () => {
   test('starting needs a confirmation, freezes the baseline and makes it read-only and selectable', async () => {
     const project = await api.call(pmo, 'POST', '/projects', {
       projectCode: 'PRJ-V73-A',
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: '评分模型冻结测试项目',
       deptCode: 'DEPT_RD',
       industryCode: 'IND_HEALTH',

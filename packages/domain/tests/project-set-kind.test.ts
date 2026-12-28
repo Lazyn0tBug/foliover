@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  assertBatchExists,
+  assertProjectSetExists,
   assertReviewKindUsable,
   deriveProjectProgress,
-  normalizeProjectBatchInput,
+  normalizeProjectSetInput,
   validateOrderedStages,
   validateReviewKinds,
 } from '../src/index.ts';
@@ -70,35 +70,35 @@ describe('review kinds', () => {
   });
 });
 
-describe('project batches', () => {
+describe('project projectSets', () => {
   test('create requires a valid code and a name', () => {
-    expect(normalizeProjectBatchInput({ batchCode: 'b2026_01', name: '一批' }, 'create')).toEqual({
-      batchCode: 'B2026_01',
+    expect(normalizeProjectSetInput({ code: 'b2026_01', name: '一批' }, 'create')).toEqual({
+      code: 'B2026_01',
       name: '一批',
     });
-    expect(() => normalizeProjectBatchInput({ batchCode: 'x', name: '一批' }, 'create')).toThrow();
-    expect(() => normalizeProjectBatchInput({ batchCode: 'B1', name: ' ' }, 'create')).toThrow();
+    expect(() => normalizeProjectSetInput({ code: 'x', name: '一批' }, 'create')).toThrow();
+    expect(() => normalizeProjectSetInput({ code: 'B1', name: ' ' }, 'create')).toThrow();
   });
 
   test('update leaves unspecified fields alone and clears an empty description', () => {
-    expect(normalizeProjectBatchInput({ description: '  ' }, 'update')).toEqual({
+    expect(normalizeProjectSetInput({ description: '  ' }, 'update')).toEqual({
       description: null,
     });
-    expect(() => normalizeProjectBatchInput({ sortOrder: 0 }, 'update')).toThrow();
+    expect(() => normalizeProjectSetInput({ sortOrder: 0 }, 'update')).toThrow();
   });
 
-  test('a batch has no status; any existing batch accepts projects', () => {
-    const batch = {
+  test('a projectSet has no status; any existing projectSet accepts projects', () => {
+    const projectSet = {
       id: 'b1',
-      batchCode: 'B1',
+      code: 'B1',
       name: '一批',
       description: null,
       sortOrder: 1,
       createdAt: '',
       updatedAt: '',
     };
-    expect(assertBatchExists(batch).id).toBe('b1');
-    expect(() => assertBatchExists(undefined)).toThrow('不存在');
+    expect(assertProjectSetExists(projectSet).id).toBe('b1');
+    expect(() => assertProjectSetExists(undefined)).toThrow('不存在');
   });
 });
 

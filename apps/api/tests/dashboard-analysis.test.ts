@@ -4,13 +4,14 @@ import { createPlatformServices } from '../src/platform-services.ts';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { jobFetcher, pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 import {
-  SEED_USER_IDS,
-  SEED_EXPERT_IDS,
-  SEED_USERNAME_BY_ID,
-  SEED_BASELINE_INIT_ID,
-  SEED_PROJ1_ID,
-  SEED_REVIEW_DESIGN_ID,
   MISSING_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_EXPERT_IDS,
+  SEED_PROJ1_ID,
+  SEED_PROJECT_SET1_ID,
+  SEED_REVIEW_DESIGN_ID,
+  SEED_USERNAME_BY_ID,
+  SEED_USER_IDS,
 } from './support/seed.ts';
 
 const EXPERT_IDS: string[] = Object.values(SEED_EXPERT_IDS);
@@ -136,6 +137,7 @@ describe('dashboard AI analysis', () => {
     // 数据变动（新建一项评审）后，整体分析提示已过时
     const project = await api.call(pmo, 'POST', '/projects', {
       projectCode: 'PRJ-AI-A',
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: 'AI 分析测试项目',
       deptCode: 'DEPT_RD',
       industryCode: 'IND_HEALTH',
@@ -205,6 +207,7 @@ describe('dashboard AI analysis', () => {
     const pmo = tokens.get('pmo')!;
     const project = await api.call(pmo, 'POST', '/projects', {
       projectCode: 'PRJ-AI-B',
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: 'AI 分析明细项目',
       deptCode: 'DEPT_RD',
       industryCode: 'IND_HEALTH',

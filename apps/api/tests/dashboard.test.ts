@@ -6,7 +6,7 @@ import {
   SEED_USERNAME_BY_ID,
   SEED_BASELINE_INIT_ID,
   SEED_PROJ1_ID,
-  SEED_BATCH1_ID,
+  SEED_PROJECT_SET1_ID,
   SEED_REVIEW_DESIGN_ID,
 } from './support/seed.ts';
 
@@ -55,7 +55,7 @@ describe('results dashboard', () => {
     expect(data.totals.scoringItemCount).toBe(1);
     expect(data.totals.scoringAssigned).toBe(2);
     expect(data.totals.scoringSubmitted).toBe(1);
-    expect(data.byBatch.map((b: any) => b.batchId)).toEqual([SEED_BATCH1_ID]);
+    expect(data.byProjectSet.map((b: any) => b.projectSetId)).toEqual([SEED_PROJECT_SET1_ID]);
     expect(data.byStage.map((s: any) => s.stageCode)).toEqual([
       'INITIATION',
       'DESIGN',
@@ -103,7 +103,7 @@ describe('results dashboard', () => {
         await api.call(
           pmo,
           'GET',
-          '/dashboard/overview?batchId=99999999-9999-4999-8999-999999999999',
+          '/dashboard/overview?projectSetId=99999999-9999-4999-8999-999999999999',
         )
       ).status,
     ).toBe(404);
@@ -111,12 +111,12 @@ describe('results dashboard', () => {
   });
 
   test('retry rounds, progress and the single-project view', async () => {
-    const batch = await api.call(pmo, 'POST', '/batches', {
-      batchCode: 'B_DASH',
-      name: '看板测试批次',
+    const projectSet = await api.call(pmo, 'POST', '/project-sets', {
+      code: 'B_DASH',
+      name: '看板测试项目集',
     });
-    expect(batch.status).toBe(200);
-    const batchId = batch.json.data.id as string;
+    expect(projectSet.status).toBe(200);
+    const projectSetId = projectSet.json.data.id as string;
 
     const createProject = async (code: string) => {
       const res = await api.call(pmo, 'POST', '/projects', {
@@ -128,7 +128,7 @@ describe('results dashboard', () => {
         currentStageCode: 'INITIATION',
         visibilityScope: 'RESTRICTED',
         memberIds: [SEED_USER_IDS.chen_dev],
-        batchId,
+        projectSetId,
       });
       expect(res.status).toBe(200);
       return res.json.data.id as string;
@@ -214,7 +214,7 @@ describe('results dashboard', () => {
     );
     expect(submit2.status).toBe(200);
 
-    const overview = await api.call(pmo, 'GET', `/dashboard/overview?batchId=${batchId}`);
+    const overview = await api.call(pmo, 'GET', `/dashboard/overview?projectSetId=${projectSetId}`);
     expect(overview.status).toBe(200);
     const totals = overview.json.data.totals;
     expect(totals.itemCount).toBe(2);

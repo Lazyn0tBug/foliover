@@ -432,20 +432,20 @@ export const SEED_RUBRICS: Array<{
   },
 ];
 
-export const SEED_BATCH1_ID = '66666666-6666-4666-8666-666666666601';
+export const SEED_PROJECT_SET1_ID = '66666666-6666-4666-8666-666666666601';
 
-export const SEED_BATCHES: Array<{
+export const SEED_PROJECT_SETS: Array<{
   id: string;
-  batchCode: string;
+  code: string;
   name: string;
   description: string | null;
   sortOrder: number;
 }> = [
   {
-    id: SEED_BATCH1_ID,
-    batchCode: 'B2026_01',
+    id: SEED_PROJECT_SET1_ID,
+    code: 'B2026_01',
     name: '26 年第一批',
-    description: '演示数据：两个种子项目均属于该批次。',
+    description: '演示数据：两个种子项目均属于该项目集。',
     sortOrder: 1,
   },
 ];

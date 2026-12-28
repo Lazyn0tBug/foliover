@@ -8,7 +8,7 @@ import {
 } from '../../lib/rubric-options.ts';
 import { BaselineOptionGroups } from '../rubrics/baseline/BaselineOptionGroups.tsx';
 import { errorMessage } from '../../lib/errors.ts';
-import type { KindOption, BatchOption, ProjectOption, ReviewRow } from './review-types.ts';
+import type { KindOption, ProjectSetOption, ProjectOption, ReviewRow } from './review-types.ts';
 import { ProjectPicker } from './ReviewFormParts.tsx';
 import { Notice } from '../../components/Notice.tsx';
 
@@ -16,14 +16,14 @@ export function CreateReviewModal({
   kinds,
   rubrics,
   projects,
-  batches,
+  projectSets,
   onClose,
   onCreated,
 }: {
   kinds: KindOption[];
   rubrics: RubricBaselineOption[];
   projects: ProjectOption[];
-  batches: BatchOption[];
+  projectSets: ProjectSetOption[];
   onClose: () => void;
   onCreated: (reviewId: string) => void;
 }) {
@@ -199,7 +199,7 @@ export function CreateReviewModal({
           <div className="text-[11px] font-medium text-slate-600 mb-1">参评项目（可稍后再加）</div>
           <ProjectPicker
             projects={projects}
-            batches={batches}
+            projectSets={projectSets}
             selected={selected}
             locked={new Set()}
             onChange={setSelected}

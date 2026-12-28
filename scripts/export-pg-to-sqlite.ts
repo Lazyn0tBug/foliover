@@ -233,14 +233,14 @@ async function main(): Promise<void> {
         );
       }
 
-      const insBatch = sqliteDb.prepare(
-        `INSERT INTO project_batch (id, batch_code, name, description, sort_order, created_at, updated_at)
+      const insProjectSet = sqliteDb.prepare(
+        `INSERT INTO project_set (id, code, name, description, sort_order, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
-      for (const r of rowsOf('project_batch')) {
-        insBatch.run(
+      for (const r of rowsOf('project_set')) {
+        insProjectSet.run(
           r.id,
-          r.batch_code,
+          r.code,
           r.name,
           r.description ?? null,
           Number(r.sort_order ?? 1),
@@ -250,7 +250,7 @@ async function main(): Promise<void> {
       }
 
       const insProj = sqliteDb.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id, created_at, updated_at)
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('project')) {
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
           r.owner_id,
           r.current_stage_code ?? null,
           r.visibility_scope,
-          r.batch_id ?? null,
+          r.project_set_id ?? null,
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );

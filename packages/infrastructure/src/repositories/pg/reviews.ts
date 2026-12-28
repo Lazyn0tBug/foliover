@@ -25,11 +25,11 @@ export function createReviewRepositories(q: Sql): {
         args.push(filter.status);
         conditions.push(`r.status = $${args.length}`);
       }
-      if (filter.batchId) {
-        args.push(filter.batchId);
+      if (filter.projectSetId) {
+        args.push(filter.projectSetId);
         conditions.push(
           `EXISTS (SELECT 1 FROM activity a2 JOIN project p2 ON p2.id = a2.project_id
-                   WHERE a2.review_id = r.id AND p2.batch_id = $${args.length})`,
+                   WHERE a2.review_id = r.id AND p2.project_set_id = $${args.length})`,
         );
       }
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

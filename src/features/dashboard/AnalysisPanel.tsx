@@ -21,7 +21,7 @@ import { Notice } from '../../components/Notice.tsx';
  */
 
 export type AnalysisScope =
-  | { type: 'OVERVIEW'; batchId?: string; stageCode?: string; reviewId?: string }
+  | { type: 'OVERVIEW'; projectSetId?: string; stageCode?: string; reviewId?: string }
   | { type: 'PROJECT'; projectId: string };
 
 interface Point {
@@ -56,7 +56,7 @@ function paramsOf(scope: AnalysisScope): Record<string, string | undefined> {
   if (scope.type === 'PROJECT') return { scope: scope.type, projectId: scope.projectId };
   return {
     scope: scope.type,
-    batchId: scope.batchId,
+    projectSetId: scope.projectSetId,
     stageCode: scope.stageCode,
     reviewId: scope.reviewId,
   };

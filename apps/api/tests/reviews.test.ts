@@ -7,7 +7,7 @@ import {
   SEED_BASELINE_DESIGN_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
-  SEED_BATCH1_ID,
+  SEED_PROJECT_SET1_ID,
   SEED_REVIEW_INIT_ID,
   SEED_REVIEW_DESIGN_ID,
 } from './support/seed.ts';
@@ -27,7 +27,7 @@ describe('cross-project reviews', () => {
     await api.close();
   });
 
-  test('seed has three reviews with item counts, and the batch filter finds them', async () => {
+  test('seed has three reviews with item counts, and the projectSet filter finds them', async () => {
     const list = await api.call(pmo, 'GET', '/reviews');
     expect(list.status).toBe(200);
     const reviews = list.json.data.reviews as any[];
@@ -40,8 +40,12 @@ describe('cross-project reviews', () => {
     expect(init.itemCount).toBe(2);
     expect(init.passedCount).toBe(1);
 
-    const byBatch = await api.call(pmo, 'GET', `/reviews?batchId=${SEED_BATCH1_ID}`);
-    expect((byBatch.json.data.reviews as any[]).length).toBe(3);
+    const byProjectSet = await api.call(
+      pmo,
+      'GET',
+      `/reviews?projectSetId=${SEED_PROJECT_SET1_ID}`,
+    );
+    expect((byProjectSet.json.data.reviews as any[]).length).toBe(3);
     const byStatus = await api.call(pmo, 'GET', '/reviews?status=PLANNING');
     expect((byStatus.json.data.reviews as any[]).map((r) => r.reviewCode)).toEqual(['RV-2026-003']);
   });
@@ -163,6 +167,7 @@ describe('cross-project reviews', () => {
   test('an initiation review takes late projects and closes only when all items finish', async () => {
     const proj = await api.call(pmo, 'POST', '/projects', {
       projectCode: 'PRJ-V6-LATE',
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: '中途加入的立项项目',
       deptCode: 'DEPT_BIZ',
       industryCode: 'IND_MFG',

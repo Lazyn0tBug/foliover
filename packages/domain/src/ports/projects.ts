@@ -16,13 +16,13 @@ export interface SkeletonProjectListItem {
   project: SkeletonProject;
   ownerName?: string | null;
   currentStageName?: string | null;
-  batchName?: string | null;
+  projectSetName?: string | null;
   activityCount: number;
   passedCount: number;
 }
 
 export interface SkeletonProjectRepository {
-  listProjects(filter?: { batchId?: string }): Promise<SkeletonProjectListItem[]>;
+  listProjects(filter?: { projectSetId?: string }): Promise<SkeletonProjectListItem[]>;
   /** 各项目已有评审活动通过的阶段（用于得出项目状态）。不传 projectIds 表示全部项目。 */
   listPassedReviewStages(
     projectIds?: string[],
@@ -53,7 +53,7 @@ export interface SkeletonProjectRepository {
     currentStageCode?: string | null;
     visibilityScope: VisibilityScope;
     memberIds: string[];
-    batchId?: string | null;
+    projectSetId: string;
   }): Promise<void>;
   updateProject(
     projectId: string,
@@ -62,7 +62,7 @@ export interface SkeletonProjectRepository {
       description?: string | null;
       currentStageCode?: string | null;
       visibilityScope?: VisibilityScope;
-      batchId?: string | null;
+      projectSetId?: string;
     },
   ): Promise<void>;
   replaceProjectMembers(

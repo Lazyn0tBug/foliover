@@ -99,13 +99,13 @@ export const Query = {
     progress: queryText,
     keyword: queryText,
     industryCode: queryText,
-    batchId: queryId('项目批次'),
+    projectSetId: queryId('项目集'),
   }),
   listReviews: z.object({
     stageCode: queryText,
     kindCode: queryText,
     status: queryText,
-    batchId: queryId('项目批次'),
+    projectSetId: queryId('项目集'),
   }),
   listTasks: z.object({
     taskType: queryText,
@@ -117,14 +117,14 @@ export const Query = {
   }),
   /** 结果看板整体视图的筛选；条件之间为“与”。 */
   dashboardOverview: z.object({
-    batchId: queryId('项目批次'),
+    projectSetId: queryId('项目集'),
     stageCode: queryText,
     reviewId: queryId('评审'),
   }),
   /** 某个范围已保存的 AI 分析（整体视图带筛选，单项目带 projectId）。 */
   dashboardAnalyses: z.object({
     scope: z.enum(['OVERVIEW', 'PROJECT'], { error: '分析范围必须为 OVERVIEW 或 PROJECT' }),
-    batchId: queryId('项目批次'),
+    projectSetId: queryId('项目集'),
     stageCode: queryText,
     reviewId: queryId('评审'),
     projectId: queryId('项目'),
@@ -163,7 +163,7 @@ export const PathId = {
   reviewId: { label: '评审', schema: uuidId('评审') },
   rubricId: { label: '评分模型', schema: uuidId('评分模型') },
   baselineId: { label: '评分模型基线', schema: uuidId('评分模型基线') },
-  batchId: { label: '项目批次', schema: uuidId('项目批次') },
+  projectSetId: { label: '项目集', schema: uuidId('项目集') },
   taskId: { label: '任务', schema: uuidId('任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
   jobId: { label: '任务', schema: uuidId('任务') },

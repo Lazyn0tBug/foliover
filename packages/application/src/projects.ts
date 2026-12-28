@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { VisibilityScope } from '../../domain/src/common/types.ts';
 import {
-  assertBatchExists,
+  assertProjectSetExists,
   canViewSkeletonProject,
   deriveProjectProgress,
   sortActivitiesByStageAndOrder,
@@ -22,10 +22,10 @@ export async function listProjects(
   const progressFilter = q.progress.toUpperCase();
   const keyword = q.keyword.toLowerCase();
   const industryCode = q.industryCode;
-  const batchId = q.batchId || undefined;
+  const projectSetId = q.projectSetId || undefined;
 
   const [allRows, memberIds, expertIds, progressOf] = await Promise.all([
-    repos.projects.listProjects({ batchId }),
+    repos.projects.listProjects({ projectSetId }),
     repos.projects.listMemberProjectIds(actor.id),
     repos.projects.listExpertAssignedProjectIds(actor.id),
     loadProjectProgress(repos),
@@ -62,7 +62,7 @@ export async function listProjects(
     ...row.project,
     ownerName: row.ownerName,
     currentStageName: row.currentStageName,
-    batchName: row.batchName ?? null,
+    projectSetName: row.projectSetName ?? null,
     progress: progressOf(row.project.id),
     activityCount: row.activityCount,
     passedCount: row.passedCount,
@@ -136,10 +136,10 @@ export async function createProject(
     currentStageCode = stages[0]?.stageCode ?? null;
   }
 
-  const requestedBatchId = body.batchId ? String(body.batchId).trim() : '';
-  const batchId = requestedBatchId
-    ? assertBatchExists(await repos.batches.findBatchById(requestedBatchId)).id
-    : null;
+  // 每个项目必属一个项目集（DOC-02 §7.2）
+  const projectSetId = assertProjectSetExists(
+    await repos.projectSets.findProjectSetById(String(body.projectSetId).trim()),
+  ).id;
 
   const projectId = crypto.randomUUID();
   await repos.runInTx(async (tx) => {
@@ -154,7 +154,7 @@ export async function createProject(
       currentStageCode,
       visibilityScope,
       memberIds,
-      batchId,
+      projectSetId,
     });
     await tx.audit.recordAuditLog({
       traceId,
@@ -170,7 +170,7 @@ export async function createProject(
         industryCode,
         currentStageCode,
         visibilityScope,
-        batchId,
+        projectSetId,
       },
       clientIp: clientIp,
     });
@@ -275,18 +275,15 @@ export async function updateProject(
     }
   }
 
-  // 批次归属：仅业务管理员可调整；null / 空串表示移出批次；不传表示不变。
-  let nextBatchId: string | null | undefined;
-  if (body.batchId !== undefined) {
-    const requested = body.batchId ? String(body.batchId).trim() : '';
-    if ((requested || null) !== (project.batchId ?? null)) {
-      if (!can(actor, 'PROJECT_MANAGE')) {
-        throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可调整项目所属批次');
-      }
-      nextBatchId = requested
-        ? assertBatchExists(await repos.batches.findBatchById(requested)).id
-        : null;
+  // 项目集归属：仅业务管理员可调整，只能移到另一个项目集，不能移出；不传表示不变。
+  let nextProjectSetId: string | undefined;
+  if (body.projectSetId !== undefined && body.projectSetId !== project.projectSetId) {
+    if (!can(actor, 'PROJECT_MANAGE')) {
+      throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可调整项目所属项目集');
     }
+    nextProjectSetId = assertProjectSetExists(
+      await repos.projectSets.findProjectSetById(body.projectSetId),
+    ).id;
   }
 
   const nextVis =
@@ -307,7 +304,7 @@ export async function updateProject(
           : undefined,
       currentStageCode: nextStageCode,
       visibilityScope: nextVis,
-      batchId: nextBatchId,
+      projectSetId: nextProjectSetId,
     });
     await tx.audit.recordAuditLog({
       traceId,
@@ -318,7 +315,7 @@ export async function updateProject(
       targetId: projectId,
       diffSnapshot: {
         currentStageCode: nextStageCode ?? project.currentStageCode,
-        ...(nextBatchId !== undefined ? { batchId: nextBatchId } : {}),
+        ...(nextProjectSetId !== undefined ? { projectSetId: nextProjectSetId } : {}),
       },
       clientIp: clientIp,
     });

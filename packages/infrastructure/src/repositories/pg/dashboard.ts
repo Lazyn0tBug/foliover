@@ -23,9 +23,9 @@ export function createDashboardRepositories(q: Sql): {
     async listDashboardItems(filter) {
       const conditions: string[] = ['a.review_id IS NOT NULL'];
       const args: any[] = [];
-      if (filter.batchId) {
-        args.push(filter.batchId);
-        conditions.push(`p.batch_id = $${args.length}`);
+      if (filter.projectSetId) {
+        args.push(filter.projectSetId);
+        conditions.push(`p.project_set_id = $${args.length}`);
       }
       if (filter.stageCode) {
         args.push(filter.stageCode);
@@ -38,7 +38,7 @@ export function createDashboardRepositories(q: Sql): {
       const where = `WHERE ${conditions.join(' AND ')}`;
       const rows = await q.unsafe<Record<string, any>[]>(
         `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status, a.current_execution_id,
-                p.id AS project_id, p.project_code, p.name AS project_name, p.batch_id,
+                p.id AS project_id, p.project_code, p.name AS project_name, p.project_set_id,
                 (SELECT COUNT(*)::int FROM review_execution e
                   WHERE e.activity_id = a.id AND NOT e.is_revoked
                     AND e.lifecycle_status <> 'PREPARING') AS round_count,
@@ -64,7 +64,7 @@ export function createDashboardRepositories(q: Sql): {
         projectId: String(r.project_id),
         projectCode: String(r.project_code),
         projectName: String(r.project_name),
-        batchId: r.batch_id ? String(r.batch_id) : null,
+        projectSetId: r.project_set_id ? String(r.project_set_id) : null,
         status: r.status as ActivityStatus,
         currentExecutionId: r.current_execution_id ? String(r.current_execution_id) : null,
         roundCount: Number(r.round_count ?? 0),

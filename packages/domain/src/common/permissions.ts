@@ -181,7 +181,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   STAGE_MANAGE: '有序阶段目录维护',
   RUBRIC_MANAGE: '评审内修改与确认评分模型',
   RUBRIC_COMPILE_EXCEL: '评审内从 Excel 导入评分模型',
-  PROJECT_MANAGE: '研发项目立项与维护（含批次）',
+  PROJECT_MANAGE: '研发项目立项与维护（含项目集）',
   TASK_MANAGE: '任务派发与维护',
   ACTIVITY_MANAGE: '评审活动与材料说明配置',
   REVIEW_MANAGE: '评审与评审种类维护',

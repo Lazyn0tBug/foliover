@@ -119,7 +119,7 @@ export function ProjectDashboardView({
             <div className="flex flex-wrap gap-2 text-xs text-slate-500">
               <span className="font-mono">{data.project.projectCode}</span>
               <span aria-hidden="true">·</span>
-              <span>{data.project.batchName ?? '未分批'}</span>
+              <span>{data.project.projectSetName ?? '未分批'}</span>
               <span aria-hidden="true">·</span>
               <span className="text-blue-700">{data.progress.label}</span>
             </div>

@@ -42,16 +42,16 @@ export interface SkeletonProject {
   ownerId: string;
   currentStageCode?: string | null;
   visibilityScope: VisibilityScope;
-  /** 所属项目批次（只是分组与分析维度）。 */
-  batchId?: string | null;
+  /** 所属项目集：每个项目必属一个。 */
+  projectSetId: string;
   createdAt: string;
   updatedAt: string;
 }
 
-/** 项目批次，例如“26 年第一批”。它只是项目的一个属性（可选值表），用于筛选与分析。 */
-export interface ProjectBatch {
+/** 项目集，例如“26 年第一批”：机构统一审批的一批项目，每个项目必属一个。 */
+export interface ProjectSet {
   id: string;
-  batchCode: string;
+  code: string;
   name: string;
   description?: string | null;
   sortOrder: number;

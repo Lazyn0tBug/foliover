@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
-  SEED_USER_IDS,
-  SEED_EXPERT_IDS,
-  SEED_USERNAME_BY_ID,
   SEED_BASELINE_INIT_ID,
+  SEED_EXPERT_IDS,
   SEED_PROJ1_ID,
+  SEED_PROJECT_SET1_ID,
   SEED_REVIEW_DESIGN_ID,
+  SEED_USERNAME_BY_ID,
+  SEED_USER_IDS,
 } from './support/seed.ts';
 
 describe('tasks and dispatch', () => {
@@ -19,6 +20,7 @@ describe('tasks and dispatch', () => {
   const createProject = async (code: string, industryCode: string) => {
     const res = await api.call(pmo, 'POST', '/projects', {
       projectCode: code,
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: `分派测试项目 ${code}`,
       deptCode: 'DEPT_RD',
       industryCode,

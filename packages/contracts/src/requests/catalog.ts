@@ -1,5 +1,5 @@
 /**
- * 请求体·研发阶段、项目批次与评审种类（routes-stages-rubrics.ts / routes-batches-kinds.ts，前端 catalog.ts）。
+ * 请求体·研发阶段、项目集与评审种类（routes-stages-rubrics.ts / routes-project-sets-kinds.ts，前端 catalog.ts）。
  */
 import { z } from 'zod';
 import type { ReviewKindInput } from '../../../domain/src/review/kinds.ts';
@@ -10,23 +10,21 @@ export const catalogRequests = {
   replaceStages: z.object({
     stages: z.array(domainChecked<OrderedStageInput>('阶段'), { error: 'stages 必须为数组' }),
   }),
-  createBatch: z.object({
-    batchCode: required('批次编码'),
-    name: required('批次名称'),
-    description: nullableText('批次说明'),
+  createProjectSet: z.object({
+    code: required('项目集编码'),
+    name: required('项目集名称'),
+    description: nullableText('项目集说明'),
     sortOrder: z.number({ error: '排序号必须为数字' }).int().optional(),
   }),
-  updateBatch: z.object({
-    name: optionalText('批次名称'),
-    description: nullableText('批次说明'),
+  updateProjectSet: z.object({
+    name: optionalText('项目集名称'),
+    description: nullableText('项目集说明'),
     sortOrder: z.number({ error: '排序号必须为数字' }).int().optional(),
   }),
-  /** 批量设置项目批次；batchId 为 null 表示移出批次。 */
-  setProjectsBatch: z.object({
+  /** 批量把项目移到另一个项目集；每个项目必属一个项目集，不能移出。 */
+  setProjectsProjectSet: z.object({
     projectIds: idList('项目').refine((ids) => ids.length > 0, { error: '至少选择一个项目' }),
-    batchId: z.union([uuidId('项目批次'), z.null()], {
-      error: 'batchId 必须为项目批次编号或 null',
-    }),
+    projectSetId: uuidId('项目集'),
   }),
   replaceReviewKinds: z.object({
     kinds: z.array(domainChecked<ReviewKindInput>('评审种类'), { error: 'kinds 必须为数组' }),

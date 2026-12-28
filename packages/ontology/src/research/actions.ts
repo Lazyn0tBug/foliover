@@ -120,7 +120,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     preconditions: [block('codeUnique', '编码不重复', 'IMPLEMENTED')],
     effects: ['按当前模板复制全部任务，连同元任务、材料清单、评价项与评分模型', '研发管理开始'],
     audit: '记录创建人、时间与项目集',
-    implementedBy: [at(`${APP}/batches.ts`, 'createBatch')],
+    implementedBy: [at(`${APP}/project-sets.ts`, 'createProjectSet')],
   },
   {
     name: 'createProject',
@@ -128,7 +128,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     on: 'Project',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
       project: p('项目的各属性', ref('Project'), true, 'BIZ_ADMIN'),

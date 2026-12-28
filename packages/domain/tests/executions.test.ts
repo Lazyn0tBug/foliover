@@ -124,6 +124,7 @@ const project: SkeletonProject = {
   ownerId: 'u_owner',
   currentStageCode: 'INITIATION',
   visibilityScope: 'PUBLIC_INTERNAL',
+  projectSetId: 'set_1',
   createdAt: '2026-11-01T00:00:00Z',
   updatedAt: '2026-11-01T00:00:00Z',
 };

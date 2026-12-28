@@ -58,22 +58,22 @@ async function resolveScope(
   // 整体视图：沿用看板的筛选校验（无效或不存在的筛选返回 404）
   const overview = await getDashboardOverview(ctx, {
     query: {
-      batchId: input.batchId ?? '',
+      projectSetId: input.projectSetId ?? '',
       stageCode: input.stageCode ?? '',
       reviewId: input.reviewId ?? '',
     },
   });
-  const { batchId, stageCode, reviewId } = overview.filters;
-  const scope: DashboardAnalysisScope = { type: 'OVERVIEW', batchId, stageCode, reviewId };
+  const { projectSetId, stageCode, reviewId } = overview.filters;
+  const scope: DashboardAnalysisScope = { type: 'OVERVIEW', projectSetId, stageCode, reviewId };
   const rows = await repos.dashboard.listDashboardItems({
-    batchId: batchId ?? undefined,
+    projectSetId: projectSetId ?? undefined,
     stageCode: stageCode ?? undefined,
     reviewId: reviewId ?? undefined,
   });
   const labels: string[] = [];
-  if (batchId) {
-    const b = overview.byBatch.find((x) => x.batchId === batchId);
-    labels.push(`批次 ${b?.batchName ?? batchId}`);
+  if (projectSetId) {
+    const b = overview.byProjectSet.find((x) => x.projectSetId === projectSetId);
+    labels.push(`项目集 ${b?.projectSetName ?? projectSetId}`);
   }
   if (stageCode) {
     const s = overview.byStage.find((x) => x.stageCode === stageCode);
@@ -138,7 +138,7 @@ function scopeFromQuery(query: QueryInput<'dashboardAnalyses'>): DashboardAnalys
   }
   return {
     type: 'OVERVIEW',
-    batchId: query.batchId || null,
+    projectSetId: query.projectSetId || null,
     stageCode: query.stageCode || null,
     reviewId: query.reviewId || null,
   };

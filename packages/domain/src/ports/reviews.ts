@@ -19,7 +19,7 @@ export interface ReviewRepository {
     stageCode?: string;
     kindCode?: string;
     status?: ReviewStatus;
-    batchId?: string;
+    projectSetId?: string;
   }): Promise<ReviewListItem[]>;
   /**
    * 分配评审编码序号（按年份计数，行锁内加一，并发新建不重号；

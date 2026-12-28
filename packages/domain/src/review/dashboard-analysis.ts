@@ -8,7 +8,7 @@
 export type DashboardAnalysisScope =
   | {
       type: 'OVERVIEW';
-      batchId?: string | null;
+      projectSetId?: string | null;
       stageCode?: string | null;
       reviewId?: string | null;
     }
@@ -64,7 +64,7 @@ export function dashboardAnalysisScopeKey(scope: DashboardAnalysisScope): string
   if (scope.type === 'PROJECT') return `PROJECT:${scope.projectId}`;
   return [
     'OVERVIEW',
-    scope.batchId || '-',
+    scope.projectSetId || '-',
     scope.stageCode ? scope.stageCode.toUpperCase() : '-',
     scope.reviewId || '-',
   ].join(':');

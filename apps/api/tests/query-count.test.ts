@@ -4,7 +4,7 @@ import type {
   RepositoryContext,
 } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
-import { SEED_BASELINE_INIT_ID, SEED_USER_IDS } from './support/seed.ts';
+import { SEED_BASELINE_INIT_ID, SEED_PROJECT_SET1_ID, SEED_USER_IDS } from './support/seed.ts';
 
 /**
  * B 组回归：列表与详情接口的数据库往返次数不随项目数增长（防止逐个查询的写法回来）。
@@ -59,6 +59,7 @@ describe('B 组：查询次数不随项目数增长', () => {
     for (let i = 0; i < n; i++) {
       const data = await call(pmo, 'POST', '/projects', {
         projectCode: `${prefix}-${i}`,
+        projectSetId: SEED_PROJECT_SET1_ID,
         name: `查询计数 ${prefix} ${i}`,
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
@@ -177,6 +178,7 @@ describe('B 组：查询次数不随项目数增长', () => {
     const makeProject = async (code: string, extraActivities: number) => {
       const p = await call(pmo, 'POST', '/projects', {
         projectCode: code,
+        projectSetId: SEED_PROJECT_SET1_ID,
         name: `项目查询计数 ${code}`,
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',

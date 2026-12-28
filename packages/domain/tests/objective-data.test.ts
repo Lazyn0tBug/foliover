@@ -172,7 +172,7 @@ describe('objective data entry', () => {
     expect(details.map((d) => d.itemId)).toEqual(['papers', 'patents']);
   });
 
-  test('save rejects the whole batch with per-item details', () => {
+  test('save rejects the whole projectSet with per-item details', () => {
     const exec = makeExec();
     const details = validationDetails(() =>
       planObjectiveSave({

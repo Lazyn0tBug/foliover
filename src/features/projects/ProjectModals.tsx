@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listUsers, type AdminUser } from '../../api/admin.ts';
-import { listBatches, type Batch, type StageOption } from '../../api/catalog.ts';
+import { listProjectSets, type ProjectSet, type StageOption } from '../../api/catalog.ts';
 import {
   setProjectMembers,
   updateProject,
@@ -15,22 +15,22 @@ import { Notice } from '../../components/Notice.tsx';
 export function EditProjectModal({
   project,
   stages,
-  canEditBatch,
+  canEditProjectSet,
   onClose,
   onSaved,
 }: {
   project: ProjectRecord;
   stages: StageOption[];
-  canEditBatch: boolean;
+  canEditProjectSet: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [batchId, setBatchId] = useState<string>(project.batchId ?? '');
+  const [projectSets, setProjectSets] = useState<ProjectSet[]>([]);
+  const [projectSetId, setProjectSetId] = useState<string>(project.projectSetId);
   useEffect(() => {
-    if (!canEditBatch) return;
-    void listBatches().then((d) => setBatches(d.batches));
-  }, [canEditBatch]);
+    if (!canEditProjectSet) return;
+    void listProjectSets().then((d) => setProjectSets(d.projectSets));
+  }, [canEditProjectSet]);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
   const [currentStageCode, setCurrentStageCode] = useState(project.currentStageCode ?? '');
@@ -48,7 +48,7 @@ export function EditProjectModal({
         description: description.trim() || null,
         currentStageCode: currentStageCode || null,
         visibilityScope,
-        ...(canEditBatch ? { batchId: batchId || null } : {}),
+        ...(canEditProjectSet && projectSetId !== project.projectSetId ? { projectSetId } : {}),
       });
       onSaved();
     } catch (err) {
@@ -102,19 +102,18 @@ export function EditProjectModal({
             <option value="RESTRICTED">仅项目成员可见</option>
           </select>
         </div>
-        {canEditBatch && (
+        {canEditProjectSet && (
           <div>
-            <label className="block text-slate-700 mb-1">项目批次</label>
+            <label className="block text-slate-700 mb-1">项目集</label>
             <select
-              value={batchId}
-              onChange={(e) => setBatchId(e.target.value)}
+              value={projectSetId}
+              onChange={(e) => setProjectSetId(e.target.value)}
               className="input w-full px-2.5 py-1.5 bg-white"
             >
-              <option value="">（不归入批次）</option>
-              {project.batchId && !batches.some((b) => b.id === project.batchId) && (
-                <option value={project.batchId}>当前批次</option>
+              {!projectSets.some((b) => b.id === project.projectSetId) && (
+                <option value={project.projectSetId}>当前项目集</option>
               )}
-              {batches.map((b) => (
+              {projectSets.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>

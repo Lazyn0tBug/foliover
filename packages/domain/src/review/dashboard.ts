@@ -26,7 +26,7 @@ export interface DashboardItemRow {
   projectId: string;
   projectCode: string;
   projectName: string;
-  batchId: string | null;
+  projectSetId: string | null;
   status: ActivityStatus;
   /** 评审项当前指向的执行节点（换轮、废止后会变；用于判断底层数据是否有变动）。 */
   currentExecutionId?: string | null;
@@ -99,7 +99,7 @@ export function summarizeDashboardItems(rows: readonly DashboardItemRow[]): Dash
 }
 
 /**
- * 按维度分组汇总。keyOf 返回分组键（如批次 id，未分批为 null）；
+ * 按维度分组汇总。keyOf 返回分组键（如项目集 id，未分批为 null）；
  * 结果按 order 给出的键顺序排列，order 里没有的键排在最后（按首次出现）。
  */
 export function groupDashboardItems<K>(

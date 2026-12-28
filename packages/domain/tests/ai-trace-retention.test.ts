@@ -43,11 +43,11 @@ describe('AI 执行记录保留规则', () => {
     expect(plan.keptCount).toBe(3);
   });
 
-  test('看板分析：只有范围指定了已关闭评审的才清除；项目、批次、阶段范围与没有存成分析的都保留', () => {
+  test('看板分析：只有范围指定了已关闭评审的才清除；项目、项目集、阶段范围与没有存成分析的都保留', () => {
     const scopes = new Map<string, DashboardAnalysisScope>([
       ['d1', { type: 'OVERVIEW', reviewId: 'rv-closed-a' }],
       ['d2', { type: 'OVERVIEW', reviewId: 'rv-open' }],
-      ['d3', { type: 'OVERVIEW', batchId: 'b1', stageCode: null, reviewId: null }],
+      ['d3', { type: 'OVERVIEW', projectSetId: 'b1', stageCode: null, reviewId: null }],
       ['d4', { type: 'OVERVIEW', stageCode: 'S1' }],
       ['d5', { type: 'PROJECT', projectId: 'p1' }],
       ['d6', { type: 'OVERVIEW', reviewId: 'rv-deleted' }],

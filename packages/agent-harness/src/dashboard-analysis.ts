@@ -57,7 +57,7 @@ export function createDashboardAnalysisTools(
     {
       name: 'get_overview',
       description:
-        '读取本次分析范围的看板统计：结果分布、再评次数、打分进度人数，以及按批次、研发阶段、评审的分组。',
+        '读取本次分析范围的看板统计：结果分布、再评次数、打分进度人数，以及按项目集、研发阶段、评审的分组。',
       permissionLevel: 'READ_ONLY',
       parameters: z.object({}),
       execute: () => safely(() => dataSource.getOverview()),
@@ -65,7 +65,7 @@ export function createDashboardAnalysisTools(
     {
       name: 'list_projects',
       description:
-        '列出范围内的项目（编号、名称、部门、行业、批次、项目状态）及其各评审项的评审编号、研发阶段、状态与轮次数。',
+        '列出范围内的项目（编号、名称、部门、行业、项目集、项目状态）及其各评审项的评审编号、研发阶段、状态与轮次数。',
       permissionLevel: 'READ_ONLY',
       parameters: z.object({}),
       execute: () => safely(() => dataSource.listProjects()),
@@ -105,7 +105,7 @@ function buildSystemPrompt(input: DashboardAnalysisRunInput): string {
   return [
     '你是 foliover 结果看板的分析助手（DASHBOARD_ANALYSIS）。',
     `分析范围：${input.scopeLabel}。`,
-    '目标：帮助业务管理员了解项目和项目批次本身的情况（结果、再评、卡在哪里、共性问题），不评价专家水平。',
+    '目标：帮助业务管理员了解项目和项目集本身的情况（结果、再评、卡在哪里、共性问题），不评价专家水平。',
     '先用 get_overview 与 list_projects 了解全局，再按需用 get_project_detail、get_round_submissions 读取底层明细。',
     '只依据工具返回的数据下结论，不要臆测；打分中的轮次只有人数，不要推测其结果。',
     '完成后调用 submit_analysis 提交：summary（总体摘要）、findings（发现的问题或风险）、watchItems（建议关注的项目）。',

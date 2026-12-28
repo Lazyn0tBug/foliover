@@ -52,7 +52,7 @@ export interface DashboardAnalysisRunInput {
   traceId: string;
   actorId: string;
   scopeType: DashboardAnalysisScopeType;
-  /** 给模型看的范围说明，例如“批次：26 年第一批”。 */
+  /** 给模型看的范围说明，例如“项目集：26 年第一批”。 */
   scopeLabel: string;
   dataSource: DashboardAnalysisDataSource;
   /** 结论可引用的编号（范围内的项目编号与评审编号）。 */

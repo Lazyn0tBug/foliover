@@ -15,20 +15,20 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
     async listProjects(filter) {
       const where: string[] = [];
       const args: any[] = [];
-      if (filter?.batchId) {
-        where.push('p.batch_id = ?');
-        args.push(filter.batchId);
+      if (filter?.projectSetId) {
+        where.push('p.project_set_id = ?');
+        args.push(filter.projectSetId);
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
       const rows = db
         .prepare(
-          `SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS batch_name,
+          `SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS project_set_name,
              (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id) AS activity_count,
              (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
            FROM project p
            LEFT JOIN sys_user u ON u.id = p.owner_id
            LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
-           LEFT JOIN project_batch pb ON pb.id = p.batch_id
+           LEFT JOIN project_set pb ON pb.id = p.project_set_id
            ${whereSql}
            ORDER BY p.updated_at DESC, p.created_at DESC`,
         )
@@ -38,7 +38,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
         project: mapProjectRow(r),
         ownerName: r.owner_name ?? null,
         currentStageName: r.current_stage_name ?? null,
-        batchName: r.batch_name ?? null,
+        projectSetName: r.project_set_name ?? null,
         activityCount: Number(r.activity_count ?? 0),
         passedCount: Number(r.passed_count ?? 0),
       }));
@@ -168,7 +168,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
 
     async createProject(input) {
       db.prepare(
-        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+        `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         input.id,
@@ -180,7 +180,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
         input.ownerId,
         input.currentStageCode ?? null,
         input.visibilityScope,
-        input.batchId ?? null,
+        input.projectSetId ?? null,
       );
 
       const insMem = db.prepare(
@@ -200,7 +200,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
         .set('description', patch.description)
         .set('current_stage_code', patch.currentStageCode)
         .set('visibility_scope', patch.visibilityScope)
-        .set('batch_id', patch.batchId);
+        .set('project_set_id', patch.projectSetId);
       if (!update.hasChanges) return;
       const statement = update.buildById(projectId);
       db.prepare(statement.sql).run(...(statement.args as any[]));

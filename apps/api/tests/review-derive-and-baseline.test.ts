@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
-  SEED_USER_IDS,
-  SEED_RUBRIC_INIT_ID,
-  SEED_BASELINE_INIT_ID,
   SEED_BASELINE_GATE_ID,
-  SEED_REVIEW_BASELINE_INIT_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_PROJECT_SET1_ID,
   SEED_REVIEW_BASELINE_GATE_ID,
+  SEED_REVIEW_BASELINE_INIT_ID,
   SEED_REVIEW_INIT_ID,
   SEED_REVIEW_PRE_ACCEPT_ID,
+  SEED_RUBRIC_INIT_ID,
+  SEED_USER_IDS,
 } from './support/seed.ts';
 
 /**
@@ -55,6 +56,7 @@ describe('review derive, review baseline edits and discard', () => {
     projectSeq += 1;
     const res = await api.call(pmo, 'POST', '/projects', {
       projectCode: `PRJ-V74-${projectSeq}`,
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: `v7.4 测试项目 ${projectSeq}`,
       deptCode: 'DEPT_RD',
       industryCode: 'IND_HEALTH',

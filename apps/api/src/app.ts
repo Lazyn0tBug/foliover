@@ -7,7 +7,7 @@ import { traceMiddleware } from './http/trace.ts';
 import { originCsrfGuard, securityHeaders } from './http/security.ts';
 import { createBodyLimit } from './body-limits.ts';
 import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
-import { registerBatchesAndKindsRoutes } from './routes-batches-kinds.ts';
+import { registerProjectSetsAndKindsRoutes } from './routes-project-sets-kinds.ts';
 import { registerClientErrorRoutes } from './routes-client-errors.ts';
 import { registerDashboardRoutes } from './routes-dashboard.ts';
 import { registerJobsRoutes } from './routes-jobs.ts';
@@ -34,7 +34,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
 
   registerAuthAndAdminRoutes(app, repos);
   registerStagesAndRubricsRoutes(app, repos);
-  registerBatchesAndKindsRoutes(app, repos);
+  registerProjectSetsAndKindsRoutes(app, repos);
   registerProjectsAndReviewsRoutes(app, repos);
   registerReviewsRoutes(app, repos);
   registerTasksRoutes(app, repos);

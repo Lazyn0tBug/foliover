@@ -8,11 +8,11 @@ describe('dashboard analysis rules', () => {
   test('one key per scope: the same filters share history, case of the stage code ignored', () => {
     expect(dashboardAnalysisScopeKey({ type: 'OVERVIEW' })).toBe('OVERVIEW:-:-:-');
     expect(dashboardAnalysisScopeKey({ type: 'OVERVIEW', stageCode: 'design' })).toBe(
-      dashboardAnalysisScopeKey({ type: 'OVERVIEW', stageCode: 'DESIGN', batchId: null }),
+      dashboardAnalysisScopeKey({ type: 'OVERVIEW', stageCode: 'DESIGN', projectSetId: null }),
     );
-    expect(dashboardAnalysisScopeKey({ type: 'OVERVIEW', batchId: 'b1', reviewId: 'r1' })).toBe(
-      'OVERVIEW:b1:-:r1',
-    );
+    expect(
+      dashboardAnalysisScopeKey({ type: 'OVERVIEW', projectSetId: 'b1', reviewId: 'r1' }),
+    ).toBe('OVERVIEW:b1:-:r1');
     expect(dashboardAnalysisScopeKey({ type: 'PROJECT', projectId: 'p1' })).toBe('PROJECT:p1');
   });
 

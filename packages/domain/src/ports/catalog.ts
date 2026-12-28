@@ -1,7 +1,7 @@
 import type { ReviewKind } from '../review/types.ts';
-import type { ProjectBatch, SkeletonStageDefinition } from '../research/types.ts';
+import type { ProjectSet, SkeletonStageDefinition } from '../research/types.ts';
 
-// 研发阶段目录、项目批次与评审种类的仓储接口。
+// 研发阶段目录、项目集与评审种类的仓储接口。
 
 export interface StageCatalogRepository {
   listStageDefinitions(includeInactive: boolean): Promise<SkeletonStageDefinition[]>;
@@ -13,30 +13,30 @@ export interface StageCatalogRepository {
   }): Promise<void>;
 }
 
-/** 项目批次（项目属性的可选值表）。 */
-export interface ProjectBatchRepository {
-  listBatches(): Promise<Array<ProjectBatch & { projectCount: number }>>;
-  findBatchById(batchId: string): Promise<ProjectBatch | undefined>;
-  findBatchByCode(batchCode: string): Promise<ProjectBatch | undefined>;
-  createBatch(input: {
+/** 项目集。 */
+export interface ProjectSetRepository {
+  listProjectSets(): Promise<Array<ProjectSet & { projectCount: number }>>;
+  findProjectSetById(projectSetId: string): Promise<ProjectSet | undefined>;
+  findProjectSetByCode(code: string): Promise<ProjectSet | undefined>;
+  createProjectSet(input: {
     id: string;
-    batchCode: string;
+    code: string;
     name: string;
     description?: string | null;
     sortOrder: number;
   }): Promise<void>;
-  updateBatch(
-    batchId: string,
+  updateProjectSet(
+    projectSetId: string,
     patch: {
       name?: string;
       description?: string | null;
       sortOrder?: number;
     },
   ): Promise<void>;
-  /** 只删除没有项目使用的批次，调用方先检查。 */
-  deleteBatch(batchId: string): Promise<void>;
-  /** 批量设置项目的批次；batchId 为 null 表示清除。 */
-  setProjectsBatch(projectIds: string[], batchId: string | null): Promise<void>;
+  /** 只删除没有项目使用的项目集，调用方先检查。 */
+  deleteProjectSet(projectSetId: string): Promise<void>;
+  /** 批量把项目移到一个项目集。 */
+  setProjectsProjectSet(projectIds: string[], projectSetId: string): Promise<void>;
 }
 
 /** 评审种类词表。种类只停用不删除。 */

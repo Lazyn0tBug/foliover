@@ -1,29 +1,34 @@
 import { useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
-import { createBatch, deleteBatch, updateBatch, type Batch } from '../../api/catalog.ts';
+import {
+  createProjectSet,
+  deleteProjectSet,
+  updateProjectSet,
+  type ProjectSet,
+} from '../../api/catalog.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 
-export type BatchItem = Batch;
+export type ProjectSetItem = ProjectSet;
 
 /**
- * 在项目列表里维护批次（业务管理员）。
- * 批次只是项目的属性：可新建、改名；没有项目的批次可以删除。
+ * 在项目列表里维护项目集（业务管理员）。
+ * 项目集只是项目的属性：可新建、改名；没有项目的项目集可以删除。
  */
-export function BatchManageModal({
-  batches,
+export function ProjectSetManageModal({
+  projectSets,
   onClose,
   onChanged,
 }: {
-  batches: BatchItem[];
+  projectSets: ProjectSetItem[];
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
   const [names, setNames] = useState<Record<string, string>>(
-    Object.fromEntries(batches.map((b) => [b.id, b.name])),
+    Object.fromEntries(projectSets.map((b) => [b.id, b.name])),
   );
-  const [form, setForm] = useState({ batchCode: '', name: '' });
+  const [form, setForm] = useState({ code: '', name: '' });
   const [busyId, setBusyId] = useState<string | null>(null);
   const [banner, setBanner] = useState<Feedback | null>(null);
 
@@ -46,34 +51,32 @@ export function BatchManageModal({
     void run(
       'new',
       async () => {
-        const created = await createBatch({
-          batchCode: form.batchCode.trim(),
+        const created = await createProjectSet({
+          code: form.code.trim(),
           name: form.name.trim(),
         });
         setNames((prev) => ({ ...prev, [created.id]: created.name }));
-        setForm({ batchCode: '', name: '' });
+        setForm({ code: '', name: '' });
       },
-      '项目批次已创建。',
+      '项目集已创建。',
     );
   };
 
   return (
-    <Modal title="管理项目批次" size="lg" onClose={onClose}>
+    <Modal title="管理项目集" size="lg" onClose={onClose}>
       <p className="text-xs text-slate-500">
-        批次是项目的属性，用于筛选和统计。在项目列表里勾选项目即可设置批次；没有项目的批次可以删除。
+        项目集是项目的属性，用于筛选和统计。在项目列表里勾选项目即可设置项目集；没有项目的项目集可以删除。
       </p>
 
       <FeedbackNotice feedback={banner} />
 
       <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-        {batches.length === 0 && (
-          <li className="py-6 text-center text-xs text-slate-400">还没有项目批次</li>
+        {projectSets.length === 0 && (
+          <li className="py-6 text-center text-xs text-slate-400">还没有项目集</li>
         )}
-        {batches.map((b) => (
+        {projectSets.map((b) => (
           <li key={b.id} className="flex items-center gap-2 px-3 py-2">
-            <span className="font-mono text-[11px] text-slate-400 w-20 truncate">
-              {b.batchCode}
-            </span>
+            <span className="font-mono text-[11px] text-slate-400 w-20 truncate">{b.code}</span>
             <input
               type="text"
               value={names[b.id] ?? b.name}
@@ -90,8 +93,8 @@ export function BatchManageModal({
               onClick={() =>
                 void run(
                   b.id,
-                  () => updateBatch(b.id, { name: (names[b.id] ?? b.name).trim() }),
-                  '批次名称已保存。',
+                  () => updateProjectSet(b.id, { name: (names[b.id] ?? b.name).trim() }),
+                  '项目集名称已保存。',
                 )
               }
               className="p-1.5 rounded text-slate-500 hover:text-blue-600 disabled:opacity-40"
@@ -100,9 +103,9 @@ export function BatchManageModal({
             </button>
             <button
               type="button"
-              title={b.projectCount > 0 ? '批次下还有项目，不能删除' : '删除批次'}
+              title={b.projectCount > 0 ? '项目集下还有项目，不能删除' : '删除项目集'}
               disabled={busyId !== null || b.projectCount > 0}
-              onClick={() => void run(b.id, () => deleteBatch(b.id), '批次已删除。')}
+              onClick={() => void run(b.id, () => deleteProjectSet(b.id), '项目集已删除。')}
               className="p-1.5 rounded text-slate-500 hover:text-red-600 disabled:opacity-40"
             >
               <Trash2 className="w-4 h-4" />
@@ -113,18 +116,18 @@ export function BatchManageModal({
 
       <form onSubmit={create} className="flex items-end gap-2">
         <div className="w-28">
-          <label className="block text-xs font-medium text-slate-700 mb-1">批次编码</label>
+          <label className="block text-xs font-medium text-slate-700 mb-1">项目集编码</label>
           <input
             type="text"
             required
-            value={form.batchCode}
-            onChange={(e) => setForm((f) => ({ ...f, batchCode: e.target.value }))}
+            value={form.code}
+            onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
             placeholder="B2026_02"
             className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm font-mono"
           />
         </div>
         <div className="flex-1">
-          <label className="block text-xs font-medium text-slate-700 mb-1">批次名称</label>
+          <label className="block text-xs font-medium text-slate-700 mb-1">项目集名称</label>
           <input
             type="text"
             required

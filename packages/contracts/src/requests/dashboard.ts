@@ -12,7 +12,7 @@ export const dashboardRequests = {
       [
         z.object({
           type: z.literal('OVERVIEW'),
-          batchId: optionalId('批次'),
+          projectSetId: optionalId('项目集'),
           stageCode: nullableText('研发阶段'),
           reviewId: optionalId('评审'),
         }),

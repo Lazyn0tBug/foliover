@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
-import { listBatches, listStages } from '../../api/catalog.ts';
+import { listProjectSets, listStages } from '../../api/catalog.ts';
 import { getDashboardOverview, type DashboardOverview } from '../../api/dashboard.ts';
 import { listReviews } from '../../api/reviews.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
@@ -13,7 +13,7 @@ import { Card, CardContent } from '../../components/ui/card.tsx';
 import { Notice } from '../../components/Notice.tsx';
 
 /**
- * 结果看板（规则统计）。只读，以整体视图为主：按项目批次、研发阶段、评审查看评审项的
+ * 结果看板（规则统计）。只读，以整体视图为主：按项目集、研发阶段、评审查看评审项的
  * 结果分布、再评次数与打分进度（只含人数）。不监察、不排名专家，不展示按专家统计的打分。
  * 下方的 AI 分析按当前筛选范围生成。
  */
@@ -156,10 +156,10 @@ function GroupTable<T extends GroupStats>({
 }
 
 export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: string) => void }) {
-  const [batchId, setBatchId] = useState('');
+  const [projectSetId, setProjectSetId] = useState('');
   const [stageCode, setStageCode] = useState('');
   const [reviewId, setReviewId] = useState('');
-  const [batches, setBatches] = useState<Array<{ id: string; name: string }>>([]);
+  const [projectSets, setProjectSets] = useState<Array<{ id: string; name: string }>>([]);
   const [stages, setStages] = useState<Array<{ stageCode: string; name: string }>>([]);
   const [reviews, setReviews] = useState<Array<{ id: string; reviewCode: string; title: string }>>(
     [],
@@ -170,11 +170,11 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
     void (async () => {
       try {
         const [b, s, r] = await Promise.all([
-          listBatches(),
+          listProjectSets(),
           listStages({ includeInactive: true }),
           listReviews(),
         ]);
-        setBatches(b.batches);
+        setProjectSets(b.projectSets);
         setStages(s.stages);
         setReviews(r.reviews);
       } catch (err) {
@@ -186,9 +186,9 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
   // 三个筛选连续切换时只认最后一次请求，旧筛选的结果不会盖到新筛选上
   const overview = useLatestQuery<Overview | null>(
     (signal) => {
-      return getDashboardOverview({ batchId, stageCode, reviewId }, { signal });
+      return getDashboardOverview({ projectSetId, stageCode, reviewId }, { signal });
     },
-    [batchId, stageCode, reviewId],
+    [projectSetId, stageCode, reviewId],
     { initial: null, errorText: '加载看板失败' },
   );
   const { data, loading, reload: load } = overview;
@@ -197,15 +197,18 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
   const totals = data?.totals;
   return (
     <div className="space-y-4">
-      <PageHeader title="结果看板" description="按批次、阶段、评审筛选查看评审结果分布与再评次数" />
+      <PageHeader
+        title="结果看板"
+        description="按项目集、阶段、评审筛选查看评审结果分布与再评次数"
+      />
 
       <FilterBar
         items={[
           {
-            label: '项目批次',
-            value: batchId,
-            onChange: setBatchId,
-            options: batches.map((b) => ({ value: b.id, label: b.name })),
+            label: '项目集',
+            value: projectSetId,
+            onChange: setProjectSetId,
+            options: projectSets.map((b) => ({ value: b.id, label: b.name })),
           },
           {
             label: '研发阶段',
@@ -349,7 +352,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
         <AnalysisPanel
           scope={{
             type: 'OVERVIEW',
-            batchId: batchId || undefined,
+            projectSetId: projectSetId || undefined,
             stageCode: stageCode || undefined,
             reviewId: reviewId || undefined,
           }}
@@ -372,7 +375,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
             <thead className="text-slate-500">
               <tr className="text-left">
                 <th className="px-4 py-2 font-medium">项目</th>
-                <th className="px-4 py-2 font-medium">批次</th>
+                <th className="px-4 py-2 font-medium">项目集</th>
                 <th className="px-4 py-2 font-medium">状态</th>
                 <th className="px-4 py-2 font-medium">轮次</th>
                 <th className="px-4 py-2 font-medium">打分进度</th>
@@ -392,7 +395,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
                         <span className="font-mono">{item.projectCode}</span> {item.projectName}
                       </button>
                     </td>
-                    <td className="px-4 py-2.5">{item.batchName ?? '未分批'}</td>
+                    <td className="px-4 py-2.5">{item.projectSetName ?? '未分批'}</td>
                     <td className={`px-4 py-2.5 ${meta?.tone ?? ''}`}>
                       {meta?.label ?? item.status}
                     </td>
@@ -422,11 +425,11 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
             defaultCollapsed
           />
           <GroupTable
-            title="按项目批次"
-            rows={data.byBatch}
-            nameOf={(r) => r.batchName}
+            title="按项目集"
+            rows={data.byProjectSet}
+            nameOf={(r) => r.projectSetName}
             onPick={(r) => {
-              if (r.batchId) setBatchId(r.batchId);
+              if (r.projectSetId) setProjectSetId(r.projectSetId);
             }}
             defaultCollapsed
           />

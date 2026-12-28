@@ -1,24 +1,26 @@
 import { useState } from 'react';
 import { Lock, Plus, Trash2 } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
-import type { BatchOption, ProjectOption } from './review-types.ts';
+import type { ProjectSetOption, ProjectOption } from './review-types.ts';
 
-/** 按批次筛选、勾选项目。批次只是项目的一个属性，这里只是筛选。 */
+/** 按项目集筛选、勾选项目。 */
 export function ProjectPicker({
   projects,
-  batches,
+  projectSets,
   selected,
   locked,
   onChange,
 }: {
   projects: ProjectOption[];
-  batches: BatchOption[];
+  projectSets: ProjectSetOption[];
   selected: Set<string>;
   locked: Set<string>;
   onChange: (next: Set<string>) => void;
 }) {
-  const [batchName, setBatchName] = useState('');
-  const shown = batchName ? projects.filter((p) => p.batchName === batchName) : projects;
+  const [projectSetName, setProjectSetName] = useState('');
+  const shown = projectSetName
+    ? projects.filter((p) => p.projectSetName === projectSetName)
+    : projects;
   const toggle = (id: string) => {
     if (locked.has(id)) return;
     const next = new Set(selected);
@@ -31,12 +33,12 @@ export function ProjectPicker({
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <select
-          value={batchName}
-          onChange={(e) => setBatchName(e.target.value)}
+          value={projectSetName}
+          onChange={(e) => setProjectSetName(e.target.value)}
           className="rounded-md border border-slate-300 px-2 py-1 text-xs"
         >
-          <option value="">全部批次</option>
-          {batches.map((b) => (
+          <option value="">全部项目集</option>
+          {projectSets.map((b) => (
             <option key={b.id} value={b.name}>
               {b.name}
             </option>
@@ -70,7 +72,7 @@ export function ProjectPicker({
               />
               <span className="font-mono text-slate-500">{p.projectCode}</span>
               <span className="text-slate-800">{p.name}</span>
-              {p.batchName && <span className="text-slate-400">· {p.batchName}</span>}
+              {p.projectSetName && <span className="text-slate-400">· {p.projectSetName}</span>}
               {locked.has(p.id) && <Lock className="w-3 h-3" />}
             </label>
           ))

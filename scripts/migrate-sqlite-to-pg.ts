@@ -163,17 +163,17 @@ async function main(): Promise<void> {
         `;
       }
 
-      for (const r of allRows('project_batch')) {
+      for (const r of allRows('project_set')) {
         await tx`
-          INSERT INTO project_batch (id, batch_code, name, description, sort_order, created_at, updated_at)
-          VALUES (${r.id}, ${r.batch_code}, ${r.name}, ${r.description}, ${r.sort_order ?? 1}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO project_set (id, code, name, description, sort_order, created_at, updated_at)
+          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.description}, ${r.sort_order ?? 1}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
       for (const r of allRows('project')) {
         await tx`
-          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.current_stage_code}, ${r.visibility_scope}, ${r.batch_id ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_code}, ${r.name}, ${r.description}, ${r.dept_code}, ${r.industry_code}, ${r.owner_id}, ${r.current_stage_code}, ${r.visibility_scope}, ${r.project_set_id ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

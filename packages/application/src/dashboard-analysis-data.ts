@@ -55,7 +55,7 @@ export function buildDashboardAnalysisDataSource(
   let shared: Promise<{
     reviews: Map<string, Awaited<ReturnType<typeof repos.reviews.listReviews>>[number]>;
     stageNames: Map<string, string>;
-    batchNames: Map<string, string>;
+    projectSetNames: Map<string, string>;
     deptNames: Map<string, string>;
     industryNames: Map<string, string>;
     projects: Map<string, Awaited<ReturnType<typeof repos.projects.listProjects>>[number]>;
@@ -63,21 +63,20 @@ export function buildDashboardAnalysisDataSource(
   }> | null = null;
   const loadShared = () => {
     shared ??= (async () => {
-      const [reviews, stages, batches, depts, industries, projects, progressOf] = await Promise.all(
-        [
+      const [reviews, stages, projectSets, depts, industries, projects, progressOf] =
+        await Promise.all([
           repos.reviews.listReviews({}),
           repos.stages.listStageDefinitions(true),
-          repos.batches.listBatches(),
+          repos.projectSets.listProjectSets(),
           repos.systemConfig.listDicts('DEPT', true),
           repos.systemConfig.listDicts('INDUSTRY', true),
           repos.projects.listProjects(),
           loadProjectProgress(repos, projectIds),
-        ],
-      );
+        ]);
       return {
         reviews: new Map(reviews.map((r) => [r.id, r])),
         stageNames: new Map(stages.map((s) => [s.stageCode, s.name])),
-        batchNames: new Map(batches.map((b) => [b.id, b.name])),
+        projectSetNames: new Map(projectSets.map((b) => [b.id, b.name])),
         deptNames: new Map(depts.map((d) => [d.code, d.label])),
         industryNames: new Map(industries.map((d) => [d.code, d.label])),
         projects: new Map(
@@ -99,7 +98,9 @@ export function buildDashboardAnalysisDataSource(
       name: project.name,
       dept: s.deptNames.get(project.deptCode) ?? project.deptCode,
       industry: s.industryNames.get(project.industryCode) ?? project.industryCode,
-      batch: project.batchId ? (s.batchNames.get(project.batchId) ?? null) : null,
+      projectSet: project.projectSetId
+        ? (s.projectSetNames.get(project.projectSetId) ?? null)
+        : null,
       projectStatus: s.progressOf(project.id).label,
     };
   };
@@ -173,7 +174,7 @@ export function buildDashboardAnalysisDataSource(
         return {
           scope: resolved.scopeLabel,
           totals: o.totals,
-          byBatch: o.byBatch.map(({ batchId: _id, ...rest }) => rest),
+          byProjectSet: o.byProjectSet.map(({ projectSetId: _id, ...rest }) => rest),
           byStage: o.byStage,
           byReview: o.byReview.map(({ reviewId: _id, ...rest }) => rest),
         };

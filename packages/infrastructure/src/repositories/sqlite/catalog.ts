@@ -1,16 +1,16 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import type {
-  ProjectBatchRepository,
+  ProjectSetRepository,
   ReviewKindRepository,
   StageCatalogRepository,
 } from '../../../../domain/src/ports/catalog.ts';
-import { mapStageRow, mapBatchRow, mapReviewKindRow } from './row-mappers.ts';
+import { mapStageRow, mapProjectSetRow, mapReviewKindRow } from './row-mappers.ts';
 
-/** 阶段目录、项目批次、评审种类的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+/** 阶段目录、项目集、评审种类的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createCatalogRepositories(db: DbClient): {
   stages: StageCatalogRepository;
-  batches: ProjectBatchRepository;
+  projectSets: ProjectSetRepository;
   reviewKinds: ReviewKindRepository;
 } {
   const stages: StageCatalogRepository = {
@@ -68,59 +68,62 @@ export function createCatalogRepositories(db: DbClient): {
     },
   };
 
-  const batches: ProjectBatchRepository = {
-    async listBatches() {
+  const projectSets: ProjectSetRepository = {
+    async listProjectSets() {
       const rows = db
         .prepare(
-          `SELECT b.*, (SELECT COUNT(*) FROM project p WHERE p.batch_id = b.id) AS project_count
-           FROM project_batch b
+          `SELECT b.*, (SELECT COUNT(*) FROM project p WHERE p.project_set_id = b.id) AS project_count
+           FROM project_set b
            ORDER BY b.sort_order ASC, b.created_at DESC`,
         )
         .all() as Array<Record<string, any>>;
-      return rows.map((r) => ({ ...mapBatchRow(r), projectCount: Number(r.project_count ?? 0) }));
+      return rows.map((r) => ({
+        ...mapProjectSetRow(r),
+        projectCount: Number(r.project_count ?? 0),
+      }));
     },
 
-    async findBatchById(batchId) {
-      const row = db.prepare(`SELECT * FROM project_batch WHERE id = ?`).get(batchId) as
+    async findProjectSetById(projectSetId) {
+      const row = db.prepare(`SELECT * FROM project_set WHERE id = ?`).get(projectSetId) as
         | Record<string, any>
         | undefined;
-      return row ? mapBatchRow(row) : undefined;
+      return row ? mapProjectSetRow(row) : undefined;
     },
 
-    async findBatchByCode(batchCode) {
-      const row = db.prepare(`SELECT * FROM project_batch WHERE batch_code = ?`).get(batchCode) as
+    async findProjectSetByCode(code) {
+      const row = db.prepare(`SELECT * FROM project_set WHERE code = ?`).get(code) as
         | Record<string, any>
         | undefined;
-      return row ? mapBatchRow(row) : undefined;
+      return row ? mapProjectSetRow(row) : undefined;
     },
 
-    async createBatch(input) {
+    async createProjectSet(input) {
       db.prepare(
-        `INSERT INTO project_batch (id, batch_code, name, description, sort_order)
+        `INSERT INTO project_set (id, code, name, description, sort_order)
          VALUES (?, ?, ?, ?, ?)`,
-      ).run(input.id, input.batchCode, input.name, input.description ?? null, input.sortOrder);
+      ).run(input.id, input.code, input.name, input.description ?? null, input.sortOrder);
     },
 
-    async updateBatch(batchId, patch) {
-      const update = new UpdateBuilder('sqlite', 'project_batch')
+    async updateProjectSet(projectSetId, patch) {
+      const update = new UpdateBuilder('sqlite', 'project_set')
         .set('name', patch.name)
         .set('description', patch.description)
         .set('sort_order', patch.sortOrder);
       if (!update.hasChanges) return;
-      const statement = update.buildById(batchId);
+      const statement = update.buildById(projectSetId);
       db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
-    async deleteBatch(batchId) {
-      db.prepare(`DELETE FROM project_batch WHERE id = ?`).run(batchId);
+    async deleteProjectSet(projectSetId) {
+      db.prepare(`DELETE FROM project_set WHERE id = ?`).run(projectSetId);
     },
 
-    async setProjectsBatch(projectIds, batchId) {
+    async setProjectsProjectSet(projectIds, projectSetId) {
       const upd = db.prepare(
-        `UPDATE project SET batch_id = ?, updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE project SET project_set_id = ?, updated_at = datetime('now') WHERE id = ?`,
       );
       for (const id of projectIds) {
-        upd.run(batchId, id);
+        upd.run(projectSetId, id);
       }
     },
   };
@@ -174,5 +177,5 @@ export function createCatalogRepositories(db: DbClient): {
     },
   };
 
-  return { stages, batches, reviewKinds };
+  return { stages, projectSets, reviewKinds };
 }

@@ -29,15 +29,15 @@ export const projectRequests = {
     visibilityScope: VisibilityScopeSchema.optional(),
     memberIds: idList('成员').optional(),
     description: nullableText('项目描述'),
-    batchId: optionalId('项目批次'),
+    projectSetId: uuidId('项目集'),
   }),
   updateProject: z.object({
     currentStageCode: nullableText('当前阶段'),
     visibilityScope: VisibilityScopeSchema.optional(),
     name: optionalText('项目名称'),
     description: nullableText('项目描述'),
-    /** null 表示移出批次；不传表示不变。 */
-    batchId: optionalId('项目批次'),
+    /** 移到另一个项目集；不传表示不变。每个项目必属一个项目集，不能移出。 */
+    projectSetId: uuidId('项目集').optional(),
   }),
   setProjectMembers: z.object({
     members: z.array(

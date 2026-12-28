@@ -3,11 +3,16 @@ import { ArrowRight } from 'lucide-react';
 import { formatDateTime } from '../../lib/api.ts';
 import { listDictItems, type DictItem } from '../../api/account.ts';
 import { listUsers, type AdminUser } from '../../api/admin.ts';
-import { listBatches, listStages, setProjectsBatch, type Stage } from '../../api/catalog.ts';
+import {
+  listProjectSets,
+  listStages,
+  setProjectsProjectSet,
+  type Stage,
+} from '../../api/catalog.ts';
 import { listProjects, type ProjectListItem } from '../../api/projects.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { PROJECT_PROGRESS_NOT_STARTED, VISIBILITY_LABELS } from '../../lib/labels.ts';
-import { BatchManageModal, type BatchItem } from './BatchManageModal.tsx';
+import { ProjectSetManageModal, type ProjectSetItem } from './ProjectSetManageModal.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 import { CreateProjectModal } from './CreateProjectModal.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
@@ -24,13 +29,13 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
   const [keyword, setKeyword] = useState('');
   const [progressFilter, setProgressFilter] = useState('');
   const [industryFilter, setIndustryFilter] = useState('');
-  const [batchFilter, setBatchFilter] = useState('');
-  const [batches, setBatches] = useState<BatchItem[]>([]);
+  const [projectSetFilter, setProjectSetFilter] = useState('');
+  const [projectSets, setProjectSets] = useState<ProjectSetItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkBatchId, setBulkBatchId] = useState('');
+  const [bulkProjectSetId, setBulkProjectSetId] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
-  const [showBatches, setShowBatches] = useState(false);
+  const [showProjectSets, setShowProjectSets] = useState(false);
   const canManageProjects = can(useCurrentUser(), 'PROJECT_MANAGE');
   const [depts, setDepts] = useState<DictItem[]>([]);
   const [industries, setIndustries] = useState<DictItem[]>([]);
@@ -46,12 +51,12 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           keyword: keyword.trim(),
           progress: progressFilter,
           industryCode: industryFilter,
-          batchId: batchFilter,
+          projectSetId: projectSetFilter,
         },
         { signal },
       );
     },
-    [progressFilter, industryFilter, batchFilter],
+    [progressFilter, industryFilter, projectSetFilter],
     {
       initial: [] as ProjectListItem[],
       errorText: '加载项目列表失败',
@@ -60,8 +65,8 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
   );
   const { data: projects, loading, reload: loadList } = list;
 
-  const loadBatches = async () => {
-    setBatches((await listBatches()).batches);
+  const loadProjectSets = async () => {
+    setProjectSets((await listProjectSets()).projectSets);
   };
 
   useEffect(() => {
@@ -72,13 +77,13 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
       canManageProjects
         ? listUsers({ pageSize: 100, accountKind: 'PERSON' }).then((d) => d.items)
         : Promise.resolve([] as AdminUser[]),
-      listBatches().then((d) => d.batches),
+      listProjectSets().then((d) => d.projectSets),
     ]).then(([d, i, s, u, b]) => {
       setDepts(d);
       setIndustries(i);
       setStages(s);
       setUsers(u);
-      setBatches(b);
+      setProjectSets(b);
     });
   }, [canManageProjects]);
 
@@ -96,14 +101,21 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
     });
   const allSelected = projects.length > 0 && projects.every((p) => selected.has(p.id));
 
-  const applyBulkBatch = async () => {
+  const applyBulkProjectSet = async () => {
+    if (!bulkProjectSetId) {
+      setBulkError('请选择要移入的项目集');
+      return;
+    }
     setBulkBusy(true);
     setBulkError(null);
     try {
-      await setProjectsBatch({ projectIds: [...selected], batchId: bulkBatchId || null });
-      await Promise.all([loadList(), loadBatches()]);
+      await setProjectsProjectSet({
+        projectIds: [...selected],
+        projectSetId: bulkProjectSetId,
+      });
+      await Promise.all([loadList(), loadProjectSets()]);
     } catch (err) {
-      setBulkError(errorMessage(err, '设置批次失败'));
+      setBulkError(errorMessage(err, '设置项目集失败'));
     } finally {
       setBulkBusy(false);
     }
@@ -135,10 +147,10 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
             options: industries.map((i) => ({ value: i.code, label: i.label })),
           },
           {
-            label: '批次',
-            value: batchFilter,
-            onChange: setBatchFilter,
-            options: batches.map((b) => ({ value: b.id, label: b.name })),
+            label: '项目集',
+            value: projectSetFilter,
+            onChange: setProjectSetFilter,
+            options: projectSets.map((b) => ({ value: b.id, label: b.name })),
           },
           {
             label: '状态',
@@ -159,11 +171,11 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           <>
             <button
               type="button"
-              onClick={() => setShowBatches(true)}
+              onClick={() => setShowProjectSets(true)}
               className="px-3 py-1.5 rounded-md border text-xs font-medium transition-colors"
               style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-secondary)' }}
             >
-              管理批次
+              管理项目集
             </button>
             <button
               type="button"
@@ -181,12 +193,12 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
         <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
           <span className="font-medium text-blue-900">已选 {selected.size} 个项目</span>
           <select
-            value={bulkBatchId}
-            onChange={(e) => setBulkBatchId(e.target.value)}
+            value={bulkProjectSetId}
+            onChange={(e) => setBulkProjectSetId(e.target.value)}
             className="px-3 py-1.5 border border-slate-300 rounded-md bg-white text-slate-700"
           >
-            <option value="">移出批次</option>
-            {batches.map((b) => (
+            <option value="">移到项目集…</option>
+            {projectSets.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
@@ -195,10 +207,10 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           <button
             type="button"
             disabled={bulkBusy}
-            onClick={() => void applyBulkBatch()}
+            onClick={() => void applyBulkProjectSet()}
             className="px-3 py-1.5 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {bulkBusy ? '正在设置...' : '设置批次'}
+            {bulkBusy ? '正在移动...' : '移到该项目集'}
           </button>
           <button
             type="button"
@@ -294,7 +306,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                       <td className="py-3 px-4 font-medium text-slate-900">
                         <div>{p.name}</div>
                         <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                          {p.batchName ? `${p.batchName} · ` : ''}创建于{' '}
+                          {p.projectSetName ? `${p.projectSetName} · ` : ''}创建于{' '}
                           {formatDateTime(p.createdAt)}
                         </div>
                       </td>
@@ -349,12 +361,12 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
         )}
       </div>
 
-      {showBatches && (
-        <BatchManageModal
-          batches={batches}
-          onClose={() => setShowBatches(false)}
+      {showProjectSets && (
+        <ProjectSetManageModal
+          projectSets={projectSets}
+          onClose={() => setShowProjectSets(false)}
           onChanged={async () => {
-            await Promise.all([loadBatches(), loadList()]);
+            await Promise.all([loadProjectSets(), loadList()]);
           }}
         />
       )}
@@ -365,7 +377,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
           industries={industries}
           users={users}
           stages={stages}
-          batches={batches}
+          projectSets={projectSets}
           onClose={() => setShowCreate(false)}
           onCreated={(pid) => {
             setShowCreate(false);

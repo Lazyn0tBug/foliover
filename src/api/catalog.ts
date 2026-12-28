@@ -1,5 +1,5 @@
-// 目录类数据：有序阶段、评审种类、项目批次。
-import type * as batches from '../../packages/application/src/batches.ts';
+// 目录类数据：有序阶段、评审种类、项目集。
+import type * as projectSets from '../../packages/application/src/project-sets.ts';
 import type * as kinds from '../../packages/application/src/review-kinds.ts';
 import type * as stages from '../../packages/application/src/stages.ts';
 import {
@@ -19,8 +19,8 @@ export type Stage = StageList['stages'][number];
 export type StageOption = Pick<Stage, 'stageCode' | 'name' | 'sortOrder'>;
 export type ReviewKindList = UseCaseResult<typeof kinds.listReviewKinds>;
 export type ReviewKind = ReviewKindList['kinds'][number];
-export type BatchList = UseCaseResult<typeof batches.listBatches>;
-export type Batch = BatchList['batches'][number];
+export type ProjectSetList = UseCaseResult<typeof projectSets.listProjectSets>;
+export type ProjectSet = ProjectSetList['projectSets'][number];
 
 // ---- 有序阶段 ----
 export const listStages = (query: QueryParams<'includeInactive'> = {}, opts?: CallOptions) =>
@@ -36,28 +36,38 @@ export const listReviewKinds = (query: QueryParams<'includeInactive'> = {}, opts
 export const replaceReviewKinds = (body: Body<'replaceReviewKinds'>, opts?: CallOptions) =>
   sendJson<UseCaseResult<typeof kinds.replaceReviewKinds>>('PUT', '/review-kinds', body, opts);
 
-// ---- 项目批次 ----
-export const listBatches = (opts?: CallOptions) => getJson<BatchList>('/batches', opts);
+// ---- 项目集 ----
+export const listProjectSets = (opts?: CallOptions) =>
+  getJson<ProjectSetList>('/project-sets', opts);
 
-export const createBatch = (body: Body<'createBatch'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof batches.createBatch>>('POST', '/batches', body, opts);
+export const createProjectSet = (body: Body<'createProjectSet'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof projectSets.createProjectSet>>('POST', '/project-sets', body, opts);
 
-export const updateBatch = (batchId: string, body: Body<'updateBatch'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof batches.updateBatch>>(
+export const updateProjectSet = (
+  projectSetId: string,
+  body: Body<'updateProjectSet'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof projectSets.updateProjectSet>>(
     'PATCH',
-    `/batches/${seg(batchId)}`,
+    `/project-sets/${seg(projectSetId)}`,
     body,
     opts,
   );
 
-export const deleteBatch = (batchId: string, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof batches.deleteBatch>>(
+export const deleteProjectSet = (projectSetId: string, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof projectSets.deleteProjectSet>>(
     'DELETE',
-    `/batches/${seg(batchId)}`,
+    `/project-sets/${seg(projectSetId)}`,
     undefined,
     opts,
   );
 
-/** 把一批项目设到某个批次（或清空批次）。 */
-export const setProjectsBatch = (body: Body<'setProjectsBatch'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof batches.setProjectsBatch>>('PUT', '/projects/batch', body, opts);
+/** 把一批项目设到某个项目集（或清空项目集）。 */
+export const setProjectsProjectSet = (body: Body<'setProjectsProjectSet'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof projectSets.setProjectsProjectSet>>(
+    'PUT',
+    '/projects/project-set',
+    body,
+    opts,
+  );

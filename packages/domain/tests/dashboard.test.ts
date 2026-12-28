@@ -12,7 +12,7 @@ const row = (patch: Partial<DashboardItemRow>): DashboardItemRow => ({
   projectId: 'p1',
   projectCode: 'P1',
   projectName: '项目一',
-  batchId: 'b1',
+  projectSetId: 'b1',
   status: 'PENDING',
   roundCount: 0,
   scoringAssigned: 0,
@@ -63,12 +63,12 @@ describe('dashboard overview (pure)', () => {
   test('group keeps the given order and puts unknown keys last', () => {
     const groups = groupDashboardItems(
       [
-        row({ activityId: 'x', batchId: null }),
-        row({ activityId: 'y', batchId: 'b2', status: 'PASSED' }),
-        row({ activityId: 'z', batchId: 'b1' }),
-        row({ activityId: 'w', batchId: 'b9' }),
+        row({ activityId: 'x', projectSetId: null }),
+        row({ activityId: 'y', projectSetId: 'b2', status: 'PASSED' }),
+        row({ activityId: 'z', projectSetId: 'b1' }),
+        row({ activityId: 'w', projectSetId: 'b9' }),
       ],
-      (r) => r.batchId,
+      (r) => r.projectSetId,
       ['b1', 'b2', null],
     );
     expect(groups.map((g) => g.key)).toEqual(['b1', 'b2', null, 'b9']);

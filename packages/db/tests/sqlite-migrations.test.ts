@@ -246,4 +246,81 @@ describe('没有版本号的旧 SQLite 库', () => {
       /CHECK/,
     );
   });
+
+  test('0007 项目集：批次改为项目集，没有批次的项目迁入默认项目集，项目集改为必填', () => {
+    const db = memoryDb();
+    const upTo6 = migrations.slice(0, 6);
+    expect(runMigrations(db, upTo6).applied).toEqual(upTo6.map((m) => m.filename));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');
+       INSERT INTO project_batch (id, batch_code, name, sort_order) VALUES ('b1', 'B1', '第一批', 3);
+       INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, batch_id)
+       VALUES ('p1', 'P1', '有批次', 'D', 'I', 'u1', 'b1'),
+              ('p2', 'P2', '没有批次', 'D', 'I', 'u1', NULL);
+       INSERT INTO project_member (id, project_id, user_id, project_role) VALUES ('m1', 'p2', 'u1', 'OWNER');
+       INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, output_json, model_name, created_by)
+       VALUES ('a1', 'OVERVIEW', 'OVERVIEW:b1:-:-', '{"type":"OVERVIEW","batchId":"b1","stageCode":null}', 'f', '{}', 'm', 'u1');`,
+    );
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    const sets = db
+      .prepare('SELECT id, code, name, sort_order FROM project_set ORDER BY sort_order')
+      .all() as Array<{
+      id: string;
+      code: string;
+      name: string;
+      sort_order: number;
+    }>;
+    expect(sets.map((x) => [x.code, x.sort_order])).toEqual([
+      ['B1', 3],
+      ['DEFAULT', 4],
+    ]);
+    expect(sets[1]!.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(db.prepare('SELECT id, project_set_id FROM project ORDER BY id').all()).toEqual([
+      { id: 'p1', project_set_id: 'b1' },
+      { id: 'p2', project_set_id: sets[1]!.id },
+    ]);
+    // 引用项目的表照旧：项目人员还在，外键仍然有效
+    expect(db.prepare('SELECT project_id FROM project_member').all()).toEqual([
+      { project_id: 'p2' },
+    ]);
+    expect(() =>
+      db.exec(
+        `INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, project_set_id)
+         VALUES ('p3', 'P3', 'x', 'D', 'I', 'u1', NULL);`,
+      ),
+    ).toThrow(/NOT NULL/);
+    expect(() =>
+      db.exec(
+        `INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, project_set_id)
+         VALUES ('p4', 'P4', 'x', 'D', 'I', 'u1', 'nope');`,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(
+      JSON.parse(
+        (
+          db.prepare(`SELECT scope_json FROM dashboard_analysis WHERE id = 'a1'`).get() as {
+            scope_json: string;
+          }
+        ).scope_json,
+      ),
+    ).toEqual({ type: 'OVERVIEW', projectSetId: 'b1', stageCode: null });
+  });
+
+  test('0007 项目集：所有项目都有批次时不建默认项目集', () => {
+    const db = memoryDb();
+    runMigrations(db, migrations.slice(0, 6));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');
+       INSERT INTO project_batch (id, batch_code, name) VALUES ('b1', 'B1', '第一批');
+       INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, batch_id)
+       VALUES ('p1', 'P1', '有批次', 'D', 'I', 'u1', 'b1');`,
+    );
+    runMigrations(db);
+    expect(db.prepare('SELECT code FROM project_set').all()).toEqual([{ code: 'B1' }]);
+  });
 });

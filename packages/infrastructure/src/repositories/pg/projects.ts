@@ -12,23 +12,23 @@ import { mapProjectRow } from './row-mappers.ts';
 export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRepository } {
   const projects: SkeletonProjectRepository = {
     async listProjects(filter) {
-      const batchId = filter?.batchId ?? null;
+      const projectSetId = filter?.projectSetId ?? null;
       const rows = await q<Record<string, any>[]>`
-        SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS batch_name,
+        SELECT p.*, u.display_name AS owner_name, sd.name AS current_stage_name, pb.name AS project_set_name,
           (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id) AS activity_count,
           (SELECT COUNT(*)::int FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
         FROM project p
         LEFT JOIN sys_user u ON u.id = p.owner_id
         LEFT JOIN stage_definition sd ON sd.stage_code = p.current_stage_code
-        LEFT JOIN project_batch pb ON pb.id = p.batch_id
-        WHERE (${batchId}::uuid IS NULL OR p.batch_id = ${batchId})
+        LEFT JOIN project_set pb ON pb.id = p.project_set_id
+        WHERE (${projectSetId}::uuid IS NULL OR p.project_set_id = ${projectSetId})
         ORDER BY p.updated_at DESC, p.created_at DESC
       `;
       return rows.map((r): SkeletonProjectListItem => ({
         project: mapProjectRow(r),
         ownerName: r.owner_name ?? null,
         currentStageName: r.current_stage_name ?? null,
-        batchName: r.batch_name ?? null,
+        projectSetName: r.project_set_name ?? null,
         activityCount: Number(r.activity_count ?? 0),
         passedCount: Number(r.passed_count ?? 0),
       }));
@@ -150,8 +150,8 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
 
     async createProject(input) {
       await q`
-        INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
-        VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, ${input.visibilityScope}, ${input.batchId ?? null})
+        INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
+        VALUES (${input.id}, ${input.projectCode}, ${input.name}, ${input.description ?? null}, ${input.deptCode}, ${input.industryCode}, ${input.ownerId}, ${input.currentStageCode ?? null}, ${input.visibilityScope}, ${input.projectSetId ?? null})
       `;
       await q`
         INSERT INTO project_member (id, project_id, user_id, project_role)
@@ -175,7 +175,7 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
         .set('description', patch.description)
         .set('current_stage_code', patch.currentStageCode)
         .set('visibility_scope', patch.visibilityScope)
-        .set('batch_id', patch.batchId);
+        .set('project_set_id', patch.projectSetId);
       if (!update.hasChanges) return;
       const statement = update.buildById(projectId);
       await q.unsafe(statement.sql, statement.args as any[]);

@@ -31,7 +31,7 @@ import type {
   ActivityStatus,
   ActivityType,
   MaterialRef,
-  ProjectBatch,
+  ProjectSet,
   SkeletonProject,
   SkeletonStageDefinition,
 } from '../../../domain/src/research/types.ts';
@@ -132,16 +132,16 @@ export function createRowMappers(c: RowCodec) {
       ownerId: r.owner_id,
       currentStageCode: r.current_stage_code ?? null,
       visibilityScope: r.visibility_scope as VisibilityScope,
-      batchId: r.batch_id ?? null,
+      projectSetId: r.project_set_id ?? null,
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),
     };
   }
 
-  function mapBatchRow(r: Record<string, any>): ProjectBatch {
+  function mapProjectSetRow(r: Record<string, any>): ProjectSet {
     return {
       id: r.id,
-      batchCode: r.batch_code,
+      code: r.code,
       name: r.name,
       description: r.description ?? null,
       sortOrder: Number(r.sort_order ?? 1),
@@ -405,7 +405,7 @@ export function createRowMappers(c: RowCodec) {
     mapModelRow,
     mapStageRow,
     mapProjectRow,
-    mapBatchRow,
+    mapProjectSetRow,
     mapReviewKindRow,
     mapActivityRow,
     mapReviewRow,

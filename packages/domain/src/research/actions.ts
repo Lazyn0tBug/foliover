@@ -4,7 +4,7 @@ import type { RoleFacts } from '../common/permissions.ts';
 import type {
   Activity,
   MaterialRef,
-  ProjectBatch,
+  ProjectSet,
   ProjectProgress,
   SkeletonProject,
   SkeletonStageDefinition,
@@ -218,40 +218,40 @@ export function canViewSkeletonProject(params: {
   return false;
 }
 
-export interface ProjectBatchInput {
-  batchCode?: string;
+export interface ProjectSetInput {
+  code?: string;
   name?: string;
   description?: string | null;
   sortOrder?: number;
 }
 
-/** 校验并规整项目批次的编码、名称、说明与排序。编码建立后不再修改。 */
-export function normalizeProjectBatchInput(
-  input: ProjectBatchInput,
+/** 校验并规整项目集的编码、名称、说明与排序。编码建立后不再修改。 */
+export function normalizeProjectSetInput(
+  input: ProjectSetInput,
   mode: 'create' | 'update',
-): { batchCode?: string; name?: string; description?: string | null; sortOrder?: number } {
+): { code?: string; name?: string; description?: string | null; sortOrder?: number } {
   const out: {
-    batchCode?: string;
+    code?: string;
     name?: string;
     description?: string | null;
     sortOrder?: number;
   } = {};
   if (mode === 'create') {
-    const code = String(input.batchCode ?? '')
+    const code = String(input.code ?? '')
       .trim()
       .toUpperCase();
     if (!/^[A-Z0-9_-]{2,32}$/.test(code)) {
       throw new DomainError(
         'VALIDATION_ERROR',
-        '批次编码仅支持 2~32 位大写字母、数字、下划线或连字符',
+        '项目集编码仅支持 2~32 位大写字母、数字、下划线或连字符',
       );
     }
-    out.batchCode = code;
+    out.code = code;
   }
   if (mode === 'create' || input.name !== undefined) {
     const name = String(input.name ?? '').trim();
     if (!name || name.length > 60) {
-      throw new DomainError('VALIDATION_ERROR', '批次名称长度必须在 1~60 字符之间');
+      throw new DomainError('VALIDATION_ERROR', '项目集名称长度必须在 1~60 字符之间');
     }
     out.name = name;
   }
@@ -261,19 +261,19 @@ export function normalizeProjectBatchInput(
   }
   if (input.sortOrder !== undefined) {
     if (!Number.isInteger(input.sortOrder) || input.sortOrder < 1) {
-      throw new DomainError('VALIDATION_ERROR', '批次排序号必须为正整数');
+      throw new DomainError('VALIDATION_ERROR', '项目集排序号必须为正整数');
     }
     out.sortOrder = input.sortOrder;
   }
   return out;
 }
 
-/** 项目只能设为已存在的批次。 */
-export function assertBatchExists(batch: ProjectBatch | undefined): ProjectBatch {
-  if (!batch) {
-    throw new DomainError('VALIDATION_ERROR', '指定的项目批次不存在');
+/** 项目只能设为已存在的项目集。 */
+export function assertProjectSetExists(projectSet: ProjectSet | undefined): ProjectSet {
+  if (!projectSet) {
+    throw new DomainError('VALIDATION_ERROR', '指定的项目集不存在');
   }
-  return batch;
+  return projectSet;
 }
 
 /** 尚无评审通过的阶段时的项目状态。 */

@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
-  SEED_USER_IDS,
-  SEED_EXPERT_IDS,
-  SEED_USERNAME_BY_ID,
-  SEED_BASELINE_INIT_ID,
   SEED_BASELINE_GATE_ID,
+  SEED_BASELINE_INIT_ID,
+  SEED_EXPERT_IDS,
+  SEED_PROJECT_SET1_ID,
+  SEED_USERNAME_BY_ID,
+  SEED_USER_IDS,
 } from './support/seed.ts';
 
 describe('objective data entry', () => {
@@ -21,6 +22,7 @@ describe('objective data entry', () => {
     for (let i = 0; i < count; i++) {
       const res = await api.call(pmo, 'POST', '/projects', {
         projectCode: `${prefix}-${i}`,
+        projectSetId: SEED_PROJECT_SET1_ID,
         name: `客观数据测试项目 ${prefix}-${i}`,
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',

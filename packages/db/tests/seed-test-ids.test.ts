@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as testSeed from '../../../apps/api/tests/support/seed.ts';
 import {
-  SEED_BATCH1_ID,
+  SEED_PROJECT_SET1_ID,
   SEED_DEMO_PASSWORD,
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
@@ -31,7 +31,7 @@ describe('接口测试用的种子编号与种子数据一致', () => {
     expect(testSeed.SEED_PASSWORD).toBe(SEED_DEMO_PASSWORD);
   });
 
-  test('评分模型、模型路由、项目、批次与评审编号', () => {
+  test('评分模型、模型路由、项目、项目集与评审编号', () => {
     expect([
       testSeed.SEED_RUBRIC_INIT_ID,
       testSeed.SEED_RUBRIC_DESIGN_ID,
@@ -50,7 +50,7 @@ describe('接口测试用的种子编号与种子数据一致', () => {
     expect(testSeed.SEED_MOCK_MODEL_ID).toBe(SEED_MOCK_MODEL_ID);
     expect(testSeed.SEED_PROJ1_ID).toBe(SEED_PROJ1_ID);
     expect(testSeed.SEED_PROJ2_ID).toBe(SEED_PROJ2_ID);
-    expect(testSeed.SEED_BATCH1_ID).toBe(SEED_BATCH1_ID);
+    expect(testSeed.SEED_PROJECT_SET1_ID).toBe(SEED_PROJECT_SET1_ID);
     expect(testSeed.SEED_REVIEW_INIT_ID).toBe(SEED_REVIEW_INIT_ID);
     expect(testSeed.SEED_REVIEW_DESIGN_ID).toBe(SEED_REVIEW_DESIGN_ID);
     expect(testSeed.SEED_REVIEW_PRE_ACCEPT_ID).toBe(SEED_REVIEW_PRE_ACCEPT_ID);

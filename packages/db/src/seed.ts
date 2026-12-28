@@ -7,8 +7,8 @@ import {
   SEED_ACT2_DESIGN_ID,
   SEED_ACT3_PRE_ACCEPT_ID,
   SEED_ACT4_PROJ2_INIT_ID,
-  SEED_BATCH1_ID,
-  SEED_BATCHES,
+  SEED_PROJECT_SET1_ID,
+  SEED_PROJECT_SETS,
   SEED_CONFIGS,
   SEED_DESIGN_MATERIALS,
   SEED_DICTS,
@@ -173,18 +173,18 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       );
     }
 
-    const insBatch = db.prepare(
-      `INSERT INTO project_batch (id, batch_code, name, description, sort_order) VALUES (?, ?, ?, ?, ?)`,
+    const insProjectSet = db.prepare(
+      `INSERT INTO project_set (id, code, name, description, sort_order) VALUES (?, ?, ?, ?, ?)`,
     );
-    for (const b of SEED_BATCHES) {
-      insBatch.run(b.id, b.batchCode, b.name, b.description, b.sortOrder);
+    for (const b of SEED_PROJECT_SETS) {
+      insProjectSet.run(b.id, b.code, b.name, b.description, b.sortOrder);
     }
 
     // Project 1: PRJ-2026-001 (in DESIGN stage, 1 PASSED + 1 IN_PROGRESS + 1 PENDING soft-dependent)
     db.prepare(
-      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
        VALUES (?, 'PRJ-2026-001', '智能制造数字孪生工厂底座平台', '覆盖产线设备实时建模、异常预警与工艺仿真，当前处于系统设计混合评审阶段。', 'DEPT_RD', 'IND_MFG', ?, 'DESIGN', 'PUBLIC_INTERNAL', ?)`,
-    ).run(SEED_PROJ1_ID, chenId, SEED_BATCH1_ID);
+    ).run(SEED_PROJ1_ID, chenId, SEED_PROJECT_SET1_ID);
     db.prepare(
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
     ).run(crypto.randomUUID(), SEED_PROJ1_ID, chenId);
@@ -327,9 +327,9 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     // Project 2: PRJ-2026-002
     db.prepare(
-      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, batch_id)
+      `INSERT INTO project (id, project_code, name, description, dept_code, industry_code, owner_id, current_stage_code, visibility_scope, project_set_id)
        VALUES (?, 'PRJ-2026-002', '新一代核心账务分布式改造项目', '面向金融核心业务的高可靠账务改造，待发起立项评审。', 'DEPT_RD', 'IND_FIN', ?, 'INITIATION', 'PUBLIC_INTERNAL', ?)`,
-    ).run(SEED_PROJ2_ID, chenId, SEED_BATCH1_ID);
+    ).run(SEED_PROJ2_ID, chenId, SEED_PROJECT_SET1_ID);
     db.prepare(
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
     ).run(crypto.randomUUID(), SEED_PROJ2_ID, chenId);

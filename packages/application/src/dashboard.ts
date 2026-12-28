@@ -31,19 +31,19 @@ export async function getDashboardOverview(
   input: { query: QueryInput<'dashboardOverview'> },
 ) {
   const { repos } = ctx;
-  const batchId = input.query.batchId || undefined;
+  const projectSetId = input.query.projectSetId || undefined;
   const stageCode = input.query.stageCode ? input.query.stageCode.toUpperCase() : undefined;
   const reviewId = input.query.reviewId || undefined;
 
-  const [stages, batches, reviews] = await Promise.all([
+  const [stages, projectSets, reviews] = await Promise.all([
     repos.stages.listStageDefinitions(true),
-    repos.batches.listBatches(),
+    repos.projectSets.listProjectSets(),
     repos.reviews.listReviews({}),
   ]);
-  if (batchId) {
-    assertIdShape(batchId, '项目批次');
-    if (!batches.some((b) => b.id === batchId)) {
-      throw new DomainError('NOT_FOUND', '项目批次不存在');
+  if (projectSetId) {
+    assertIdShape(projectSetId, '项目集');
+    if (!projectSets.some((b) => b.id === projectSetId)) {
+      throw new DomainError('NOT_FOUND', '项目集不存在');
     }
   }
   if (stageCode && !stages.some((s) => s.stageCode === stageCode)) {
@@ -56,14 +56,14 @@ export async function getDashboardOverview(
     }
   }
 
-  const rows = await repos.dashboard.listDashboardItems({ batchId, stageCode, reviewId });
+  const rows = await repos.dashboard.listDashboardItems({ projectSetId, stageCode, reviewId });
 
   const stageOrder = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
   const stageByCode = new Map(stages.map((s) => [s.stageCode, s]));
-  const batchOrder = [...batches].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.batchCode.localeCompare(b.batchCode),
+  const projectSetOrder = [...projectSets].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code),
   );
-  const batchById = new Map(batches.map((b) => [b.id, b]));
+  const projectSetById = new Map(projectSets.map((b) => [b.id, b]));
   const reviewById = new Map(reviews.map((r) => [r.id, r]));
   // 评审按创建先后倒序（与评审列表一致）
   const reviewOrder = reviews.map((r) => r.id);
@@ -74,17 +74,21 @@ export async function getDashboardOverview(
   });
 
   return {
-    filters: { batchId: batchId ?? null, stageCode: stageCode ?? null, reviewId: reviewId ?? null },
+    filters: {
+      projectSetId: projectSetId ?? null,
+      stageCode: stageCode ?? null,
+      reviewId: reviewId ?? null,
+    },
     totals: summarizeDashboardItems(rows),
-    byBatch: groupDashboardItems(rows, (r) => r.batchId, [
-      ...batchOrder.map((b) => b.id as string | null),
+    byProjectSet: groupDashboardItems(rows, (r) => r.projectSetId, [
+      ...projectSetOrder.map((b) => b.id as string | null),
       null,
     ]).map(({ key, stats }) =>
       withStats(
         {
-          batchId: key,
-          batchCode: key ? (batchById.get(key)?.batchCode ?? null) : null,
-          batchName: key ? (batchById.get(key)?.name ?? key) : '未分批',
+          projectSetId: key,
+          code: key ? (projectSetById.get(key)?.code ?? null) : null,
+          projectSetName: key ? (projectSetById.get(key)?.name ?? key) : '未分批',
         },
         stats,
       ),
@@ -118,7 +122,9 @@ export async function getDashboardOverview(
           projectId: r.projectId,
           projectCode: r.projectCode,
           projectName: r.projectName,
-          batchName: r.batchId ? (batchById.get(r.batchId)?.name ?? null) : null,
+          projectSetName: r.projectSetId
+            ? (projectSetById.get(r.projectSetId)?.name ?? null)
+            : null,
           status: r.status,
           roundCount: r.roundCount,
           scoringAssigned: r.scoringAssigned,
@@ -142,9 +148,9 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
     if (!role) throw new DomainError('NOT_FOUND', '项目不存在或无访问权限');
   }
 
-  const [stages, batch, activities, progressOf] = await Promise.all([
+  const [stages, projectSet, activities, progressOf] = await Promise.all([
     repos.stages.listStageDefinitions(true),
-    project.batchId ? repos.batches.findBatchById(project.batchId) : undefined,
+    project.projectSetId ? repos.projectSets.findProjectSetById(project.projectSetId) : undefined,
     repos.activities.listActivitiesByProject(projectId),
     loadProjectProgress(repos, [projectId]),
   ]);
@@ -281,7 +287,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
       id: project.id,
       projectCode: project.projectCode,
       name: project.name,
-      batchName: batch?.name ?? null,
+      projectSetName: projectSet?.name ?? null,
     },
     progress: progressOf(projectId),
     stages: timeline,

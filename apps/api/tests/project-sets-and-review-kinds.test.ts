@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
-import { SEED_PROJ1_ID, SEED_PROJ2_ID, SEED_BATCH1_ID } from './support/seed.ts';
+import { SEED_PROJ1_ID, SEED_PROJ2_ID, SEED_PROJECT_SET1_ID } from './support/seed.ts';
 
-describe('project batches and review kinds', () => {
+describe('project projectSets and review kinds', () => {
   let api: ApiHarness;
   let pmo: string;
   let chen: string;
 
   beforeAll(async () => {
-    api = await createApiHarness('batches');
+    api = await createApiHarness('projectSets');
     pmo = await api.login('pmo');
     chen = await api.login('chen_dev');
   });
@@ -33,89 +33,101 @@ describe('project batches and review kinds', () => {
     expect(kinds[0].defaultRubricCode).toBeUndefined();
   });
 
-  test('seed batch holds both seed projects and filters the project list', async () => {
-    const list = await api.call(chen, 'GET', '/batches');
+  test('seed projectSet holds both seed projects and filters the project list', async () => {
+    const list = await api.call(chen, 'GET', '/project-sets');
     expect(list.status).toBe(200);
-    const seedBatch = (list.json.data.batches as any[]).find((b) => b.id === SEED_BATCH1_ID);
-    expect(seedBatch.projectCount).toBe(2);
+    const seedProjectSet = (list.json.data.projectSets as any[]).find(
+      (b) => b.id === SEED_PROJECT_SET1_ID,
+    );
+    expect(seedProjectSet.projectCount).toBe(2);
 
-    const projects = await api.call(pmo, 'GET', `/projects?batchId=${SEED_BATCH1_ID}`);
+    const projects = await api.call(pmo, 'GET', `/projects?projectSetId=${SEED_PROJECT_SET1_ID}`);
     expect(projects.status).toBe(200);
     expect((projects.json.data as any[]).length).toBe(2);
-    expect((projects.json.data as any[])[0].batchName).toBe(seedBatch.name);
+    expect((projects.json.data as any[])[0].projectSetName).toBe(seedProjectSet.name);
   });
 
-  test('only business admins maintain batches and kinds', async () => {
-    const res = await api.call(chen, 'POST', '/batches', { batchCode: 'X1', name: 'x' });
+  test('only business admins maintain projectSets and kinds', async () => {
+    const res = await api.call(chen, 'POST', '/project-sets', { code: 'X1', name: 'x' });
     expect(res.status).toBe(403);
     const kinds = await api.call(chen, 'PUT', '/review-kinds', { kinds: [] });
     expect(kinds.status).toBe(403);
   });
 
-  test('batches have no status: create, rename, bulk set, delete only when empty', async () => {
-    const created = await api.call(pmo, 'POST', '/batches', {
-      batchCode: 'b2026_02',
+  test('project sets: create, rename, move projects, delete only when empty', async () => {
+    const created = await api.call(pmo, 'POST', '/project-sets', {
+      code: 'b2026_02',
       name: '26 年第二批',
     });
     expect(created.status).toBe(200);
-    const batch = created.json.data;
-    expect(batch.batchCode).toBe('B2026_02');
-    expect(batch.status).toBeUndefined();
+    const projectSet = created.json.data;
+    expect(projectSet.code).toBe('B2026_02');
+    expect(projectSet.status).toBeUndefined();
 
-    const dup = await api.call(pmo, 'POST', '/batches', { batchCode: 'B2026_02', name: '重复' });
+    const dup = await api.call(pmo, 'POST', '/project-sets', { code: 'B2026_02', name: '重复' });
     expect(dup.status).toBe(400);
 
-    const renamed = await api.call(pmo, 'PATCH', `/batches/${batch.id}`, {
+    const renamed = await api.call(pmo, 'PATCH', `/project-sets/${projectSet.id}`, {
       name: '26 年第二批（补充）',
     });
     expect(renamed.status).toBe(200);
     expect(renamed.json.data.name).toBe('26 年第二批（补充）');
 
-    // 在项目列表里勾选后批量设置批次
-    const bulk = await api.call(pmo, 'PUT', '/projects/batch', {
+    // 在项目列表里勾选后批量移到另一个项目集
+    const bulk = await api.call(pmo, 'PUT', '/projects/project-set', {
       projectIds: [SEED_PROJ1_ID, SEED_PROJ2_ID],
-      batchId: batch.id,
+      projectSetId: projectSet.id,
     });
     expect(bulk.status).toBe(200);
     expect(bulk.json.data.updated).toBe(2);
-    const inNew = await api.call(pmo, 'GET', `/projects?batchId=${batch.id}`);
+    const inNew = await api.call(pmo, 'GET', `/projects?projectSetId=${projectSet.id}`);
     expect((inNew.json.data as any[]).length).toBe(2);
 
-    const busy = await api.call(pmo, 'DELETE', `/batches/${batch.id}`);
+    const busy = await api.call(pmo, 'DELETE', `/project-sets/${projectSet.id}`);
     expect(busy.status).toBe(409);
     expect(busy.json.code).toBe('INVALID_STATE_TRANSITION');
 
-    const ownerBulk = await api.call(chen, 'PUT', '/projects/batch', {
+    const ownerBulk = await api.call(chen, 'PUT', '/projects/project-set', {
       projectIds: [SEED_PROJ2_ID],
-      batchId: null,
+      projectSetId: SEED_PROJECT_SET1_ID,
     });
     expect(ownerBulk.status).toBe(403);
-
-    const badBatch = await api.call(pmo, 'PUT', '/projects/batch', {
+    // 不能移出项目集
+    const outOfSet = await api.call(pmo, 'PUT', '/projects/project-set', {
       projectIds: [SEED_PROJ2_ID],
-      batchId: '00000000-0000-4000-8000-000000000000',
+      projectSetId: null,
     });
-    expect(badBatch.status).toBe(400);
+    expect(outOfSet.status).toBe(400);
 
-    const back = await api.call(pmo, 'PUT', '/projects/batch', {
+    const badProjectSet = await api.call(pmo, 'PUT', '/projects/project-set', {
+      projectIds: [SEED_PROJ2_ID],
+      projectSetId: '00000000-0000-4000-8000-000000000000',
+    });
+    expect(badProjectSet.status).toBe(400);
+
+    const back = await api.call(pmo, 'PUT', '/projects/project-set', {
       projectIds: [SEED_PROJ1_ID, SEED_PROJ2_ID],
-      batchId: SEED_BATCH1_ID,
+      projectSetId: SEED_PROJECT_SET1_ID,
     });
     expect(back.status).toBe(200);
 
-    const removed = await api.call(pmo, 'DELETE', `/batches/${batch.id}`);
+    const removed = await api.call(pmo, 'DELETE', `/project-sets/${projectSet.id}`);
     expect(removed.status).toBe(200);
-    const list = await api.call(pmo, 'GET', '/batches');
-    expect((list.json.data.batches as any[]).some((b) => b.id === batch.id)).toBe(false);
+    const list = await api.call(pmo, 'GET', '/project-sets');
+    expect((list.json.data.projectSets as any[]).some((b) => b.id === projectSet.id)).toBe(false);
 
-    // 单个项目移出批次再放回
-    const cleared = await api.call(pmo, 'PATCH', `/projects/${SEED_PROJ2_ID}`, { batchId: null });
-    expect(cleared.status).toBe(200);
-    expect(cleared.json.data.batchId ?? null).toBeNull();
-    const restored = await api.call(pmo, 'PATCH', `/projects/${SEED_PROJ2_ID}`, {
-      batchId: SEED_BATCH1_ID,
+    // 单个项目不能移出项目集；新建项目必须指定项目集
+    const cleared = await api.call(pmo, 'PATCH', `/projects/${SEED_PROJ2_ID}`, {
+      projectSetId: null,
     });
-    expect(restored.status).toBe(200);
+    expect(cleared.status).toBe(400);
+    const noSet = await api.call(pmo, 'POST', '/projects', {
+      projectCode: 'PRJ-NO-SET',
+      name: '没有项目集的项目',
+      deptCode: 'DEPT_RD',
+      industryCode: 'IND_MFG',
+    });
+    expect(noSet.status).toBe(400);
   });
 
   test('project status follows passed stage reviews, not a manual field', async () => {
@@ -158,12 +170,15 @@ describe('project batches and review kinds', () => {
     expect(p1After.progress.label).toBe('已立项');
   });
 
-  test('project owner cannot move a project between batches', async () => {
-    const res = await api.call(chen, 'PATCH', `/projects/${SEED_PROJ2_ID}`, { batchId: null });
+  test('project owner cannot move a project between projectSets', async () => {
+    const other = await api.call(pmo, 'POST', '/project-sets', { code: 'B_OWNER', name: '另一批' });
+    const res = await api.call(chen, 'PATCH', `/projects/${SEED_PROJ2_ID}`, {
+      projectSetId: other.json.data.id,
+    });
     expect(res.status).toBe(403);
-    // 不改批次时，负责人照常保存其他字段
+    // 不改项目集时，负责人照常保存其他字段
     const same = await api.call(chen, 'PATCH', `/projects/${SEED_PROJ2_ID}`, {
-      batchId: SEED_BATCH1_ID,
+      projectSetId: SEED_PROJECT_SET1_ID,
     });
     expect(same.status).toBe(200);
   });

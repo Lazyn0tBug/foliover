@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DictItem } from '../../api/account.ts';
 import type { AdminUser } from '../../api/admin.ts';
-import type { Batch, StageOption } from '../../api/catalog.ts';
+import type { ProjectSet, StageOption } from '../../api/catalog.ts';
 import { createProject, type VisibilityScope } from '../../api/projects.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
@@ -12,7 +12,7 @@ export function CreateProjectModal({
   industries,
   users,
   stages,
-  batches,
+  projectSets,
   onClose,
   onCreated,
 }: {
@@ -20,7 +20,7 @@ export function CreateProjectModal({
   industries: DictItem[];
   users: AdminUser[];
   stages: StageOption[];
-  batches: Batch[];
+  projectSets: ProjectSet[];
   onClose: () => void;
   onCreated: (projectId: string) => void;
 }) {
@@ -36,7 +36,8 @@ export function CreateProjectModal({
   );
   const [currentStageCode, setCurrentStageCode] = useState(stages[0]?.stageCode ?? 'INITIATION');
   const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>('PUBLIC_INTERNAL');
-  const [batchId, setBatchId] = useState('');
+  // 每个项目必属一个项目集：默认选第一个
+  const [projectSetId, setProjectSetId] = useState(projectSets[0]?.id ?? '');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +57,7 @@ export function CreateProjectModal({
         currentStageCode,
         visibilityScope,
         memberIds,
-        batchId: batchId || null,
+        projectSetId,
       });
       onCreated(res.id);
     } catch (err) {
@@ -99,14 +100,15 @@ export function CreateProjectModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">项目批次</label>
+          <label className="block text-xs font-medium text-slate-700 mb-1">项目集 *</label>
           <select
-            value={batchId}
-            onChange={(e) => setBatchId(e.target.value)}
+            required
+            value={projectSetId}
+            onChange={(e) => setProjectSetId(e.target.value)}
             className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm bg-white"
           >
-            <option value="">（暂不归入批次）</option>
-            {batches.map((b) => (
+            {projectSets.length === 0 && <option value="">（请先在「管理项目集」中新建）</option>}
+            {projectSets.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>

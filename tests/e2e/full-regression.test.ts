@@ -95,6 +95,7 @@ describe('full-chain regression and security', () => {
     const calProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V73-CAL',
+        projectSetId: SEEDED.projectSet1Id,
         name: 'E2E 评分模型校准项目',
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
@@ -294,6 +295,7 @@ describe('full-chain regression and security', () => {
     const nextProject = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V74-DERIVE',
+        projectSetId: SEEDED.projectSet1Id,
         name: 'E2E 派生评审项目',
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
@@ -357,6 +359,7 @@ describe('full-chain regression and security', () => {
     const createA = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V5-A',
+        projectSetId: SEEDED.projectSet1Id,
         name: 'E2E 制造项目 A',
         deptCode: 'DEPT_BIZ',
         industryCode: 'IND_MFG',
@@ -373,6 +376,7 @@ describe('full-chain regression and security', () => {
     const createB = await pmoClient.json<{ id: string }>('/api/v1/projects', {
       jsonBody: {
         projectCode: 'PRJ-V5-B',
+        projectSetId: SEEDED.projectSet1Id,
         name: 'E2E 政务项目 B',
         deptCode: 'DEPT_RD',
         industryCode: 'IND_GOV',

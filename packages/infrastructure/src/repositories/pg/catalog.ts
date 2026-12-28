@@ -1,16 +1,16 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
 import type {
-  ProjectBatchRepository,
+  ProjectSetRepository,
   ReviewKindRepository,
   StageCatalogRepository,
 } from '../../../../domain/src/ports/catalog.ts';
-import { mapStageRow, mapBatchRow, mapReviewKindRow } from './row-mappers.ts';
+import { mapStageRow, mapProjectSetRow, mapReviewKindRow } from './row-mappers.ts';
 
-/** 阶段目录、项目批次、评审种类的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
+/** 阶段目录、项目集、评审种类的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createCatalogRepositories(q: Sql): {
   stages: StageCatalogRepository;
-  batches: ProjectBatchRepository;
+  projectSets: ProjectSetRepository;
   reviewKinds: ReviewKindRepository;
 } {
   const stages: StageCatalogRepository = {
@@ -58,54 +58,55 @@ export function createCatalogRepositories(q: Sql): {
     },
   };
 
-  const batches: ProjectBatchRepository = {
-    async listBatches() {
+  const projectSets: ProjectSetRepository = {
+    async listProjectSets() {
       const rows = await q<Record<string, any>[]>`
-        SELECT b.*, (SELECT COUNT(*)::int FROM project p WHERE p.batch_id = b.id) AS project_count
-        FROM project_batch b
+        SELECT b.*, (SELECT COUNT(*)::int FROM project p WHERE p.project_set_id = b.id) AS project_count
+        FROM project_set b
         ORDER BY b.sort_order ASC, b.created_at DESC
       `;
-      return rows.map((r) => ({ ...mapBatchRow(r), projectCount: Number(r.project_count ?? 0) }));
+      return rows.map((r) => ({
+        ...mapProjectSetRow(r),
+        projectCount: Number(r.project_count ?? 0),
+      }));
     },
 
-    async findBatchById(batchId) {
+    async findProjectSetById(projectSetId) {
       const rows = await q<
         Record<string, any>[]
-      >`SELECT * FROM project_batch WHERE id = ${batchId}`;
-      return rows[0] ? mapBatchRow(rows[0]) : undefined;
+      >`SELECT * FROM project_set WHERE id = ${projectSetId}`;
+      return rows[0] ? mapProjectSetRow(rows[0]) : undefined;
     },
 
-    async findBatchByCode(batchCode) {
-      const rows = await q<
-        Record<string, any>[]
-      >`SELECT * FROM project_batch WHERE batch_code = ${batchCode}`;
-      return rows[0] ? mapBatchRow(rows[0]) : undefined;
+    async findProjectSetByCode(code) {
+      const rows = await q<Record<string, any>[]>`SELECT * FROM project_set WHERE code = ${code}`;
+      return rows[0] ? mapProjectSetRow(rows[0]) : undefined;
     },
 
-    async createBatch(input) {
+    async createProjectSet(input) {
       await q`
-        INSERT INTO project_batch (id, batch_code, name, description, sort_order)
-        VALUES (${input.id}, ${input.batchCode}, ${input.name}, ${input.description ?? null}, ${input.sortOrder})
+        INSERT INTO project_set (id, code, name, description, sort_order)
+        VALUES (${input.id}, ${input.code}, ${input.name}, ${input.description ?? null}, ${input.sortOrder})
       `;
     },
 
-    async updateBatch(batchId, patch) {
-      const update = new UpdateBuilder('postgres', 'project_batch')
+    async updateProjectSet(projectSetId, patch) {
+      const update = new UpdateBuilder('postgres', 'project_set')
         .set('name', patch.name)
         .set('description', patch.description)
         .set('sort_order', patch.sortOrder);
       if (!update.hasChanges) return;
-      const statement = update.buildById(batchId);
+      const statement = update.buildById(projectSetId);
       await q.unsafe(statement.sql, statement.args as any[]);
     },
 
-    async deleteBatch(batchId) {
-      await q`DELETE FROM project_batch WHERE id = ${batchId}`;
+    async deleteProjectSet(projectSetId) {
+      await q`DELETE FROM project_set WHERE id = ${projectSetId}`;
     },
 
-    async setProjectsBatch(projectIds, batchId) {
+    async setProjectsProjectSet(projectIds, projectSetId) {
       for (const id of projectIds) {
-        await q`UPDATE project SET batch_id = ${batchId}, updated_at = NOW() WHERE id = ${id}`;
+        await q`UPDATE project SET project_set_id = ${projectSetId}, updated_at = NOW() WHERE id = ${id}`;
       }
     },
   };
@@ -149,5 +150,5 @@ export function createCatalogRepositories(q: Sql): {
     },
   };
 
-  return { stages, batches, reviewKinds };
+  return { stages, projectSets, reviewKinds };
 }

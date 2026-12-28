@@ -11,7 +11,8 @@ export const ProjectSet: ObjectDef = {
   description: '机构统一审批的一批科创项目，研发管理的工作对象',
   docRef: 'DOC-02 §4.1',
   implStatus: 'PARTIAL',
-  implNote: '现行为批次；状态（研发管理中、已结束）待实施。',
+  implNote:
+    '原项目批次已升格为项目集，每个项目必属一个；批复日期与状态（研发管理中、已结束）待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
@@ -42,7 +43,8 @@ export const Project: ObjectDef = {
   description: '项目集中的一个科创项目',
   docRef: 'DOC-02 §4.1',
   implStatus: 'PARTIAL',
-  implNote: '现行项目必属一个批次；当前环节按评审推出，日常管理与结局（未立项、研发中止）待实施。',
+  implNote:
+    '项目必属一个项目集，业务管理员仍可移到另一个项目集；当前环节按评审推出，日常管理与结局（未立项、研发中止）待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),

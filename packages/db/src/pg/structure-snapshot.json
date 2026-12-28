@@ -113,7 +113,6 @@
     "trace_id": "NOT NULL"
   },
   "project": {
-    "batch_id": "NULL",
     "created_at": "NOT NULL",
     "current_stage_code": "NULL",
     "dept_code": "NOT NULL",
@@ -123,17 +122,9 @@
     "name": "NOT NULL",
     "owner_id": "NOT NULL",
     "project_code": "NOT NULL",
+    "project_set_id": "NOT NULL",
     "updated_at": "NOT NULL",
     "visibility_scope": "NOT NULL"
-  },
-  "project_batch": {
-    "batch_code": "NOT NULL",
-    "created_at": "NOT NULL",
-    "description": "NULL",
-    "id": "NOT NULL",
-    "name": "NOT NULL",
-    "sort_order": "NOT NULL",
-    "updated_at": "NOT NULL"
   },
   "project_member": {
     "created_at": "NOT NULL",
@@ -141,6 +132,15 @@
     "project_id": "NOT NULL",
     "project_role": "NOT NULL",
     "user_id": "NOT NULL"
+  },
+  "project_set": {
+    "code": "NOT NULL",
+    "created_at": "NOT NULL",
+    "description": "NULL",
+    "id": "NOT NULL",
+    "name": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "updated_at": "NOT NULL"
   },
   "review": {
     "created_at": "NOT NULL",

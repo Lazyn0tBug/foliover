@@ -1,3 +1,4 @@
+import { SEED_PROJECT_SET1_ID } from './support/seed.ts';
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
@@ -53,6 +54,7 @@ describe('review stages, branching executions, export and blindness', () => {
     // Create a manufacturing project (industry IND_MFG)
     const projRes = await api.call<any>(pmoToken, 'POST', '/projects', {
       projectCode: 'PRJ-V5-INT-01',
+      projectSetId: SEED_PROJECT_SET1_ID,
       name: '全链路分支评审验证项目',
       deptCode: 'DEPT_RD',
       industryCode: 'IND_MFG',

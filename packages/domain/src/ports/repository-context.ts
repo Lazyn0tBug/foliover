@@ -3,7 +3,7 @@ import type { AgentTraceRepository } from './agent-traces.ts';
 import type { AuditRepository } from './audit.ts';
 import type { AuthRepository } from './auth.ts';
 import type {
-  ProjectBatchRepository,
+  ProjectSetRepository,
   ReviewKindRepository,
   StageCatalogRepository,
 } from './catalog.ts';
@@ -27,7 +27,7 @@ export interface RepositoryBundle {
   systemConfig: SystemConfigRepository;
   models: ModelConfigRepository;
   stages: StageCatalogRepository;
-  batches: ProjectBatchRepository;
+  projectSets: ProjectSetRepository;
   reviewKinds: ReviewKindRepository;
   reviews: ReviewRepository;
   tasks: TaskRepository;
