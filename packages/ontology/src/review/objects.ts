@@ -13,7 +13,7 @@ export const Review: ObjectDef = {
   implNote: '现行的评审落在评审会这一级；上移到评审、改用评审模型与专家组待实施。',
   specializes: 'Task',
   properties: {
-    reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN', '默认取任务约定的'),
+    reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN', '默认取任务模板的'),
     reviewRules: p(
       '评审规则',
       shape('评审模型'),
@@ -42,7 +42,7 @@ export const ReviewSession: ObjectDef = {
   implNote: '现行的评审即评审会。',
   specializes: 'Arrangement',
   properties: {
-    sessionCode: p('编码', str, true, 'SYSTEM', '废弃后不复用；本场专家由评审分派推出'),
+    code: p('编码', str, true, 'SYSTEM', '废弃后不复用；本场专家由评审分派推出'),
   },
 };
 
@@ -52,7 +52,7 @@ export const ReviewItem: ObjectDef = {
   description: '细化任务项：项目在一个评审中的那一份',
   docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
-  implNote: '现行结果为通过、未通过可再评、未通过不可再评；改为按再评规则推出的状态待实施。',
+  implNote: '现行结果为通过、未通过可再评、未通过不可再评；改为按评审规则与环节推出的状态待实施。',
   specializes: 'TaskItem',
   properties: {
     status: p(
@@ -62,22 +62,15 @@ export const ReviewItem: ObjectDef = {
         'IN_REVIEW',
         'FAILED_ROUND',
         'PASSED',
+        'ADVISED',
         'INITIATION_TERMINATED',
         'RESEARCH_TERMINATED',
       ),
       true,
       'DERIVED',
+      '次数用尽仍未通过的结局由评审所在的环节决定',
     ),
     roundCount: p('评审次数', int, true, 'DERIVED', '未撤回的已出分轮次数'),
-    terminationKind: p(
-      '判定结局',
-      oneOf('INITIATION_TERMINATED', 'RESEARCH_TERMINATED'),
-      false,
-      'BIZ_ADMIN',
-      '判定终止立项或研发中止时写入',
-    ),
-    terminationReason: p('判定原因', str, false, 'BIZ_ADMIN'),
-    terminatedAt: p('判定时间', time, false, 'SYSTEM'),
   },
   states: [
     {
@@ -89,6 +82,7 @@ export const ReviewItem: ObjectDef = {
         { code: 'IN_REVIEW', label: '评审中' },
         { code: 'FAILED_ROUND', label: '本轮未通过' },
         { code: 'PASSED', label: '通过' },
+        { code: 'ADVISED', label: '已出意见' },
         { code: 'INITIATION_TERMINATED', label: '终止立项' },
         { code: 'RESEARCH_TERMINATED', label: '研发中止' },
       ],
@@ -96,10 +90,11 @@ export const ReviewItem: ObjectDef = {
       transitions: [
         { from: 'PENDING', to: 'IN_REVIEW', by: '开评' },
         { from: 'IN_REVIEW', to: 'PASSED', by: '出分通过' },
-        { from: 'IN_REVIEW', to: 'FAILED_ROUND', by: '出分未通过' },
-        { from: 'FAILED_ROUND', to: 'IN_REVIEW', by: '再评，次数未用尽' },
-        { from: 'FAILED_ROUND', to: 'INITIATION_TERMINATED', by: '判定终止立项（立项评审）' },
-        { from: 'FAILED_ROUND', to: 'RESEARCH_TERMINATED', by: '次数用尽，判定研发中止' },
+        { from: 'IN_REVIEW', to: 'FAILED_ROUND', by: '出分未通过，次数未用尽' },
+        { from: 'IN_REVIEW', to: 'ADVISED', by: '建议性评审出分' },
+        { from: 'FAILED_ROUND', to: 'IN_REVIEW', by: '再评' },
+        { from: 'IN_REVIEW', to: 'INITIATION_TERMINATED', by: '立项环节的评审次数用尽仍未通过' },
+        { from: 'IN_REVIEW', to: 'RESEARCH_TERMINATED', by: '其他环节的评审次数用尽仍未通过' },
       ],
     },
   ],
@@ -119,12 +114,13 @@ export const ReviewRound: ObjectDef = {
     sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN', '属于同一个评审'),
     parentRoundId: p('上一轮', ref('ReviewRound'), false, 'SYSTEM', '最后一个未撤回的轮次'),
     seq: p('序号', int, true, 'DERIVED', '未撤回轮次中的次序'),
-    scoreCap: p('分数上限', num, false, 'SYSTEM', '开评时按再评规则写入；为空即满分'),
+    scoreCap: p('分数上限', num, false, 'SYSTEM', '开评时按评审规则写入；为空即满分'),
     lifecycle: p('状态', oneOf('PREPARING', 'SCORING', 'COMPLETED'), true, 'SYSTEM'),
     totalScore: p('总分', num, false, 'SYSTEM', '出分后；已应用分数上限'),
     outcome: p('结果', oneOf('PASSED', 'FAILED'), false, 'SYSTEM', '出分后'),
-    isRevoked: p('已撤回', bool, true, 'BIZ_ADMIN'),
-    revokeReason: p('撤回原因', str, false, 'BIZ_ADMIN'),
+    isRevoked: p('已撤回', bool, true, 'BIZ_ADMIN', '只能撤回最后一次；撤回不占次数'),
+    isAborted: p('已中止', bool, true, 'BIZ_ADMIN', '打分中中止，按撤回处理，不受能否撤回限制'),
+    revokeReason: p('撤回或中止的原因', str, false, 'BIZ_ADMIN'),
     startedAt: p('开评时间', time, false, 'SYSTEM', '文档基线由它推出'),
     completedAt: p('出分时间', time, false, 'SYSTEM'),
   },

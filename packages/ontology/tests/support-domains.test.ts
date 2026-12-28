@@ -15,7 +15,8 @@ import {
   startNextRound,
   terminateInitiation,
   terminateResearch,
-  type RetryRule,
+  type ReviewRule,
+  type ReviewStage,
   type RoundDecisionContext,
   type RoundFact,
 } from '../src/index.ts';
@@ -33,43 +34,48 @@ const done = (
   isRevoked,
 });
 
-const DESIGN: RetryRule = {
+const DESIGN: ReviewRule = {
+  nature: 'DECISIVE',
   maxRounds: 3,
   caps: [null, 85, 85],
-  onExhausted: 'RESEARCH_TERMINATED',
+  allowRevoke: true,
 };
-const ACCEPTANCE: RetryRule = {
+const ACCEPTANCE: ReviewRule = {
+  nature: 'DECISIVE',
   maxRounds: 2,
   caps: [null, 80],
-  onExhausted: 'RESEARCH_TERMINATED',
+  allowRevoke: false,
 };
-const INITIATION: RetryRule = { maxRounds: null, caps: [], onExhausted: 'NONE' };
+const ADVISORY: ReviewRule = { nature: 'ADVISORY', maxRounds: 1, caps: [], allowRevoke: true };
 
-describe('评审项的状态与再评规则', () => {
-  test('按有效链的最后一轮推出状态；判定的结局优先', () => {
-    expect(reviewItemStatus([], null)).toBe('PENDING');
+describe('评审项的状态与评审规则', () => {
+  test('按有效链的最后一轮推出状态；次数用尽的结局由环节决定', () => {
+    expect(reviewItemStatus(ACCEPTANCE, 'INITIAL_ACCEPTANCE', [])).toBe('PENDING');
     expect(
-      reviewItemStatus(
-        [{ ...done('R1', null, 'FAILED'), lifecycle: 'SCORING', outcome: null }],
-        null,
-      ),
+      reviewItemStatus(ACCEPTANCE, 'INITIAL_ACCEPTANCE', [
+        { ...done('R1', null, 'FAILED'), lifecycle: 'SCORING', outcome: null },
+      ]),
     ).toBe('IN_REVIEW');
-    expect(reviewItemStatus([done('R1', null, 'FAILED')], null)).toBe('FAILED_ROUND');
-    expect(reviewItemStatus([done('R1', null, 'FAILED'), done('R2', 'R1', 'PASSED')], null)).toBe(
-      'PASSED',
+    expect(reviewItemStatus(ACCEPTANCE, 'INITIATION', [done('R1', null, 'FAILED')])).toBe(
+      'FAILED_ROUND',
     );
-    expect(reviewItemStatus([done('R1', null, 'FAILED')], 'INITIATION_TERMINATED')).toBe(
-      'INITIATION_TERMINATED',
-    );
+    const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
+    expect(reviewItemStatus(ACCEPTANCE, 'INITIATION', two)).toBe('INITIATION_TERMINATED');
+    expect(reviewItemStatus(ACCEPTANCE, 'FINAL_ACCEPTANCE', two)).toBe('RESEARCH_TERMINATED');
+    expect(reviewItemStatus(DESIGN, 'DAILY', two)).toBe('FAILED_ROUND');
+    expect(
+      reviewItemStatus(ACCEPTANCE, 'INITIATION', [
+        done('R1', null, 'FAILED'),
+        done('R2', 'R1', 'PASSED'),
+      ]),
+    ).toBe('PASSED');
+    expect(reviewItemStatus(ADVISORY, 'INITIATION', [done('R1', null, 'FAILED')])).toBe('ADVISED');
   });
 
-  test('系统设计评审第二、三次上限 85；初验终验第二次上限 80；立项不设上限', () => {
+  test('系统设计评审第二、三次上限 85；验收评审第二次上限 80', () => {
     expect(nextRoundCap(DESIGN, [])).toEqual({ seq: 1, cap: null });
     expect(nextRoundCap(DESIGN, [done('R1', null, 'FAILED')])).toEqual({ seq: 2, cap: 85 });
     expect(nextRoundCap(ACCEPTANCE, [done('R1', null, 'FAILED')])).toEqual({ seq: 2, cap: 80 });
-    expect(
-      nextRoundCap(INITIATION, [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')]),
-    ).toEqual({ seq: 3, cap: null });
   });
 
   test('撤回的轮次不计次数；次数用尽且最后一轮未通过才算用尽', () => {
@@ -79,16 +85,15 @@ describe('评审项的状态与再评规则', () => {
     expect(
       roundsExhausted(ACCEPTANCE, [done('R1', null, 'FAILED'), done('R2a', 'R1', 'FAILED', true)]),
     ).toBe(false);
-    expect(roundsExhausted(INITIATION, [...two, done('R3', 'R2', 'FAILED')])).toBe(false);
   });
 
-  test('再评、判定终止立项与判定研发中止按评审类型拦截', () => {
+  test('再评、判定终止立项与判定研发中止按环节与次数拦截', () => {
     const ctx = (
-      rule: RetryRule,
+      rule: ReviewRule,
       rounds: RoundFact[],
-      isInitiationReview = false,
+      stage: ReviewStage = 'FINAL_ACCEPTANCE',
     ): RoundDecisionContext => ({
-      isInitiationReview,
+      stage,
       rule,
       rounds,
       terminated: false,
@@ -98,34 +103,44 @@ describe('评审项的状态与再评规则', () => {
     expect(checkAction(startNextRound, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual([
       'notExhausted',
     ]);
-    expect(checkAction(startNextRound, ctx(DESIGN, two)).allowed).toBe(true);
+    expect(checkAction(startNextRound, ctx(DESIGN, two, 'DAILY')).allowed).toBe(true);
     expect(checkAction(terminateResearch, ctx(ACCEPTANCE, two)).allowed).toBe(true);
-    expect(checkAction(terminateResearch, ctx(DESIGN, two)).blocked.map((b) => b.id)).toEqual([
-      'exhausted',
-    ]);
-    expect(checkAction(terminateResearch, ctx(INITIATION, two, true)).allowed).toBe(false);
-    expect(checkAction(terminateInitiation, ctx(INITIATION, two, true)).allowed).toBe(true);
-    expect(checkAction(terminateInitiation, ctx(DESIGN, two)).blocked.map((b) => b.id)).toEqual([
-      'initiationReview',
-    ]);
+    expect(
+      checkAction(terminateResearch, ctx(DESIGN, two, 'DAILY')).blocked.map((b) => b.id),
+    ).toEqual(['exhausted']);
+    expect(checkAction(terminateResearch, ctx(ACCEPTANCE, two, 'INITIATION')).allowed).toBe(false);
+    expect(checkAction(terminateInitiation, ctx(ACCEPTANCE, two, 'INITIATION')).allowed).toBe(true);
+    expect(checkAction(terminateInitiation, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual(
+      ['initiationReview'],
+    );
   });
 
-  test('评审的不变量：每轮一份打分、一条有效链、上限与规则一致、验收评审不撤回', () => {
-    const rounds = [
-      { ...done('R1', null, 'FAILED'), reviewItemId: 'I1', scoreCap: null },
-      { ...done('R2', 'R1', 'FAILED'), reviewItemId: 'I1', scoreCap: 80 },
-    ];
+  test('评审的不变量：每轮一份打分、一条有效链、上限与规则一致、不允许撤回的不撤回', () => {
+    const r = (x: RoundFact, scoreCap: number | null, isAborted = false) => ({
+      ...x,
+      reviewItemId: 'I1',
+      scoreCap,
+      isAborted,
+    });
+    const rounds = [r(done('R1', null, 'FAILED'), null), r(done('R2', 'R1', 'FAILED'), 80)];
+    expect(checkReviewInvariants({ rule: ACCEPTANCE, rounds, scores: [] })).toEqual([]);
     expect(
-      checkReviewInvariants({ rule: ACCEPTANCE, allowRevoke: false, rounds, scores: [] }),
+      checkReviewInvariants({
+        rule: ACCEPTANCE,
+        rounds: [
+          r(done('R1', null, 'FAILED', true), null, true),
+          r(done('R1b', null, 'FAILED'), null),
+        ],
+        scores: [],
+      }),
     ).toEqual([]);
     const bad = checkReviewInvariants({
       rule: ACCEPTANCE,
-      allowRevoke: false,
       rounds: [
-        { ...done('R1', null, 'FAILED'), reviewItemId: 'I1', scoreCap: null },
-        { ...done('R2', 'R1', 'FAILED'), reviewItemId: 'I1', scoreCap: 85 },
-        { ...done('R2b', 'R1', 'FAILED'), reviewItemId: 'I1', scoreCap: 80 },
-        { ...done('R2c', 'R1', 'FAILED', true), reviewItemId: 'I1', scoreCap: 80 },
+        r(done('R1', null, 'FAILED'), null),
+        r(done('R2', 'R1', 'FAILED'), 85),
+        r(done('R2b', 'R1', 'FAILED'), 80),
+        r(done('R2c', 'R1', 'FAILED', true), 80),
       ],
       scores: [
         { roundId: 'R1', expertId: 'e1' },
@@ -196,28 +211,55 @@ describe('材料', () => {
 });
 
 describe('人员与能力', () => {
-  test('每个人员恰有一个账号，系统管理员没有专家身份', () => {
+  test('人员：账号一对一、领导不兼任、兼任冲突按范围处理', () => {
+    const base = {
+      persons: [
+        { id: 'L', roles: ['LEADER'] as const },
+        { id: 'A', roles: ['BIZ_ADMIN', 'EXPERT'] as const },
+        { id: 'E', roles: ['EXPERT'] as const },
+        { id: 'M', roles: [] as const },
+      ],
+      accounts: ['L', 'A', 'E', 'M'].map((id) => ({ id: `acc-${id}`, personId: id })),
+      members: [
+        { personId: 'M', projectId: 'P1', projectSetId: 'S1' },
+        { personId: 'E', projectId: 'P9', projectSetId: 'S2' },
+      ],
+      reviews: [
+        {
+          id: 'R',
+          projectSetId: 'S1',
+          organizerId: 'A',
+          assignments: [{ expertId: 'E', projectIds: ['P1'] }],
+        },
+      ],
+    };
+    expect(checkPeopleInvariants(base)).toEqual([]);
     expect(
       checkPeopleInvariants({
-        persons: [
-          { id: 'a', isExpert: true },
-          { id: 'b', isExpert: false },
-        ],
-        accounts: [
-          { id: 'A', personId: 'a', isSysAdmin: false },
-          { id: 'B', personId: 'b', isSysAdmin: true },
+        ...base,
+        persons: [...base.persons, { id: 'X', roles: ['LEADER', 'EXPERT'] as const }],
+        members: [...base.members, { personId: 'E', projectId: 'P1', projectSetId: 'S1' }],
+        reviews: [
+          {
+            id: 'R2',
+            projectSetId: 'S1',
+            organizerId: 'M',
+            assignments: [{ expertId: 'M', projectIds: [] }],
+          },
         ],
       }),
-    ).toEqual([]);
+    ).toEqual([
+      '人员 X 有 0 个账号',
+      '领导 X 兼任了其他业务角色',
+      '评审 R2 的组织人是本项目集的项目人员',
+      '评审 R2 的组织人担任了专家',
+    ]);
     expect(
       checkPeopleInvariants({
-        persons: [
-          { id: 'a', isExpert: true },
-          { id: 'c', isExpert: false },
-        ],
-        accounts: [{ id: 'A', personId: 'a', isSysAdmin: true }],
+        ...base,
+        members: [...base.members, { personId: 'E', projectId: 'P1', projectSetId: 'S1' }],
       }),
-    ).toEqual(['人员 c 有 0 个账号', '系统管理员账号 A 的人员有专家身份']);
+    ).toEqual(['专家 E 被分派了本人所在的项目 P1']);
   });
 
   test('能力的派生关系成环时找出环', () => {

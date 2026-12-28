@@ -1,5 +1,5 @@
 /**
- * 约定与项目集、任务的动作（DOC-02 §8.1、§8.2）。前提条件逐条写成拦截或提示，
+ * 模板与项目集、任务的动作（DOC-02 §8.1、§8.2）。前提条件逐条写成拦截或提示，
  * 用例层在执行前读出每一条是否满足。
  */
 import type { ActionDef } from '../kernel.ts';
@@ -9,19 +9,19 @@ const APP = 'packages/application/src';
 
 export const conventionActions: ActionDef<Facts>[] = [
   {
-    name: 'editTaskDef',
-    label: '维护任务约定',
-    on: 'TaskDef',
+    name: 'editTaskTemplate',
+    label: '维护任务模板',
+    on: 'TaskTemplate',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.1',
     implStatus: 'PARTIAL',
-    params: { taskDef: p('任务约定的各属性', ref('TaskDef'), true, 'BIZ_ADMIN') },
+    params: { taskDef: p('任务模板的各属性', ref('TaskTemplate'), true, 'BIZ_ADMIN') },
     preconditions: [
       block('codeUnique', '编码不重复', 'IMPLEMENTED'),
       block('knownKinds', '任务种类、检查种类取已有的值', 'PLANNED'),
       block('treeAcyclic', '上下级不成环', 'PLANNED'),
     ],
-    effects: ['任务约定更新，不影响已创建的项目集'],
+    effects: ['任务模板更新，不影响已创建的项目集'],
     audit: '记录维护人、时间与前后内容',
     implementedBy: [
       at(`${APP}/stages.ts`, 'replaceStages'),
@@ -51,7 +51,7 @@ export const conventionActions: ActionDef<Facts>[] = [
     docRef: 'DOC-02 §8.1',
     implStatus: 'PLANNED',
     params: {
-      taskDefId: p('任务约定', ref('TaskDef'), true, 'BIZ_ADMIN'),
+      taskTemplateId: p('任务模板', ref('TaskTemplate'), true, 'BIZ_ADMIN'),
       items: p('评价项的增、改、停用', listOf(ref('EvaluationItem')), true, 'BIZ_ADMIN'),
     },
     preconditions: [block('optionsPresent', '取值不为空', 'PLANNED')],
@@ -81,7 +81,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     docRef: 'DOC-02 §8.2',
     implStatus: 'PARTIAL',
     params: {
-      setCode: p('编码', str, true, 'BIZ_ADMIN'),
+      code: p('编码', str, true, 'BIZ_ADMIN'),
       name: p('名称', str, true, 'BIZ_ADMIN'),
       approvedAt: p('批复日期', time, false, 'BIZ_ADMIN'),
       description: p('说明', str, false, 'BIZ_ADMIN'),
@@ -121,11 +121,11 @@ export const projectSetActions: ActionDef<Facts>[] = [
     implStatus: 'PLANNED',
     params: {
       projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
-      taskDefId: p('任务约定', ref('TaskDef'), true, 'BIZ_ADMIN'),
+      taskTemplateId: p('任务模板', ref('TaskTemplate'), true, 'BIZ_ADMIN'),
       parentId: p('上级任务', ref('Task'), true, 'BIZ_ADMIN'),
       name: p('名称', str, false, 'BIZ_ADMIN'),
     },
-    preconditions: [block('taskDefActive', '约定已启用', 'PLANNED')],
+    preconditions: [block('templateActive', '模板已启用', 'PLANNED')],
     effects: ['项目集多一个任务'],
     audit: '记录操作人、时间与任务',
   },

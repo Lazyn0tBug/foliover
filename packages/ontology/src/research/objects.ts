@@ -14,7 +14,7 @@ export const ProjectSet: ObjectDef = {
   implNote: '现行为批次；状态（研发管理中、已结束）待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    setCode: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
+    code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
     name: p('名称', str, true, 'BIZ_ADMIN', '如「25 年第一批」'),
     approvedAt: p('批复日期', time, false, 'BIZ_ADMIN'),
     description: p('说明', str, false, 'BIZ_ADMIN'),
@@ -42,10 +42,10 @@ export const Project: ObjectDef = {
   description: '项目集中的一个科创项目',
   docRef: 'DOC-02 §4.1',
   implStatus: 'PARTIAL',
-  implNote: '现行项目必属一个批次；当前环节按评审推出，结局（未立项、研发中止）待实施。',
+  implNote: '现行项目必属一个批次；当前环节按评审推出，日常管理与结局（未立项、研发中止）待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    projectCode: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
+    code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
     name: p('名称', str, true, 'BIZ_ADMIN'),
     description: p('说明', str, false, 'BIZ_ADMIN'),
     projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN', '建立后不改'),
@@ -86,9 +86,13 @@ export const Project: ObjectDef = {
       ],
       initial: 'ONGOING',
       transitions: [
-        { from: 'ONGOING', to: 'DELIVERED', by: '交付确认完成' },
-        { from: 'ONGOING', to: 'NOT_INITIATED', by: '立项确认登记未立项，或判定终止立项' },
-        { from: 'ONGOING', to: 'TERMINATED', by: '判定研发中止' },
+        { from: 'ONGOING', to: 'DELIVERED', by: '成果归集与能力入库都已完成' },
+        {
+          from: 'ONGOING',
+          to: 'NOT_INITIATED',
+          by: '立项评审次数用尽仍未通过，或立项确认登记未立项',
+        },
+        { from: 'ONGOING', to: 'TERMINATED', by: '系统设计、初验或终验评审次数用尽仍未通过' },
       ],
     },
   ],

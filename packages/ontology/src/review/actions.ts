@@ -4,15 +4,15 @@
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, int, listOf, p, ref, shape, str, warn, type Facts } from '../define.ts';
-import { roundsExhausted, type RetryRule, type RoundFact } from './logic.ts';
+import { roundsExhausted, type ReviewRule, type ReviewStage, type RoundFact } from './logic.ts';
 
 const APP = 'packages/application/src';
 const DOMAIN = 'packages/domain/src';
 
-/** 再评与判定所需的事实：评审的种类、再评规则与该评审项的轮次 */
+/** 再评与判定所需的事实：评审所在的环节、评审规则与该评审项的轮次 */
 export interface RoundDecisionContext {
-  isInitiationReview: boolean;
-  rule: RetryRule;
+  stage: ReviewStage;
+  rule: ReviewRule;
   rounds: readonly RoundFact[];
   terminated: boolean;
   reasonGiven: boolean;
@@ -77,16 +77,16 @@ export const terminateInitiation: ActionDef<RoundDecisionContext> = {
     {
       id: 'initiationReview',
       level: 'BLOCK',
-      label: '是立项评审',
+      label: '评审在立项环节',
       implStatus: 'PLANNED',
-      holds: (c) => c.isInitiationReview,
+      holds: (c) => c.stage === 'INITIATION',
     },
     {
-      id: 'lastFailed',
+      id: 'exhausted',
       level: 'BLOCK',
-      label: '最后一轮未通过',
+      label: '评审次数已用尽',
       implStatus: 'PLANNED',
-      holds: lastFailed,
+      holds: (c) => roundsExhausted(c.rule, c.rounds),
     },
     {
       id: 'reasonGiven',
@@ -113,11 +113,11 @@ export const terminateResearch: ActionDef<RoundDecisionContext> = {
   },
   preconditions: [
     {
-      id: 'ruleTerminates',
+      id: 'notInitiation',
       level: 'BLOCK',
-      label: '再评规则的用尽结局为研发中止',
+      label: '评审不在立项环节',
       implStatus: 'PLANNED',
-      holds: (c) => c.rule.onExhausted === 'RESEARCH_TERMINATED',
+      holds: (c) => c.stage !== 'INITIATION',
     },
     {
       id: 'exhausted',

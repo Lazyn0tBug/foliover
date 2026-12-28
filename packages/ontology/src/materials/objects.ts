@@ -12,7 +12,7 @@ export const DocumentKind: ObjectDef = {
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    kindCode: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
+    code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
     name: p('名称', str, true, 'BIZ_ADMIN'),
     sortOrder: p('次序', int, true, 'BIZ_ADMIN'),
   },
@@ -26,7 +26,7 @@ export const MaterialList: ObjectDef = {
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    taskDefId: p('任务约定', ref('TaskDef'), false, 'BIZ_ADMIN', '与任务二者填一'),
+    taskTemplateId: p('任务模板', ref('TaskTemplate'), false, 'BIZ_ADMIN', '与任务二者填一'),
     taskId: p('任务', ref('Task'), false, 'SYSTEM', '复制时写入'),
     publishedAt: p('发布时间', time, false, 'SYSTEM'),
     status: p('状态', oneOf('DRAFT', 'PUBLISHED'), true, 'DERIVED'),
@@ -57,7 +57,7 @@ export const MaterialListEntry: ObjectDef = {
     listId: p('材料清单', ref('MaterialList'), true, 'BIZ_ADMIN'),
     name: p('名称', str, true, 'BIZ_ADMIN'),
     ownership: p('归属', oneOf('PROJECT_DOCUMENT', 'TASK_MATERIAL'), true, 'BIZ_ADMIN'),
-    documentKindCode: p('文档类别', ref('DocumentKind'), false, 'BIZ_ADMIN', '项目文档必填'),
+    documentKindId: p('文档类别', ref('DocumentKind'), false, 'BIZ_ADMIN', '项目文档必填'),
     submitter: p('提交方', oneOf('BIZ_ADMIN', 'PROJECT_MEMBER'), true, 'BIZ_ADMIN'),
     granularity: p('份数', oneOf('PER_PROJECT', 'PER_TASK'), true, 'BIZ_ADMIN'),
     required: p('必需', bool, true, 'BIZ_ADMIN', '用于齐缺提示'),
@@ -120,13 +120,13 @@ export const materialsObjects: ObjectDef[] = [
 
 export const materialsRelations: RelationDef[] = [
   {
-    name: 'materialListTaskDef',
-    label: '材料清单的任务约定',
+    name: 'materialListTaskTemplate',
+    label: '材料清单的任务模板',
     from: 'MaterialList',
-    to: 'TaskDef',
+    to: 'TaskTemplate',
     cardinality: 'MANY_TO_ONE',
     required: false,
-    viaProperty: 'taskDefId',
+    viaProperty: 'taskTemplateId',
   },
   {
     name: 'materialListTask',
@@ -147,13 +147,13 @@ export const materialsRelations: RelationDef[] = [
     viaProperty: 'listId',
   },
   {
-    name: 'materialListEntryDocumentKindCode',
+    name: 'materialListEntryDocumentKind',
     label: '清单条目的文档类别',
     from: 'MaterialListEntry',
     to: 'DocumentKind',
     cardinality: 'MANY_TO_ONE',
     required: false,
-    viaProperty: 'documentKindCode',
+    viaProperty: 'documentKindId',
   },
   {
     name: 'materialMetaTask',

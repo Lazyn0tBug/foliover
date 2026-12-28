@@ -43,7 +43,7 @@ export const capabilityLogic: LogicDef[] = [
     label: '能力的派生关系不成环',
     kind: 'INVARIANT',
     on: ['CapabilityRelation'],
-    docRef: 'DOC-02 §7.2 第 13 条',
+    docRef: 'DOC-02 §7.2 第 15 条',
     implStatus: 'PLANNED',
     rule: '沿派生关系走不回到出发的能力。',
     implementedBy: at(FILE, 'findDerivationCycle'),

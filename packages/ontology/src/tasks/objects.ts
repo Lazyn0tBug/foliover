@@ -1,6 +1,6 @@
 /**
- * 任务与元任务的对象与关系（DOC-02 §4.2）：任务约定、任务、任务项、确认任务与确认项、
- * 元任务约定、元任务、组织安排、确认登记。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
+ * 任务与元任务的对象与关系（DOC-02 §4.2）：任务模板、任务、任务项、确认任务与确认项、
+ * 元任务模板、元任务、组织安排、确认登记。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
  */
 import type { ObjectDef, RelationDef } from '../kernel.ts';
 import { bool, int, listOf, oneOf, p, ref, shape, str, time } from '../define.ts';
@@ -17,19 +17,19 @@ const TASK_KINDS = [
 const ACTORS = ['BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT', 'SYSTEM'] as const;
 const PHASES = ['PREPARE', 'EXECUTE', 'CONFIRM'] as const;
 
-export const TaskDef: ObjectDef = {
-  name: 'TaskDef',
-  label: '任务约定',
-  description: '一种任务的基础约定，例如「立项」「初验评审」；按上下级组成研发管理的任务层次',
+export const TaskTemplate: ObjectDef = {
+  name: 'TaskTemplate',
+  label: '任务模板',
+  description: '一种任务的预设，例如「立项」「初验评审」；按上下级组成研发管理的任务层次',
   docRef: 'DOC-02 §4.2',
   implStatus: 'PARTIAL',
-  implNote: '现行有环节目录与评审种类；扩大为全部任务的约定待实施。',
+  implNote: '现行有环节目录与评审种类；扩大为全部任务的模板待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    taskCode: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
+    code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
     name: p('名称', str, true, 'BIZ_ADMIN'),
     taskKind: p('任务种类', oneOf(...TASK_KINDS), true, 'BIZ_ADMIN'),
-    parentCode: p('上级', ref('TaskDef'), false, 'BIZ_ADMIN', '研发管理为空'),
+    parentId: p('上级', ref('TaskTemplate'), false, 'BIZ_ADMIN', '研发管理为空'),
     sortOrder: p('次序', int, true, 'BIZ_ADMIN', '次序相同的同时进行；只提示，不拦截'),
     checkKind: p(
       '检查种类',
@@ -45,9 +45,9 @@ export const TaskDef: ObjectDef = {
       'BIZ_ADMIN',
       '确认任务登记可选的结果，如「已立项、未立项」',
     ),
-    exitTaskCodes: p(
+    exitTaskIds: p(
       '结束点',
-      listOf(ref('TaskDef')),
+      listOf(ref('TaskTemplate')),
       false,
       'BIZ_ADMIN',
       '环节以这些下级任务都完成为结束',
@@ -56,12 +56,12 @@ export const TaskDef: ObjectDef = {
     defaultRubricId: p('默认评分模型', ref('RubricModel'), false, 'BIZ_ADMIN', '评审用'),
     presetMetaTasks: p(
       '预设元任务',
-      shape('元任务约定、所在段与次序的列表'),
+      shape('元任务模板、所在段与次序的列表'),
       false,
       'BIZ_ADMIN',
       '评审与检查分准备、实施、确认三段',
     ),
-    isActive: p('启用', bool, true, 'BIZ_ADMIN', '停用的约定不再复制给新的项目集'),
+    isActive: p('启用', bool, true, 'BIZ_ADMIN', '停用的模板不再复制给新的项目集'),
   },
 };
 
@@ -74,11 +74,11 @@ export const Task: ObjectDef = {
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     projectSetId: p('项目集', ref('ProjectSet'), true, 'SYSTEM', '创建项目集或增加任务时写入'),
-    taskDefId: p('任务约定', ref('TaskDef'), true, 'SYSTEM', '复制来源'),
+    taskTemplateId: p('任务模板', ref('TaskTemplate'), true, 'SYSTEM', '复制来源'),
     parentId: p('上级任务', ref('Task'), false, 'SYSTEM', '研发管理为空'),
-    name: p('名称', str, true, 'BIZ_ADMIN', '复制自约定，可改'),
-    taskKind: p('任务种类', oneOf(...TASK_KINDS), true, 'SYSTEM', '复制自约定'),
-    sortOrder: p('次序', int, true, 'BIZ_ADMIN', '复制自约定，可改'),
+    name: p('名称', str, true, 'BIZ_ADMIN', '复制自模板，可改'),
+    taskKind: p('任务种类', oneOf(...TASK_KINDS), true, 'SYSTEM', '复制自模板'),
+    sortOrder: p('次序', int, true, 'BIZ_ADMIN', '复制自模板，可改'),
     startedAt: p('开始时间', time, false, 'SYSTEM', '开始后元任务不再改变'),
     status: p('状态', oneOf('ORGANIZING', 'IN_PROGRESS', 'COMPLETED'), true, 'DERIVED'),
   },
@@ -124,7 +124,7 @@ export const ConfirmTask: ObjectDef = {
   implStatus: 'PLANNED',
   specializes: 'Task',
   properties: {
-    confirmOptions: p('登记项', listOf(str), true, 'BIZ_ADMIN', '复制自约定，可改'),
+    confirmOptions: p('登记项', listOf(str), true, 'BIZ_ADMIN', '复制自模板，可改'),
   },
 };
 
@@ -153,9 +153,9 @@ export const ConfirmItem: ObjectDef = {
   ],
 };
 
-export const MetaTaskDef: ObjectDef = {
-  name: 'MetaTaskDef',
-  label: '元任务约定',
+export const MetaTaskTemplate: ObjectDef = {
+  name: 'MetaTaskTemplate',
+  label: '元任务模板',
   description: '定义好的一项工作，例如立项通知、会议室准备、选择专家、评审签字',
   docRef: 'DOC-02 §4.2',
   implStatus: 'PLANNED',
@@ -175,19 +175,25 @@ export const MetaTaskDef: ObjectDef = {
 export const MetaTask: ObjectDef = {
   name: 'MetaTask',
   label: '元任务',
-  description: '任务中的一项工作，复制自元任务约定；任务开始后不再改变',
+  description: '任务中的一项工作，复制自元任务模板；任务开始后不再改变',
   docRef: 'DOC-02 §4.2',
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     taskId: p('任务', ref('Task'), true, 'SYSTEM'),
-    metaTaskDefId: p('元任务约定', ref('MetaTaskDef'), false, 'SYSTEM', '复制来源；临时新增的为空'),
+    metaTaskTemplateId: p(
+      '元任务模板',
+      ref('MetaTaskTemplate'),
+      false,
+      'SYSTEM',
+      '复制来源；临时新增的为空',
+    ),
     phase: p('段', oneOf(...PHASES), false, 'BIZ_ADMIN', '评审与检查必填'),
     sortOrder: p('次序', int, true, 'BIZ_ADMIN'),
-    name: p('名称', str, true, 'BIZ_ADMIN', '复制自约定，可改'),
-    actor: p('执行人员', oneOf(...ACTORS), true, 'BIZ_ADMIN', '复制自约定，可改'),
-    provides: p('提供的资料', listOf(str), false, 'BIZ_ADMIN', '复制自约定，可改'),
-    cites: p('引用的资料', listOf(str), false, 'BIZ_ADMIN', '复制自约定，可改'),
+    name: p('名称', str, true, 'BIZ_ADMIN', '复制自模板，可改'),
+    actor: p('执行人员', oneOf(...ACTORS), true, 'BIZ_ADMIN', '复制自模板，可改'),
+    provides: p('提供的资料', listOf(str), false, 'BIZ_ADMIN', '复制自模板，可改'),
+    cites: p('引用的资料', listOf(str), false, 'BIZ_ADMIN', '复制自模板，可改'),
     materialListId: p(
       '材料清单',
       ref('MaterialList'),
@@ -286,12 +292,12 @@ export const Confirmation: ObjectDef = {
 };
 
 export const tasksObjects: ObjectDef[] = [
-  TaskDef,
+  TaskTemplate,
   Task,
   TaskItem,
   ConfirmTask,
   ConfirmItem,
-  MetaTaskDef,
+  MetaTaskTemplate,
   MetaTask,
   Arrangement,
   Confirmation,
@@ -308,39 +314,46 @@ const rel = (
 ): RelationDef => ({ name, label, from, to, cardinality, required, viaProperty });
 
 export const tasksRelations: RelationDef[] = [
-  rel('taskDefParent', '任务约定的上级', 'TaskDef', 'TaskDef', 'parentCode', false),
+  rel('taskTemplateParent', '任务模板的上级', 'TaskTemplate', 'TaskTemplate', 'parentId', false),
   rel(
-    'taskDefExitTasks',
+    'taskTemplateExitTasks',
     '环节的结束点',
-    'TaskDef',
-    'TaskDef',
-    'exitTaskCodes',
+    'TaskTemplate',
+    'TaskTemplate',
+    'exitTaskIds',
     false,
     'MANY_TO_MANY',
   ),
   rel(
-    'taskDefReviewModel',
-    '任务约定的默认评审模型',
-    'TaskDef',
+    'taskTemplateReviewModel',
+    '任务模板的默认评审模型',
+    'TaskTemplate',
     'ReviewModel',
     'defaultReviewModelId',
     false,
   ),
   rel(
-    'taskDefRubric',
-    '任务约定的默认评分模型',
-    'TaskDef',
+    'taskTemplateRubric',
+    '任务模板的默认评分模型',
+    'TaskTemplate',
     'RubricModel',
     'defaultRubricId',
     false,
   ),
   rel('taskProjectSet', '任务的项目集', 'Task', 'ProjectSet', 'projectSetId', true),
-  rel('taskTaskDef', '任务的任务约定', 'Task', 'TaskDef', 'taskDefId', true),
+  rel('taskTaskTemplate', '任务的任务模板', 'Task', 'TaskTemplate', 'taskTemplateId', true),
   rel('taskParent', '任务的上级任务', 'Task', 'Task', 'parentId', false),
   rel('taskItemTask', '任务项的任务', 'TaskItem', 'Task', 'taskId', true),
   rel('taskItemProject', '任务项的项目', 'TaskItem', 'Project', 'projectId', true),
   rel('metaTaskTask', '元任务的任务', 'MetaTask', 'Task', 'taskId', true),
-  rel('metaTaskDef', '元任务的元任务约定', 'MetaTask', 'MetaTaskDef', 'metaTaskDefId', false),
+  rel(
+    'metaTaskTemplate',
+    '元任务的元任务模板',
+    'MetaTask',
+    'MetaTaskTemplate',
+    'metaTaskTemplateId',
+    false,
+  ),
   rel(
     'metaTaskMaterialList',
     '元任务的材料清单',

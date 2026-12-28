@@ -8,34 +8,43 @@ import { at } from '../define.ts';
 const FILE = 'packages/ontology/src/research/logic.ts';
 
 export type ProjectOutcome = 'ONGOING' | 'DELIVERED' | 'NOT_INITIATED' | 'TERMINATED';
-export type GateStage = 'INITIATION' | 'INITIAL_ACCEPTANCE' | 'FINAL_ACCEPTANCE' | 'DELIVERY';
+export type StageCode =
+  | 'INITIATION'
+  | 'DAILY'
+  | 'INITIAL_ACCEPTANCE'
+  | 'FINAL_ACCEPTANCE'
+  | 'DELIVERY';
 
 /** 推出项目环节与结局所需的登记，由用例层从确认登记与评审项读出 */
 export interface ProjectRecord {
   /** 立项确认的登记：已立项、未立项，或尚未登记 */
   initiation: 'INITIATED' | 'NOT_INITIATED' | null;
-  /** 立项评审中有评审项判定终止立项 */
+  /** 立项评审次数用尽仍未通过，评审项终止立项 */
   initiationTerminated: boolean;
-  /** 有评审项判定研发中止 */
+  /** 系统设计、初验或终验评审次数用尽仍未通过，评审项研发中止 */
   researchTerminated: boolean;
+  /** 系统设计评审通过并确认 */
+  systemDesignPassed: boolean;
   initialTestConfirmed: boolean;
   initialReviewConfirmed: boolean;
   finalReviewConfirmed: boolean;
-  deliveryConfirmed: boolean;
+  /** 成果归集与能力入库都已完成 */
+  deliveryCompleted: boolean;
 }
 
 /** 项目的结局：研发中止优先，其次未立项，再次已交付，否则进行中 */
 export function projectOutcome(r: ProjectRecord): ProjectOutcome {
   if (r.researchTerminated) return 'TERMINATED';
   if (r.initiationTerminated || r.initiation === 'NOT_INITIATED') return 'NOT_INITIATED';
-  if (r.deliveryConfirmed) return 'DELIVERED';
+  if (r.deliveryCompleted) return 'DELIVERED';
   return 'ONGOING';
 }
 
-/** 项目当前的关口环节；结局不是进行中时没有当前环节 */
-export function currentGateStage(r: ProjectRecord): GateStage | null {
+/** 项目当前的环节：立项、日常管理、初验、终验、交付依次进行；结局不是进行中时没有当前环节 */
+export function currentStage(r: ProjectRecord): StageCode | null {
   if (projectOutcome(r) !== 'ONGOING') return null;
   if (r.initiation !== 'INITIATED') return 'INITIATION';
+  if (!r.systemDesignPassed) return 'DAILY';
   if (!(r.initialTestConfirmed && r.initialReviewConfirmed)) return 'INITIAL_ACCEPTANCE';
   if (!r.finalReviewConfirmed) return 'FINAL_ACCEPTANCE';
   return 'DELIVERY';
@@ -51,18 +60,18 @@ export function isProjectSetEnded(outcomes: readonly ProjectOutcome[]): boolean 
   return outcomes.length > 0 && outcomes.every((o) => o !== 'ONGOING');
 }
 
-/** 对一个项目，环节约定的结束点都已完成；持续环节没有结束点，不会完成 */
+/** 对一个项目，环节的结束点（下级任务）都已完成；没有结束点的环节不会完成 */
 export function isStageCompleted(
-  exitNodeCodes: readonly string[],
-  completedNodeCodes: ReadonlySet<string>,
+  exitTaskIds: readonly string[],
+  completedTaskCodes: ReadonlySet<string>,
 ): boolean {
-  return exitNodeCodes.length > 0 && exitNodeCodes.every((c) => completedNodeCodes.has(c));
+  return exitTaskIds.length > 0 && exitTaskIds.every((c) => completedTaskCodes.has(c));
 }
 
 export interface ResearchSnapshot {
   projects: readonly { id: string; projectSetId: string; endedAt: string | null }[];
-  nodes: readonly { id: string; projectSetId: string }[];
-  nodeItems: readonly { nodeId: string; projectId: string; addedAt: string }[];
+  tasks: readonly { id: string; projectSetId: string }[];
+  taskItems: readonly { taskId: string; projectId: string; addedAt: string }[];
   confirmations: readonly { id: string; targetId: string; supersedesId: string | null }[];
 }
 
@@ -75,32 +84,32 @@ export interface ResearchViolation {
 export function checkResearchInvariants(s: ResearchSnapshot): ResearchViolation[] {
   const out: ResearchViolation[] = [];
   const projects = new Map(s.projects.map((p) => [p.id, p]));
-  const nodes = new Map(s.nodes.map((n) => [n.id, n]));
+  const tasks = new Map(s.tasks.map((t) => [t.id, t]));
   for (const p of s.projects) {
     if (!p.projectSetId) out.push({ rule: 'projectInOneSet', detail: `项目 ${p.id} 没有项目集` });
   }
   const seen = new Set<string>();
-  for (const it of s.nodeItems) {
-    const node = nodes.get(it.nodeId);
+  for (const it of s.taskItems) {
+    const task = tasks.get(it.taskId);
     const project = projects.get(it.projectId);
-    if (node && project && node.projectSetId !== project.projectSetId) {
+    if (task && project && task.projectSetId !== project.projectSetId) {
       out.push({
         rule: 'projectInOneSet',
-        detail: `项目 ${it.projectId} 不属于子环节 ${it.nodeId} 所在的项目集`,
+        detail: `项目 ${it.projectId} 不属于任务 ${it.taskId} 所在的项目集`,
       });
     }
-    const key = `${it.nodeId}/${it.projectId}`;
+    const key = `${it.taskId}/${it.projectId}`;
     if (seen.has(key)) {
       out.push({
-        rule: 'nodeItemUnique',
-        detail: `项目 ${it.projectId} 在子环节 ${it.nodeId} 有多个节点项`,
+        rule: 'taskItemUnique',
+        detail: `项目 ${it.projectId} 在任务 ${it.taskId} 有多个任务项`,
       });
     }
     seen.add(key);
     if (project?.endedAt && it.addedAt > project.endedAt) {
       out.push({
         rule: 'endedProjectNotScoped',
-        detail: `项目 ${it.projectId} 结局确定后又加入子环节 ${it.nodeId}`,
+        detail: `项目 ${it.projectId} 结局确定后又加入任务 ${it.taskId}`,
       });
     }
   }
@@ -125,11 +134,11 @@ export const researchLogic: LogicDef[] = [
     name: 'projectCurrentStage',
     label: '项目的当前环节',
     kind: 'DERIVED',
-    on: ['Project', 'Confirmation'],
+    on: ['Project', 'Confirmation', 'ReviewItem'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '由立项确认、初验测试确认与初验评审确认、终验评审确认与交付确认推出；结局不是进行中时为空。',
-    implementedBy: at(FILE, 'currentGateStage'),
+    rule: '立项、日常管理、初验、终验、交付依次进行：立项确认已立项进入日常管理，系统设计评审通过进入初验，初验测试确认与初验评审确认都完成进入终验，终验评审确认进入交付；结局不是进行中时为空。',
+    implementedBy: at(FILE, 'currentStage'),
   },
   {
     name: 'projectInMonthlyCheck',
@@ -148,7 +157,7 @@ export const researchLogic: LogicDef[] = [
     on: ['Project', 'ReviewItem', 'Confirmation'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PLANNED',
-    rule: '有判定研发中止即研发中止；有终止立项或立项确认为未立项即未立项；交付确认完成即已交付；否则进行中。',
+    rule: '系统设计、初验或终验评审的评审项研发中止即研发中止；立项评审的评审项终止立项或立项确认为未立项即未立项；成果归集与能力入库都已完成即已交付；否则进行中。',
     implementedBy: at(FILE, 'projectOutcome'),
   },
   {
@@ -191,7 +200,7 @@ export const researchLogic: LogicDef[] = [
     implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
-    name: 'nodeItemUnique',
+    name: 'taskItemUnique',
     label: '每个项目在一个任务至多一个任务项',
     kind: 'INVARIANT',
     on: ['TaskItem'],
@@ -214,7 +223,7 @@ export const researchLogic: LogicDef[] = [
     name: 'conventionCopied',
     label: '模板复制，不引用',
     kind: 'INVARIANT',
-    on: ['TaskDef', 'Task', 'MetaTask', 'MaterialList', 'EvaluationItem'],
+    on: ['TaskTemplate', 'Task', 'MetaTask', 'MaterialList', 'EvaluationItem'],
     docRef: 'DOC-02 §7.2 第 7 条',
     implStatus: 'PARTIAL',
     rule: '创建项目集时复制模板；改模板不改已创建项目集的任务、元任务、材料清单、评价项与评分模型；共享目录引用，不复制。',
@@ -224,7 +233,7 @@ export const researchLogic: LogicDef[] = [
     label: '一个确认对象只有一条有效的确认登记',
     kind: 'INVARIANT',
     on: ['Confirmation'],
-    docRef: 'DOC-02 §7.2 第 14 条',
+    docRef: 'DOC-02 §7.2 第 16 条',
     implStatus: 'PLANNED',
     rule: '更正时新增一条并指向上一条，上一条即为已更正。',
     implementedBy: at(FILE, 'checkResearchInvariants'),

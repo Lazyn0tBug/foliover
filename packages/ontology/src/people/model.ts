@@ -1,5 +1,5 @@
 /**
- * 人员与账号的不变量与动作（DOC-02 §7.2、§8.6）。
+ * 人员与账号的不变量与动作（DOC-02 §7.2、§8.6）：领导不兼任、按范围的兼任冲突、人员与账号一对一。
  */
 import type { ActionDef, LogicDef } from '../kernel.ts';
 import { at, block, bool, listOf, oneOf, p, ref, str, type Facts } from '../define.ts';
@@ -7,12 +7,27 @@ import { at, block, bool, listOf, oneOf, p, ref, str, type Facts } from '../defi
 const FILE = 'packages/ontology/src/people/model.ts';
 const APP = 'packages/application/src';
 
+export type BusinessRole = 'LEADER' | 'BIZ_ADMIN' | 'EXPERT';
+
 export interface PeopleSnapshot {
-  persons: readonly { id: string; isExpert: boolean }[];
-  accounts: readonly { id: string; personId: string; isSysAdmin: boolean }[];
+  persons: readonly { id: string; roles: readonly BusinessRole[] }[];
+  accounts: readonly { id: string; personId: string }[];
+  /** 项目人员：人员在哪个项目集的哪个项目 */
+  members: readonly { personId: string; projectId: string; projectSetId: string }[];
+  /** 评审：组织评审的业务管理员与分派的专家 */
+  reviews: readonly {
+    id: string;
+    projectSetId: string;
+    organizerId: string;
+    assignments: readonly { expertId: string; projectIds: readonly string[] }[];
+  }[];
 }
 
-/** 每个人员恰有一个账号；有系统管理员权限的账号，其人员没有专家身份 */
+/**
+ * 核对人员的不变量：人员与账号一对一；领导不兼任其他业务角色；兼任冲突按范围处理——
+ * 同一评审中组织评审的业务管理员不担任专家，项目人员不担任本项目的专家，
+ * 同一项目集中项目人员不担任业务管理员。
+ */
 export function checkPeopleInvariants(s: PeopleSnapshot): string[] {
   const out: string[] = [];
   const count = new Map<string, number>();
@@ -21,31 +36,63 @@ export function checkPeopleInvariants(s: PeopleSnapshot): string[] {
     const n = count.get(person.id) ?? 0;
     if (n !== 1) out.push(`人员 ${person.id} 有 ${n} 个账号`);
   }
-  const experts = new Set(s.persons.filter((x) => x.isExpert).map((x) => x.id));
-  for (const a of s.accounts) {
-    if (a.isSysAdmin && experts.has(a.personId))
-      out.push(`系统管理员账号 ${a.id} 的人员有专家身份`);
+  const memberOf = new Map<string, { projectId: string; projectSetId: string }[]>();
+  for (const m of s.members) memberOf.set(m.personId, [...(memberOf.get(m.personId) ?? []), m]);
+  for (const person of s.persons) {
+    if (!person.roles.includes('LEADER')) continue;
+    if (person.roles.length > 1 || memberOf.has(person.id))
+      out.push(`领导 ${person.id} 兼任了其他业务角色`);
+  }
+  for (const r of s.reviews) {
+    const own = memberOf.get(r.organizerId) ?? [];
+    if (own.some((m) => m.projectSetId === r.projectSetId))
+      out.push(`评审 ${r.id} 的组织人是本项目集的项目人员`);
+    for (const a of r.assignments) {
+      if (a.expertId === r.organizerId) out.push(`评审 ${r.id} 的组织人担任了专家`);
+      const mine = new Set((memberOf.get(a.expertId) ?? []).map((m) => m.projectId));
+      for (const pid of a.projectIds)
+        if (mine.has(pid)) out.push(`专家 ${a.expertId} 被分派了本人所在的项目 ${pid}`);
+    }
   }
   return out;
 }
 
 export const peopleLogic: LogicDef[] = [
   {
-    name: 'sysAdminNotExpert',
-    label: '系统管理员不当专家、看不到分数',
+    name: 'leaderExclusive',
+    label: '领导不兼任其他业务角色',
     kind: 'INVARIANT',
-    on: ['Account', 'Person'],
+    on: ['Person', 'ProjectMember'],
     docRef: 'DOC-02 §7.2 第 9 条',
-    implStatus: 'IMPLEMENTED',
-    rule: '有系统管理员权限的账号，其人员没有专家身份；系统管理员看不到评分模型、分数与意见。',
+    implStatus: 'PLANNED',
+    rule: '有领导角色的人员没有其他角色，也不是项目人员。',
     implementedBy: at(FILE, 'checkPeopleInvariants'),
+  },
+  {
+    name: 'roleConflictsByScope',
+    label: '兼任冲突按范围处理',
+    kind: 'INVARIANT',
+    on: ['Person', 'ProjectMember', 'Review', 'ReviewAssignment'],
+    docRef: 'DOC-02 §7.2 第 10 条',
+    implStatus: 'PLANNED',
+    rule: '同一评审中组织评审的业务管理员不担任专家；项目人员不担任本项目的专家；同一项目集中项目人员不担任业务管理员。',
+    implementedBy: at(FILE, 'checkPeopleInvariants'),
+  },
+  {
+    name: 'sysAdminSeparate',
+    label: '系统管理员使用管理账号',
+    kind: 'INVARIANT',
+    on: ['AdminAccount'],
+    docRef: 'DOC-02 §7.2 第 11 条',
+    implStatus: 'PLANNED',
+    rule: '系统管理员使用管理账号，不在人员库中，没有业务角色；看不到评分模型、分数与意见。',
   },
   {
     name: 'personHasOneAccount',
     label: '人员与账号一对一',
     kind: 'INVARIANT',
     on: ['Person', 'Account'],
-    docRef: 'DOC-02 §7.2 第 10 条',
+    docRef: 'DOC-02 §7.2 第 12 条',
     implStatus: 'PARTIAL',
     rule: '每个人员恰有一个账号。',
     implementedBy: at(FILE, 'checkPeopleInvariants'),

@@ -17,7 +17,7 @@ export const Check: ObjectDef = {
       oneOf('MONTHLY', 'ACCEPTANCE_TEST', 'OUTCOME'),
       true,
       'SYSTEM',
-      '复制自约定',
+      '复制自模板',
     ),
   },
 };
@@ -30,7 +30,7 @@ export const EvaluationItem: ObjectDef = {
   implStatus: 'PLANNED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    taskDefId: p('任务约定', ref('TaskDef'), false, 'BIZ_ADMIN', '与任务二者填一'),
+    taskTemplateId: p('任务模板', ref('TaskTemplate'), false, 'BIZ_ADMIN', '与任务二者填一'),
     taskId: p('任务', ref('Task'), false, 'SYSTEM', '复制给项目集时写入'),
     code: p('编码', str, true, 'BIZ_ADMIN'),
     name: p('名称', str, true, 'BIZ_ADMIN', '如文档、代码、工时、工作量指标'),
@@ -140,13 +140,13 @@ export const checkObjects: ObjectDef[] = [
 
 export const checkRelations: RelationDef[] = [
   {
-    name: 'evaluationItemTaskDef',
-    label: '评价项的任务约定',
+    name: 'evaluationItemTaskTemplate',
+    label: '评价项的任务模板',
     from: 'EvaluationItem',
-    to: 'TaskDef',
+    to: 'TaskTemplate',
     cardinality: 'MANY_TO_ONE',
     required: false,
-    viaProperty: 'taskDefId',
+    viaProperty: 'taskTemplateId',
   },
   {
     name: 'evaluationItemTask',

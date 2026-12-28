@@ -54,7 +54,7 @@ export const checkLogic: LogicDef[] = [
     label: '每个月报检查每月至多一个检查轮次',
     kind: 'INVARIANT',
     on: ['CheckRound'],
-    docRef: 'DOC-02 §7.2 第 11 条',
+    docRef: 'DOC-02 §7.2 第 13 条',
     implStatus: 'PLANNED',
     rule: '同一个月报检查，同一月份只有一个检查轮次。',
     implementedBy: at(FILE, 'duplicateMonths'),
@@ -76,7 +76,7 @@ export const checkActions: ActionDef<Facts>[] = [
     preconditions: [
       block('monthFree', '月报检查当月还没有轮次', 'PLANNED'),
       block('retestNeeded', '复测时上一轮有未通过的项目', 'PLANNED'),
-      warn('hasDailyProjects', '当月有处在日常管理中的项目', 'PLANNED'),
+      warn('hasDailyProjects', '当月有处在月报检查范围内的项目', 'PLANNED'),
     ],
     effects: ['检查轮次，范围内每个项目一条检查记录'],
     audit: '记录发起人、时间与轮次',
