@@ -1,15 +1,45 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { TaskRepository } from '../../../../domain/src/ports/tasks.ts';
+import type { MetaTask } from '../../../../domain/src/tasks/tasks.ts';
 import { createTaskRowMappers } from '../task-row-mappers.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import { sqliteRowCodec } from './row-mappers.ts';
 
-const { mapTaskRow, mapMetaTaskRow, mapMaterialListRows } = createTaskRowMappers(sqliteRowCodec);
+const { mapTaskRow, mapMetaTaskRow, mapMaterialListRows, mapTaskItemRow, mapProgressRow } =
+  createTaskRowMappers(sqliteRowCodec);
 
 type Row = Record<string, any>;
 
 /** 项目集任务的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createTaskRepository(db: DbClient): TaskRepository {
+  const insertMeta = (m: MetaTask) =>
+    db
+      .prepare(
+        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor,
+           provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at,
+           notify_member_scope, notify_admin_ids_json, note, is_required)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        m.id,
+        m.taskId,
+        m.templateCode,
+        m.phase,
+        m.sortOrder,
+        m.name,
+        m.actor,
+        JSON.stringify(m.provides),
+        JSON.stringify(m.cites),
+        m.condition,
+        m.completionMode,
+        JSON.stringify(m.notifyRoles),
+        m.notifyAt,
+        m.notifyMemberScope,
+        JSON.stringify(m.notifyAdminIds),
+        m.note,
+        m.isRequired ? 1 : 0,
+      );
+
   return {
     async listTasks(projectSetId) {
       const rows = db
@@ -77,29 +107,7 @@ export function createTaskRepository(db: DbClient): TaskRepository {
           actorId,
         );
       }
-      const insMeta = db.prepare(
-        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor,
-           provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const m of plan.metaTasks) {
-        insMeta.run(
-          m.id,
-          m.taskId,
-          m.templateCode,
-          m.phase,
-          m.sortOrder,
-          m.name,
-          m.actor,
-          JSON.stringify(m.provides),
-          JSON.stringify(m.cites),
-          m.condition,
-          m.completionMode,
-          JSON.stringify(m.notifyRoles),
-          m.notifyAt,
-          m.note,
-        );
-      }
+      for (const m of plan.metaTasks) insertMeta(m);
       const insList = db.prepare(
         `INSERT INTO material_list (id, task_id, source_set_code, status) VALUES (?, ?, ?, ?)`,
       );
@@ -128,10 +136,99 @@ export function createTaskRepository(db: DbClient): TaskRepository {
       db.prepare(statement.sql).run(...(statement.args as any[]));
     },
 
+    async setTaskStartedAt(taskId, startedAt) {
+      db.prepare(`UPDATE task SET started_at = ? WHERE id = ?`).run(startedAt, taskId);
+    },
+
     async deleteTasks(taskIds) {
       // 下级在前删，免得上级的级联与逐条删除交错
       const del = db.prepare(`DELETE FROM task WHERE id = ?`);
       for (const id of [...taskIds].reverse()) del.run(id);
+    },
+
+    async createMetaTask(meta) {
+      insertMeta(meta);
+    },
+
+    async updateMetaTask(metaTaskId, patch) {
+      const statement = new UpdateBuilder('sqlite', 'meta_task')
+        .set('name', patch.name)
+        .set('phase', patch.phase)
+        .set('sort_order', patch.sortOrder)
+        .set('actor', patch.actor)
+        .setJson('provides_json', patch.provides)
+        .set('completion_mode', patch.completionMode)
+        .setJson('notify_roles_json', patch.notifyRoles)
+        .set('notify_at', patch.notifyAt)
+        .set('notify_member_scope', patch.notifyMemberScope)
+        .setJson('notify_admin_ids_json', patch.notifyAdminIds)
+        .set('note', patch.note)
+        .setBoolean('is_required', patch.isRequired)
+        .buildById(metaTaskId);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
+    },
+
+    async deleteMetaTask(metaTaskId) {
+      db.prepare(`DELETE FROM meta_task WHERE id = ?`).run(metaTaskId);
+    },
+
+    async listTaskItems(projectSetId) {
+      const rows = db
+        .prepare(
+          `SELECT tp.* FROM task_item tp JOIN task t ON t.id = tp.task_id
+           WHERE t.project_set_id = ? ORDER BY tp.task_id, tp.created_at, tp.project_id`,
+        )
+        .all(projectSetId) as Row[];
+      return rows.map(mapTaskItemRow);
+    },
+
+    async addTaskItems(rows) {
+      const ins = db.prepare(
+        `INSERT INTO task_item (task_id, project_id) VALUES (?, ?)
+         ON CONFLICT (task_id, project_id) DO NOTHING`,
+      );
+      for (const r of rows) ins.run(r.taskId, r.projectId);
+    },
+
+    async updateTaskItem(taskId, projectId, patch) {
+      const sets: string[] = [];
+      const args: unknown[] = [];
+      const put = (col: string, v: unknown) => {
+        if (v === undefined) return;
+        sets.push(`${col} = ?`);
+        args.push(v);
+      };
+      put('completed_at', patch.completedAt);
+      put('completed_by', patch.completedBy);
+      put('removed_at', patch.removedAt);
+      put('removed_by', patch.removedBy);
+      put('removed_reason', patch.removedReason);
+      if (sets.length === 0) return;
+      db.prepare(
+        `UPDATE task_item SET ${sets.join(', ')} WHERE task_id = ? AND project_id = ?`,
+      ).run(...(args as any[]), taskId, projectId);
+    },
+
+    async listMetaTaskProgress(projectSetId) {
+      const rows = db
+        .prepare(
+          `SELECT p.* FROM meta_task_progress p
+           JOIN meta_task m ON m.id = p.meta_task_id JOIN task t ON t.id = m.task_id
+           WHERE t.project_set_id = ? ORDER BY p.completed_at, p.id`,
+        )
+        .all(projectSetId) as Row[];
+      return rows.map(mapProgressRow);
+    },
+
+    async insertMetaTaskProgress(row) {
+      db.prepare(
+        `INSERT INTO meta_task_progress (id, meta_task_id, project_id, completed_at, completed_by, note)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(row.id, row.metaTaskId, row.projectId, row.completedAt, row.completedBy, row.note);
+    },
+
+    async deleteMetaTaskProgress(progressId) {
+      db.prepare(`DELETE FROM meta_task_progress WHERE id = ?`).run(progressId);
     },
   };
 }

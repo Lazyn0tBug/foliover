@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
+import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import {
   assertDiscardable,
@@ -11,7 +11,9 @@ import {
   type TaskCatalog,
   type TaskTreePlan,
 } from '../../domain/src/tasks/tasks.ts';
+import { buildTaskBoard } from '../../domain/src/tasks/progress.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { joinProjectsToNewTasks, loadBoardInput } from './task-progress.ts';
 
 /**
  * 项目集的任务树（DOC-02 §8.2）：创建项目集时按当时的模板复制，之后增加、修改、废弃。
@@ -55,15 +57,51 @@ async function requireTask(ctx: UseCaseContext, projectSetId: string, taskId: st
   return task;
 }
 
-/** 项目集的任务树：任务按上下级与次序排好，连同元任务与材料清单。 */
+/**
+ * 项目集的任务树：任务按上下级与次序排好，连同元任务、材料清单、各项目的任务项与完成记录，
+ * 以及推出的状态与完成数。看不到全部项目的人只拿到本人所在项目的那部分。
+ * 能调整元任务的人另外拿到启用的业务管理员，供设定通知范围。
+ */
 export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectSetId: string }) {
   const projectSet = await requireProjectSet(ctx, input.projectSetId);
-  const [tasks, metaTasks, materialLists] = await Promise.all([
-    ctx.repos.tasks.listTasks(projectSet.id),
-    ctx.repos.tasks.listMetaTasks(projectSet.id),
+  const [board, materialLists] = await Promise.all([
+    loadBoardInput(ctx.repos, projectSet.id),
     ctx.repos.tasks.listMaterialLists(projectSet.id),
   ]);
-  return { projectSet, tasks: sortTaskTree(tasks), metaTasks, materialLists };
+  const computed = buildTaskBoard(board);
+  const seeAll = can(ctx.actor, 'PROJECT_VIEW_ALL');
+  const mine = seeAll ? null : new Set(await ctx.repos.projects.listMemberProjectIds(ctx.actor.id));
+  const visible = (projectId: string | null) => projectId === null || !mine || mine.has(projectId);
+  const projects = board.projects.filter((p) => visible(p.id));
+  const tasks = sortTaskTree(board.tasks);
+  // 设定通知范围时可选的业务管理员，只给能调整元任务的人
+  const admins = can(ctx.actor, 'PROJECT_MANAGE')
+    ? (await ctx.repos.users.findUsersByIds(await ctx.repos.projects.listActiveBizAdminIds())).map(
+        (u) => ({ id: u.id, displayName: u.displayName }),
+      )
+    : [];
+  return {
+    projectSet,
+    admins,
+    tasks,
+    metaTasks: board.metaTasks,
+    materialLists,
+    projects: projects.map((p) => ({ id: p.id, projectCode: p.projectCode, name: p.name })),
+    taskItems: board.taskItems.filter((r) => visible(r.projectId)),
+    progress: board.progress.filter((p) => visible(p.projectId)),
+    summaries: Object.fromEntries(tasks.map((t) => [t.id, computed.summary(t.id)])),
+    projectStatuses: Object.fromEntries(
+      tasks.map((t) => [
+        t.id,
+        Object.fromEntries(
+          projects.flatMap((p) => {
+            const st = computed.projectStatus(t.id, p.id);
+            return st ? [[p.id, st]] : [];
+          }),
+        ),
+      ]),
+    ),
+  };
 }
 
 /** 增加任务：按一个启用的模板复制，连同它的元任务与材料清单。 */
@@ -89,6 +127,7 @@ export async function addTask(
 
   await repos.runInTx(async (tx) => {
     await tx.tasks.createTasks(plan, actor.id);
+    await joinProjectsToNewTasks(tx, projectSet.id, plan.tasks);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,

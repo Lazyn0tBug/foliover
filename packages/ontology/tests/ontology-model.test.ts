@@ -52,9 +52,9 @@ describe('本体模型的完整性', () => {
     expect([...listed].sort()).toEqual(ontology.objects.map((o) => o.name).sort());
   });
 
-  test('细化的对象指向已有对象，抽象对象只有任务项', () => {
+  test('细化的对象指向已有对象；任务项是具体对象（一般任务直接用它），没有抽象对象', () => {
     const abstract = ontology.objects.filter((o) => o.abstract).map((o) => o.name);
-    expect(abstract.sort()).toEqual(['TaskItem']);
+    expect(abstract).toEqual([]);
     const specialized = Object.fromEntries(
       ontology.objects.flatMap((o) => (o.specializes ? [[o.name, o.specializes]] : [])),
     );

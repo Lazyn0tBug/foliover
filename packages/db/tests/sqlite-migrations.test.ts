@@ -624,4 +624,55 @@ describe('没有版本号的旧 SQLite 库', () => {
     );
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
+
+  test('0015 任务项：已有项目集的每个任务（研发管理与环节除外）加入集里的全部项目', () => {
+    const db = memoryDb();
+    runMigrations(db, migrations.slice(0, 6));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');`,
+    );
+    runMigrations(db, migrations.slice(0, 7));
+    db.exec(
+      `INSERT INTO project_set (id, code, name, sort_order) VALUES ('ps1', 'S1', '一批', 1);
+       INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, project_set_id)
+       VALUES ('p1', 'P1', '项目一', 'D', 'I', 'u1', 'ps1'), ('p2', 'P2', '项目二', 'D', 'I', 'u1', 'ps1');`,
+    );
+    runMigrations(db, migrations.slice(0, 14));
+    const leaf = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM task WHERE project_set_id = 'ps1' AND task_kind NOT IN ('MANAGEMENT', 'STAGE')`,
+      )
+      .get() as { n: number };
+    expect(leaf.n).toBe(14);
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    const rows = db
+      .prepare(
+        `SELECT project_id, COUNT(*) AS n, SUM(completed_at IS NULL AND removed_at IS NULL) AS open
+         FROM task_item GROUP BY project_id ORDER BY project_id`,
+      )
+      .all();
+    expect(rows).toEqual([
+      { project_id: 'p1', n: 14, open: 14 },
+      { project_id: 'p2', n: 14, open: 14 },
+    ]);
+    expect(
+      db
+        .prepare(
+          `SELECT DISTINCT is_required, notify_member_scope, notify_admin_ids_json FROM meta_task`,
+        )
+        .all(),
+    ).toEqual([{ is_required: 0, notify_member_scope: 'ALL', notify_admin_ids_json: '[]' }]);
+    // 元任务的完成记录：业务管理员的不按项目，同一项只能记一次
+    const meta = db.prepare(`SELECT id FROM meta_task LIMIT 1`).get() as { id: string };
+    db.prepare(`INSERT INTO meta_task_progress (id, meta_task_id) VALUES ('g1', ?)`).run(meta.id);
+    expect(() =>
+      db.prepare(`INSERT INTO meta_task_progress (id, meta_task_id) VALUES ('g2', ?)`).run(meta.id),
+    ).toThrow(/UNIQUE/);
+    db.prepare(
+      `INSERT INTO meta_task_progress (id, meta_task_id, project_id) VALUES ('g3', ?, 'p1')`,
+    ).run(meta.id);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
 });

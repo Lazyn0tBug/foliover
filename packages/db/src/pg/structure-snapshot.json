@@ -175,9 +175,12 @@
     "condition": "NULL",
     "created_at": "NOT NULL",
     "id": "NOT NULL",
+    "is_required": "NOT NULL",
     "name": "NOT NULL",
     "note": "NULL",
+    "notify_admin_ids_json": "NOT NULL",
     "notify_at": "NULL",
+    "notify_member_scope": "NOT NULL",
     "notify_roles_json": "NOT NULL",
     "phase": "NULL",
     "provides_json": "NOT NULL",
@@ -185,6 +188,14 @@
     "task_id": "NOT NULL",
     "template_code": "NULL",
     "updated_at": "NOT NULL"
+  },
+  "meta_task_progress": {
+    "completed_at": "NOT NULL",
+    "completed_by": "NULL",
+    "id": "NOT NULL",
+    "meta_task_id": "NOT NULL",
+    "note": "NULL",
+    "project_id": "NULL"
   },
   "meta_task_template": {
     "actor": "NOT NULL",
@@ -466,6 +477,16 @@
     "template_code": "NOT NULL",
     "updated_at": "NOT NULL",
     "updated_by": "NULL"
+  },
+  "task_item": {
+    "completed_at": "NULL",
+    "completed_by": "NULL",
+    "created_at": "NOT NULL",
+    "project_id": "NOT NULL",
+    "removed_at": "NULL",
+    "removed_by": "NULL",
+    "removed_reason": "NULL",
+    "task_id": "NOT NULL"
   },
   "task_template": {
     "allow_late_join": "NOT NULL",

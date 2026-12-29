@@ -4,6 +4,7 @@
  */
 import type { ObjectDef } from '../kernel.ts';
 import { bool, int, listOf, oneOf, p, ref, shape, str, time } from '../define.ts';
+import { CommonFlow, MetaTask, MetaTaskTemplate } from './meta-tasks.ts';
 
 const TASK_KINDS = [
   'MANAGEMENT',
@@ -14,8 +15,6 @@ const TASK_KINDS = [
   'CONFIRM',
   'CAPABILITY_INTAKE',
 ] as const;
-const ACTORS = ['BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT', 'SYSTEM'] as const;
-const PHASES = ['PREPARE', 'EXECUTE', 'CONFIRM'] as const;
 
 export const TaskTemplate: ObjectDef = {
   name: 'TaskTemplate',
@@ -108,7 +107,7 @@ export const Task: ObjectDef = {
   docRef: 'DOC-02 §4.2',
   implStatus: 'PARTIAL',
   implNote:
-    '任务树的复制、增加、修改与废弃已实现；开始、锁定与状态的推出随元任务的完成实现。实现记下模板编码。',
+    '任务树的复制、增加、修改与废弃已实现，开始与状态由元任务与任务项的完成推出；实现记下模板编码。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     projectSetId: p('项目集', ref('ProjectSet'), true, 'SYSTEM', '创建项目集或增加任务时写入'),
@@ -140,8 +139,14 @@ export const Task: ObjectDef = {
       '评审用；复制自模板，可改',
     ),
     rubricId: p('评分模型', ref('RubricModel'), false, 'BIZ_ADMIN', '评审用；复制自模板，可改'),
-    startedAt: p('开始时间', time, false, 'SYSTEM', '任务被操作即开始；开始后元任务不再改变'),
-    status: p('状态', oneOf('ORGANIZING', 'IN_PROGRESS', 'COMPLETED'), true, 'DERIVED'),
+    startedAt: p(
+      '开始时间',
+      time,
+      false,
+      'SYSTEM',
+      '第一项元任务完成或第一个任务项标记完成时；开始后不能改前置任务、不能废弃',
+    ),
+    status: p('状态', oneOf('WAITING', 'READY', 'IN_PROGRESS', 'DONE'), true, 'DERIVED'),
   },
   states: [
     {
@@ -149,14 +154,16 @@ export const Task: ObjectDef = {
       label: '任务状态',
       property: 'status',
       states: [
-        { code: 'ORGANIZING', label: '组织中' },
+        { code: 'WAITING', label: '未开始' },
+        { code: 'READY', label: '可开始' },
         { code: 'IN_PROGRESS', label: '进行中' },
-        { code: 'COMPLETED', label: '已完成' },
+        { code: 'DONE', label: '已完成' },
       ],
-      initial: 'ORGANIZING',
+      initial: 'WAITING',
       transitions: [
-        { from: 'ORGANIZING', to: 'IN_PROGRESS', by: '任务被操作' },
-        { from: 'IN_PROGRESS', to: 'COMPLETED', by: '范围内每个任务项都有了结论并完成确认' },
+        { from: 'WAITING', to: 'READY', by: '前置任务都已开始' },
+        { from: 'READY', to: 'IN_PROGRESS', by: '第一项元任务完成或第一个任务项标记完成' },
+        { from: 'IN_PROGRESS', to: 'DONE', by: '范围内的任务项都已完成（移出的不计）' },
       ],
     },
   ],
@@ -165,16 +172,57 @@ export const Task: ObjectDef = {
 export const TaskItem: ObjectDef = {
   name: 'TaskItem',
   label: '任务项',
-  description: '抽象对象：一个项目在一个任务中的那一份，结果落在它上面',
+  description:
+    '一个项目在一个任务中的那一份：研发管理与环节以外的每个任务都有；项目人员只办本项目的那一份，结果落在它上面',
   docRef: 'DOC-02 §4.2',
-  implStatus: 'PLANNED',
-  abstract: true,
+  implStatus: 'PARTIAL',
+  implNote:
+    '范围、标记完成、撤回、移出与放回已实现，以任务与项目为标识；评审项等细化随各自的任务实施。',
   properties: {
-    id: p('标识', str, true, 'SYSTEM'),
     taskId: p('任务', ref('Task'), true, 'SYSTEM'),
-    projectId: p('项目', ref('Project'), true, 'BIZ_ADMIN', '确定范围时加入'),
+    projectId: p(
+      '项目',
+      ref('Project'),
+      true,
+      'SYSTEM',
+      '新建任务时加入项目集的全部项目；新项目加入还没有完成的任务',
+    ),
     addedAt: p('加入时间', time, true, 'SYSTEM'),
+    completedAt: p('完成时间', time, false, 'SYSTEM', '业务管理员标记完成'),
+    completedBy: p('完成人', ref('Person'), false, 'SYSTEM'),
+    removedAt: p('移出时间', time, false, 'SYSTEM', '移出的不计入任务的完成数；可以放回'),
+    removedReason: p('移出原因', str, false, 'BIZ_ADMIN', '例如立项未通过'),
+    status: p(
+      '状态',
+      oneOf('WAITING', 'READY', 'IN_PROGRESS', 'DONE', 'REMOVED'),
+      true,
+      'DERIVED',
+      '前置任务按同一个项目判断',
+    ),
   },
+  states: [
+    {
+      name: 'taskItemStatus',
+      label: '任务项状态',
+      property: 'status',
+      states: [
+        { code: 'WAITING', label: '未开始' },
+        { code: 'READY', label: '可开始' },
+        { code: 'IN_PROGRESS', label: '进行中' },
+        { code: 'DONE', label: '已完成' },
+        { code: 'REMOVED', label: '已移出' },
+      ],
+      initial: 'WAITING',
+      transitions: [
+        { from: 'WAITING', to: 'READY', by: '本项目的前置任务都已完成' },
+        { from: 'READY', to: 'IN_PROGRESS', by: '任务开始或本项目有元任务完成' },
+        { from: 'IN_PROGRESS', to: 'DONE', by: '业务管理员标记完成' },
+        { from: 'DONE', to: 'IN_PROGRESS', by: '撤回完成' },
+        { from: 'IN_PROGRESS', to: 'REMOVED', by: '移出' },
+        { from: 'REMOVED', to: 'IN_PROGRESS', by: '放回' },
+      ],
+    },
+  ],
 };
 
 export const ConfirmTask: ObjectDef = {
@@ -210,133 +258,6 @@ export const ConfirmItem: ObjectDef = {
       ],
       initial: 'PENDING',
       transitions: [{ from: 'PENDING', to: 'REGISTERED', by: '登记确认结果' }],
-    },
-  ],
-};
-
-export const MetaTaskTemplate: ObjectDef = {
-  name: 'MetaTaskTemplate',
-  label: '元任务模板',
-  description: '定义好的一项工作，例如立项通知、会议室准备、选择专家、评审签字',
-  docRef: 'DOC-02 §4.2',
-  implStatus: 'PARTIAL',
-  implNote:
-    '维护与预设（业务模型附录 B）已实现，以编码为标识；适用条件、完成方式与通知先作记录，按此判断与发通知随任务实施。',
-  properties: {
-    id: p('标识', str, true, 'SYSTEM'),
-    code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
-    name: p('名称', str, true, 'BIZ_ADMIN'),
-    actor: p('执行人员', oneOf(...ACTORS), true, 'BIZ_ADMIN'),
-    provides: p('提供的资料', listOf(str), false, 'BIZ_ADMIN', '业务管理员可以代为提供'),
-    cites: p('引用的资料', listOf(str), false, 'BIZ_ADMIN', '前面已经提供的资料'),
-    condition: p(
-      '适用条件',
-      oneOf('FORMAL_MEETING', 'SIGNED_MATERIAL', 'RUBRIC_HAS_OBJECTIVE'),
-      false,
-      'BIZ_ADMIN',
-      '评审时按所选的评审模型与评分模型判断；为空即总是适用',
-    ),
-    completionMode: p('完成方式', oneOf('PROVIDED', 'CONFIRMED', 'SYSTEM'), true, 'BIZ_ADMIN'),
-    notifyRoles: p(
-      '通知对象',
-      listOf(oneOf('BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT')),
-      false,
-      'BIZ_ADMIN',
-      '执行人员自己总能看到待办',
-    ),
-    notifyAt: p('通知时机', oneOf('START', 'DONE'), false, 'BIZ_ADMIN', '有通知对象时必填'),
-    note: p('说明', str, false, 'BIZ_ADMIN', '完成条件与通知的补充'),
-    isActive: p('启用', bool, true, 'BIZ_ADMIN', '修改与停用只影响之后新建的任务'),
-  },
-};
-
-export const CommonFlow: ObjectDef = {
-  name: 'CommonFlow',
-  label: '通用流程',
-  description: '一类任务共用的预设元任务；目前为评审通用流程，评审模板默认沿用',
-  docRef: 'DOC-02 §4.2',
-  implStatus: 'IMPLEMENTED',
-  implNote: '以任务种类为标识，随迁移写入，只能修改。',
-  properties: {
-    taskKind: p('任务种类', oneOf('REVIEW'), true, 'SYSTEM'),
-    presetMetaTasks: p(
-      '预设元任务',
-      shape('元任务模板、所在段与次序的列表'),
-      true,
-      'BIZ_ADMIN',
-      '分准备、实施、确认三段',
-    ),
-  },
-};
-
-export const MetaTask: ObjectDef = {
-  name: 'MetaTask',
-  label: '元任务',
-  description: '任务中的一项工作，复制自元任务模板；任务开始后不再改变',
-  docRef: 'DOC-02 §4.2',
-  implStatus: 'PARTIAL',
-  implNote: '随任务复制、可查看；调整、完成与状态的推出随元任务一步实现。',
-  properties: {
-    id: p('标识', str, true, 'SYSTEM'),
-    taskId: p('任务', ref('Task'), true, 'SYSTEM'),
-    metaTaskTemplateId: p(
-      '元任务模板',
-      ref('MetaTaskTemplate'),
-      false,
-      'SYSTEM',
-      '复制来源；临时新增的为空',
-    ),
-    phase: p('段', oneOf(...PHASES), false, 'BIZ_ADMIN', '评审与检查必填'),
-    sortOrder: p('次序', int, true, 'BIZ_ADMIN'),
-    name: p('名称', str, true, 'BIZ_ADMIN', '复制自模板，可改'),
-    actor: p('执行人员', oneOf(...ACTORS), true, 'BIZ_ADMIN', '复制自模板，可改'),
-    provides: p('提供的资料', listOf(str), false, 'BIZ_ADMIN', '复制自模板，可改'),
-    cites: p('引用的资料', listOf(str), false, 'BIZ_ADMIN', '复制自模板，可改'),
-    condition: p(
-      '适用条件',
-      oneOf('FORMAL_MEETING', 'SIGNED_MATERIAL', 'RUBRIC_HAS_OBJECTIVE'),
-      false,
-      'BIZ_ADMIN',
-      '复制自模板；只作提示，由业务管理员判断',
-    ),
-    completionMode: p(
-      '完成方式',
-      oneOf('PROVIDED', 'CONFIRMED', 'SYSTEM'),
-      true,
-      'BIZ_ADMIN',
-      '复制自模板，可改',
-    ),
-    notifyRoles: p(
-      '通知对象',
-      listOf(oneOf('BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT')),
-      false,
-      'BIZ_ADMIN',
-      '复制自模板，可改',
-    ),
-    notifyAt: p('通知时机', oneOf('START', 'DONE'), false, 'BIZ_ADMIN', '复制自模板，可改'),
-    note: p('说明', str, false, 'BIZ_ADMIN', '复制自模板，可改'),
-    materialListId: p(
-      '材料清单',
-      ref('MaterialList'),
-      false,
-      'BIZ_ADMIN',
-      '要求项目人员提交材料时',
-    ),
-    status: p('状态', oneOf('TODO', 'DONE'), true, 'DERIVED'),
-    completedBy: p('完成人', ref('Person'), false, 'SYSTEM'),
-    completedAt: p('完成时间', time, false, 'SYSTEM'),
-  },
-  states: [
-    {
-      name: 'metaTaskStatus',
-      label: '元任务状态',
-      property: 'status',
-      states: [
-        { code: 'TODO', label: '待办' },
-        { code: 'DONE', label: '已完成' },
-      ],
-      initial: 'TODO',
-      transitions: [{ from: 'TODO', to: 'DONE', by: '满足完成条件' }],
     },
   ],
 };

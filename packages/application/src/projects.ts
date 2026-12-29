@@ -18,6 +18,7 @@ import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
 import { STAGES } from '../../domain/src/research/stages.ts';
+import { joinNewProjectToTasks } from './task-progress.ts';
 
 export async function listProjects(
   ctx: UseCaseContext,
@@ -145,6 +146,8 @@ export async function createProject(
       memberIds,
       projectSetId,
     });
+    // 新项目加入项目集里还没有完成的任务
+    await joinNewProjectToTasks(tx, projectSetId, projectId);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,

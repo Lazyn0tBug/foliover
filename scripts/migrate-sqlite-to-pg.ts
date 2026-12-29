@@ -369,8 +369,8 @@ async function main(): Promise<void> {
       }
       for (const r of allRows('meta_task')) {
         await tx`
-          INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, created_at, updated_at)
-          VALUES (${r.id}, ${r.task_id}, ${r.template_code ?? null}, ${r.phase ?? null}, ${r.sort_order ?? 1}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.note ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, is_required, created_at, updated_at)
+          VALUES (${r.id}, ${r.task_id}, ${r.template_code ?? null}, ${r.phase ?? null}, ${r.sort_order ?? 1}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.notify_member_scope ?? 'ALL'}, ${tx.json(parseJsonSafe(r.notify_admin_ids_json, []) as any)}, ${r.note ?? null}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of allRows('material_list')) {
@@ -383,6 +383,20 @@ async function main(): Promise<void> {
         await tx`
           INSERT INTO material_list_entry (list_id, seq, material_kind_code, submitter, required, note)
           VALUES (${r.list_id}, ${r.seq}, ${r.material_kind_code}, ${r.submitter}, ${sqliteIntToBoolean(r.required)}, ${r.note ?? null})
+        `;
+      }
+
+      // 任务项与元任务的完成记录
+      for (const r of allRows('task_item')) {
+        await tx`
+          INSERT INTO task_item (task_id, project_id, completed_at, completed_by, removed_at, removed_by, removed_reason, created_at)
+          VALUES (${r.task_id}, ${r.project_id}, ${r.completed_at ? sqliteTextToPgTimestamp(r.completed_at) : null}, ${r.completed_by ?? null}, ${r.removed_at ? sqliteTextToPgTimestamp(r.removed_at) : null}, ${r.removed_by ?? null}, ${r.removed_reason ?? null}, ${sqliteTextToPgTimestamp(r.created_at)})
+        `;
+      }
+      for (const r of allRows('meta_task_progress')) {
+        await tx`
+          INSERT INTO meta_task_progress (id, meta_task_id, project_id, completed_at, completed_by, note)
+          VALUES (${r.id}, ${r.meta_task_id}, ${r.project_id ?? null}, ${sqliteTextToPgTimestamp(r.completed_at)}, ${r.completed_by ?? null}, ${r.note ?? null})
         `;
       }
 

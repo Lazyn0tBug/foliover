@@ -4,6 +4,7 @@
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, bool, int, listOf, p, ref, str, time, warn, type Facts } from '../define.ts';
+import { taskExecutionActions } from './task-actions.ts';
 
 const APP = 'packages/application/src';
 
@@ -310,18 +311,28 @@ export const projectSetActions: ActionDef<Facts>[] = [
     implStatus: 'PARTIAL',
     params: {
       taskId: p('任务', ref('Task'), true, 'BIZ_ADMIN'),
-      add: p('加入的项目', listOf(ref('Project')), false, 'BIZ_ADMIN'),
+      add: p('放回的项目', listOf(ref('Project')), false, 'BIZ_ADMIN'),
       remove: p('移出的项目', listOf(ref('Project')), false, 'BIZ_ADMIN'),
+      reason: p('移出原因', str, false, 'BIZ_ADMIN', '移出时必填'),
     },
     preconditions: [
       block('projectsInSet', '项目属于本项目集', 'IMPLEMENTED'),
       block('projectsOngoing', '项目的结局为进行中', 'PLANNED'),
+      block('removedNotCompleted', '移出的任务项还没有完成', 'IMPLEMENTED'),
       block('removedNotStarted', '移出的项目还没有开始的轮次', 'IMPLEMENTED'),
       warn('projectsInStage', '项目已进入该环节', 'PLANNED'),
     ],
-    effects: ['任务项增减'],
-    audit: '记录操作人、时间与增减的项目',
-    implementedBy: [at(`${APP}/reviews/manage.ts`, 'setReviewProjects')],
+    effects: [
+      '新建任务时加入项目集的全部项目；新项目加入还没有完成的任务',
+      '移出的任务项不计入完成数，可以放回',
+    ],
+    audit: '记录操作人、时间、项目与原因',
+    implementedBy: [
+      at(`${APP}/task-progress.ts`, 'removeProjectFromTask'),
+      at(`${APP}/task-progress.ts`, 'restoreProjectToTask'),
+      at(`${APP}/task-progress.ts`, 'joinNewProjectToTasks'),
+      at(`${APP}/reviews/manage.ts`, 'setReviewProjects'),
+    ],
   },
   {
     name: 'arrange',
@@ -363,39 +374,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     effects: ['范围内的项目看到清单', '相关人员收到通知'],
     audit: '记录发布人与时间',
   },
-  {
-    name: 'editMetaTasks',
-    label: '调整元任务',
-    on: 'MetaTask',
-    actor: 'BIZ_ADMIN',
-    docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
-    params: {
-      taskId: p('任务', ref('Task'), true, 'BIZ_ADMIN'),
-      metaTasks: p('元任务的增、删、改与次序', listOf(ref('MetaTask')), true, 'BIZ_ADMIN'),
-    },
-    preconditions: [
-      block('taskNotStarted', '任务尚未开始', 'PLANNED'),
-      block('phaseGiven', '评审与检查的元任务都在准备、实施、确认之一', 'PLANNED'),
-    ],
-    effects: ['该任务的元任务更新；可以照模板增加，也可以临时新增'],
-    audit: '记录操作人、时间与前后内容',
-  },
-  {
-    name: 'completeMetaTask',
-    label: '完成元任务',
-    on: 'MetaTask',
-    actor: ['BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT'],
-    docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
-    params: { metaTaskId: p('元任务', ref('MetaTask'), true, 'SYSTEM') },
-    preconditions: [
-      block('isActor', '本人是执行人员，或由业务管理员代为完成', 'PLANNED'),
-      block('providedAll', '要提供的资料都已提供', 'PLANNED'),
-    ],
-    effects: ['元任务已完成，按元任务的通知发站内通知', '任务尚未开始的，随之开始'],
-    audit: '记录完成人与时间',
-  },
+  ...taskExecutionActions,
   {
     name: 'provideMaterial',
     label: '提供资料',

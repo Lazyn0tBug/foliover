@@ -1,6 +1,8 @@
+import type { MetaTaskPatch } from '../tasks/meta-tasks.ts';
+import type { MetaTaskProgress, TaskItem } from '../tasks/progress.ts';
 import type { MaterialList, MetaTask, Task, TaskPatch, TaskTreePlan } from '../tasks/tasks.ts';
 
-// 项目集里的任务、元任务与材料清单的仓储接口。
+// 项目集里的任务、元任务、材料清单与完成情况的仓储接口。
 
 export interface TaskRepository {
   /** 项目集里的全部任务 */
@@ -13,6 +15,27 @@ export interface TaskRepository {
   /** 写入复制出的任务（上级在前）、元任务与材料清单 */
   createTasks(plan: TaskTreePlan, actorId: string | null): Promise<void>;
   updateTask(taskId: string, patch: TaskPatch, actorId: string): Promise<void>;
+  /** 写入或清除开始时间 */
+  setTaskStartedAt(taskId: string, startedAt: string | null): Promise<void>;
   /** 删除这些任务，连同元任务与材料清单 */
   deleteTasks(taskIds: string[]): Promise<void>;
+
+  createMetaTask(meta: MetaTask): Promise<void>;
+  updateMetaTask(metaTaskId: string, patch: MetaTaskPatch): Promise<void>;
+  deleteMetaTask(metaTaskId: string): Promise<void>;
+
+  /** 项目集里全部任务的任务项 */
+  listTaskItems(projectSetId: string): Promise<TaskItem[]>;
+  /** 把项目加入任务；已在的略过 */
+  addTaskItems(rows: Array<{ taskId: string; projectId: string }>): Promise<void>;
+  updateTaskItem(
+    taskId: string,
+    projectId: string,
+    patch: Partial<Omit<TaskItem, 'taskId' | 'projectId'>>,
+  ): Promise<void>;
+
+  /** 项目集里全部元任务的完成记录 */
+  listMetaTaskProgress(projectSetId: string): Promise<MetaTaskProgress[]>;
+  insertMetaTaskProgress(row: MetaTaskProgress): Promise<void>;
+  deleteMetaTaskProgress(progressId: string): Promise<void>;
 }

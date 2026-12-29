@@ -8,17 +8,19 @@ import type {
   NotifyRole,
 } from '../../../domain/src/tasks/meta-task-templates.ts';
 import type { CheckKind, TaskKind } from '../../../domain/src/tasks/task-templates.ts';
+import type { MetaTaskProgress, TaskItem } from '../../../domain/src/tasks/progress.ts';
 import type {
   MaterialList,
   MaterialListStatus,
   MetaTask,
+  NotifyMemberScope,
   Task,
 } from '../../../domain/src/tasks/tasks.ts';
 import type { RowCodec } from './row-mappers.ts';
 
 type Row = Record<string, any>;
 
-/** 项目集任务、元任务与材料清单的行转换，两种数据库共用一份，差异由 RowCodec 提供。 */
+/** 项目集任务、元任务、材料清单与完成情况的行转换，两种数据库共用一份，差异由 RowCodec 提供。 */
 export function createTaskRowMappers(c: RowCodec) {
   const strings = (column: string, raw: unknown): string[] => {
     const v = c.json<unknown[]>(column, raw, []);
@@ -63,6 +65,32 @@ export function createTaskRowMappers(c: RowCodec) {
       completionMode: r.completion_mode as CompletionMode,
       notifyRoles: strings('meta_task.notify_roles_json', r.notify_roles_json) as NotifyRole[],
       notifyAt: (r.notify_at ?? null) as NotifyAt | null,
+      notifyMemberScope: (r.notify_member_scope ?? 'ALL') as NotifyMemberScope,
+      notifyAdminIds: strings('meta_task.notify_admin_ids_json', r.notify_admin_ids_json),
+      note: r.note ?? null,
+      isRequired: Boolean(r.is_required),
+    };
+  }
+
+  function mapTaskItemRow(r: Row): TaskItem {
+    return {
+      taskId: String(r.task_id),
+      projectId: String(r.project_id),
+      completedAt: c.time(r.completed_at),
+      completedBy: r.completed_by ? String(r.completed_by) : null,
+      removedAt: c.time(r.removed_at),
+      removedBy: r.removed_by ? String(r.removed_by) : null,
+      removedReason: r.removed_reason ?? null,
+    };
+  }
+
+  function mapProgressRow(r: Row): MetaTaskProgress {
+    return {
+      id: String(r.id),
+      metaTaskId: String(r.meta_task_id),
+      projectId: r.project_id ? String(r.project_id) : null,
+      completedAt: c.timeRequired(r.completed_at),
+      completedBy: r.completed_by ? String(r.completed_by) : null,
       note: r.note ?? null,
     };
   }
@@ -91,5 +119,5 @@ export function createTaskRowMappers(c: RowCodec) {
     }));
   }
 
-  return { mapTaskRow, mapMetaTaskRow, mapMaterialListRows };
+  return { mapTaskRow, mapMetaTaskRow, mapMaterialListRows, mapTaskItemRow, mapProgressRow };
 }

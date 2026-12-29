@@ -16,6 +16,7 @@ import { Notice } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card.tsx';
 import { NotificationInbox } from './NotificationInbox.tsx';
+import { TaskTodoCard } from './TaskTodoCard.tsx';
 
 interface TodosDashboardProps {
   onNavigate: (route: string) => void;
@@ -142,6 +143,8 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
           </CardContent>
         </Card>
       </div>
+
+      <TaskTodoCard onNavigate={onNavigate} />
 
       {myTasks.length > 0 && (
         <Card>

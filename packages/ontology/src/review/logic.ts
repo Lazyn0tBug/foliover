@@ -265,12 +265,12 @@ export const reviewLogic: LogicDef[] = [
   },
   {
     name: 'taskLocked',
-    label: '任务开始后元任务与评审规则不再改变',
+    label: '有完成记录的元任务与开评后的评审规则不再改变',
     kind: 'INVARIANT',
     on: ['Task', 'MetaTask', 'Review'],
     docRef: 'DOC-02 §7.2 第 5 条',
-    implStatus: 'PLANNED',
-    rule: '任务开始后，它的元任务不再改变；评审开评后，评审规则不再改变。修改模板只影响之后新建的任务。',
+    implStatus: 'PARTIAL',
+    rule: '有完成记录的元任务不再改变（必要性除外），还没有完成记录的随时可以调整；任务开始后不能改前置任务；评审开评后，评审规则不再改变。修改模板只影响之后新建的任务。',
   },
   {
     name: 'groupReviewAvoidance',

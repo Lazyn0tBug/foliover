@@ -1,12 +1,20 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Info } from 'lucide-react';
-import { listProjectSetTasks, type ProjectSetTaskTree } from '../../api/project-tasks.ts';
+import {
+  deleteMetaTask,
+  listProjectSetTasks,
+  taskItemAction,
+  undoMetaTask,
+  type ProjectSetTaskTree,
+} from '../../api/project-tasks.ts';
 import { listRubrics, type RubricModel } from '../../api/rubrics.ts';
 import {
   listMaterialKinds,
+  listMetaTaskTemplates,
   listReviewModels,
   listTaskTemplates,
   type MaterialKind,
+  type MetaTaskTemplate,
   type ReviewModel,
   type TaskTemplate,
 } from '../../api/templates.ts';
@@ -17,17 +25,15 @@ import { can } from '../../app/permissions.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { AddTaskModal, DiscardTaskModal, EditTaskModal } from './TaskModals.tsx';
-import {
-  TASK_KIND_LABELS,
-  metaTaskLabel,
-  metaTasksOf,
-  taskRows,
-  taskSummary,
-} from './task-tree-form.ts';
+import { CompleteMetaTaskModal, MetaTaskModal, ReasonModal } from './MetaTaskModals.tsx';
+import { TaskProgressPanel, type PanelAction } from './TaskProgressPanel.tsx';
+import { progressText } from './progress-form.ts';
+import { TASK_KIND_LABELS, metaTasksOf, taskRows, taskSummary } from './task-tree-form.ts';
 
 /**
- * 项目集的任务树（业务管理员维护）：建立项目集时按当时的模板复制，之后增加、修改、废弃；
- * 复制后与模板无关。点开一行看它的元任务与材料清单。
+ * 项目集的任务树：建立项目集时按当时的模板复制，之后增加、修改、废弃；复制后与模板无关。
+ * 每个任务在每个项目上各有一份，进度一栏显示完成数，例如「进行中 10/13」。
+ * 点开一行看元任务（调整与办理）与各项目的任务项（标记完成、撤回、移出、放回）。
  */
 export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) {
   const [tree, setTree] = useState<ProjectSetTaskTree | null>(null);
@@ -40,7 +46,11 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ProjectSetTask | null>(null);
   const [discarding, setDiscarding] = useState<ProjectSetTask | null>(null);
-  const canManage = can(useCurrentUser(), 'PROJECT_MANAGE');
+  const [metaTemplates, setMetaTemplates] = useState<MetaTaskTemplate[]>([]);
+  const [action, setAction] = useState<{ task: ProjectSetTask; a: PanelAction } | null>(null);
+  const me = useCurrentUser();
+  const canManage = can(me, 'PROJECT_MANAGE');
+  const canRun = can(me, 'TASK_MANAGE');
 
   const load = async () => {
     try {
@@ -56,6 +66,7 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
       setKinds(k.materialKinds);
       setReviewModels(m.reviewModels);
       setRubrics(r.items);
+      if (canManage) setMetaTemplates((await listMetaTaskTemplates()).metaTaskTemplates);
     } catch (err) {
       setBanner({ type: 'err', text: errorMessage(err, '加载任务树失败') });
     }
@@ -79,14 +90,42 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
     setAdding(false);
     setEditing(null);
     setDiscarding(null);
+    setAction(null);
     await load();
+  };
+  const projectName = (id: string) => tree?.projects.find((p) => p.id === id)?.name ?? '';
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    try {
+      await fn();
+      await saved(ok);
+    } catch (err) {
+      setBanner({ type: 'err', text: errorMessage(err, '操作失败') });
+      setAction(null);
+    }
+  };
+  const onPanelAction = (task: ProjectSetTask, a: PanelAction) => {
+    if (a.kind === 'deleteMeta') {
+      if (!window.confirm(`删除元任务「${a.meta.name}」？`)) return;
+      void run(() => deleteMetaTask(projectSetId, task.id, a.meta.id), '元任务已删除。');
+    } else if (a.kind === 'completeProject') {
+      if (!window.confirm(`标记「${projectName(a.projectId)}」的${task.name}已完成？`)) return;
+      void run(
+        () => taskItemAction(projectSetId, task.id, a.projectId, 'complete'),
+        '已标记完成。',
+      );
+    } else if (a.kind === 'restoreProject') {
+      void run(
+        () => taskItemAction(projectSetId, task.id, a.projectId, 'restore'),
+        '项目已放回任务。',
+      );
+    } else setAction({ task, a });
   };
 
   return (
     <div className="space-y-4">
       <PageHeader
         title={tree ? `任务树 · ${tree.projectSet.name}` : '任务树'}
-        description="建立项目集时按当时的任务模板复制出任务树，连同元任务与材料清单；之后修改模板不影响这里。"
+        description="建立项目集时按当时的任务模板复制出任务树，连同元任务与材料清单；之后修改模板不影响这里。每个任务在每个项目上各有一份。"
         actions={
           canManage
             ? [{ children: '增加任务', variant: 'default', onClick: () => setAdding(true) }]
@@ -97,8 +136,9 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
       <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
         <div>
-          次序只作提示；前置任务没有完成的，任务不能开始。必要的任务要先改为不必要才能废弃，
-          开始后的任务不能废弃。
+          前置任务按项目判断：本项目的前置任务完成了，本项目的任务才能开始。业务管理员完成第一项元任务即开始任务，
+          项目人员的元任务在任务开始后按项目办理；各项目由业务管理员标记完成，全部项目完成任务才完成。
+          元任务之间不设前置，次序只作排列；必要的任务与元任务要先改为不必要才能废弃或删除。
         </div>
       </div>
 
@@ -113,6 +153,7 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
               <tr>
                 <th className="text-left font-medium px-4 py-2">任务</th>
                 <th className="text-left font-medium px-3 py-2">种类</th>
+                <th className="text-left font-medium px-3 py-2">进度</th>
                 <th className="text-left font-medium px-3 py-2">说明</th>
                 <th className="text-left font-medium px-3 py-2">元任务</th>
                 {canManage && <th className="px-3 py-2" />}
@@ -144,6 +185,9 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
                       <td className="px-3 py-2 text-slate-600">
                         {TASK_KIND_LABELS[task.taskKind]}
                       </td>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-700">
+                        {progressText(tree.summaries[task.id])}
+                      </td>
                       <td className="px-3 py-2 text-slate-600">
                         {taskSummary(task, tasks, list, kindNames) || '—'}
                       </td>
@@ -169,19 +213,14 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
                     </tr>
                     {expanded && (
                       <tr className="bg-slate-50/60">
-                        <td colSpan={canManage ? 5 : 4} className="px-4 py-2">
-                          {metas.length === 0 ? (
-                            <p className="text-slate-400">没有元任务</p>
-                          ) : (
-                            <ol className="space-y-0.5">
-                              {metas.map((m) => (
-                                <li key={m.id} className="text-slate-700">
-                                  {m.name}
-                                  <span className="ml-2 text-slate-400">{metaTaskLabel(m)}</span>
-                                </li>
-                              ))}
-                            </ol>
-                          )}
+                        <td colSpan={canManage ? 6 : 5} className="px-4 py-2">
+                          <TaskProgressPanel
+                            tree={tree}
+                            task={task}
+                            canManage={canManage}
+                            canRun={canRun}
+                            onAction={(a) => onPanelAction(task, a)}
+                          />
                         </td>
                       </tr>
                     )}
@@ -211,6 +250,77 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
           rubrics={rubrics}
           onClose={() => setEditing(null)}
           onSaved={() => void saved('任务已修改。')}
+        />
+      )}
+      {action && tree && (action.a.kind === 'addMeta' || action.a.kind === 'editMeta') && (
+        <MetaTaskModal
+          projectSetId={projectSetId}
+          task={action.task}
+          meta={action.a.kind === 'editMeta' ? action.a.meta : null}
+          templates={metaTemplates}
+          admins={tree.admins}
+          onClose={() => setAction(null)}
+          onSaved={() => void saved('元任务已保存。')}
+        />
+      )}
+      {action && tree && action.a.kind === 'completeMeta' && (
+        <CompleteMetaTaskModal
+          projectSetId={projectSetId}
+          taskId={action.task.id}
+          meta={action.a.meta}
+          projects={
+            action.a.meta.actor === 'PROJECT_MEMBER'
+              ? tree.projects.filter(
+                  (p) => tree.projectStatuses[action.task.id]?.[p.id] === 'IN_PROGRESS',
+                )
+              : []
+          }
+          onClose={() => setAction(null)}
+          onSaved={() => void saved('已办理。')}
+        />
+      )}
+      {action && action.a.kind === 'undoMeta' && (
+        <ReasonModal
+          title={`撤回完成 · ${action.a.meta.name}`}
+          description={
+            action.a.projectId
+              ? `撤回「${projectName(action.a.projectId)}」的这项完成记录。`
+              : '撤回这项完成记录。'
+          }
+          label="撤回"
+          onClose={() => setAction(null)}
+          onSubmit={async (reason) => {
+            const a = action.a as Extract<PanelAction, { kind: 'undoMeta' }>;
+            await undoMetaTask(projectSetId, action.task.id, a.meta.id, {
+              projectId: a.projectId,
+              reason,
+            });
+            await saved('已撤回。');
+          }}
+        />
+      )}
+      {action && (action.a.kind === 'undoProject' || action.a.kind === 'removeProject') && (
+        <ReasonModal
+          title={`${action.a.kind === 'undoProject' ? '撤回完成' : '移出任务'} · ${projectName(action.a.projectId)}`}
+          description={
+            action.a.kind === 'undoProject'
+              ? `撤回「${projectName(action.a.projectId)}」在${action.task.name}上的完成。`
+              : `把「${projectName(action.a.projectId)}」移出${action.task.name}，移出后不计入完成数，之后可以放回。`
+          }
+          label={action.a.kind === 'undoProject' ? '撤回' : '移出'}
+          danger={action.a.kind === 'removeProject'}
+          onClose={() => setAction(null)}
+          onSubmit={async (reason) => {
+            const a = action.a as Extract<PanelAction, { projectId: string }>;
+            await taskItemAction(
+              projectSetId,
+              action.task.id,
+              a.projectId,
+              action.a.kind === 'undoProject' ? 'undo' : 'remove',
+              { reason },
+            );
+            await saved(action.a.kind === 'undoProject' ? '已撤回。' : '项目已移出任务。');
+          }}
         />
       )}
       {discarding && (

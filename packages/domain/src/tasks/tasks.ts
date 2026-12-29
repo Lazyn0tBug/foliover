@@ -25,6 +25,7 @@ import {
  * 与按默认材料集复制的材料清单；复制后与模板无关。之后业务管理员可以增加、修改、废弃任务。
  *
  * 必要的任务不能废弃，要先改为不必要；任务开始后不能废弃。前置任务没有完成的，任务不能开始。
+ * 任务在每个项目上各有一份任务项，完成情况见 progress.ts。
  */
 
 export interface Task {
@@ -48,7 +49,7 @@ export interface Task {
   reviewModelId: string | null;
   rubricId: string | null;
   allowLateJoin: boolean;
-  /** 开始时间；开始后元任务不再改变，任务不能废弃 */
+  /** 开始时间：第一项元任务完成或第一个项目标记完成时；开始后前置任务不能再改，任务不能废弃 */
   startedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -70,8 +71,16 @@ export interface MetaTask {
   completionMode: CompletionMode;
   notifyRoles: NotifyRole[];
   notifyAt: NotifyAt | null;
+  /** 通知项目人员时：负责人或全部成员 */
+  notifyMemberScope: NotifyMemberScope;
+  /** 通知业务管理员时：指定的人；为空即全部业务管理员 */
+  notifyAdminIds: string[];
   note: string | null;
+  /** 必要的元任务不能删除，要先改为不必要；只为防止误删，不影响完成 */
+  isRequired: boolean;
 }
+
+export type NotifyMemberScope = 'OWNER' | 'ALL';
 
 export type MaterialListStatus = 'EDITING' | 'PUBLISHED';
 
@@ -175,7 +184,10 @@ function copyOne(
       completionMode: m.completionMode,
       notifyRoles: [...m.notifyRoles],
       notifyAt: m.notifyAt,
+      notifyMemberScope: 'ALL',
+      notifyAdminIds: [],
       note: m.note,
+      isRequired: false,
     });
   }
   const set = t.defaultMaterialSetCode

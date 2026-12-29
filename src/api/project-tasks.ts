@@ -1,4 +1,6 @@
 import type * as projectTasks from '../../packages/application/src/tasks.ts';
+import type * as progress from '../../packages/application/src/task-progress.ts';
+import type * as todos from '../../packages/application/src/task-todos.ts';
 import { getJson, seg, sendJson, type Body, type CallOptions, type UseCaseResult } from './http.ts';
 
 // 项目集的任务树：任务、元任务与材料清单。
@@ -47,3 +49,99 @@ export const discardProjectSetTask = (
     body,
     opts,
   );
+
+// ---- 任务按项目拆分后的执行：元任务的调整与完成、任务项、我的待办 ----
+export type TaskSummary = ProjectSetTaskTree['summaries'][string];
+export type TaskItemRow = ProjectSetTaskTree['taskItems'][number];
+export type MetaTaskProgressRow = ProjectSetTaskTree['progress'][number];
+export type TaskTodoGroup = UseCaseResult<typeof todos.listMyTaskTodos>[number];
+
+const taskPath = (projectSetId: string, taskId: string) =>
+  `/project-sets/${seg(projectSetId)}/tasks/${seg(taskId)}`;
+
+export const addMetaTask = (
+  projectSetId: string,
+  taskId: string,
+  body: Body<'addMetaTask'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof progress.addMetaTask>>(
+    'POST',
+    `${taskPath(projectSetId, taskId)}/meta-tasks`,
+    body,
+    opts,
+  );
+
+export const updateMetaTask = (
+  projectSetId: string,
+  taskId: string,
+  metaTaskId: string,
+  body: Body<'updateMetaTask'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof progress.updateMetaTask>>(
+    'PATCH',
+    `${taskPath(projectSetId, taskId)}/meta-tasks/${seg(metaTaskId)}`,
+    body,
+    opts,
+  );
+
+export const deleteMetaTask = (
+  projectSetId: string,
+  taskId: string,
+  metaTaskId: string,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof progress.deleteMetaTask>>(
+    'DELETE',
+    `${taskPath(projectSetId, taskId)}/meta-tasks/${seg(metaTaskId)}`,
+    undefined,
+    opts,
+  );
+
+export const completeMetaTask = (
+  projectSetId: string,
+  taskId: string,
+  metaTaskId: string,
+  body: Body<'completeMetaTask'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof progress.completeMetaTask>>(
+    'POST',
+    `${taskPath(projectSetId, taskId)}/meta-tasks/${seg(metaTaskId)}/complete`,
+    body,
+    opts,
+  );
+
+export const undoMetaTask = (
+  projectSetId: string,
+  taskId: string,
+  metaTaskId: string,
+  body: Body<'undoMetaTask'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof progress.undoMetaTask>>(
+    'POST',
+    `${taskPath(projectSetId, taskId)}/meta-tasks/${seg(metaTaskId)}/undo`,
+    body,
+    opts,
+  );
+
+/** 任务项：标记完成、撤回、移出、放回 */
+export const taskItemAction = (
+  projectSetId: string,
+  taskId: string,
+  projectId: string,
+  action: 'complete' | 'undo' | 'remove' | 'restore',
+  body: { reason?: string } = {},
+  opts?: CallOptions,
+) =>
+  sendJson<{ completed?: boolean; undone?: boolean; removed?: boolean; restored?: boolean }>(
+    'POST',
+    `${taskPath(projectSetId, taskId)}/projects/${seg(projectId)}/${action}`,
+    body,
+    opts,
+  );
+
+export const listMyTaskTodos = (opts?: CallOptions) =>
+  getJson<TaskTodoGroup[]>('/todos/tasks', opts);

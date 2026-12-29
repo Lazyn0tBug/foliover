@@ -748,8 +748,8 @@ async function main(): Promise<void> {
         );
       }
       const insMetaTaskRow = sqliteDb.prepare(
-        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, is_required, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('meta_task')) {
         insMetaTaskRow.run(
@@ -766,7 +766,10 @@ async function main(): Promise<void> {
           r.completion_mode,
           jsonValueToSqliteText(r.notify_roles_json, '[]'),
           r.notify_at ?? null,
+          r.notify_member_scope ?? 'ALL',
+          jsonValueToSqliteText(r.notify_admin_ids_json, '[]'),
           r.note ?? null,
+          booleanToSqliteInt(r.is_required),
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
@@ -797,6 +800,38 @@ async function main(): Promise<void> {
           r.material_kind_code,
           r.submitter,
           booleanToSqliteInt(r.required),
+          r.note ?? null,
+        );
+      }
+
+      // 任务项与元任务的完成记录
+      const insTaskItem = sqliteDb.prepare(
+        `INSERT INTO task_item (task_id, project_id, completed_at, completed_by, removed_at, removed_by, removed_reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('task_item')) {
+        insTaskItem.run(
+          r.task_id,
+          r.project_id,
+          r.completed_at ? pgTimestampToSqliteUtc(r.completed_at) : null,
+          r.completed_by ?? null,
+          r.removed_at ? pgTimestampToSqliteUtc(r.removed_at) : null,
+          r.removed_by ?? null,
+          r.removed_reason ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+        );
+      }
+      const insMetaTaskProgress = sqliteDb.prepare(
+        `INSERT INTO meta_task_progress (id, meta_task_id, project_id, completed_at, completed_by, note)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('meta_task_progress')) {
+        insMetaTaskProgress.run(
+          r.id,
+          r.meta_task_id,
+          r.project_id ?? null,
+          pgTimestampToSqliteUtc(r.completed_at),
+          r.completed_by ?? null,
           r.note ?? null,
         );
       }
