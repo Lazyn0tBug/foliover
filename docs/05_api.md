@@ -293,15 +293,27 @@ export interface ObjectiveEntryViewDTO {
 
 任务模板按上下级组成研发管理的任务层次（`DOC-02-ONTOLOGY-DESIGN` §4.2）；以编码为标识，上级与结束点都写编码。只停用不删除；修改只影响之后新建的项目集。评审类的任务模板即评审种类，`GET /review-kinds` 从这里读出。
 
-| 方法    | 路径                             | 权限                             | 请求体 / 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| :------ | :------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/task-templates`                | 已登录                           | `{ taskTemplates: [{ code, name, taskKind, parentCode, sortOrder, checkKind, confirmOptions, exitCodes, defaultReviewModelId, defaultRubricId, allowLateJoin, isActive, createdAt, updatedAt }] }`，含停用的，按上下级排好（上级在前，同级按次序）。`taskKind` 取 `MANAGEMENT` 研发管理、`STAGE` 环节、`GENERAL` 一般任务、`REVIEW` 评审、`CHECK` 检查、`CONFIRM` 确认、`CAPABILITY_INTAKE` 能力入库；`checkKind` 取 `MONTHLY`、`ACCEPTANCE_TEST`、`OUTCOME`。 |
-| `POST`  | `/task-templates`                | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | `{ code, name, taskKind, parentCode, sortOrder?, checkKind?, confirmOptions?, exitCodes?, defaultReviewModelId?, defaultRubricId?, allowLateJoin?, isActive? }`；编码 2~32 位大写字母、数字或下划线，小写会转为大写。不能新增研发管理与环节。                                                                                                                                                                                                                  |
-| `PATCH` | `/task-templates/{templateCode}` | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | 只提交要改的项，编码不可改；合并后按整体校验。不存在返回 `404`。                                                                                                                                                                                                                                                                                                                                                                                               |
+| 方法    | 路径                             | 权限                             | 请求体 / 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :------ | :------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`   | `/task-templates`                | 已登录                           | `{ taskTemplates: [{ code, name, taskKind, parentCode, sortOrder, checkKind, confirmOptions, exitCodes, defaultReviewModelId, defaultRubricId, allowLateJoin, presetMetaTasks, isActive, createdAt, updatedAt }] }`，含停用的，按上下级排好（上级在前，同级按次序）。`taskKind` 取 `MANAGEMENT` 研发管理、`STAGE` 环节、`GENERAL` 一般任务、`REVIEW` 评审、`CHECK` 检查、`CONFIRM` 确认、`CAPABILITY_INTAKE` 能力入库；`checkKind` 取 `MONTHLY`、`ACCEPTANCE_TEST`、`OUTCOME`。 |
+| `POST`  | `/task-templates`                | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | `{ code, name, taskKind, parentCode, sortOrder?, checkKind?, confirmOptions?, exitCodes?, defaultReviewModelId?, defaultRubricId?, allowLateJoin?, presetMetaTasks?, isActive? }`；`presetMetaTasks` 为 `[{ metaTaskCode, phase, sortOrder }]`，整个列表一起保存；编码 2~32 位大写字母、数字或下划线，小写会转为大写。不能新增研发管理与环节。                                                                                                                                  |
+| `PATCH` | `/task-templates/{templateCode}` | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | 只提交要改的项，编码不可改；合并后按整体校验。不存在返回 `404`。                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-校验不通过返回 `400`：研发管理与五个环节的种类与上级不能改、不能停用；上级必须存在、不成环；评审、确认、初验测试与成果检查必须在某个环节之下（可以隔着一般任务），月报检查可在研发管理之下；检查必须写检查种类，确认至少一个登记项（最多 10 个，每个 20 字以内）；结束点只给环节，且是本环节下启用的直接下级，作为结束点的任务要先从结束点中去掉才能停用或移走；默认评审模型须存在且启用，默认评分模型须存在；次序 1~999。只与某种类有关的项（检查种类、登记项、结束点、默认模型、允许后加入项目）对其他种类一律清空。审计动作 `TASK_TEMPLATE_CREATED`、`TASK_TEMPLATE_UPDATED`（修改记前后内容）。
+校验不通过返回 `400`：研发管理与五个环节的种类与上级不能改、不能停用；上级必须存在、不成环；评审、确认、初验测试与成果检查必须在某个环节之下（可以隔着一般任务），月报检查可在研发管理之下；检查必须写检查种类，确认至少一个登记项（最多 10 个，每个 20 字以内）；结束点只给环节，且是本环节下启用的直接下级，作为结束点的任务要先从结束点中去掉才能停用或移走；默认评审模型须存在且启用，默认评分模型须存在；次序 1~999；预设元任务最多 30 项、不重复，元任务须存在，新加入的须启用，评审与检查的每一项写 `phase`（`PREPARE` 准备、`EXECUTE` 实施、`CONFIRM` 确认），其他任务不分段，研发管理与环节不带元任务，段内次序 1~99。只与某种类有关的项（检查种类、登记项、结束点、默认模型、允许后加入项目）对其他种类一律清空。审计动作 `TASK_TEMPLATE_CREATED`、`TASK_TEMPLATE_UPDATED`（修改记前后内容）。
 
-### 3.2b 评审模型（`/api/v1/review-models`）
+### 3.2b 元任务模板（`/api/v1/meta-task-templates`）
+
+元任务模板是定义好的一项工作（`DOC-02-ONTOLOGY-DESIGN` §4.2），以编码为标识；预设业务模型附录 B 的 41 个。只停用不删除；修改只影响之后新建的任务。各任务预设哪些元任务在任务模板的 `presetMetaTasks` 中维护。
+
+| 方法    | 路径                                  | 权限                             | 请求体 / 说明                                                                                                                                                                                                                                          |
+| :------ | :------------------------------------ | :------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/meta-task-templates`                | 已登录                           | `{ metaTaskTemplates: [{ code, name, actor, provides, cites, completion, notifies, sortOrder, isActive, createdAt, updatedAt }] }`，含停用的，按次序排好。`actor` 取 `BIZ_ADMIN` 业务管理员、`PROJECT_MEMBER` 项目人员、`EXPERT` 专家、`SYSTEM` 系统。 |
+| `POST`  | `/meta-task-templates`                | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | `{ code, name, actor, provides?, cites?, completion?, notifies?, sortOrder?, isActive? }`；编码 2~40 位大写字母、数字或下划线，小写转为大写；不给次序时排在最后。                                                                                      |
+| `PATCH` | `/meta-task-templates/{metaTaskCode}` | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | 只提交要改的项，编码不可改；合并后按整体校验。不存在返回 `404`。                                                                                                                                                                                       |
+
+校验不通过返回 `400`：名称 1~60 字；提供与引用的资料各最多 10 项、每项 40 字以内；完成条件 200 字、通知 100 字以内；次序 1~999。停用的元任务留在已有的预设里，不能再加入别的任务模板。审计动作 `META_TASK_TEMPLATE_CREATED`、`META_TASK_TEMPLATE_UPDATED`（修改记前后内容）。
+
+### 3.2c 评审模型（`/api/v1/review-models`）
 
 评审模型规定评审怎样进行，与评分模型分开、可以自由组合（`DOC-02-ONTOLOGY-DESIGN` §4.3）。只停用不删除；修改只影响之后选用它的评审。
 
@@ -445,8 +457,9 @@ interface DashboardGroupStats {
 
 本文正文只描述系统现状，不再标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-06-IMPL-PLAN` 与 git 记录。
 
+- **2026-12-29（元任务模板）**：新增 §3.2b 元任务模板的读取、新增与修改，评审模型顺延为 §3.2c；§3.2a 任务模板加上预设元任务 `presetMetaTasks`。
 - **2026-12-29（任务模板）**：新增 §3.2a 任务模板的读取、新增与修改，评审模型顺延为 §3.2b；§3.6 `/review-kinds` 改为只读，删除整表保存的 `PUT`。
-- **2026-12-29（评审模型）**：新增 §3.2b（原 §3.2a）评审模型的读取、新增与修改。
+- **2026-12-29（评审模型）**：新增评审模型的读取、新增与修改（现为 §3.2c）。
 - **2026-12-29（环节）**：§3.2 改为固定的五个环节，删除 `PUT /stages`；§3.4 项目去掉 `currentStageCode`，`progress` 改为当前环节与结局，进展筛选改为环节或结局编码（去掉 `NONE`）。
 - **2026-12-25（重新编号）**：本文由 DOC-03 改为 DOC-05；原 `DOC-00` 拆为业务模型 `DOC-01-BUSINESS-MODEL` 与本体设计 `DOC-02-ONTOLOGY-DESIGN`，本文的上游依据与引用随之改指，其他文档的编号同步顺延。
 - **原文档版本说明**：v7.4（在 v6 上把共享评分契约升级为评分模型 3.0，并新增客观数据录入接口；v7.2 客观数据改为开评前录入应完成/已完成个数，去掉评审录入人；v7.3 评分模型只有内容、版本号与是否完成，修改、确认移到评审接口；v7.4 评审派生、再评规则归入评分模型、评审评分模型修改锁、废弃评审、确认时跑自动样例，去掉修订号）

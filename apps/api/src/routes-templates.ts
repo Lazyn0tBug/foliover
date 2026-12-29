@@ -2,6 +2,11 @@ import type { Hono } from 'hono';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import {
+  createMetaTaskTemplate,
+  listMetaTaskTemplates,
+  updateMetaTaskTemplate,
+} from '../../../packages/application/src/meta-task-templates.ts';
+import {
   createTaskTemplate,
   listTaskTemplates,
   updateTaskTemplate,
@@ -17,9 +22,46 @@ import { parseJsonBody, parseQuery, pathId, pathText } from './http/request.ts';
 import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 
-/** 模板与目录（业务管理员维护，所有登录用户可读）：任务模板、评审模型。 */
+/** 模板与目录（业务管理员维护，所有登录用户可读）：任务模板、元任务模板、评审模型。 */
 export function registerTemplatesRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
+
+  app.get('/meta-task-templates', requireAuth, async (c) => {
+    try {
+      return sendOk(c, await listMetaTaskTemplates(useCaseContext(c, repos)));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/meta-task-templates', requireAuth, requireCapability('TEMPLATE_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.createMetaTaskTemplate);
+      return sendOk(c, await createMetaTaskTemplate(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.patch(
+    '/meta-task-templates/:metaTaskCode',
+    requireAuth,
+    requireCapability('TEMPLATE_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateMetaTaskTemplate);
+        return sendOk(
+          c,
+          await updateMetaTaskTemplate(useCaseContext(c, repos), {
+            metaTaskCode: pathText(c, 'metaTaskCode'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.get('/task-templates', requireAuth, async (c) => {
     try {

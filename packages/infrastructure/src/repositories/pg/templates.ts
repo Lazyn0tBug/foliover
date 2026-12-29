@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 import type { ReviewKindRepository } from '../../../../domain/src/ports/catalog.ts';
 import type {
+  MetaTaskTemplateRepository,
   ReviewModelRepository,
   TaskTemplateRepository,
 } from '../../../../domain/src/ports/templates.ts';
@@ -9,11 +10,13 @@ import { createTemplateRowMappers } from '../template-row-mappers.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import { pgRowCodec } from './row-mappers.ts';
 
-const { mapReviewModelRow, mapTaskTemplateRow } = createTemplateRowMappers(pgRowCodec);
+const { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow } =
+  createTemplateRowMappers(pgRowCodec);
 
 /** 模板与目录的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createTemplateRepositories(q: Sql): {
   taskTemplates: TaskTemplateRepository;
+  metaTaskTemplates: MetaTaskTemplateRepository;
   reviewKinds: ReviewKindRepository;
   reviewModels: ReviewModelRepository;
 } {
@@ -32,10 +35,11 @@ export function createTemplateRepositories(q: Sql): {
       await q`
         INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
           confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id,
-          allow_late_join, is_active, updated_by)
+          allow_late_join, preset_meta_tasks_json, is_active, updated_by)
         VALUES (${t.code}, ${t.name}, ${t.taskKind}, ${t.parentCode}, ${t.sortOrder}, ${t.checkKind},
           ${JSON.stringify(t.confirmOptions)}::text::jsonb, ${JSON.stringify(t.exitCodes)}::text::jsonb,
-          ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.allowLateJoin}, ${t.isActive}, ${t.actorId})
+          ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.allowLateJoin},
+          ${JSON.stringify(t.presetMetaTasks)}::text::jsonb, ${t.isActive}, ${t.actorId})
       `;
     },
 
@@ -51,6 +55,48 @@ export function createTemplateRepositories(q: Sql): {
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)
         .setBoolean('allow_late_join', f.allowLateJoin)
+        .setJson('preset_meta_tasks_json', f.presetMetaTasks)
+        .setBoolean('is_active', f.isActive)
+        .set('updated_by', actorId)
+        .buildByKey('code', code);
+      await q.unsafe(statement.sql, statement.args as any[]);
+    },
+  };
+
+  const metaTaskTemplates: MetaTaskTemplateRepository = {
+    async listMetaTaskTemplates() {
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM meta_task_template ORDER BY sort_order ASC, code ASC
+      `;
+      return rows.map(mapMetaTaskTemplateRow);
+    },
+
+    async findMetaTaskTemplate(code) {
+      const rows = await q<Record<string, any>[]>`
+        SELECT * FROM meta_task_template WHERE code = ${code}
+      `;
+      return rows[0] ? mapMetaTaskTemplateRow(rows[0]) : undefined;
+    },
+
+    async createMetaTaskTemplate(m) {
+      await q`
+        INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, completion,
+          notifies, sort_order, is_active, updated_by)
+        VALUES (${m.code}, ${m.name}, ${m.actor}, ${JSON.stringify(m.provides)}::text::jsonb,
+          ${JSON.stringify(m.cites)}::text::jsonb, ${m.completion}, ${m.notifies}, ${m.sortOrder},
+          ${m.isActive}, ${m.actorId})
+      `;
+    },
+
+    async updateMetaTaskTemplate(code, f, actorId) {
+      const statement = new UpdateBuilder('postgres', 'meta_task_template')
+        .set('name', f.name)
+        .set('actor', f.actor)
+        .setJson('provides_json', f.provides)
+        .setJson('cites_json', f.cites)
+        .set('completion', f.completion)
+        .set('notifies', f.notifies)
+        .set('sort_order', f.sortOrder)
         .setBoolean('is_active', f.isActive)
         .set('updated_by', actorId)
         .buildByKey('code', code);
@@ -119,5 +165,5 @@ export function createTemplateRepositories(q: Sql): {
       await q.unsafe(statement.sql, statement.args as any[]);
     },
   };
-  return { taskTemplates, reviewKinds, reviewModels };
+  return { taskTemplates, metaTaskTemplates, reviewKinds, reviewModels };
 }

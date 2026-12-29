@@ -1,6 +1,7 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { ReviewKindRepository } from '../../../../domain/src/ports/catalog.ts';
 import type {
+  MetaTaskTemplateRepository,
   ReviewModelRepository,
   TaskTemplateRepository,
 } from '../../../../domain/src/ports/templates.ts';
@@ -9,11 +10,13 @@ import { createTemplateRowMappers } from '../template-row-mappers.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import { sqliteRowCodec } from './row-mappers.ts';
 
-const { mapReviewModelRow, mapTaskTemplateRow } = createTemplateRowMappers(sqliteRowCodec);
+const { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow } =
+  createTemplateRowMappers(sqliteRowCodec);
 
 /** 模板与目录的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createTemplateRepositories(db: DbClient): {
   taskTemplates: TaskTemplateRepository;
+  metaTaskTemplates: MetaTaskTemplateRepository;
   reviewKinds: ReviewKindRepository;
   reviewModels: ReviewModelRepository;
 } {
@@ -34,8 +37,8 @@ export function createTemplateRepositories(db: DbClient): {
       db.prepare(
         `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
            confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id,
-           allow_late_join, is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           allow_late_join, preset_meta_tasks_json, is_active, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.code,
         t.name,
@@ -48,6 +51,7 @@ export function createTemplateRepositories(db: DbClient): {
         t.defaultReviewModelId,
         t.defaultRubricId,
         t.allowLateJoin ? 1 : 0,
+        JSON.stringify(t.presetMetaTasks),
         t.isActive ? 1 : 0,
         t.actorId,
       );
@@ -65,6 +69,57 @@ export function createTemplateRepositories(db: DbClient): {
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)
         .setBoolean('allow_late_join', f.allowLateJoin)
+        .setJson('preset_meta_tasks_json', f.presetMetaTasks)
+        .setBoolean('is_active', f.isActive)
+        .set('updated_by', actorId)
+        .buildByKey('code', code);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
+    },
+  };
+
+  const metaTaskTemplates: MetaTaskTemplateRepository = {
+    async listMetaTaskTemplates() {
+      const rows = db
+        .prepare(`SELECT * FROM meta_task_template ORDER BY sort_order ASC, code ASC`)
+        .all() as Array<Record<string, any>>;
+      return rows.map(mapMetaTaskTemplateRow);
+    },
+
+    async findMetaTaskTemplate(code) {
+      const row = db.prepare(`SELECT * FROM meta_task_template WHERE code = ?`).get(code) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapMetaTaskTemplateRow(row) : undefined;
+    },
+
+    async createMetaTaskTemplate(m) {
+      db.prepare(
+        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, completion,
+           notifies, sort_order, is_active, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        m.code,
+        m.name,
+        m.actor,
+        JSON.stringify(m.provides),
+        JSON.stringify(m.cites),
+        m.completion,
+        m.notifies,
+        m.sortOrder,
+        m.isActive ? 1 : 0,
+        m.actorId,
+      );
+    },
+
+    async updateMetaTaskTemplate(code, f, actorId) {
+      const statement = new UpdateBuilder('sqlite', 'meta_task_template')
+        .set('name', f.name)
+        .set('actor', f.actor)
+        .setJson('provides_json', f.provides)
+        .setJson('cites_json', f.cites)
+        .set('completion', f.completion)
+        .set('notifies', f.notifies)
+        .set('sort_order', f.sortOrder)
         .setBoolean('is_active', f.isActive)
         .set('updated_by', actorId)
         .buildByKey('code', code);
@@ -148,5 +203,5 @@ export function createTemplateRepositories(db: DbClient): {
       db.prepare(statement.sql).run(...(statement.args as any[]));
     },
   };
-  return { taskTemplates, reviewKinds, reviewModels };
+  return { taskTemplates, metaTaskTemplates, reviewKinds, reviewModels };
 }

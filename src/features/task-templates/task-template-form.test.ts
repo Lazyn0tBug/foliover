@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { TaskTemplate } from '../../api/templates.ts';
-import { draftOf, draftToBody, emptyDraft, parentOptions, treeRows } from './task-template-form.ts';
+import {
+  addPreset,
+  draftOf,
+  draftToBody,
+  emptyDraft,
+  parentOptions,
+  presetRows,
+  treeRows,
+} from './task-template-form.ts';
 
 function tpl(
   code: string,
@@ -20,6 +28,7 @@ function tpl(
     defaultReviewModelId: null,
     defaultRubricId: null,
     allowLateJoin: false,
+    presetMetaTasks: [],
     isActive: true,
     createdAt: '',
     updatedAt: '',
@@ -74,5 +83,49 @@ describe('任务模板表单', () => {
     });
     const body = draftToBody(draftOf(t));
     expect(body).toMatchObject({ defaultReviewModelId: 'm1', allowLateJoin: true, sortOrder: 3 });
+  });
+});
+
+describe('任务模板表单·预设元任务', () => {
+  test('加入的元任务排在所在段的最后；不分段时排在整个列表最后', () => {
+    const presets = [
+      { metaTaskCode: 'A', phase: 'PREPARE' as const, sortOrder: '2' },
+      { metaTaskCode: 'B', phase: 'EXECUTE' as const, sortOrder: '5' },
+    ];
+    expect(addPreset(presets, 'C', 'PREPARE', true).at(-1)).toEqual({
+      metaTaskCode: 'C',
+      phase: 'PREPARE',
+      sortOrder: '3',
+    });
+    expect(addPreset(presets, 'C', 'PREPARE', false).at(-1)?.sortOrder).toBe('6');
+    expect(addPreset(presets, 'A', 'PREPARE', true)).toHaveLength(2);
+  });
+
+  test('不分段的任务提交时段为空；环节不带元任务', () => {
+    const d = {
+      ...emptyDraft('A'),
+      name: '立项准备',
+      presetMetaTasks: [{ metaTaskCode: 'INIT_NOTICE', phase: 'PREPARE' as const, sortOrder: '1' }],
+    };
+    expect(draftToBody(d).presetMetaTasks).toEqual([
+      { metaTaskCode: 'INIT_NOTICE', phase: null, sortOrder: 1 },
+    ]);
+    expect(draftToBody({ ...d, taskKind: 'STAGE' }).presetMetaTasks).toEqual([]);
+    expect(draftToBody({ ...d, taskKind: 'REVIEW' }).presetMetaTasks?.[0]?.phase).toBe('PREPARE');
+  });
+
+  test('预设按段与次序排好，带上元任务', () => {
+    const rows = presetRows(
+      [
+        { metaTaskCode: 'B', phase: 'CONFIRM', sortOrder: '1' },
+        { metaTaskCode: 'A', phase: 'PREPARE', sortOrder: '2' },
+      ],
+      true,
+      [{ code: 'A', name: '甲' } as never],
+    );
+    expect(rows.map((r) => [r.metaTaskCode, r.meta?.name])).toEqual([
+      ['A', '甲'],
+      ['B', undefined],
+    ]);
   });
 });

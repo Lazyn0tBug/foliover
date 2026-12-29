@@ -23,6 +23,7 @@ export type RouteId =
   | 'executionResult'
   | 'rubrics'
   | 'taskTemplates'
+  | 'metaTaskTemplates'
   | 'reviewModels'
   | 'experts'
   | 'people'
@@ -77,6 +78,12 @@ export const ROUTES: readonly RouteDef[] = [
     id: 'taskTemplates',
     pattern: '/task-templates',
     title: '任务模板',
+    allow: needs('TEMPLATE_MANAGE'),
+  },
+  {
+    id: 'metaTaskTemplates',
+    pattern: '/meta-task-templates',
+    title: '元任务',
     allow: needs('TEMPLATE_MANAGE'),
   },
   {
@@ -142,6 +149,7 @@ export type NavIconKey =
   | 'reviews'
   | 'dashboard'
   | 'taskTemplates'
+  | 'metaTaskTemplates'
   | 'reviewModels'
   | 'experts'
   | 'people'
@@ -178,6 +186,7 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   }
   if (can(user, 'TEMPLATE_MANAGE')) {
     items.push({ path: '/task-templates', label: '任务模板', icon: 'taskTemplates' });
+    items.push({ path: '/meta-task-templates', label: '元任务', icon: 'metaTaskTemplates' });
     items.push({ path: '/review-models', label: '评审模型', icon: 'reviewModels' });
   }
   if (can(user, 'PERSON_MANAGE')) {

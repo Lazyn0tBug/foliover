@@ -58,6 +58,7 @@ describe('resolveRoute', () => {
       ['/executions/e1/result', 'executionResult', { execId: 'e1' }],
       ['/rubrics', 'rubrics', {}],
       ['/task-templates', 'taskTemplates', {}],
+      ['/meta-task-templates', 'metaTaskTemplates', {}],
       ['/review-models', 'reviewModels', {}],
       ['/experts', 'experts', {}],
       ['/people', 'people', {}],
@@ -71,7 +72,7 @@ describe('resolveRoute', () => {
   });
 
   test('路由表里的每一项都有测试覆盖到的网址', () => {
-    expect(ROUTES.length).toBe(17);
+    expect(ROUTES.length).toBe(18);
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {
@@ -80,6 +81,7 @@ describe('resolveRoute', () => {
       '/reviews/r1',
       '/dashboard',
       '/task-templates',
+      '/meta-task-templates',
       '/review-models',
     ]) {
       expect(resolveRoute(path, user)).toEqual({ id: 'todos', params: {}, title: FALLBACK_TITLE });
@@ -157,6 +159,7 @@ describe('navItemsFor', () => {
       '/reviews',
       '/dashboard',
       '/task-templates',
+      '/meta-task-templates',
       '/review-models',
       '/people',
       '/experts',

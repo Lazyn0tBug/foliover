@@ -223,6 +223,26 @@ async function main(): Promise<void> {
       for (const tbl of PRESET_ROW_TABLES) sqliteDb.prepare(`DELETE FROM ${tbl}`).run();
 
       // 模板与目录
+      const insMetaTask = sqliteDb.prepare(
+        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, completion, notifies, sort_order, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('meta_task_template')) {
+        insMetaTask.run(
+          r.code,
+          r.name,
+          r.actor,
+          jsonValueToSqliteText(r.provides_json, '[]'),
+          jsonValueToSqliteText(r.cites_json, '[]'),
+          r.completion ?? null,
+          r.notifies ?? null,
+          Number(r.sort_order ?? 1),
+          booleanToSqliteInt(r.is_active),
+          r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
       const insReviewModel = sqliteDb.prepare(
         `INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -334,8 +354,8 @@ async function main(): Promise<void> {
       // Domain C（评分模型与基线引用评审，评审写入后再写）
       // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
       const insTemplate = sqliteDb.prepare(
-        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirst(
         rowsOf('task_template') as Array<Record<string, any> & { code: string }>,
@@ -351,6 +371,7 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.exit_codes_json, '[]'),
           r.default_review_model_id ?? null,
           booleanToSqliteInt(r.allow_late_join),
+          jsonValueToSqliteText(r.preset_meta_tasks_json, '[]'),
           booleanToSqliteInt(r.is_active),
           r.updated_by ?? null,
           pgTimestampToSqliteUtc(r.created_at),

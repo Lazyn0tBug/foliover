@@ -165,6 +165,12 @@ async function main(): Promise<void> {
       for (const tbl of PRESET_ROW_TABLES) await tx.unsafe(`DELETE FROM ${tbl}`);
 
       // 模板与目录
+      for (const r of allRows('meta_task_template')) {
+        await tx`
+          INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, completion, notifies, sort_order, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.completion ?? null}, ${r.notifies ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
       for (const r of allRows('review_model')) {
         await tx`
           INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
@@ -214,8 +220,8 @@ async function main(): Promise<void> {
         allRows('task_template') as Array<Record<string, any> & { code: string }>,
       )) {
         await tx`
-          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, is_active, updated_by, created_at, updated_at)
-          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

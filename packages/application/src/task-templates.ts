@@ -42,7 +42,8 @@ export async function createTaskTemplate(
 ) {
   const { repos, actor, traceId, clientIp } = ctx;
   const all = await repos.taskTemplates.listTaskTemplates();
-  const { code, ...fields } = normalizeTaskTemplate(input.body, all);
+  const metaTasks = await repos.metaTaskTemplates.listMetaTaskTemplates();
+  const { code, ...fields } = normalizeTaskTemplate(input.body, all, undefined, metaTasks);
   await assertDefaultsExist(ctx, fields);
 
   await repos.runInTx(async (tx) => {
@@ -74,7 +75,8 @@ export async function updateTaskTemplate(
   if (!existing) {
     throw new DomainError('NOT_FOUND', '任务模板不存在');
   }
-  const { code: _same, ...after } = normalizeTaskTemplate(input.body, all, existing);
+  const metaTasks = await repos.metaTaskTemplates.listMetaTaskTemplates();
+  const { code: _same, ...after } = normalizeTaskTemplate(input.body, all, existing, metaTasks);
   await assertDefaultsExist(ctx, after);
   const before = fieldsOf(existing);
 

@@ -5,6 +5,11 @@ import type {
   ReviewNature,
 } from '../../../domain/src/review/review-models.ts';
 import type {
+  MetaTaskActor,
+  MetaTaskTemplate,
+  PresetMetaTask,
+} from '../../../domain/src/tasks/meta-task-templates.ts';
+import type {
   CheckKind,
   TaskKind,
   TaskTemplate,
@@ -37,11 +42,17 @@ export function createTemplateRowMappers(c: RowCodec) {
     };
   }
 
+  const strings = (column: string, raw: unknown): string[] => {
+    const v = c.json<unknown[]>(column, raw, []);
+    return Array.isArray(v) ? v.map((x) => String(x)) : [];
+  };
+
   function mapTaskTemplateRow(r: Record<string, any>): TaskTemplate {
-    const strings = (column: string, raw: unknown): string[] => {
-      const v = c.json<unknown[]>(column, raw, []);
-      return Array.isArray(v) ? v.map((x) => String(x)) : [];
-    };
+    const presets = c.json<unknown[]>(
+      'task_template.preset_meta_tasks_json',
+      r.preset_meta_tasks_json,
+      [],
+    );
     return {
       code: r.code,
       name: r.name,
@@ -54,11 +65,37 @@ export function createTemplateRowMappers(c: RowCodec) {
       defaultReviewModelId: r.default_review_model_id ?? null,
       defaultRubricId: r.default_rubric_id ?? null,
       allowLateJoin: Boolean(r.allow_late_join),
+      presetMetaTasks: Array.isArray(presets)
+        ? presets.map((x) => {
+            const item = (x ?? {}) as Record<string, unknown>;
+            return {
+              metaTaskCode: String(item.metaTaskCode ?? ''),
+              phase: (item.phase ?? null) as PresetMetaTask['phase'],
+              sortOrder: Number(item.sortOrder ?? 1),
+            };
+          })
+        : [],
       isActive: Boolean(r.is_active),
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),
     };
   }
 
-  return { mapReviewModelRow, mapTaskTemplateRow };
+  function mapMetaTaskTemplateRow(r: Record<string, any>): MetaTaskTemplate {
+    return {
+      code: r.code,
+      name: r.name,
+      actor: r.actor as MetaTaskActor,
+      provides: strings('meta_task_template.provides_json', r.provides_json),
+      cites: strings('meta_task_template.cites_json', r.cites_json),
+      completion: r.completion ?? null,
+      notifies: r.notifies ?? null,
+      sortOrder: Number(r.sort_order ?? 1),
+      isActive: Boolean(r.is_active),
+      createdAt: c.timeRequired(r.created_at),
+      updatedAt: c.timeRequired(r.updated_at),
+    };
+  }
+
+  return { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow };
 }

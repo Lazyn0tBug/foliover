@@ -1,7 +1,8 @@
 import type { ReviewModel, ReviewModelFields } from '../review/review-models.ts';
+import type { MetaTaskTemplate, MetaTaskTemplateFields } from '../tasks/meta-task-templates.ts';
 import type { TaskTemplate, TaskTemplateFields } from '../tasks/task-templates.ts';
 
-// 模板与目录的仓储接口（DOC-02 §8.1）：任务模板、评审模型。
+// 模板与目录的仓储接口（DOC-02 §8.1）：任务模板、元任务模板、评审模型。
 // 模板只影响之后新建的任务与评审，已建的项目集、评审各自持有复制的内容。
 
 /** 任务模板。以编码为标识，编码建立后不改；只停用、不删除。 */
@@ -11,6 +12,21 @@ export interface TaskTemplateRepository {
   findTaskTemplate(code: string): Promise<TaskTemplate | undefined>;
   createTaskTemplate(input: { code: string; actorId: string } & TaskTemplateFields): Promise<void>;
   updateTaskTemplate(code: string, fields: TaskTemplateFields, actorId: string): Promise<void>;
+}
+
+/** 元任务模板。以编码为标识，编码建立后不改；只停用、不删除。 */
+export interface MetaTaskTemplateRepository {
+  /** 全部元任务模板（含停用的），按次序、编码排好 */
+  listMetaTaskTemplates(): Promise<MetaTaskTemplate[]>;
+  findMetaTaskTemplate(code: string): Promise<MetaTaskTemplate | undefined>;
+  createMetaTaskTemplate(
+    input: { code: string; actorId: string } & MetaTaskTemplateFields,
+  ): Promise<void>;
+  updateMetaTaskTemplate(
+    code: string,
+    fields: MetaTaskTemplateFields,
+    actorId: string,
+  ): Promise<void>;
 }
 
 /** 评审模型。只停用、不删除；编码由系统写入。 */

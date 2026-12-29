@@ -1,4 +1,5 @@
-// 模板与目录：任务模板、评审模型。
+// 模板与目录：任务模板、元任务模板、评审模型。
+import type * as metaTaskTemplates from '../../packages/application/src/meta-task-templates.ts';
 import type * as reviewModels from '../../packages/application/src/review-models.ts';
 import type * as taskTemplates from '../../packages/application/src/task-templates.ts';
 import {
@@ -38,6 +39,33 @@ export const updateTaskTemplate = (
   sendJson<UseCaseResult<typeof taskTemplates.updateTaskTemplate>>(
     'PATCH',
     `/task-templates/${seg(templateCode)}`,
+    body,
+    opts,
+  );
+
+export type MetaTaskTemplateList = UseCaseResult<typeof metaTaskTemplates.listMetaTaskTemplates>;
+export type MetaTaskTemplate = MetaTaskTemplateList['metaTaskTemplates'][number];
+
+// ---- 元任务模板 ----
+export const listMetaTaskTemplates = (opts?: CallOptions) =>
+  getJson<MetaTaskTemplateList>('/meta-task-templates', opts);
+
+export const createMetaTaskTemplate = (body: Body<'createMetaTaskTemplate'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof metaTaskTemplates.createMetaTaskTemplate>>(
+    'POST',
+    '/meta-task-templates',
+    body,
+    opts,
+  );
+
+export const updateMetaTaskTemplate = (
+  metaTaskCode: string,
+  body: Body<'updateMetaTaskTemplate'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof metaTaskTemplates.updateMetaTaskTemplate>>(
+    'PATCH',
+    `/meta-task-templates/${seg(metaTaskCode)}`,
     body,
     opts,
   );

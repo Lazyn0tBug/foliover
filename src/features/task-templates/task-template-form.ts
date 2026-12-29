@@ -6,10 +6,22 @@ import {
   type CheckKind,
   type TaskKind,
 } from '../../../packages/domain/src/tasks/task-templates.ts';
-import type { TaskTemplate } from '../../api/templates.ts';
+import {
+  META_TASK_PHASE_LABELS,
+  isPhasedKind,
+  sortPresetMetaTasks,
+  type MetaTaskPhase,
+} from '../../../packages/domain/src/tasks/meta-task-templates.ts';
+import type { MetaTaskTemplate, TaskTemplate } from '../../api/templates.ts';
 import type { Body } from '../../api/http.ts';
 
-export { CHECK_KIND_LABELS, TASK_KIND_LABELS, isFixedTemplate };
+export {
+  CHECK_KIND_LABELS,
+  META_TASK_PHASE_LABELS,
+  TASK_KIND_LABELS,
+  isFixedTemplate,
+  isPhasedKind,
+};
 
 /** 新增时可选的种类（研发管理与五个环节随系统提供） */
 export const CREATABLE_TASK_KINDS: readonly TaskKind[] = [
@@ -33,7 +45,15 @@ export interface TaskTemplateDraft {
   defaultReviewModelId: string;
   defaultRubricId: string;
   allowLateJoin: boolean;
+  presetMetaTasks: PresetDraft[];
   isActive: boolean;
+}
+
+/** 一项预设元任务；次序以文字保存 */
+export interface PresetDraft {
+  metaTaskCode: string;
+  phase: MetaTaskPhase;
+  sortOrder: string;
 }
 
 export function emptyDraft(parentCode = ''): TaskTemplateDraft {
@@ -49,6 +69,7 @@ export function emptyDraft(parentCode = ''): TaskTemplateDraft {
     defaultReviewModelId: '',
     defaultRubricId: '',
     allowLateJoin: false,
+    presetMetaTasks: [],
     isActive: true,
   };
 }
@@ -66,6 +87,11 @@ export function draftOf(t: TaskTemplate): TaskTemplateDraft {
     defaultReviewModelId: t.defaultReviewModelId ?? '',
     defaultRubricId: t.defaultRubricId ?? '',
     allowLateJoin: t.allowLateJoin,
+    presetMetaTasks: t.presetMetaTasks.map((p) => ({
+      metaTaskCode: p.metaTaskCode,
+      phase: p.phase ?? 'PREPARE',
+      sortOrder: String(p.sortOrder),
+    })),
     isActive: t.isActive,
   };
 }
@@ -90,8 +116,51 @@ export function draftToBody(d: TaskTemplateDraft): Body<'updateTaskTemplate'> {
     defaultReviewModelId: review && d.defaultReviewModelId ? d.defaultReviewModelId : null,
     defaultRubricId: review && d.defaultRubricId ? d.defaultRubricId : null,
     allowLateJoin: review ? d.allowLateJoin : false,
+    presetMetaTasks: carriesMetaTasks(d.taskKind)
+      ? d.presetMetaTasks.map((p) => ({
+          metaTaskCode: p.metaTaskCode,
+          phase: isPhasedKind(d.taskKind) ? p.phase : null,
+          sortOrder: Number(p.sortOrder),
+        }))
+      : [],
     isActive: d.isActive,
   };
+}
+
+/** 研发管理与环节不直接带元任务 */
+export function carriesMetaTasks(taskKind: TaskKind): boolean {
+  return taskKind !== 'MANAGEMENT' && taskKind !== 'STAGE';
+}
+
+/** 加入一项预设元任务：排在该段（或不分段时整个列表）的最后。 */
+export function addPreset(
+  presets: readonly PresetDraft[],
+  metaTaskCode: string,
+  phase: MetaTaskPhase,
+  phased: boolean,
+): PresetDraft[] {
+  if (presets.some((p) => p.metaTaskCode === metaTaskCode)) return [...presets];
+  const sameGroup = presets.filter((p) => !phased || p.phase === phase);
+  const last = Math.max(0, ...sameGroup.map((p) => Number(p.sortOrder) || 0));
+  return [...presets, { metaTaskCode, phase, sortOrder: String(last + 1) }];
+}
+
+/** 预设元任务按段、次序排好，并带上元任务的名称与执行人员。 */
+export function presetRows(
+  presets: readonly PresetDraft[],
+  phased: boolean,
+  metaTasks: readonly MetaTaskTemplate[],
+): Array<PresetDraft & { meta: MetaTaskTemplate | undefined }> {
+  const byCode = new Map(metaTasks.map((m) => [m.code, m]));
+  const sorted = sortPresetMetaTasks(
+    presets.map((p) => ({
+      ...p,
+      phase: phased ? p.phase : null,
+      sortOrder: Number(p.sortOrder) || 0,
+      draft: p,
+    })),
+  );
+  return sorted.map((r) => ({ ...r.draft, meta: byCode.get(r.metaTaskCode) }));
 }
 
 export interface TemplateRow {
@@ -149,5 +218,6 @@ export function templateSummary(
     parts.push(`评审模型：${names.reviewModels.get(t.defaultReviewModelId) ?? '已停用或不存在'}`);
   }
   if (t.allowLateJoin) parts.push('进行中可加入项目');
+  if (t.presetMetaTasks.length > 0) parts.push(`预设元任务 ${t.presetMetaTasks.length} 项`);
   return parts.join('；');
 }

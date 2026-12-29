@@ -112,6 +112,20 @@
     "target_type": "NOT NULL",
     "trace_id": "NOT NULL"
   },
+  "meta_task_template": {
+    "actor": "NOT NULL",
+    "cites_json": "NOT NULL",
+    "code": "NOT NULL",
+    "completion": "NULL",
+    "created_at": "NOT NULL",
+    "is_active": "NOT NULL",
+    "name": "NOT NULL",
+    "notifies": "NULL",
+    "provides_json": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "updated_by": "NULL"
+  },
   "project": {
     "created_at": "NOT NULL",
     "dept_code": "NOT NULL",
@@ -366,6 +380,7 @@
     "is_active": "NOT NULL",
     "name": "NOT NULL",
     "parent_code": "NULL",
+    "preset_meta_tasks_json": "NOT NULL",
     "sort_order": "NOT NULL",
     "task_kind": "NOT NULL",
     "updated_at": "NOT NULL",

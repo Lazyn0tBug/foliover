@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
+  listMetaTaskTemplates,
   listReviewModels,
   listTaskTemplates,
+  type MetaTaskTemplate,
   type ReviewModel,
   type TaskTemplate,
 } from '../../api/templates.ts';
@@ -31,6 +33,7 @@ export function TaskTemplatesView() {
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   const [reviewModels, setReviewModels] = useState<ReviewModel[]>([]);
   const [rubrics, setRubrics] = useState<RubricModel[]>([]);
+  const [metaTasks, setMetaTasks] = useState<MetaTaskTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<Feedback | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -39,11 +42,13 @@ export function TaskTemplatesView() {
   const load = async () => {
     setLoading(true);
     try {
-      const [t, m, r] = await Promise.all([
+      const [t, m, r, mt] = await Promise.all([
         listTaskTemplates(),
         listReviewModels({ includeInactive: true }),
         listRubrics({ pageSize: 100 }),
+        listMetaTaskTemplates(),
       ]);
+      setMetaTasks(mt.metaTaskTemplates);
       setTemplates(t.taskTemplates);
       setReviewModels(m.reviewModels);
       setRubrics(r.items);
@@ -153,6 +158,7 @@ export function TaskTemplatesView() {
           templates={templates}
           reviewModels={reviewModels}
           rubrics={rubrics}
+          metaTasks={metaTasks}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setBanner({

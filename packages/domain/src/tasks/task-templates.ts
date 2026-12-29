@@ -1,5 +1,11 @@
 import { DomainError } from '../common/errors.ts';
+import { textList } from '../common/text-list.ts';
 import { isStageCode, type StageCode } from '../research/stages.ts';
+import {
+  normalizePresetMetaTasks,
+  type MetaTaskTemplate,
+  type PresetMetaTask,
+} from './meta-task-templates.ts';
 
 /**
  * 任务模板：一种任务的预设，按上下级组成研发管理的任务层次（DOC-02 §4.2）。
@@ -66,6 +72,8 @@ export interface TaskTemplate {
   defaultRubricId: string | null;
   /** 评审进行中可否加入项目（一般只给立项评审） */
   allowLateJoin: boolean;
+  /** 预设的元任务：评审与检查分准备、实施、确认三段 */
+  presetMetaTasks: PresetMetaTask[];
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -85,6 +93,7 @@ export type TaskTemplateInput = Partial<{
   defaultReviewModelId: unknown;
   defaultRubricId: unknown;
   allowLateJoin: unknown;
+  presetMetaTasks: unknown;
   isActive: unknown;
 }>;
 
@@ -141,20 +150,6 @@ export function sortTemplateTree<T extends Pick<TaskTemplate, 'code' | 'parentCo
   return out;
 }
 
-function textList(value: unknown, label: string, maxItems: number, maxLen: number): string[] {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) invalid(`${label}必须为列表`);
-  const out: string[] = [];
-  for (const v of value) {
-    const s = String(v ?? '').trim();
-    if (!s) continue;
-    if (s.length > maxLen) invalid(`${label}的每一项不超过 ${maxLen} 字`);
-    if (!out.includes(s)) out.push(s);
-  }
-  if (out.length > maxItems) invalid(`${label}最多 ${maxItems} 项`);
-  return out;
-}
-
 const optionalId = (value: unknown): string | null =>
   value === undefined || value === null || value === '' ? null : String(value);
 
@@ -165,13 +160,15 @@ const optionalId = (value: unknown): string | null =>
  * - 任务种类、检查种类取已有的值；研发管理与环节随迁移写入，不能新增，也不能改种类与上级、不能停用；
  * - 上级必须存在，且不成环；评审、确认、初验测试与成果检查必须在某个环节之下；
  * - 检查必须写检查种类，其他种类不写；确认必须有登记项；
- * - 结束点只给环节，且只能是该环节的下级；默认评审模型、评分模型与「允许后加入项目」只给评审。
+ * - 结束点只给环节，且只能是该环节的下级；默认评审模型、评分模型与「允许后加入项目」只给评审；
+ * - 预设元任务按 normalizePresetMetaTasks 校验，metaTasks 是现有的全部元任务模板。
  * 评审模型、评分模型是否存在由用例层检查。
  */
 export function normalizeTaskTemplate(
   input: TaskTemplateInput,
   templates: readonly TaskTemplate[],
   current?: TaskTemplate,
+  metaTasks: readonly Pick<MetaTaskTemplate, 'code' | 'name' | 'isActive'>[] = [],
 ): { code: string } & TaskTemplateFields {
   const has = (key: keyof TaskTemplateInput) => input[key] !== undefined;
   const take = <K extends keyof TaskTemplateFields>(key: K): unknown =>
@@ -277,6 +274,13 @@ export function normalizeTaskTemplate(
     }
   }
 
+  const presetMetaTasks = normalizePresetMetaTasks(
+    take('presetMetaTasks'),
+    taskKind,
+    metaTasks,
+    current?.presetMetaTasks,
+  );
+
   const rawSort = take('sortOrder');
   const sortOrder = rawSort === undefined ? 1 : Number(rawSort);
   if (!Number.isInteger(sortOrder) || sortOrder < 1 || sortOrder > 999) {
@@ -295,6 +299,7 @@ export function normalizeTaskTemplate(
     defaultReviewModelId,
     defaultRubricId,
     allowLateJoin,
+    presetMetaTasks,
     isActive,
   };
 }

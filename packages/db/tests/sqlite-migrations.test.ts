@@ -396,7 +396,7 @@ describe('没有版本号的旧 SQLite 库', () => {
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
-  test('0010 任务模板：评审种类并入评审类的任务模板，自定义种类留在原环节下', () => {
+  test('0010、0011 任务模板与元任务：评审种类并入评审类的任务模板，自定义种类留在原环节下', () => {
     const db = memoryDb();
     runMigrations(db, migrations.slice(0, 9));
     db.exec(
@@ -447,6 +447,24 @@ describe('没有版本号的旧 SQLite 库', () => {
     expect(
       db.prepare(`SELECT exit_codes_json FROM task_template WHERE code = 'DELIVERY'`).get(),
     ).toEqual({ exit_codes_json: '["OUTCOME_COLLECTION","CAPABILITY_INTAKE"]' });
+
+    // 0011 元任务：附录 B 的 41 个，预设写进业务模型中的任务；自定义种类不带预设
+    expect(db.prepare('SELECT COUNT(*) AS n FROM meta_task_template').get()).toEqual({ n: 41 });
+    const presetsOf = (code: string) =>
+      JSON.parse(
+        (
+          db
+            .prepare('SELECT preset_meta_tasks_json AS p FROM task_template WHERE code = ?')
+            .get(code) as { p: string }
+        ).p,
+      ) as Array<{ metaTaskCode: string; phase: string | null }>;
+    expect(presetsOf('SECURITY_REVIEW')).toEqual([]);
+    expect(presetsOf('INIT_REVIEW').map((p) => p.phase)).toContain('EXECUTE');
+    expect(presetsOf('CAPABILITY_INTAKE').map((p) => p.metaTaskCode)).toEqual([
+      'UPLOAD_CAPABILITY_LIST',
+      'MATCH_CAPABILITY_CATALOG',
+      'RECORD_INTAKE',
+    ]);
 
     // 评审仍指向原种类；外键改指任务模板
     expect(db.prepare('SELECT kind_code FROM review').get()).toEqual({

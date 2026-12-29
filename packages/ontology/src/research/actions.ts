@@ -23,6 +23,11 @@ export const conventionActions: ActionDef<Facts>[] = [
       block('fixedSkeleton', '研发管理与五个环节的种类与上级固定、不能停用', 'IMPLEMENTED'),
       block('reviewInStage', '评审、确认、初验测试与成果检查在某个环节之下', 'IMPLEMENTED'),
       block('exitsAreChildren', '结束点是本环节下启用的任务', 'IMPLEMENTED'),
+      block(
+        'presetsPhased',
+        '预设元任务存在且不重复；评审与检查的每项写明准备、实施或确认',
+        'IMPLEMENTED',
+      ),
     ],
     effects: ['任务模板更新，不影响已创建的项目集'],
     audit: '记录维护人、时间与前后内容',
@@ -30,6 +35,7 @@ export const conventionActions: ActionDef<Facts>[] = [
       at(`${APP}/task-templates.ts`, 'createTaskTemplate'),
       at(`${APP}/task-templates.ts`, 'updateTaskTemplate'),
       at('packages/domain/src/tasks/task-templates.ts', 'normalizeTaskTemplate'),
+      at('packages/domain/src/tasks/meta-task-templates.ts', 'normalizePresetMetaTasks'),
     ],
   },
   {
@@ -38,14 +44,19 @@ export const conventionActions: ActionDef<Facts>[] = [
     on: 'MetaTaskTemplate',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.1',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: { template: p('元任务模板的各属性', ref('MetaTaskTemplate'), true, 'BIZ_ADMIN') },
     preconditions: [
-      block('codeUnique', '编码不重复', 'PLANNED'),
-      block('knownActor', '执行人员取已有的值', 'PLANNED'),
+      block('codeUnique', '编码不重复', 'IMPLEMENTED'),
+      block('knownActor', '执行人员取已有的值', 'IMPLEMENTED'),
     ],
     effects: ['元任务模板更新或新增，只影响之后新建的任务'],
     audit: '记录维护人、时间与前后内容',
+    implementedBy: [
+      at(`${APP}/meta-task-templates.ts`, 'createMetaTaskTemplate'),
+      at(`${APP}/meta-task-templates.ts`, 'updateMetaTaskTemplate'),
+      at('packages/domain/src/tasks/meta-task-templates.ts', 'normalizeMetaTaskTemplate'),
+    ],
   },
   {
     name: 'editReviewModel',

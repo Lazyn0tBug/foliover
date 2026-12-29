@@ -21,6 +21,10 @@ const ResultsDashboardView = lazyPage(
   () => import('../features/dashboard/ResultsDashboardView.tsx'),
   'ResultsDashboardView',
 );
+const MetaTaskTemplatesView = lazyPage(
+  () => import('../features/meta-task-templates/MetaTaskTemplatesView.tsx'),
+  'MetaTaskTemplatesView',
+);
 const TaskTemplatesView = lazyPage(
   () => import('../features/task-templates/TaskTemplatesView.tsx'),
   'TaskTemplatesView',
@@ -124,6 +128,8 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       return <RubricsView />;
     case 'taskTemplates':
       return <TaskTemplatesView />;
+    case 'metaTaskTemplates':
+      return <MetaTaskTemplatesView />;
     case 'reviewModels':
       return <ReviewModelsView />;
     case 'experts':

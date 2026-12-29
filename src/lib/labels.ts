@@ -127,6 +127,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   REVIEW_KINDS_UPDATED: '更新评审种类',
   TASK_TEMPLATE_CREATED: '新增任务模板',
   TASK_TEMPLATE_UPDATED: '修改任务模板',
+  META_TASK_TEMPLATE_CREATED: '新增元任务',
+  META_TASK_TEMPLATE_UPDATED: '修改元任务',
   REVIEW_MODEL_CREATED: '新增评审模型',
   REVIEW_MODEL_UPDATED: '修改评审模型',
   PROJECT_SET_CREATED: '创建项目集',

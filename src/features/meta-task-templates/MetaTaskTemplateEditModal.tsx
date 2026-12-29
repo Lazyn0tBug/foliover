@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import {
+  createMetaTaskTemplate,
+  updateMetaTaskTemplate,
+  type MetaTaskTemplate,
+} from '../../api/templates.ts';
+import { errorMessage } from '../../lib/errors.ts';
+import { Modal } from '../../components/Modal.tsx';
+import { Notice } from '../../components/Notice.tsx';
+import {
+  META_TASK_ACTOR_LABELS,
+  draftOf,
+  draftToBody,
+  emptyDraft,
+  type MetaTaskDraft,
+} from './meta-task-form.ts';
+
+const LABEL = 'block text-xs font-medium text-slate-700 mb-1';
+const INPUT = 'w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm';
+
+/** 新增或修改元任务。修改只影响之后新建的任务。 */
+export function MetaTaskTemplateEditModal({
+  metaTask,
+  nextSort,
+  onClose,
+  onSaved,
+}: {
+  /** 为空即新增 */
+  metaTask: MetaTaskTemplate | null;
+  nextSort: number;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [draft, setDraft] = useState<MetaTaskDraft>(
+    metaTask ? draftOf(metaTask) : emptyDraft(nextSort),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (patch: Partial<MetaTaskDraft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const body = draftToBody(draft);
+      if (metaTask) await updateMetaTaskTemplate(metaTask.code, body);
+      else await createMetaTaskTemplate({ code: draft.code.trim().toUpperCase(), ...body });
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err, '保存元任务失败'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={metaTask ? `修改元任务 · ${metaTask.code}` : '新增元任务'}
+      size="lg"
+      onClose={onClose}
+      closeDisabled={saving}
+    >
+      {error && <Notice>{error}</Notice>}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          {!metaTask && (
+            <div>
+              <label className={LABEL}>编码</label>
+              <input
+                required
+                value={draft.code}
+                onChange={(e) => set({ code: e.target.value.toUpperCase() })}
+                placeholder="例如 SITE_VISIT"
+                className={`${INPUT} font-mono`}
+              />
+            </div>
+          )}
+          <div className={metaTask ? 'col-span-2' : ''}>
+            <label className={LABEL}>名称</label>
+            <input
+              required
+              value={draft.name}
+              onChange={(e) => set({ name: e.target.value })}
+              className={INPUT}
+            />
+          </div>
+          <div>
+            <label className={LABEL}>执行人员</label>
+            <select
+              value={draft.actor}
+              onChange={(e) => set({ actor: e.target.value as MetaTaskDraft['actor'] })}
+              className={`${INPUT} bg-white`}
+            >
+              {Object.entries(META_TASK_ACTOR_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={LABEL}>次序</label>
+            <input
+              type="number"
+              min={1}
+              max={999}
+              required
+              value={draft.sortOrder}
+              onChange={(e) => set({ sortOrder: e.target.value })}
+              className={INPUT}
+            />
+          </div>
+          <div>
+            <label className={LABEL}>提供的资料（一行一个）</label>
+            <textarea
+              rows={3}
+              value={draft.providesText}
+              onChange={(e) => set({ providesText: e.target.value })}
+              className={INPUT}
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              由执行人员提供，业务管理员可以代为提供
+            </p>
+          </div>
+          <div>
+            <label className={LABEL}>引用的资料（一行一个）</label>
+            <textarea
+              rows={3}
+              value={draft.citesText}
+              onChange={(e) => set({ citesText: e.target.value })}
+              className={INPUT}
+            />
+            <p className="mt-1 text-[11px] text-slate-400">前面已经提供的资料，直接使用</p>
+          </div>
+          <div className="col-span-2">
+            <label className={LABEL}>完成条件</label>
+            <input
+              value={draft.completion}
+              onChange={(e) => set({ completion: e.target.value })}
+              className={INPUT}
+            />
+          </div>
+          <div className="col-span-2">
+            <label className={LABEL}>通知（完成或开始时通知谁）</label>
+            <input
+              value={draft.notifies}
+              onChange={(e) => set({ notifies: e.target.value })}
+              className={INPUT}
+            />
+          </div>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={draft.isActive}
+            onChange={(e) => set({ isActive: e.target.checked })}
+          />
+          启用
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="px-3.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-3.5 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+          >
+            {saving ? '保存中...' : '保存'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

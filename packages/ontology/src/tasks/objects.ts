@@ -22,9 +22,8 @@ export const TaskTemplate: ObjectDef = {
   label: '任务模板',
   description: '一种任务的预设，例如「立项」「初验评审」；按上下级组成研发管理的任务层次',
   docRef: 'DOC-02 §4.2',
-  implStatus: 'PARTIAL',
-  implNote:
-    '任务模板已实现，评审种类即评审类的任务模板；实现以编码为标识，上级与结束点存编码。预设元任务待实施。',
+  implStatus: 'IMPLEMENTED',
+  implNote: '评审种类即评审类的任务模板；实现以编码为标识，上级、结束点与预设元任务都存编码。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
@@ -166,7 +165,9 @@ export const MetaTaskTemplate: ObjectDef = {
   label: '元任务模板',
   description: '定义好的一项工作，例如立项通知、会议室准备、选择专家、评审签字',
   docRef: 'DOC-02 §4.2',
-  implStatus: 'PLANNED',
+  implStatus: 'PARTIAL',
+  implNote:
+    '维护与预设（业务模型附录 B）已实现，以编码为标识；完成条件与通知先作记录，按元任务发通知随任务实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
