@@ -9,7 +9,8 @@ export interface StartScoringContext {
   round: { lifecycle: 'PREPARING' | 'SCORING' | 'COMPLETED'; isRevoked: boolean };
   baseline: { confirmed: boolean; savedAfterConfirm: boolean; formulaErrorCount: number } | null;
   reviewMode: 'EXPERT_GROUP' | 'FORMAL_MEETING';
-  requiredExperts: number;
+  /** 评审已选用评审模型且仍在启用中（已记下评审规则的不再看评审模型） */
+  reviewModelReady: boolean;
   experts: readonly {
     personId: string;
     isExpert: boolean;
@@ -63,12 +64,18 @@ export const startScoring: ActionDef<StartScoringContext> = {
       holds: (c) => c.baseline !== null && c.baseline.formulaErrorCount === 0,
     },
     {
+      id: 'reviewModelReady',
+      level: 'BLOCK',
+      label: '评审已选用启用中的评审模型',
+      implStatus: 'IMPLEMENTED',
+      holds: (c) => c.reviewModelReady,
+    },
+    {
       id: 'enoughExperts',
       level: 'BLOCK',
-      label: '专家人数达到要求',
-      implStatus: 'PARTIAL',
-      holds: (c) =>
-        new Set(c.experts.map((e) => e.personId)).size >= Math.max(1, c.requiredExperts),
+      label: '至少分派了一位专家',
+      implStatus: 'IMPLEMENTED',
+      holds: (c) => new Set(c.experts.map((e) => e.personId)).size >= 1,
     },
     {
       id: 'expertsTagged',
@@ -138,5 +145,7 @@ export const startScoring: ActionDef<StartScoringContext> = {
   implementedBy: [
     at('packages/domain/src/review/execution/start.ts', 'assertCanStartExecution'),
     at('packages/application/src/executions/start.ts', 'startExecution'),
+    at('packages/application/src/review-rule.ts', 'requireReviewRuleForStart'),
+    at('packages/application/src/review-rule.ts', 'freezeReviewRule'),
   ],
 };

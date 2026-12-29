@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { HybridRubricSchemaDTO, RetryPolicyDTO } from '../../rubric-core/src/index.ts';
+import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
+import type { ReviewRule } from '../src/review/review-rules.ts';
 import {
   DomainError,
   assertActivityDependencySatisfied,
@@ -21,16 +22,23 @@ import {
   type UserRecord,
 } from '../src/index.ts';
 
+/** 评审规则：最多次数与各次分数上限 */
+const makeRule = (maxRounds: number, scoreCaps: Array<number | null> = []): ReviewRule => ({
+  reviewModelId: 'rm',
+  reviewModelName: '测试评审模型',
+  nature: 'DECISIVE',
+  reviewMode: 'FORMAL_MEETING',
+  maxRounds,
+  scoreCaps,
+  allowRevoke: true,
+  confirmBasis: 'SCORE_RESULT',
+});
+
 const baseRubric: HybridRubricSchemaDTO = {
   schemaVersion: '3.0',
   scoreStep: 0.5,
   requireOverallComment: true,
   verdictRule: { passScore: 80 },
-  defaultRetryPolicy: {
-    allowRetry: true,
-    maxAttempts: 3,
-    attemptScoreCaps: [100, 90, 85],
-  },
   dimensions: [
     {
       dimensionId: 'dim_main',
@@ -240,12 +248,8 @@ describe('skeleton and branching review executions', () => {
     expect(mats[1].artifactId).toBe('art_1');
   });
 
-  test('Topology 1: linear retries until maxAttempts=3 -> FAILED_FINAL blocks further executions', () => {
-    const policy: RetryPolicyDTO = {
-      allowRetry: true,
-      maxAttempts: 3,
-      attemptScoreCaps: [100, 90, 85],
-    };
+  test('Topology 1: linear retries until maxRounds=3 -> FAILED_FINAL blocks further executions', () => {
+    const policy = makeRule(3, [100, 90, 85]);
     const e1 = makeExec({
       id: 'e1',
       parentExecutionId: null,
@@ -282,7 +286,7 @@ describe('skeleton and branching review executions', () => {
       prepareNewExecution({
         project,
         activity: makeActivity(),
-        retryPolicy: policy,
+        rule: policy,
         existingExecutions: [e1, e2, e3],
         rubricSnapshot: baseRubric,
         experts: [makeExpert('u1')],
@@ -293,11 +297,7 @@ describe('skeleton and branching review executions', () => {
   });
 
   test('Topology 2: Leaf-only Revoke on tail E3a unlocks parent E2 without consuming retry quota, allowing E3b PASSED', () => {
-    const policy: RetryPolicyDTO = {
-      allowRetry: true,
-      maxAttempts: 3,
-      attemptScoreCaps: [100, 90, 85],
-    };
+    const policy = makeRule(3, [100, 90, 85]);
     const e1 = makeExec({
       id: 'e1',
       parentExecutionId: null,
@@ -325,7 +325,7 @@ describe('skeleton and branching review executions', () => {
       planRevokeOrAbortExecution({
         target: e2,
         allExecutions: [e1, e2, e3a],
-        retryPolicy: policy,
+        rule: policy,
         reason: '尝试越级撤回中间节点',
       });
       throw new Error('should have thrown');
@@ -338,7 +338,7 @@ describe('skeleton and branching review executions', () => {
     const revokePlan = planRevokeOrAbortExecution({
       target: e3a,
       allExecutions: [e1, e2, e3a],
-      retryPolicy: policy,
+      rule: policy,
       reason: 'E3a 错用旧版材料',
     });
     expect(revokePlan.mode).toBe('REVOKE_COMPLETED');
@@ -355,7 +355,7 @@ describe('skeleton and branching review executions', () => {
     const prep3b = prepareNewExecution({
       project,
       activity: makeActivity(),
-      retryPolicy: policy,
+      rule: policy,
       existingExecutions: [e1, e2, e3aRevoked],
       rubricSnapshot: baseRubric,
       experts: [makeExpert('exp1')],
@@ -379,7 +379,7 @@ describe('skeleton and branching review executions', () => {
     const completed3b = completeReviewExecution({
       execution: e3bScoring,
       allExecutions: [e1, e2, e3aRevoked, e3bScoring],
-      retryPolicy: policy,
+      rule: policy,
       assignments: [makeAssignment('e3b', 'exp1')],
       submissions: [makeSubmission('e3b', 'exp1', 92, true)],
       objectiveValues: [],
@@ -396,7 +396,7 @@ describe('skeleton and branching review executions', () => {
   });
 
   test('Topology 3: multiple revoked siblings E2a/E2b alongside active E2c -> E3', () => {
-    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3 };
+    const policy = makeRule(3);
     const e1 = makeExec({
       id: 'e1',
       parentExecutionId: null,
@@ -449,8 +449,8 @@ describe('skeleton and branching review executions', () => {
     });
   });
 
-  test('AbortAndRevokeExecution settles in-flight SCORING cleanly and allows restart even when allowRetry=false', () => {
-    const strictPolicy: RetryPolicyDTO = { allowRetry: false, maxAttempts: 1 };
+  test('AbortAndRevokeExecution settles in-flight SCORING cleanly and allows restart even when only one round is allowed', () => {
+    const strictPolicy = makeRule(1);
     const e1Scoring = makeExec({
       id: 'e1',
       parentExecutionId: null,
@@ -468,7 +468,7 @@ describe('skeleton and branching review executions', () => {
     const abortPlan = planRevokeOrAbortExecution({
       target: e1Scoring,
       allExecutions: [e1Scoring],
-      retryPolicy: strictPolicy,
+      rule: strictPolicy,
       reason: '打分中发现评分表维度配错，中止作废',
     });
     expect(abortPlan.mode).toBe('ABORT_AND_REVOKE');
@@ -499,11 +499,11 @@ describe('skeleton and branching review executions', () => {
     assertCanViewExecutionScores(BIZ_ADMIN_VIEWER, e1Aborted);
     expect(() => assertCanViewExecutionScores(SYS_ADMIN_VIEWER, e1Aborted)).toThrow(DomainError);
 
-    // Even with allowRetry=false, restarting after abort creates a fresh root execution (depth=1, seq=2)
+    // Even with a single round, restarting after abort creates a fresh root execution (depth=1, seq=2)
     const restartPrep = prepareNewExecution({
       project,
       activity: makeActivity(),
-      retryPolicy: strictPolicy,
+      rule: strictPolicy,
       existingExecutions: [e1Aborted],
       rubricSnapshot: baseRubric,
       experts: [makeExpert('exp1')],
@@ -641,7 +641,7 @@ describe('skeleton and branching review executions', () => {
   });
 
   test('finalize: subjective mean, failed pass item fails the review, missing submissions and objective data', () => {
-    const policy: RetryPolicyDTO = { allowRetry: true, maxAttempts: 3 };
+    const policy = makeRule(3);
     const scoring = makeExec({
       id: 'e_f',
       lifecycleStatus: 'SCORING',
@@ -654,7 +654,7 @@ describe('skeleton and branching review executions', () => {
     const ok = completeReviewExecution({
       execution: scoring,
       allExecutions: [scoring],
-      retryPolicy: policy,
+      rule: policy,
       assignments,
       submissions: [
         makeSubmission('e_f', 'exp1', 90, true),
@@ -674,7 +674,7 @@ describe('skeleton and branching review executions', () => {
     const failed = completeReviewExecution({
       execution: scoring,
       allExecutions: [scoring],
-      retryPolicy: policy,
+      rule: policy,
       assignments,
       submissions: [
         makeSubmission('e_f', 'exp1', 95, true),
@@ -690,7 +690,7 @@ describe('skeleton and branching review executions', () => {
       completeReviewExecution({
         execution: scoring,
         allExecutions: [scoring],
-        retryPolicy: policy,
+        rule: policy,
         assignments,
         submissions: [makeSubmission('e_f', 'exp1', 90, true)],
         objectiveValues: [],
@@ -711,7 +711,7 @@ describe('skeleton and branching review executions', () => {
       completeReviewExecution({
         execution: objExec,
         allExecutions: [objExec],
-        retryPolicy: policy,
+        rule: policy,
         assignments: [makeAssignment('e_o', 'exp1')],
         submissions: [makeSubmission('e_o', 'exp1', 90, true)],
         objectiveValues: [],

@@ -113,8 +113,8 @@ export function createReviewRepositories(db: DbClient): {
 
     async createReview(input) {
       db.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, materials_json, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, review_model_id, materials_json, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
       ).run(
         input.id,
         input.reviewCode,
@@ -123,6 +123,7 @@ export function createReviewRepositories(db: DbClient): {
         input.stageCode,
         input.taskId ?? null,
         input.derivedFromReviewId ?? null,
+        input.reviewModelId ?? null,
         JSON.stringify(input.materials ?? []),
         input.createdBy,
       );
@@ -134,7 +135,11 @@ export function createReviewRepositories(db: DbClient): {
         .set('task_id', patch.taskId)
         .set('derived_from_review_id', patch.derivedFromReviewId)
         .setJson('materials_json', patch.materials);
-      update.set('status', patch.status).setJson('dispatch_params_json', patch.dispatchParams);
+      update
+        .set('status', patch.status)
+        .setJson('dispatch_params_json', patch.dispatchParams)
+        .set('review_model_id', patch.reviewModelId)
+        .setJson('review_rule_json', patch.reviewRule);
       if (!update.hasChanges) return;
       const statement = update.buildById(reviewId);
       db.prepare(statement.sql).run(...(statement.args as any[]));

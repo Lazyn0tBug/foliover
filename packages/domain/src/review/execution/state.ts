@@ -1,9 +1,9 @@
 /**
  * 评审执行链的状态推导：从分支链表推出评审活动的状态（DOC-04 §2.4），找出主链上仍有效的最后一次执行。
  */
-import type { RetryPolicyDTO } from '../../../../rubric-core/src/index.ts';
 import type { ActivityProjectionResult } from '../../research/types.ts';
 import type { ReviewExecution } from '../types.ts';
+import { canReviewAgain, type ReviewRule } from '../review-rules.ts';
 
 /**
  * Pure deterministic projection of REVIEW Activity status from its branching linked list.
@@ -11,7 +11,7 @@ import type { ReviewExecution } from '../types.ts';
  */
 export function projectReviewActivityState(
   executions: ReviewExecution[],
-  retryPolicy: RetryPolicyDTO,
+  rule: Pick<ReviewRule, 'maxRounds'>,
 ): ActivityProjectionResult {
   const inFlight = executions.find(
     (e) => !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
@@ -35,11 +35,7 @@ export function projectReviewActivityState(
     return { status: 'FAILED_FINAL', currentExecutionId: tail.id };
   }
 
-  const canRetry =
-    retryPolicy.allowRetry &&
-    (retryPolicy.maxAttempts === null ||
-      retryPolicy.maxAttempts === undefined ||
-      activeCompleted.length < retryPolicy.maxAttempts);
+  const canRetry = canReviewAgain(rule, activeCompleted.length);
 
   return {
     status: canRetry ? 'FAILED_RETRYABLE' : 'FAILED_FINAL',

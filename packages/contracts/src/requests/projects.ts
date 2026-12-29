@@ -13,7 +13,6 @@ import {
   optionalId,
   optionalText,
   required,
-  RetryPolicyInputSchema,
   uuidId,
   VisibilityScopeSchema,
 } from './fields.ts';
@@ -70,7 +69,6 @@ export const projectRequests = {
       .optional(),
     sortOrder: z.number().int().optional(),
     baselineId: optionalId('评分模型基线'),
-    retryPolicy: RetryPolicyInputSchema.optional(),
     description: nullableText('活动描述'),
   }),
   /** 评审专家来自任务分派；仍收下 expertUserIds 只为明确拒绝旧客户端。 */
@@ -81,7 +79,6 @@ export const projectRequests = {
       .optional(),
     baselineId: optionalId('评分模型基线'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分模型快照').optional(),
-    scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
     startImmediately: z.boolean().optional(),
   }),
@@ -92,7 +89,6 @@ export const projectRequests = {
       .optional(),
     baselineId: optionalId('评分模型基线'),
     rubricSnapshot: domainChecked<HybridRubricSchemaDTO>('评分模型快照').optional(),
-    scoreCap: z.number().finite().positive().nullish(),
     sopSnapshot: nullableText('SOP 快照'),
   }),
   /** 专家评分 ExpertScoreDTO，只含主观项；值域、必填等按评分模型由 rubric-core 校验 */

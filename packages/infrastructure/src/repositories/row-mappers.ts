@@ -17,6 +17,7 @@ import type {
   RubricSourceType,
 } from '../../../domain/src/review/types.ts';
 import type { UserRecord, UserStatus, VisibilityScope } from '../../../domain/src/common/types.ts';
+import { parseReviewRule } from '../../../domain/src/review/review-rules.ts';
 import type { ModelConfigRecord } from '../../../domain/src/ports/models.ts';
 import type {
   DispatchParams,
@@ -167,6 +168,8 @@ export function createRowMappers(c: RowCodec) {
       stageCode: r.stage_code,
       taskId: r.task_id ?? null,
       derivedFromReviewId: r.derived_from_review_id ?? null,
+      reviewModelId: r.review_model_id ? String(r.review_model_id) : null,
+      reviewRule: parseReviewRule(c.json<unknown>('review_rule_json', r.review_rule_json, null)),
       materials: c.json<MaterialRef[]>('materials_json', r.materials_json, []),
       status: r.status as ReviewStatus,
       dispatchParams: c.json<DispatchParams | null>(
@@ -260,12 +263,6 @@ export function createRowMappers(c: RowCodec) {
     return {
       activityId: r.activity_id,
       rubricBaselineId: r.rubric_baseline_id ?? null,
-      retryPolicy: {
-        allowRetry: Boolean(r.allow_retry),
-        maxAttempts:
-          r.max_attempts === null || r.max_attempts === undefined ? null : Number(r.max_attempts),
-        attemptScoreCaps: c.json<number[]>('retry_score_caps_json', r.retry_score_caps_json, []),
-      },
       updatedAt: c.timeRequired(r.updated_at),
     };
   }

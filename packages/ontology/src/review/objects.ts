@@ -11,16 +11,22 @@ export const Review: ObjectDef = {
   docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
   implNote:
-    '一个评审任务对应一个评审：评审任务建立时评审同时建立，评审记下所属的评审任务，范围随任务项；评审规则改由评审模型、专家组待实施。',
+    '一个评审任务对应一个评审：评审任务建立时评审同时建立，评审记下所属的评审任务，范围随任务项；评审选用评审模型，第一次开评时记下评审规则；专家组待实施。',
   specializes: 'Task',
   properties: {
-    reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN', '默认取任务模板的'),
+    reviewModelId: p(
+      '评审模型',
+      ref('ReviewModel'),
+      true,
+      'BIZ_ADMIN',
+      '默认取任务模板的，与评审任务同步；开评后不能改选',
+    ),
     reviewRules: p(
       '评审规则',
       shape('评审模型'),
-      true,
+      false,
       'SYSTEM',
-      '选用评审模型时复制，可改；开评时冻结',
+      '第一次开评时记下所选评审模型的内容，之后不再改变；开评前按评审模型的当前内容',
     ),
     rubricBaselineId: p(
       '评分模型基线',
@@ -216,25 +222,16 @@ export const ObjectiveData: ObjectDef = {
 export const ReviewModel: ObjectDef = {
   name: 'ReviewModel',
   label: '评审模型',
-  description: '评审怎样进行：性质、组织方式、专家人数、次数与分数上限、能否撤回、确认依据',
+  description: '评审怎样进行：性质、组织方式、次数与分数上限、能否撤回、确认依据',
   docRef: 'DOC-02 §4.3',
-  implStatus: 'PARTIAL',
-  implNote:
-    '评审模型的维护已实施，三个预设随迁移写入；评审选用评审模型、现行写在评分模型基线里的再评规则移过来待实施。',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'SYSTEM'),
     name: p('名称', str, true, 'BIZ_ADMIN', '如验收评审模型、文档评审模型、建议性评审模型'),
     nature: p('性质', oneOf('DECISIVE', 'ADVISORY'), true, 'BIZ_ADMIN', '建议性评审不决定结局'),
     reviewMode: p('组织方式', oneOf('EXPERT_GROUP', 'FORMAL_MEETING'), true, 'BIZ_ADMIN'),
-    requiredExperts: p(
-      '专家人数',
-      int,
-      false,
-      'BIZ_ADMIN',
-      '正式评审会为每场的人数，专家组评审为每个项目的人数',
-    ),
-    maxRounds: p('最多次数', int, true, 'BIZ_ADMIN', '建议性评审为 1'),
+    maxRounds: p('最多次数', int, true, 'BIZ_ADMIN', '建议性评审为 1；上限是系统参数（缺省 10）'),
     scoreCaps: p('各次分数上限', listOf(num), false, 'BIZ_ADMIN', '按次序给出，为空即满分'),
     allowRevoke: p('能否撤回', bool, true, 'BIZ_ADMIN', '验收评审模型为否'),
     confirmBasis: p('确认依据', oneOf('SIGNED_MATERIAL', 'SCORE_RESULT'), true, 'BIZ_ADMIN'),

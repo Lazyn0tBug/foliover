@@ -270,43 +270,41 @@ describe('review derive, review baseline edits and discard', () => {
     expect((await view(pmo, reviewId)).baseline.revision).toBe(base + 3);
   });
 
-  test('the retry rule lives in the baseline and follows into the review items', async () => {
+  test('the review rule follows the selected review model; the baseline carries no retry rule', async () => {
     const projectId = await createProject();
     const created = await createReview(pmo, {
-      title: '再评规则测试评审',
+      title: '评审规则测试评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [projectId],
     });
     const reviewId = created.review.id as string;
     const activityId = created.items[0].activity.id as string;
-    const specOf = async () =>
-      (await api.call(pmo, 'GET', `/activities/${activityId}`)).json.data.reviewSpec.retryPolicy;
-    expect(await specOf()).toEqual({
-      allowRetry: true,
-      maxAttempts: 2,
-      attemptScoreCaps: [100, 90],
+    const ruleOf = async () =>
+      (await api.call(pmo, 'GET', `/activities/${activityId}`)).json.data.reviewRule;
+    // 立项评审默认用验收评审模型：最多两次，第二次最高 80 分，不能撤回
+    expect(created.reviewRule).toMatchObject({
+      reviewModelName: '验收评审模型',
+      maxRounds: 2,
+      scoreCaps: [null, 80],
+      allowRevoke: false,
+      frozen: false,
     });
+    expect(await ruleOf()).toMatchObject({ maxRounds: 2, scoreCaps: [null, 80] });
 
-    // 旧的再评约定字段不再接受（被忽略），规则仍来自评分模型
+    // 旧的再评约定字段不再接受（被忽略）；评分模型里写的再评规则保存时去掉
     await api.call(pmo, 'PATCH', `/reviews/${reviewId}`, {
       retryPolicy: { allowRetry: false, maxAttempts: 1, attemptScoreCaps: [] },
     });
-    expect((await specOf()).maxAttempts).toBe(2);
-
+    expect((await ruleOf()).maxRounds).toBe(2);
     const current = await view(pmo, reviewId);
+    expect(current.baseline.schemaJson.defaultRetryPolicy).toBeUndefined();
     const schema = structuredClone(current.baseline.schemaJson);
-    schema.defaultRetryPolicy = {
-      allowRetry: true,
-      maxAttempts: 3,
-      attemptScoreCaps: [100, 90, 80],
-    };
-    expect((await save(pmo, reviewId, current.baseline.revision, schema)).status).toBe(200);
-    expect(await specOf()).toEqual({
-      allowRetry: true,
-      maxAttempts: 3,
-      attemptScoreCaps: [100, 90, 80],
-    });
+    schema.defaultRetryPolicy = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [] };
+    const saved = await save(pmo, reviewId, current.baseline.revision, schema);
+    expect(saved.status).toBe(200);
+    expect((await view(pmo, reviewId)).baseline.schemaJson.defaultRetryPolicy).toBeUndefined();
+    expect((await ruleOf()).maxRounds).toBe(2);
 
     // 确认时用样例求值：公式能解析、类型也对，但样例求值时除以零，不能确认
     const gate = await createReview(pmo, {

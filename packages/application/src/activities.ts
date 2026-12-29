@@ -1,13 +1,8 @@
 import crypto from 'node:crypto';
-import { projectReviewActivityState } from '../../domain/src/review/execution/state.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { validateMaterialRefs } from '../../domain/src/research/actions.ts';
-import { validateRetryPolicy } from '../../rubric-core/src/index.ts';
-import {
-  defaultRetryPolicy,
-  assertCanViewProject,
-  sanitizeExecutionForRole,
-} from './review-shared.ts';
+import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
+import { loadItemRule } from './review-rule.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { assertBaselineSelectable } from '../../domain/src/review/rubric-model.ts';
 import { resolveItemExpertIds } from './assignments/review-tasks.ts';
@@ -119,6 +114,9 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
   const baseline = reviewSpec?.rubricBaselineId
     ? await repos.rubrics.findBaselineById(reviewSpec.rubricBaselineId)
     : undefined;
+  const review = activity.reviewId
+    ? await repos.reviews.findReviewById(activity.reviewId)
+    : undefined;
   const sanitizedExecutions = await Promise.all(
     rawExecutions.map(async (e) => {
       const experts = await repos.executions.listExecutionAssignmentsWithUsers(e.id);
@@ -149,6 +147,11 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
         }
       : null,
     reviewSpec: reviewSpec ?? null,
+    /** 评审项现在适用的评审规则；frozen 表示评审开评时已记下 */
+    reviewRule:
+      activity.activityType === 'REVIEW'
+        ? { ...(await loadItemRule(repos, review)), frozen: !!review?.reviewRule }
+        : null,
     rubricMeta: baseline
       ? {
           baselineId: baseline.id,
@@ -202,11 +205,8 @@ export async function updateActivity(
 
   const body = input.body;
   if (existing.reviewId) {
-    if (body.baselineId !== undefined || body.retryPolicy !== undefined) {
-      throw new DomainError(
-        'INVALID_STATE_TRANSITION',
-        '评审项的评分模型与再评约定在评审中统一设置',
-      );
+    if (body.baselineId !== undefined) {
+      throw new DomainError('INVALID_STATE_TRANSITION', '评审项的评分模型在评审中统一设置');
     }
     if (body.stageCode && body.stageCode.trim().toUpperCase() !== existing.stageCode) {
       throw new DomainError('INVALID_STATE_TRANSITION', '评审项的阶段由所属评审决定，不能单独修改');
@@ -269,15 +269,6 @@ export async function updateActivity(
     }
   }
 
-  let nextRetryPolicy = currentSpec?.retryPolicy ?? defaultRetryPolicy();
-  if (body.retryPolicy !== undefined) {
-    const rp = validateRetryPolicy(body.retryPolicy);
-    if (!rp.valid || !rp.data) {
-      throw new DomainError('VALIDATION_ERROR', `再评规则无效：${rp.errors.join('；')}`);
-    }
-    nextRetryPolicy = rp.data;
-  }
-
   await repos.runInTx(async (tx) => {
     await tx.activities.updateActivity(activityId, {
       title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
@@ -293,24 +284,8 @@ export async function updateActivity(
       materials,
     });
 
-    if (
-      existing.activityType === 'REVIEW' &&
-      (body.baselineId !== undefined || body.retryPolicy !== undefined)
-    ) {
-      await tx.executions.upsertReviewSpec({
-        activityId,
-        rubricBaselineId: nextBaselineId,
-        retryPolicy: nextRetryPolicy,
-      });
-      if (body.retryPolicy !== undefined) {
-        const allExecs = await tx.executions.listExecutionsByActivity(activityId);
-        const proj = projectReviewActivityState(allExecs, nextRetryPolicy);
-        await tx.activities.updateActivityProjection(
-          activityId,
-          proj.status,
-          proj.currentExecutionId,
-        );
-      }
+    if (existing.activityType === 'REVIEW' && body.baselineId !== undefined) {
+      await tx.executions.upsertReviewSpec({ activityId, rubricBaselineId: nextBaselineId });
     }
 
     await tx.audit.recordAuditLog({

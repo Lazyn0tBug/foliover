@@ -15,7 +15,6 @@ import type {
   HybridRubricItemDTO,
   HybridRubricValidationResult,
   ObjectiveMethodDTO,
-  RetryPolicyDTO,
   ScoringMethodDTO,
   VerdictRuleDTO,
 } from './hybrid-types.ts';
@@ -26,65 +25,6 @@ import { EPSILON } from './tolerance.ts';
 const ITEM_ID_REGEX = /^[a-z0-9_]+$/;
 
 const MAX_UNIT_LENGTH = 10;
-
-export function validateRetryPolicy(raw: unknown): {
-  valid: boolean;
-  data?: RetryPolicyDTO;
-  errors: string[];
-} {
-  const errors: string[] = [];
-  if (!raw || typeof raw !== 'object') {
-    return { valid: false, errors: ['retryPolicy 必须为对象'] };
-  }
-  const r = raw as Record<string, unknown>;
-  if (typeof r.allowRetry !== 'boolean') {
-    errors.push('retryPolicy.allowRetry 必须为布尔值');
-  }
-
-  let maxAttempts: number | null = null;
-  if (r.maxAttempts !== undefined && r.maxAttempts !== null) {
-    if (
-      typeof r.maxAttempts !== 'number' ||
-      !Number.isInteger(r.maxAttempts) ||
-      r.maxAttempts < 1 ||
-      r.maxAttempts > 20
-    ) {
-      errors.push('retryPolicy.maxAttempts 必须为 null 或 1~20 的整数');
-    } else {
-      maxAttempts = r.maxAttempts;
-    }
-  }
-
-  let attemptScoreCaps: number[] | undefined;
-  if (r.attemptScoreCaps !== undefined) {
-    if (!Array.isArray(r.attemptScoreCaps)) {
-      errors.push('retryPolicy.attemptScoreCaps 必须为数组');
-    } else {
-      attemptScoreCaps = [];
-      r.attemptScoreCaps.forEach((cap, idx) => {
-        if (typeof cap !== 'number' || !Number.isFinite(cap) || cap <= 0) {
-          errors.push(`retryPolicy.attemptScoreCaps[${idx}] 必须为正数`);
-        } else {
-          attemptScoreCaps!.push(Math.round(cap * 100) / 100);
-        }
-      });
-    }
-  }
-
-  if (errors.length > 0) {
-    return { valid: false, errors };
-  }
-
-  return {
-    valid: true,
-    data: {
-      allowRetry: r.allowRetry as boolean,
-      maxAttempts,
-      attemptScoreCaps,
-    },
-    errors: [],
-  };
-}
 
 function positiveScore(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
@@ -292,10 +232,7 @@ export const HybridRubricSchema = {
     const requireOverallComment =
       typeof obj.requireOverallComment === 'boolean' ? obj.requireOverallComment : true;
 
-    const retryRes = validateRetryPolicy(obj.defaultRetryPolicy);
-    if (!retryRes.valid) {
-      errors.push(...retryRes.errors);
-    }
+    // 再评规则（次数与各次分数上限）属于评审规则；旧内容里的 defaultRetryPolicy 不再读取。
 
     if (!Array.isArray(obj.dimensions) || obj.dimensions.length === 0) {
       errors.push('dimensions 至少包含 1 个评分维度');
@@ -443,7 +380,7 @@ export const HybridRubricSchema = {
       verdictRule.customSummaryNote = vr.customSummaryNote.trim();
     }
 
-    if (errors.length > 0 || !retryRes.data) {
+    if (errors.length > 0) {
       return { valid: false, errors, warnings, formulaErrors };
     }
 
@@ -454,7 +391,6 @@ export const HybridRubricSchema = {
         scoreStep,
         requireOverallComment,
         verdictRule,
-        defaultRetryPolicy: retryRes.data,
         dimensions: validDimensions,
       },
       errors: [],

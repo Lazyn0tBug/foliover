@@ -8,10 +8,8 @@ import {
   hasReviewItemStarted,
   normalizeReviewTitle,
 } from '../../domain/src/review/reviews.ts';
-import {
-  assertReviewRubricEditable,
-  retryPolicyOfRubric,
-} from '../../domain/src/review/rubric-model.ts';
+import { assertReviewRubricEditable } from '../../domain/src/review/rubric-model.ts';
+import { assertReviewModelChangeable } from '../../domain/src/review/review-rules.ts';
 import type { Review, RubricBaseline } from '../../domain/src/review/types.ts';
 import type { ReviewTaskFacts } from '../../domain/src/tasks/review-progress.ts';
 import type { Task } from '../../domain/src/tasks/tasks.ts';
@@ -25,13 +23,16 @@ import { copyIntoReviewBaseline, syncReviewRubricToItems } from './rubric-baseli
 /**
  * 评审任务与评审（DOC-02 §4.2、§8.2）：一个评审任务对应一个评审。
  * - 评审任务建立时（建立项目集时复制，或之后增加），评审同时建立：标题取任务名称，评审种类就是任务的模板，
- *   评分模型取任务上的评分模型（复制其初始基线为评审基线）；
+ *   评审模型与评分模型取任务上的（评分模型复制其初始基线为评审基线）；
  * - 评审的范围就是任务里没有移出的项目：项目加入、放回任务时加评审项，移出时删去还没开评的评审项；
- * - 任务改名、改评分模型同步到评审，评审页改的同步回任务；开评后评分模型都不能改；
+ * - 任务改名、改评审模型与评分模型同步到评审，评审页改的同步回任务；开评后两者都不能改；
  * - 任务废弃时，评审（须筹备中）连同评审项、分派与评审基线一并删除。
  */
 
-type ReviewTask = Pick<Task, 'id' | 'taskKind' | 'name' | 'templateCode' | 'rubricId'>;
+type ReviewTask = Pick<
+  Task,
+  'id' | 'taskKind' | 'name' | 'templateCode' | 'rubricId' | 'reviewModelId'
+>;
 
 /** 为新建的评审任务建立评审，在调用方的事务里写入；返回任务对应的评审编号 */
 export async function createReviewsForTasks(
@@ -59,6 +60,7 @@ export async function createReviewsForTasks(
       stageCode: stage.stageCode,
       taskId: task.id,
       derivedFromReviewId: null,
+      reviewModelId: task.reviewModelId,
       materials: [],
       createdBy: actorId,
     });
@@ -74,7 +76,7 @@ export async function createReviewsForTasks(
   return out;
 }
 
-/** 为项目建立评审项：阶段取自评审，标题沿用评审标题，评分模型与再评规则取评审基线 */
+/** 为项目建立评审项：阶段取自评审，标题沿用评审标题，评分模型取评审基线 */
 export async function createReviewItem(
   tx: RepositoryBundle,
   params: {
@@ -107,7 +109,6 @@ export async function createReviewItem(
   await tx.executions.upsertReviewSpec({
     activityId,
     rubricBaselineId: baseline?.id ?? null,
-    retryPolicy: retryPolicyOfRubric(baseline),
   });
   return activityId;
 }
@@ -226,17 +227,21 @@ export async function reselectReviewRubric(
   return { baseline, unboundRubricIds, clearedObjectiveItemIds };
 }
 
-/** 评审任务改名、改评分模型后同步到评审；评分模型选用它的初始基线 */
+/** 评审任务改名、改评审模型与评分模型后同步到评审；评分模型选用它的初始基线 */
 export async function syncTaskToReview(
   tx: RepositoryBundle,
   task: Task,
-  patch: { name?: string; rubricId?: string | null },
+  patch: { name?: string; reviewModelId?: string | null; rubricId?: string | null },
   actorId: string,
 ): Promise<void> {
   if (task.taskKind !== 'REVIEW') return;
   const review = await tx.reviews.findReviewByTaskId(task.id);
   if (!review) return;
   if (patch.name !== undefined) await renameReview(tx, review, normalizeReviewTitle(patch.name));
+  if (patch.reviewModelId !== undefined && patch.reviewModelId !== review.reviewModelId) {
+    assertReviewModelChangeable(review);
+    await tx.reviews.updateReview(review.id, { reviewModelId: patch.reviewModelId });
+  }
   if (patch.rubricId === undefined || patch.rubricId === task.rubricId) return;
   if (!patch.rubricId) {
     if (await tx.rubrics.findReviewBaseline(review.id)) {

@@ -4,10 +4,10 @@ import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
   OverallScoreDTO,
-  RetryPolicyDTO,
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { MaterialRef } from '../research/types.ts';
 import type { DispatchParams } from './assignments/types.ts';
+import type { ReviewRule } from './review-rules.ts';
 
 export type ExecutionLifecycleStatus = 'PREPARING' | 'SCORING' | 'COMPLETED';
 
@@ -74,7 +74,6 @@ export interface ReviewActivitySpec {
   activityId: string;
   /** 所用基线：评审项为本评审的评审基线 */
   rubricBaselineId?: string | null;
-  retryPolicy: RetryPolicyDTO;
   updatedAt: string;
 }
 
@@ -204,7 +203,7 @@ export type ReviewStatus = 'PLANNING' | 'IN_PROGRESS' | 'CLOSED';
 /**
  * 一次评审（如“26 年第一批立项评审”）。属于一个评审种类与环节，
  * 评分模型只在评审层选用：评审有自己的一份评审基线（rubric_baseline.review_id），评审内所有评审项共用；
- * 每个项目在评审内有一个评审项。再评规则是评分模型的一部分（schemaJson.defaultRetryPolicy），评审不另存。
+ * 每个项目在评审内有一个评审项。评审选用评审模型，次数与各次分数上限等按评审规则（review-rules.ts）。
  */
 export interface Review {
   id: string;
@@ -216,6 +215,10 @@ export interface Review {
   taskId: string | null;
   /** 派生来源评审，只作记录与展示 */
   derivedFromReviewId: string | null;
+  /** 所选的评审模型，与评审任务的评审模型同步；开评后不能改选 */
+  reviewModelId: string | null;
+  /** 第一次开评时记下的评审规则；开评前为 null，按所选评审模型的当前内容 */
+  reviewRule: ReviewRule | null;
   /** 各项目通用的材料说明；项目自己的材料仍记在评审项上。 */
   materials: MaterialRef[];
   status: ReviewStatus;

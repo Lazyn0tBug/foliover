@@ -43,6 +43,8 @@ function setup(
     stageCode: 'INITIATION',
     taskId: null,
     derivedFromReviewId: null,
+    reviewModelId: null,
+    reviewRule: null,
     materials: [],
     status: 'PLANNING',
     dispatchParams: null,

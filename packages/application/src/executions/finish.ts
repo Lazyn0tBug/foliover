@@ -7,7 +7,7 @@ import {
   planRevokeOrAbortExecution,
 } from '../../../domain/src/review/execution/finish.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { defaultRetryPolicy } from '../review-shared.ts';
+import { loadItemRule } from '../review-rule.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { refreshReviewTaskStatuses } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
@@ -31,19 +31,18 @@ export async function completeExecution(
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
 
-    const [spec, allExecutions, assignments, submissions, objectiveValues] = await Promise.all([
-      tx.executions.findReviewSpec(exec.activityId),
+    const [allExecutions, assignments, submissions, objectiveValues] = await Promise.all([
       tx.executions.listExecutionsByActivity(exec.activityId),
       tx.executions.listExecutionAssignments(execId),
       tx.executions.listExecutionSubmissions(execId),
       tx.executions.listExecutionObjectiveValues(execId),
     ]);
 
-    const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
+    const rule = await loadItemRule(tx, await findItemReview(tx, activity));
     const plan = completeReviewExecution({
       execution: exec,
       allExecutions,
-      retryPolicy,
+      rule,
       assignments,
       submissions,
       objectiveValues,
@@ -124,17 +123,16 @@ export async function revokeExecution(
     // 评审关闭后不重新开放；唯一的例外是废止某个评审项的结果，该项随之继续评审。
     const review = await findItemReview(tx, activity);
 
-    const [spec, allExecutions, assignments] = await Promise.all([
-      tx.executions.findReviewSpec(exec.activityId),
+    const [allExecutions, assignments] = await Promise.all([
       tx.executions.listExecutionsByActivity(exec.activityId),
       tx.executions.listExecutionAssignments(execId),
     ]);
 
-    const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
+    const rule = await loadItemRule(tx, review);
     const plan = planRevokeOrAbortExecution({
       target: exec,
       allExecutions,
-      retryPolicy,
+      rule,
       reason,
     });
 

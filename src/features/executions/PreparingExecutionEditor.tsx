@@ -38,11 +38,6 @@ export function PreparingExecutionEditor({
   onError: (msg: string) => void;
 }) {
   const [baselineId, setBaselineId] = useState<string>(execution.rubricBaselineId ?? '');
-  const [scoreCap, setScoreCap] = useState<string>(
-    execution.scoreCap !== null && execution.scoreCap !== undefined
-      ? String(execution.scoreCap)
-      : '',
-  );
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
   const [objectiveReloadKey, setObjectiveReloadKey] = useState(0);
@@ -53,7 +48,6 @@ export function PreparingExecutionEditor({
   const savePrep = async () => {
     const res = await updateExecution(execution.id, {
       baselineId: baselineId || null,
-      scoreCap: scoreCap.trim() ? Number(scoreCap) : null,
     });
     // 换评分模型时后端按新快照重算客观数据，不再适用的项会被清除
     setObjectiveReloadKey((k) => k + 1);
@@ -101,7 +95,7 @@ export function PreparingExecutionEditor({
             并行筹备工作区 · D{execution.depth}#{execution.sequenceNo}（筹备中 PREPARING）
           </h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            在前置依赖通过前即可调整封顶分；点击「正式发起打分」时才校验前置依赖，并按评审任务确定专家、派发待办
+            在前置依赖通过前即可准备材料与评分模型；点击「正式发起打分」时才校验前置依赖，并按评审任务确定专家、派发待办
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -158,17 +152,13 @@ export function PreparingExecutionEditor({
           </select>
         </div>
         <div>
-          <label className="block font-medium text-slate-700 mb-1">
-            本次满分封顶（留空不封顶）
-          </label>
-          <input
-            type="number"
-            min={1}
-            value={scoreCap}
-            onChange={(e) => setScoreCap(e.target.value)}
-            placeholder="例如 100 或 85"
-            className="input w-full px-3 py-1.5 font-mono"
-          />
+          <div className="block font-medium text-slate-700 mb-1">本次分数上限</div>
+          <div className="px-3 py-1.5 rounded border border-slate-200 bg-slate-50 font-mono">
+            {execution.scoreCap !== null && execution.scoreCap !== undefined
+              ? `最高 ${execution.scoreCap} 分`
+              : '满分'}
+          </div>
+          <p className="text-[11px] text-slate-400 mt-1">按评审规则，正式发起打分时写入</p>
         </div>
       </div>
 

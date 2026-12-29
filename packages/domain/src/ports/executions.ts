@@ -2,7 +2,6 @@ import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
   OverallScoreDTO,
-  RetryPolicyDTO,
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type {
   AbortedExecutionSummary,
@@ -66,11 +65,7 @@ export interface ReviewExecutionRepository {
   findReviewSpec(activityId: string): Promise<ReviewActivitySpec | undefined>;
   /** 批量取多个活动的评审规格（项目详情用，避免逐活动查询）。 */
   listReviewSpecsByActivityIds(activityIds: readonly string[]): Promise<ReviewActivitySpec[]>;
-  upsertReviewSpec(spec: {
-    activityId: string;
-    rubricBaselineId?: string | null;
-    retryPolicy: RetryPolicyDTO;
-  }): Promise<void>;
+  upsertReviewSpec(spec: { activityId: string; rubricBaselineId?: string | null }): Promise<void>;
   listExecutionsByActivity(activityId: string): Promise<ReviewExecution[]>;
   /** 批量取多个活动的完整执行节点（含快照，项目看板用）；同一活动内顺序与 listExecutionsByActivity 一致。 */
   listExecutionsByActivityIds(activityIds: readonly string[]): Promise<ReviewExecution[]>;

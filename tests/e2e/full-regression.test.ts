@@ -15,7 +15,7 @@ import {
   createReviewViaTask,
   dispatchReviewTasks,
   openReviewRubric,
-  setReviewRetryPolicy,
+  useReviewRule,
   submitHybridScore,
 } from './support/review-steps.ts';
 import { buildSampleHybridExcelBuffer } from './support/sample-excel.ts';
@@ -167,7 +167,7 @@ describe('full-chain regression and security', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: '把合格线设为 85 分，第2次再评封顶 85 分',
+          message: '把合格线设为 85 分',
           currentSchemaJson: importedBaseline.schemaJson,
           currentSopMarkdown: importedBaseline.sopMarkdown,
         }),
@@ -189,11 +189,6 @@ describe('full-chain regression and security', () => {
       scoreStep: 0.5,
       requireOverallComment: true,
       verdictRule: { passScore: 80 },
-      defaultRetryPolicy: {
-        allowRetry: true,
-        maxAttempts: 2,
-        attemptScoreCaps: [100, 85],
-      },
       dimensions: [
         {
           dimensionId: 'dim_arch_e2e',
@@ -307,18 +302,17 @@ describe('full-chain regression and security', () => {
     expect(derived.body.data.rubricMeta.baselineId).not.toBe(calBaselineId);
     expect(derived.body.data.review.derivedFromReviewId).toBe(calReviewId);
     await dispatchReviewTasks(pmoClient, derivedId, [USER_IDS.wang_qa]);
-    const newRetry = { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [100, 90, 80] };
-    await setReviewRetryPolicy(pmoClient, derivedId, newRetry);
+    // 派生评审按自己选的评审模型进行；评审基线里没有再评规则
+    await useReviewRule(pmoClient, derivedId, { maxRounds: 3, scoreCaps: [100, 90, 80] });
     const derivedRubric = await pmoClient.json<any>(`/api/v1/reviews/${derivedId}/rubric`);
-    // 修改只改派生评审自己的基线，冻结的来源基线不变
     expect(derivedRubric.body.data.baseline.copiedFromBaselineId).toBe(calBaselineId);
-    expect(derivedRubric.body.data.baseline.schemaJson.defaultRetryPolicy).toEqual(newRetry);
-    const source = await pmoClient.json<any>(`/api/v1/rubric-baselines/${calBaselineId}`);
-    expect(source.body.data.schemaJson.defaultRetryPolicy).toEqual(
-      calibratedSchema.defaultRetryPolicy,
-    );
+    expect(derivedRubric.body.data.baseline.schemaJson.defaultRetryPolicy).toBeUndefined();
     const derivedItem = await pmoClient.json<any>(`/api/v1/activities/${derivedActivityId}`);
-    expect(derivedItem.body.data.reviewSpec.retryPolicy).toEqual(newRetry);
+    expect(derivedItem.body.data.reviewRule).toMatchObject({
+      maxRounds: 3,
+      scoreCaps: [100, 90, 80],
+      frozen: false,
+    });
     await confirmReviewRubric(pmoClient, derivedId);
     const derivedStart = await pmoClient.json(
       `/api/v1/activities/${derivedActivityId}/executions`,
@@ -385,7 +379,7 @@ describe('full-chain regression and security', () => {
       kindCode: 'INIT_REVIEW',
       projectId: projAId,
       baselineId: SEEDED.baselineInitId,
-      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
+      rule: { maxRounds: 2, scoreCaps: [100, 90] },
       materials: [
         {
           id: 'm_offline',
@@ -410,7 +404,7 @@ describe('full-chain regression and security', () => {
       kindCode: 'DESIGN_REVIEW',
       projectId: projAId,
       baselineId: calBaselineId,
-      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
+      rule: { maxRounds: 2, scoreCaps: [100, 85] },
       dependsOnActivityId: actA1Id,
       materials: [{ id: 'm_design', title: '系统设计初稿说明', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
@@ -429,14 +423,8 @@ describe('full-chain regression and security', () => {
     expect(prepA2.body.data.execution.lifecycleStatus).toBe('PREPARING');
     const execA2Id = prepA2.body.data.execution.id;
 
-    // Update PREPARING execution config (scoreCap); the review item's node keeps the review baseline
-    const patchPrep = await pmoClient.json(`/api/v1/executions/${execA2Id}`, {
-      method: 'PATCH',
-      jsonBody: {
-        scoreCap: 95,
-      },
-    });
-    expect(patchPrep.status).toBe(200);
+    // 筹备节点的分数上限按评审规则（第一次最高 100 分），不能在节点上另设
+    expect((prepA2.body.data.execution as any).scoreCap).toBe(100);
 
     // Attempting to start A2 while A1 is not PASSED -> 409 DEPENDENCY_NOT_SATISFIED
     const blockedStartA2 = await pmoClient.json(`/api/v1/executions/${execA2Id}/start`, {
@@ -451,7 +439,7 @@ describe('full-chain regression and security', () => {
       kindCode: 'INIT_REVIEW',
       projectId: projBId,
       baselineId: SEEDED.baselineInitId,
-      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
+      rule: { maxRounds: 2, scoreCaps: [100, 90] },
       materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
@@ -562,7 +550,7 @@ describe('full-chain regression and security', () => {
       kindCode: 'DESIGN_REVIEW',
       projectId: projAId,
       baselineId: calBaselineId,
-      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
+      rule: { maxRounds: 2, scoreCaps: [100, 85] },
       materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
     });
 
@@ -721,7 +709,7 @@ describe('full-chain regression and security', () => {
       kindCode: 'PRE_ACCEPT_REVIEW',
       projectId: projAId,
       baselineId: calBaselineId,
-      retryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 85] },
+      rule: { maxRounds: 2, scoreCaps: [100, 85] },
       materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });

@@ -40,13 +40,10 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
 
     async upsertReviewSpec(spec) {
       await q`
-        INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
-        VALUES (${spec.activityId}, ${spec.rubricBaselineId ?? null}, ${spec.retryPolicy.allowRetry}, ${spec.retryPolicy.maxAttempts ?? null}, ${q.json((spec.retryPolicy.attemptScoreCaps ?? []) as any)}, NOW())
+        INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
+        VALUES (${spec.activityId}, ${spec.rubricBaselineId ?? null}, NOW())
         ON CONFLICT (activity_id) DO UPDATE SET
           rubric_baseline_id = EXCLUDED.rubric_baseline_id,
-          allow_retry = EXCLUDED.allow_retry,
-          max_attempts = EXCLUDED.max_attempts,
-          retry_score_caps_json = EXCLUDED.retry_score_caps_json,
           updated_at = NOW()
       `;
     },

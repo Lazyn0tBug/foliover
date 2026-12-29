@@ -4,7 +4,7 @@ import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import { canViewSkeletonProject } from '../../domain/src/research/actions.ts';
 import type { SkeletonProject } from '../../domain/src/research/types.ts';
-import type { HybridRubricSchemaDTO, RetryPolicyDTO } from '../../rubric-core/src/index.ts';
+import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import { isScoreBlind } from '../../domain/src/common/permissions.ts';
 
 /** 去重、去首尾空白并去掉空值的编号列表（请求里的项目、专家编号等）。 */
@@ -19,14 +19,6 @@ export async function loadReview(repos: RepositoryBundle, reviewId: string): Pro
   return review;
 }
 
-export function defaultRetryPolicy(): RetryPolicyDTO {
-  return {
-    allowRetry: true,
-    maxAttempts: null,
-    attemptScoreCaps: [],
-  };
-}
-
 export function emptyPreparingSchema(): HybridRubricSchemaDTO {
   return {
     schemaVersion: '3.0',
@@ -35,7 +27,6 @@ export function emptyPreparingSchema(): HybridRubricSchemaDTO {
     verdictRule: {
       passScore: 80,
     },
-    defaultRetryPolicy: defaultRetryPolicy(),
     dimensions: [],
   };
 }

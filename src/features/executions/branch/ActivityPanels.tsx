@@ -1,6 +1,10 @@
 import { ExternalLink, FileText, Link2 } from 'lucide-react';
 import type { MaterialRef } from '../../../../packages/domain/src/research/types.ts';
-import type { RetryPolicyDTO } from '../../../../packages/rubric-core/src/index.ts';
+import {
+  CONFIRM_BASIS_LABELS,
+  REVIEW_MODE_LABELS,
+  REVIEW_NATURE_LABELS,
+} from '../../../../packages/domain/src/review/review-models.ts';
 import type { ActivityDetail } from '../../../api/executions.ts';
 import { ACTIVITY_STATUS_META } from '../../../lib/labels.ts';
 
@@ -94,30 +98,43 @@ export function MaterialsPanel({ materials }: { materials: readonly MaterialRef[
   );
 }
 
-/** 重评与封顶策略 */
-export function RetryPolicyPanel({ retryPolicy }: { retryPolicy: RetryPolicyDTO | undefined }) {
+/** 评审规则：评审按所选评审模型进行，开评时记下 */
+export function ReviewRulePanel({ rule }: { rule: ActivityDetail['reviewRule'] }) {
+  if (!rule) return null;
+  const caps = Array.from({ length: rule.maxRounds }, (_, i) => rule.scoreCaps[i] ?? null);
   return (
     <section className="card p-5 space-y-3 text-xs">
-      <h2 className="text-sm font-semibold text-slate-900">重评与封顶策略</h2>
+      <h2 className="text-sm font-semibold text-slate-900">评审规则</h2>
       <div className="space-y-1.5 text-slate-600">
         <div>
-          允许失败重评：
+          评审模型：
+          <span className="font-medium text-slate-900">{rule.reviewModelName || '—'}</span>
+          <span className="ml-1 text-slate-400">
+            {rule.frozen ? '（开评时已记下）' : '（按评审模型当前内容）'}
+          </span>
+        </div>
+        <div>
+          性质与组织方式：
           <span className="font-medium text-slate-900">
-            {retryPolicy?.allowRetry ? '是' : '否'}
+            {REVIEW_NATURE_LABELS[rule.nature]} · {REVIEW_MODE_LABELS[rule.reviewMode]}
           </span>
         </div>
         <div>
-          最大有效次数：
+          最多次数：
+          <span className="font-mono font-medium text-slate-900">{rule.maxRounds} 次</span>
+        </div>
+        <div>
+          各次分数上限：
           <span className="font-mono font-medium text-slate-900">
-            {retryPolicy?.maxAttempts ? `${retryPolicy.maxAttempts} 次` : '不限次数'}
+            {caps.map((c) => (c === null ? '满分' : `${c}`)).join(' → ')}
           </span>
         </div>
         <div>
-          按评审次数封顶：
-          <span className="font-mono font-medium text-slate-900">
-            {retryPolicy?.attemptScoreCaps?.length
-              ? retryPolicy.attemptScoreCaps.join(' → ')
-              : '不封顶'}
+          能否撤回：
+          <span className="font-medium text-slate-900">{rule.allowRevoke ? '能' : '不能'}</span>
+          ；确认依据：
+          <span className="font-medium text-slate-900">
+            {CONFIRM_BASIS_LABELS[rule.confirmBasis]}
           </span>
         </div>
       </div>

@@ -14,7 +14,6 @@ const acceptance = {
   name: '验收评审模型',
   nature: 'DECISIVE',
   reviewMode: 'FORMAL_MEETING',
-  requiredExperts: null,
   maxRounds: 2,
   scoreCaps: [null, 80],
   allowRevoke: false,
@@ -31,7 +30,7 @@ describe('评审模型表单', () => {
     const d = draftOf({ ...acceptance, scoreCaps: [...acceptance.scoreCaps] });
     expect(d.maxRounds).toBe('2');
     expect(d.scoreCaps).toEqual(['', '80']);
-    expect(d.requiredExperts).toBe('');
+    expect('requiredExperts' in d).toBe(false);
   });
 
   test('改最多次数时分数上限格子随之增减；改成建议性时只剩一次', () => {
@@ -47,14 +46,12 @@ describe('评审模型表单', () => {
     const body = draftToBody({
       ...emptyDraft(),
       name: ' 文档评审 ',
-      requiredExperts: '3',
       maxRounds: '3',
       scoreCaps: ['', '85', '85'],
       description: '  ',
     });
     expect(body).toMatchObject({
       name: '文档评审',
-      requiredExperts: 3,
       maxRounds: 3,
       scoreCaps: [null, 85, 85],
       description: null,

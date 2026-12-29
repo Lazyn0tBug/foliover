@@ -272,7 +272,7 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
       return saved.json.data.baseline;
     };
 
-    // Modify item scores, compare-item target, delete item, verdict/retry policy
+    // Modify item scores, compare-item target, delete item, pass line
     let updated = await runCopilot('把市场价值改为30分，交付及运营推广改为20分');
     expect(updated.schemaJson.dimensions[1].maxScore).toBe(100);
     expect(
@@ -294,14 +294,14 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
     updated = await runCopilot('删除其他成果');
     expect(updated.schemaJson.dimensions[0].items.length).toBe(2);
 
-    updated = await runCopilot('合格线改为85分，最多允许3次评审，第二次封顶90分，第三次封顶85分');
+    // 次数与各次分数上限属于评审规则，评分模型里只改及格线
+    updated = await runCopilot('合格线改为85分');
     expect(updated.schemaJson.verdictRule.passScore).toBe(85);
-    expect(updated.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
-    expect(updated.schemaJson.defaultRetryPolicy.attemptScoreCaps).toEqual([100, 90, 85]);
+    expect(updated.schemaJson.defaultRetryPolicy).toBeUndefined();
 
     // 业务管理员确认当前修订
     const confirmed = await api.confirmReviewRubric(pmoToken, reviewId);
     expect(confirmed.baseline.revision).toBe(revision);
-    expect(confirmed.baseline.schemaJson.defaultRetryPolicy.maxAttempts).toBe(3);
+    expect(confirmed.baseline.schemaJson.verdictRule.passScore).toBe(85);
   });
 });

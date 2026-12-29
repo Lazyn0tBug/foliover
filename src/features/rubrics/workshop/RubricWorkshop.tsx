@@ -13,7 +13,7 @@ import { errorMessage } from '../../../lib/errors.ts';
 import { confirmLeave, useUnsavedGuard } from '../../../lib/unsaved.ts';
 import { CopilotPanel } from './CopilotPanel.tsx';
 import { DimensionCard, type SchemaEditActions } from './DimensionCard.tsx';
-import { RetryRuleTab } from './RetryRuleTab.tsx';
+import { SimulationTab } from './SimulationTab.tsx';
 import { RubricBasicsBar } from './RubricBasicsBar.tsx';
 import * as draftOps from './rubric-draft.ts';
 import type { RubricDraft } from './rubric-draft.ts';
@@ -34,7 +34,7 @@ type RightTab = 'editor' | 'preview' | 'verdict';
 const RIGHT_TABS: Array<{ id: RightTab; label: string }> = [
   { id: 'editor', label: '结构与聚合规则校准' },
   { id: 'preview', label: '评分表实时预览' },
-  { id: 'verdict', label: '再评规则与确定性试算' },
+  { id: 'verdict', label: '确定性试算' },
 ];
 
 /**
@@ -337,10 +337,7 @@ export function RubricWorkshop({
           )}
 
           {rightTab === 'verdict' && (
-            <RetryRuleTab
-              schemaJson={schemaJson}
-              onSchemaChange={setSchemaJson}
-              isDraft={isDraft}
+            <SimulationTab
               canSimulate={schemaCheck.valid && schemaCheck.formulaErrors.length === 0}
               simLoading={simLoading}
               simWarnings={simWarnings}

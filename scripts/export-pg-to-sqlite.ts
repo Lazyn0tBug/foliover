@@ -313,8 +313,8 @@ async function main(): Promise<void> {
         );
       }
       const insReviewModel = sqliteDb.prepare(
-        `INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_model')) {
         insReviewModel.run(
@@ -323,9 +323,6 @@ async function main(): Promise<void> {
           r.name,
           r.nature,
           r.review_mode,
-          r.required_experts === null || r.required_experts === undefined
-            ? null
-            : Number(r.required_experts),
           Number(r.max_rounds),
           jsonValueToSqliteText(r.score_caps_json, '[]'),
           booleanToSqliteInt(r.allow_revoke),
@@ -453,8 +450,8 @@ async function main(): Promise<void> {
 
       // 评审，评审写入后再补上评审项的 review_id；所属的评审任务不设外键，照搬
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, review_model_id, review_rule_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -465,6 +462,10 @@ async function main(): Promise<void> {
           r.stage_code,
           r.task_id ?? null,
           null,
+          r.review_model_id ?? null,
+          r.review_rule_json === null || r.review_rule_json === undefined
+            ? null
+            : jsonValueToSqliteText(r.review_rule_json, 'null'),
           jsonValueToSqliteText(r.materials_json, '[]'),
           r.status,
           r.dispatch_params_json === null || r.dispatch_params_json === undefined
@@ -548,16 +549,13 @@ async function main(): Promise<void> {
       }
 
       const insSpec = sqliteDb.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
+         VALUES (?, ?, ?)`,
       );
       for (const r of rowsOf('review_activity_spec')) {
         insSpec.run(
           r.activity_id,
           r.rubric_baseline_id ?? null,
-          booleanToSqliteInt(r.allow_retry),
-          r.max_attempts ?? null,
-          jsonValueToSqliteText(r.retry_score_caps_json, '[]'),
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }

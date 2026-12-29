@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
   nextReviewModelCode,
+  normalizeMaxRoundsLimit,
   normalizeReviewModel,
-  scoreCapOfRound,
 } from '../src/review/review-models.ts';
 
 const acceptance = {
@@ -16,13 +16,12 @@ const acceptance = {
 };
 
 describe('评审模型的校验', () => {
-  test('新建：各项规整，专家人数与说明可不填，次序缺省为 1，默认启用', () => {
+  test('新建：各项规整，说明可不填，次序缺省为 1，默认启用；专家人数不在模型里', () => {
     const m = normalizeReviewModel({ ...acceptance, name: ' 验收评审模型 ', description: '  ' });
     expect(m).toEqual({
       name: '验收评审模型',
       nature: 'DECISIVE',
       reviewMode: 'FORMAL_MEETING',
-      requiredExperts: null,
       maxRounds: 2,
       scoreCaps: [null, 80],
       allowRevoke: false,
@@ -52,10 +51,21 @@ describe('评审模型的校验', () => {
     expect(normalizeReviewModel({ ...acceptance, scoreCaps: [80, null] }).scoreCaps).toEqual([80]);
   });
 
-  test('专家人数为空或 1~50 的整数；枚举取已有的值', () => {
-    expect(normalizeReviewModel({ ...acceptance, requiredExperts: 5 }).requiredExperts).toBe(5);
-    expect(() => normalizeReviewModel({ ...acceptance, requiredExperts: 0 })).toThrow('专家人数');
+  test('枚举取已有的值', () => {
     expect(() => normalizeReviewModel({ ...acceptance, reviewMode: 'ONLINE' })).toThrow('组织方式');
+  });
+
+  test('最多次数的上限是系统参数：只约束新建与改了次数的模型', () => {
+    expect(() => normalizeReviewModel({ ...acceptance, maxRounds: 11 })).toThrow('1~10');
+    expect(normalizeReviewModel({ ...acceptance, maxRounds: 11 }, undefined, 20).maxRounds).toBe(
+      11,
+    );
+    const five = normalizeReviewModel({ ...acceptance, maxRounds: 5 });
+    expect(normalizeReviewModel({ name: '改名' }, five, 3).maxRounds).toBe(5);
+    expect(() => normalizeReviewModel({ maxRounds: 4 }, five, 3)).toThrow('1~3');
+    expect(normalizeMaxRoundsLimit(3)).toBe(3);
+    expect(normalizeMaxRoundsLimit('x')).toBe(10);
+    expect(normalizeMaxRoundsLimit(0)).toBe(10);
   });
 
   test('修改：只覆盖提交了的项，再按整体校验', () => {
@@ -67,16 +77,9 @@ describe('评审模型的校验', () => {
   });
 });
 
-describe('编码与分数上限', () => {
+describe('编码', () => {
   test('新编码取已有 RM_ 序号的最大值加一，预设编码不计', () => {
     expect(nextReviewModelCode(['ACCEPTANCE_REVIEW'])).toBe('RM_001');
     expect(nextReviewModelCode(['ACCEPTANCE_REVIEW', 'RM_001', 'RM_007'])).toBe('RM_008');
-  });
-
-  test('没有给出的次数为满分', () => {
-    const m = { scoreCaps: [null, 80] };
-    expect(scoreCapOfRound(m, 1)).toBeNull();
-    expect(scoreCapOfRound(m, 2)).toBe(80);
-    expect(scoreCapOfRound(m, 3)).toBeNull();
   });
 });

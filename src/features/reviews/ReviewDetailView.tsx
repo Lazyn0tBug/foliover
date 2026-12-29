@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Info, ListTree, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import * as reviews from '../../api/reviews.ts';
+import { listReviewModels, type ReviewModel } from '../../api/templates.ts';
+import { roundsSummary } from '../review-models/review-model-form.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import { DispatchDesk } from '../tasks/DispatchDesk.tsx';
 import { ReviewRubricPanel } from './ReviewRubricPanel.tsx';
@@ -17,7 +19,7 @@ import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { useConfirm } from '../../components/ConfirmDialog.tsx';
 
 /**
- * 评审详情：所属的评审任务、评审项（每个项目一项）、改名称与评分模型、分派、关闭评审。
+ * 评审详情：所属的评审任务、评审项（每个项目一项）、改名称、评审模型与评分模型、分派、关闭评审。
  * 参加的项目在任务树上调整（移出、放回），评审随评审任务废弃。
  */
 export function ReviewDetailView({
@@ -29,6 +31,8 @@ export function ReviewDetailView({
 }) {
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [title, setTitle] = useState('');
+  const [reviewModelId, setReviewModelId] = useState('');
+  const [models, setModels] = useState<ReviewModel[]>([]);
   const [materials, setMaterials] = useState<MaterialRef[]>([]);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
@@ -37,6 +41,7 @@ export function ReviewDetailView({
   const apply = (d: ReviewDetail) => {
     setDetail(d);
     setTitle(d.review.title);
+    setReviewModelId(d.review.reviewModelId ?? '');
     setMaterials(d.review.materials ?? []);
   };
 
@@ -51,11 +56,17 @@ export function ReviewDetailView({
   useEffect(() => {
     void load();
   }, [reviewId]);
+  useEffect(() => {
+    listReviewModels({ includeInactive: true })
+      .then((r) => setModels(r.reviewModels))
+      .catch(() => setModels([]));
+  }, []);
 
   // 评审信息（名称与通用材料）未保存的修改
   const infoDirty =
     !!detail &&
     (title !== detail.review.title ||
+      reviewModelId !== (detail.review.reviewModelId ?? '') ||
       JSON.stringify(cleanMaterials(materials)) !==
         JSON.stringify(cleanMaterials(detail.review.materials ?? [])));
   useUnsavedGuard(infoDirty);
@@ -105,6 +116,9 @@ export function ReviewDetailView({
       () =>
         reviews.updateReview(reviewId, {
           title: title.trim(),
+          ...(reviewModelId !== (review.reviewModelId ?? '')
+            ? { reviewModelId: reviewModelId || null }
+            : {}),
           materials: cleanMaterials(materials),
         }),
       '评审信息已保存。',
@@ -188,7 +202,7 @@ export function ReviewDetailView({
         {!planning && !closed && (
           <div className="flex items-start gap-2 text-[11px] text-slate-600">
             <Info className="w-3.5 h-3.5 mt-0.5 text-blue-600 shrink-0" />
-            评审已开评，评分模型（含再评规则）保持不变；名称与通用材料仍可修改。
+            评审已开评，评审模型（开评时已记下评审规则）与评分模型保持不变；名称与通用材料仍可修改。
           </div>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -201,6 +215,34 @@ export function ReviewDetailView({
               onChange={(e) => setTitle(e.target.value)}
               className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs"
             />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              评审模型（与评审任务同步，修改请到评审模型页）
+            </label>
+            <select
+              disabled={closed || !planning}
+              value={reviewModelId}
+              onChange={(e) => setReviewModelId(e.target.value)}
+              className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs bg-white disabled:bg-slate-50 disabled:text-slate-500"
+            >
+              <option value="">未选（开评前须选用）</option>
+              {models
+                .filter((m) => m.isActive || m.id === review.reviewModelId)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {m.isActive ? '' : '（已停用）'}
+                  </option>
+                ))}
+            </select>
+            {detail.reviewRule && (
+              <div className="text-[11px] text-slate-500 mt-1">
+                {roundsSummary(detail.reviewRule)}；{detail.reviewRule.allowRevoke ? '能' : '不能'}
+                撤回
+                {detail.reviewRule.frozen ? '（开评时已记下）' : ''}
+              </div>
+            )}
           </div>
         </div>
         <div>

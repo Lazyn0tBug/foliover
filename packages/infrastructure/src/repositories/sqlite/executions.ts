@@ -42,21 +42,12 @@ export function createExecutionRepositories(db: DbClient): {
 
     async upsertReviewSpec(spec) {
       db.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, datetime('now'))
+        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
+         VALUES (?, ?, datetime('now'))
          ON CONFLICT (activity_id) DO UPDATE SET
            rubric_baseline_id = excluded.rubric_baseline_id,
-           allow_retry = excluded.allow_retry,
-           max_attempts = excluded.max_attempts,
-           retry_score_caps_json = excluded.retry_score_caps_json,
            updated_at = datetime('now')`,
-      ).run(
-        spec.activityId,
-        spec.rubricBaselineId ?? null,
-        spec.retryPolicy.allowRetry ? 1 : 0,
-        spec.retryPolicy.maxAttempts ?? null,
-        JSON.stringify(spec.retryPolicy.attemptScoreCaps ?? []),
-      );
+      ).run(spec.activityId, spec.rubricBaselineId ?? null);
     },
 
     async listExecutionsByActivity(activityId) {

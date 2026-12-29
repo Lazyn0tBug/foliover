@@ -10,7 +10,7 @@ import { can, isScoreBlind } from '../../app/permissions.ts';
 import { Notice } from '../../components/Notice.tsx';
 import { canCreateNextExecution, inFlightExecutions } from './branch/activity-branch.ts';
 import { useActivityBranch } from './branch/useActivityBranch.ts';
-import { DependencyNotice, MaterialsPanel, RetryPolicyPanel } from './branch/ActivityPanels.tsx';
+import { DependencyNotice, MaterialsPanel, ReviewRulePanel } from './branch/ActivityPanels.tsx';
 import { ExecutionTimeline } from './branch/ExecutionTimeline.tsx';
 
 interface ActivityBranchViewProps {
@@ -67,7 +67,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     );
   }
 
-  const { activity, project, dependencyActivity, reviewSpec, rubricMeta } = data;
+  const { activity, project, dependencyActivity, reviewSpec, reviewRule, rubricMeta } = data;
   const aMeta = ACTIVITY_STATUS_META[activity.status] ?? {
     label: activity.status,
     tone: 'text-slate-700',
@@ -153,7 +153,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
       {/* Activity Configuration & Materials */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <MaterialsPanel materials={materials} />
-        <RetryPolicyPanel retryPolicy={reviewSpec?.retryPolicy} />
+        <ReviewRulePanel rule={reviewRule} />
       </div>
 
       {/* Parallel Preparing Workspace */}

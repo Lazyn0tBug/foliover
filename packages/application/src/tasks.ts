@@ -16,6 +16,7 @@ import type { ReqBody, UseCaseContext } from './context.ts';
 import { materialGaps } from './material-lists.ts';
 import { joinProjectsToNewTasks, loadBoardInput } from './task-progress.ts';
 import { createReviewsForTasks, deleteReviewsOfTasks, syncTaskToReview } from './task-reviews.ts';
+import { requireSelectableReviewModel } from './review-rule.ts';
 
 /**
  * 项目集的任务树（DOC-02 §8.2）：创建项目集时按当时的模板复制，之后增加、修改、废弃。
@@ -175,7 +176,7 @@ export async function addTask(
 
 /**
  * 修改任务：名称、次序、必要性、前置任务；评审另有评审模型与评分模型。
- * 评审任务的名称与评分模型同步到它的评审（评分模型须在开评前改）。
+ * 评审任务的名称、评审模型与评分模型同步到它的评审（评审模型与评分模型须在开评前改）。
  */
 export async function updateTask(
   ctx: UseCaseContext,
@@ -186,11 +187,7 @@ export async function updateTask(
   const all = await repos.tasks.listTasks(task.projectSetId);
   const patch = normalizeTaskEdit(task, input.body, all);
   if (patch.reviewModelId && patch.reviewModelId !== task.reviewModelId) {
-    const model = await repos.reviewModels.findReviewModelById(patch.reviewModelId);
-    if (!model) throw new DomainError('VALIDATION_ERROR', '评审模型不存在');
-    if (!model.isActive) {
-      throw new DomainError('VALIDATION_ERROR', `评审模型「${model.name}」已停用`);
-    }
+    await requireSelectableReviewModel(repos, patch.reviewModelId);
   }
   if (patch.rubricId && !(await repos.rubrics.findRubricModel(patch.rubricId))) {
     throw new DomainError('VALIDATION_ERROR', '评分模型不存在');

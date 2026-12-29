@@ -12,7 +12,8 @@ import {
   assertReviewNotClosed,
 } from '../../../domain/src/review/reviews.ts';
 import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
-import { defaultRetryPolicy, emptyPreparingSchema } from '../review-shared.ts';
+import { emptyPreparingSchema } from '../review-shared.ts';
+import { loadItemRule, requireReviewRuleForStart } from '../review-rule.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { findItemReview, lockActivityChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
@@ -59,7 +60,10 @@ export async function createExecution(
       });
     }
 
-    const retryPolicy = spec?.retryPolicy ?? defaultRetryPolicy();
+    // 直接开评须已选用评审模型；筹备中先按评审现在适用的规则算分数上限，开评时再按记下的规则写入。
+    const rule = startImmediately
+      ? await requireReviewRuleForStart(tx, review)
+      : await loadItemRule(tx, review);
     const effectiveBaselineId =
       body.baselineId !== undefined
         ? body.baselineId
@@ -101,7 +105,7 @@ export async function createExecution(
       project,
       activity,
       dependencyActivity,
-      retryPolicy,
+      rule,
       existingExecutions,
       rubricSnapshot: rubricSnapshot ?? emptyPreparingSchema(),
       materialsSnapshot: Array.isArray(body.materialsSnapshot)
@@ -111,7 +115,6 @@ export async function createExecution(
           : undefined,
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
-      requestedScoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
       startImmediately,
     });
 

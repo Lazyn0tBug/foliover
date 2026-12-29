@@ -39,10 +39,6 @@ export function createTemplateRowMappers(c: RowCodec) {
       name: r.name,
       nature: r.nature as ReviewNature,
       reviewMode: r.review_mode as ReviewMode,
-      requiredExperts:
-        r.required_experts === null || r.required_experts === undefined
-          ? null
-          : Number(r.required_experts),
       maxRounds: Number(r.max_rounds),
       scoreCaps: Array.isArray(caps) ? caps.map((x) => (x === null ? null : Number(x))) : [],
       allowRevoke: Boolean(r.allow_revoke),

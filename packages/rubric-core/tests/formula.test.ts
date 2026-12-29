@@ -162,7 +162,6 @@ describe('确认时的自动样例', () => {
   const schemaWith = (formula: string, method: 'PASS' | 'SCORE' = 'PASS') =>
     ({
       schemaVersion: '3.0',
-      defaultRetryPolicy: { allowRetry: false, maxAttempts: null, attemptScoreCaps: [] },
       verdictRule: { passScore: 60 },
       dimensions: [
         {

@@ -93,11 +93,8 @@ describe('compileExcelHeuristically: scored items', () => {
       passScore: 40,
       customSummaryNote: '总分达到及格线方可通过。',
     });
-    expect(out.schemaJson.defaultRetryPolicy).toEqual({
-      allowRetry: true,
-      maxAttempts: 2,
-      attemptScoreCaps: [100, 90],
-    });
+    // 次数与各次分数上限属于评审规则，编译出的评分模型里没有
+    expect('defaultRetryPolicy' in out.schemaJson).toBe(false);
     expect(out.warnings).toContain(
       '总满分为 50 分（各计分项满分直接相加，不折算），及格线已按 80% 预设为 40 分，请按原表核对。',
     );
@@ -172,7 +169,7 @@ describe('compileExcelHeuristically: pass items', () => {
       scoring: { method: 'EXPERT_PASS', voteRule: 'UNANIMOUS', requireCommentWhenFailed: true },
     });
     expect(out.schemaJson.verdictRule).toEqual({ customSummaryNote: '所有通过项均通过方可通过。' });
-    expect(out.schemaJson.defaultRetryPolicy.attemptScoreCaps).toEqual([]);
+    expect('defaultRetryPolicy' in out.schemaJson).toBe(false);
   });
 
   test('a yes/no check with a majority hint makes a majority compliance pass item', () => {

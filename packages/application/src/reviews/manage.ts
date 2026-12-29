@@ -2,7 +2,8 @@
  * 评审的修改（DOC-02 §4.2、§8.2）。评审不单独新建：一个评审任务对应一个评审，评审任务建立时评审同时建立，
  * 评审的范围就是任务里没有移出的项目，废弃评审任务时评审一并删除（见 task-reviews.ts）。
  * 评分模型只在评审层设置，评审内所有评审项共用；可以改选初始基线或已冻结的评审基线（即派生自那次评审），
- * 所选内容复制为本评审的临时基线。改名与改选评分模型同步回评审任务；开评后评分模型不能再改。
+ * 所选内容复制为本评审的临时基线。评审选用评审模型，评审上不另改规则。
+ * 改名、改选评审模型与评分模型同步回评审任务；开评后评审模型与评分模型都不能再改。
  */
 import { assertReviewNotClosed, normalizeReviewTitle } from '../../../domain/src/review/reviews.ts';
 import type { RubricBaseline } from '../../../domain/src/review/types.ts';
@@ -15,6 +16,8 @@ import type { ReqBody, UseCaseContext } from '../context.ts';
 import { renameReview, reselectReviewRubric } from '../task-reviews.ts';
 import { loadReview } from '../review-shared.ts';
 import { getReview } from './queries.ts';
+import { requireSelectableReviewModel } from '../review-rule.ts';
+import { assertReviewModelChangeable } from '../../../domain/src/review/review-rules.ts';
 import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 /** 选用基线：初始基线，或已冻结的评审基线（临时基线不能选）。 */
@@ -40,6 +43,8 @@ export async function updateReview(
     body.materials !== undefined ? validateMaterialRefs(body.materials) : undefined;
   const requestedBaselineId =
     body.baselineId !== undefined ? body.baselineId?.trim() || null : undefined;
+  const requestedModelId =
+    body.reviewModelId !== undefined ? body.reviewModelId?.trim() || null : undefined;
 
   let clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
   let unboundRubricIds: string[] = [];
@@ -61,6 +66,14 @@ export async function updateReview(
     }
     let source: RubricBaseline | undefined;
     if (reselect) source = await loadSelectableBaseline(tx, requestedBaselineId);
+    // 改选评审模型：须还没有开评（开评时已记下评审规则）
+    const modelChanged =
+      requestedModelId !== undefined && requestedModelId !== review.reviewModelId;
+    if (modelChanged) {
+      assertReviewModelChangeable(review);
+      if (requestedModelId) await requireSelectableReviewModel(tx, requestedModelId);
+      await tx.reviews.updateReview(reviewId, { reviewModelId: requestedModelId });
+    }
 
     if (materials !== undefined) await tx.reviews.updateReview(reviewId, { materials });
     if (title !== undefined) await renameReview(tx, review, title);
@@ -74,9 +87,10 @@ export async function updateReview(
       unboundRubricIds = done.unboundRubricIds;
       clearedObjectiveItemIds = done.clearedObjectiveItemIds;
     }
-    // 改名与改选评分模型同步回评审任务
+    // 改名、改选评审模型与评分模型同步回评审任务
     const taskPatch = {
       ...(title !== undefined && title !== review.title ? { name: title } : {}),
+      ...(modelChanged ? { reviewModelId: requestedModelId } : {}),
       ...(reselect && source ? { rubricId: source.rubricId } : {}),
     };
     if (review.taskId && Object.keys(taskPatch).length > 0) {
@@ -94,6 +108,7 @@ export async function updateReview(
         title: title ?? review.title,
         baselineId: reviewBaseline?.id ?? null,
         rubricChanged: reselect,
+        ...(modelChanged ? { reviewModelId: requestedModelId } : {}),
         ...(reselect ? { sourceBaselineId: requestedBaselineId } : {}),
         ...(unboundRubricIds.length > 0 ? { unboundRubricIds } : {}),
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),

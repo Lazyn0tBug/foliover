@@ -24,7 +24,6 @@ const schema: HybridRubricSchemaDTO = {
   scoreStep: 1,
   requireOverallComment: false,
   verdictRule: { passScore: 60 },
-  defaultRetryPolicy: { allowRetry: false, maxAttempts: 1, attemptScoreCaps: [100] },
   dimensions: [
     {
       dimensionId: 'dim_main',

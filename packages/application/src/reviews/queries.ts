@@ -9,6 +9,7 @@ import type { QueryInput, UseCaseContext } from '../context.ts';
 import { loadReview } from '../review-shared.ts';
 import { groupBy, listActiveReviewTasks } from '../assignments/review-tasks.ts';
 import { STAGES } from '../../../domain/src/research/stages.ts';
+import { effectiveReviewRule } from '../../../domain/src/review/review-rules.ts';
 
 const REVIEW_STATUSES: ReadonlySet<string> = new Set(['PLANNING', 'IN_PROGRESS', 'CLOSED']);
 
@@ -104,6 +105,13 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
     };
   });
 
+  const rule = effectiveReviewRule(
+    review,
+    review.reviewModelId
+      ? await repos.reviewModels.findReviewModelById(review.reviewModelId)
+      : undefined,
+  );
+
   return {
     review,
     // 所属的评审任务：范围在任务上调整
@@ -131,6 +139,8 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
     derivedFrom: derivedFrom
       ? { id: derivedFrom.id, reviewCode: derivedFrom.reviewCode, title: derivedFrom.title }
       : null,
+    /** 评审现在适用的评审规则（开评前按所选评审模型的当前内容，开评后为记下的那一份） */
+    reviewRule: rule ? { ...rule, frozen: !!review.reviewRule } : null,
     items: itemViews,
     dispatch: {
       params: review.dispatchParams,

@@ -23,7 +23,6 @@ const schema: HybridRubricSchemaDTO = {
   scoreStep: 0.5,
   requireOverallComment: true,
   verdictRule: { passScore: 60, customSummaryNote: '总分 >= 60 且全部通过项通过' },
-  defaultRetryPolicy: { allowRetry: true, maxAttempts: 3, attemptScoreCaps: [200, 70, 70] },
   dimensions: [
     {
       dimensionId: 'dim_tech',
@@ -396,8 +395,7 @@ describe('客观项计算（应完成、已完成、「/」）', () => {
 describe('汇总出分：总体评分', () => {
   const base = {
     schema,
-    retryPolicy: schema.defaultRetryPolicy,
-    depth: 1,
+    scoreCap: null,
   };
 
   test('主观得分取平均、客观抄录结果、加分照加、总分直接相加', () => {
@@ -418,7 +416,7 @@ describe('汇总出分：总体评分', () => {
     expect(res.bonusScore).toBe(7);
     expect(res.totalScore).toBe(79.25);
     expect(res.maxScoreSum).toBe(80);
-    expect(res.outcome).toBe('PASSED');
+    expect(res.passed).toBe(true);
     expect(res.expertCount).toBe(2);
   });
 
@@ -440,7 +438,7 @@ describe('汇总出分：总体评分', () => {
       objectiveValues: objective(95, 0, true),
     });
     expect(subj.failedPassItemIds).toEqual(['security']);
-    expect(subj.outcome).toBe('FAILED_RETRYABLE');
+    expect(subj.passed).toBe(false);
 
     const obj = evaluateExecutionVerdict({
       ...base,
@@ -462,10 +460,10 @@ describe('汇总出分：总体评分', () => {
     expect(res.items.find((i) => i.itemId === 'security')?.passed).toBe(true);
   });
 
-  test('轮次上限作用于含加分的总分；达到再评上限为终局不通过', () => {
+  test('本次上限作用于含加分的总分；能否再评不在评分模型里判断', () => {
     const capped = evaluateExecutionVerdict({
       ...base,
-      depth: 2,
+      scoreCap: 70,
       expertScores: [expert(40, 30, 5)],
       objectiveValues: objective(95, 2, true),
     });
@@ -473,15 +471,16 @@ describe('汇总出分：总体评分', () => {
     expect(capped.scoreCap).toBe(70);
     expect(capped.capped).toBe(true);
     expect(capped.finalScore).toBe(70);
-    expect(capped.outcome).toBe('PASSED');
+    expect(capped.passed).toBe(true);
+    expect('outcome' in capped).toBe(false);
 
-    const final = evaluateExecutionVerdict({
+    const low = evaluateExecutionVerdict({
       ...base,
-      depth: 3,
+      scoreCap: 70,
       expertScores: [expert(20, 15, 0)],
       objectiveValues: objective(0, 0, true),
     });
-    expect(final.outcome).toBe('FAILED_FINAL');
+    expect(low.passed).toBe(false);
   });
 
   test('客观数据缺项时不能出分', () => {
@@ -521,7 +520,7 @@ describe('汇总出分：总体评分', () => {
     expect(byId.get('p99')?.passed).toBeUndefined();
     expect(res.failedPassItemIds).toEqual([]);
     expect(res.maxScoreSum).toBe(80);
-    expect(res.outcome).toBe('PASSED');
+    expect(res.passed).toBe(true);
   });
 
   test('只有通过项的体系：总分为空，只看通过项', () => {
@@ -537,20 +536,20 @@ describe('汇总出分：总体评分', () => {
     });
     expect(res.totalScore).toBeNull();
     expect(res.finalScore).toBeNull();
-    expect(res.outcome).toBe('PASSED');
+    expect(res.passed).toBe(true);
   });
 });
 
 describe('试算', () => {
-  test('自动样例覆盖满分通过、通过项不通过、总分不足、加分超满分、再评上限', () => {
+  test('自动样例覆盖满分通过、通过项不通过、总分不足、加分超满分', () => {
     const sims = simulateRubricVerdict(schema);
     const labels = sims.map((s) => s.label);
     expect(labels[0]).toBe('全部满分且通过');
-    expect(sims[0].verdict.outcome).toBe('PASSED');
+    expect(sims[0].verdict.passed).toBe(true);
     expect(sims[0].verdict.totalScore).toBe(90);
     expect(sims[1].verdict.failedPassItemIds.length).toBe(1);
-    expect(sims.find((s) => s.label === '总分不足')?.verdict.outcome).toBe('FAILED_RETRYABLE');
+    expect(sims.find((s) => s.label === '总分不足')?.verdict.passed).toBe(false);
     expect(labels).toContain('加分使总分超过满分');
-    expect(sims.at(-1)?.verdict.outcome).toBe('FAILED_FINAL');
+    expect(labels.some((l) => l.includes('再评'))).toBe(false);
   });
 });

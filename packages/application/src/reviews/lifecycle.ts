@@ -10,6 +10,7 @@ import type { RepositoryBundle } from '../../../domain/src/ports/repository-cont
 import type { Activity, ActivityStatus } from '../../../domain/src/research/types.ts';
 import type { UseCaseContext } from '../context.ts';
 import { freezeReviewRubric } from '../review-rubric.ts';
+import { freezeReviewRule } from '../review-rule.ts';
 import { loadReview } from '../review-shared.ts';
 import { markReviewTaskStarted } from '../task-reviews.ts';
 import { getReview } from './queries.ts';
@@ -43,7 +44,8 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
 
 /**
  * 评审项开评时调用：评审由筹备中转为进行中，所属的评审任务记为已开始，
- * 评审基线冻结（之后不再修改，可被其他评审选用），绑定在本评审上的评分模型解除绑定。
+ * 评审基线冻结（之后不再修改，可被其他评审选用），绑定在本评审上的评分模型解除绑定，
+ * 并记下评审规则（之后修改评审模型不再影响本评审）。
  */
 export async function markReviewStarted(
   tx: RepositoryBundle,
@@ -58,6 +60,7 @@ export async function markReviewStarted(
   }
   await markReviewTaskStarted(tx, review);
   await freezeReviewRubric(tx, review, ctx);
+  await freezeReviewRule(tx, review);
 }
 
 /**

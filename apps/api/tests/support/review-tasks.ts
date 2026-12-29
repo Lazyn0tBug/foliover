@@ -12,6 +12,8 @@ export interface ReviewDraft {
   projectIds?: string[];
   /** 选用的评分模型基线：初始基线或已冻结的评审基线 */
   baselineId?: string | null;
+  /** 选用的评审模型；不填时沿用评审任务的（任务模板的默认评审模型） */
+  reviewModelId?: string | null;
   /** 沿用往次评审已冻结的评审基线 */
   derivedFromReviewId?: string | null;
   materials?: unknown[];
@@ -76,14 +78,40 @@ export async function createReview(
     if (source.status !== 200) return source;
     baselineId = source.json.data.rubricMeta?.baselineId ?? null;
   }
-  if (baselineId || draft.materials) {
+  if (baselineId || draft.materials || draft.reviewModelId !== undefined) {
     const patched = await api.call(token, 'PATCH', `/reviews/${reviewId}`, {
       ...(baselineId ? { baselineId } : {}),
+      ...(draft.reviewModelId !== undefined ? { reviewModelId: draft.reviewModelId } : {}),
       ...(draft.materials ? { materials: draft.materials } : {}),
     });
     if (patched.status !== 200) return patched;
   }
   return api.call(token, 'GET', `/reviews/${reviewId}`);
+}
+
+/** 新增一个决定性的评审模型（测试用），返回编号：次数与各次分数上限按给的，能撤回，按评分结果确认 */
+export async function createDecisiveReviewModel(
+  api: ApiHarness,
+  token: string,
+  rule: {
+    name: string;
+    maxRounds: number;
+    scoreCaps?: Array<number | null>;
+    allowRevoke?: boolean;
+  },
+): Promise<string> {
+  const res = await api.call(token, 'POST', '/review-models', {
+    name: rule.name,
+    nature: 'DECISIVE',
+    reviewMode: 'FORMAL_MEETING',
+    maxRounds: rule.maxRounds,
+    scoreCaps: rule.scoreCaps ?? [],
+    allowRevoke: rule.allowRevoke ?? true,
+    confirmBasis: 'SCORE_RESULT',
+    description: null,
+  });
+  if (res.status !== 200) throw new Error(`新增评审模型失败：${JSON.stringify(res.json)}`);
+  return res.json.data.id as string;
 }
 
 /** 评审所属的评审任务；读不到评审时返回那次响应 */

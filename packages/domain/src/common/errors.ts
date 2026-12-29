@@ -19,6 +19,7 @@ export type ErrorCode =
   | 'AVOIDANCE_CONFLICT'
   | 'TASK_LOCKED'
   | 'REVIEW_RUBRIC_LOCKED'
+  | 'REVIEW_RULE_LOCKED'
   | 'RUBRIC_IN_USE'
   | 'RUBRIC_NOT_COMPLETED'
   | 'RUBRIC_FORMULA_INVALID'
@@ -68,6 +69,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'AVOIDANCE_CONFLICT':
     case 'TASK_LOCKED':
     case 'REVIEW_RUBRIC_LOCKED':
+    case 'REVIEW_RULE_LOCKED':
     case 'RUBRIC_IN_USE':
     case 'RUBRIC_BOUND_TO_REVIEW':
     case 'JOB_IN_PROGRESS':

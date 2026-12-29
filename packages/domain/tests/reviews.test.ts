@@ -27,6 +27,8 @@ const review = (over: Partial<Review> = {}): Review => ({
   stageCode: 'INITIATION',
   taskId: null,
   derivedFromReviewId: null,
+  reviewModelId: null,
+  reviewRule: null,
   materials: [],
   dispatchParams: null,
   status: 'PLANNING',

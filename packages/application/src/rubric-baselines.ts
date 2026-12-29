@@ -3,11 +3,7 @@
  * 评审里的操作在 review-rubric.ts，评分模型页的操作在 rubrics.ts。
  */
 import crypto from 'node:crypto';
-import {
-  isBaselineConfirmed,
-  listFormulaErrors,
-  retryPolicyOfRubric,
-} from '../../domain/src/review/rubric-model.ts';
+import { isBaselineConfirmed, listFormulaErrors } from '../../domain/src/review/rubric-model.ts';
 import type { Review, RubricBaseline } from '../../domain/src/review/types.ts';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -123,12 +119,10 @@ export async function syncReviewRubricToItems(
 }> {
   const cleared: Array<{ executionId: string; itemIds: string[] }> = [];
   let synced = 0;
-  const retryPolicy = retryPolicyOfRubric(baseline);
   for (const item of await tx.activities.listActivitiesByReview(review.id)) {
     await tx.executions.upsertReviewSpec({
       activityId: item.id,
       rubricBaselineId: baseline?.id ?? null,
-      retryPolicy,
     });
     for (const exec of await tx.executions.listExecutionsByActivity(item.id)) {
       if (exec.isRevoked || exec.lifecycleStatus !== 'PREPARING') continue;

@@ -268,8 +268,11 @@ export function EditTaskModal({
         {review && (
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={LABEL}>评审模型</label>
+              <label className={LABEL}>
+                评审模型{task.startedAt ? '（已开评，不能改选）' : ''}
+              </label>
               <select
+                disabled={!!task.startedAt}
                 value={reviewModelId}
                 onChange={(e) => setReviewModelId(e.target.value)}
                 className={`${INPUT} bg-white`}

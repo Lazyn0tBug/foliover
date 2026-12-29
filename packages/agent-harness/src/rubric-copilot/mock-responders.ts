@@ -231,41 +231,16 @@ export const copilotChatMockResponder: MockModelResponder = async (messages, _to
     }
   }
 
-  // Case 5: Adjust verdict rule or retry policy
-  if (/合格线|及格线|封顶|上限|再评|重评|次数/.test(lastUserMsg)) {
+  // Case 5: 调整及格线（次数与各次分数上限属于评审规则，不在评分模型里）
+  if (/合格线|及格线/.test(lastUserMsg)) {
     const passMatch = lastUserMsg.match(/(?:合格线|及格线)[^\d]*(\d+(?:\.\d+)?)/);
-    const maxAttemptsMatch = lastUserMsg.match(/最多(?:允许|可|支持)?\s*(\d+)\s*次/);
-    const allowRetry = /不允许再评|禁止再评|不可再评/.test(lastUserMsg)
-      ? false
-      : /允许再评|开启再评/.test(lastUserMsg)
-        ? true
-        : undefined;
-    const secondCapMatch = lastUserMsg.match(/第[二2]次[^\d]*(\d+(?:\.\d+)?)/);
-    const thirdCapMatch = lastUserMsg.match(/第[三3]次[^\d]*(\d+(?:\.\d+)?)/);
-
-    const caps = [...(draft.schemaJson.defaultRetryPolicy.attemptScoreCaps ?? [100, 90])];
-    if (secondCapMatch) {
-      if (caps.length < 2) caps.push(Number(secondCapMatch[1]));
-      else caps[1] = Number(secondCapMatch[1]);
-    }
-    if (thirdCapMatch) {
-      while (caps.length < 2) caps.push(90);
-      if (caps.length < 3) caps.push(Number(thirdCapMatch[1]));
-      else caps[2] = Number(thirdCapMatch[1]);
-    }
-
     return {
       content: '',
       toolCalls: [
         {
           id: 'call_set_verdict',
-          name: 'set_verdict_and_retry_rule',
-          argumentsJson: JSON.stringify({
-            ...(passMatch ? { passScore: Number(passMatch[1]) } : {}),
-            ...(allowRetry !== undefined ? { allowRetry } : {}),
-            ...(maxAttemptsMatch ? { maxAttempts: Number(maxAttemptsMatch[1]) } : {}),
-            ...(secondCapMatch || thirdCapMatch ? { attemptScoreCaps: caps } : {}),
-          }),
+          name: 'set_verdict_rule',
+          argumentsJson: JSON.stringify(passMatch ? { passScore: Number(passMatch[1]) } : {}),
         },
       ],
     };

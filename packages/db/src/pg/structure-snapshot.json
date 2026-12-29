@@ -272,6 +272,8 @@
     "kind_code": "NOT NULL",
     "materials_json": "NOT NULL",
     "review_code": "NOT NULL",
+    "review_model_id": "NULL",
+    "review_rule_json": "NULL",
     "stage_code": "NOT NULL",
     "status": "NOT NULL",
     "task_id": "NULL",
@@ -280,9 +282,6 @@
   },
   "review_activity_spec": {
     "activity_id": "NOT NULL",
-    "allow_retry": "NOT NULL",
-    "max_attempts": "NULL",
-    "retry_score_caps_json": "NOT NULL",
     "rubric_baseline_id": "NULL",
     "updated_at": "NOT NULL"
   },
@@ -371,7 +370,6 @@
     "max_rounds": "NOT NULL",
     "name": "NOT NULL",
     "nature": "NOT NULL",
-    "required_experts": "NULL",
     "review_mode": "NOT NULL",
     "score_caps_json": "NOT NULL",
     "sort_order": "NOT NULL",

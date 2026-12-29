@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { dispatchReview } from './support/review-steps.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
-import { createReview } from './support/review-tasks.ts';
+import { createDecisiveReviewModel, createReview } from './support/review-tasks.ts';
 
 // 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
@@ -69,11 +69,17 @@ describe('review stages, branching executions, export and blindness', () => {
     });
     expect(oldEntry.status).toBe(400);
 
-    // 再评规则来自所选基线（种子混合模型：最多 3 次，封顶 100/90/85）
+    // 再评规则来自评审所选的评审模型：最多 3 次，各次最高 100/90/85
+    const threeRounds = await createDecisiveReviewModel(api, pmoToken, {
+      name: '三次评审模型',
+      maxRounds: 3,
+      scoreCaps: [100, 90, 85],
+    });
     // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
     const reviewARes = await createReview(api, pmoToken, {
       title: 'A 阶段架构设计评审',
       kindCode: 'INIT_REVIEW',
+      reviewModelId: threeRounds,
       baselineId: hybridBaselineId,
       projectIds: [projectId],
     });

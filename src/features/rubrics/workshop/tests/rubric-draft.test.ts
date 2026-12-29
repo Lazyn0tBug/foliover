@@ -27,7 +27,6 @@ function baseSchema(): HybridRubricSchemaDTO {
     scoreStep: 0.5,
     requireOverallComment: false,
     verdictRule: { passScore: 12 },
-    defaultRetryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [] },
     dimensions: [
       {
         dimensionId: 'dim_a',

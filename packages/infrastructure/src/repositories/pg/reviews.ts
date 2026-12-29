@@ -112,8 +112,8 @@ export function createReviewRepositories(q: Sql): {
 
     async createReview(input) {
       await q`
-        INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, materials_json, status, created_by)
-        VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.taskId ?? null}, ${input.derivedFromReviewId ?? null}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${input.createdBy})
+        INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, review_model_id, materials_json, status, created_by)
+        VALUES (${input.id}, ${input.reviewCode}, ${input.title}, ${input.kindCode}, ${input.stageCode}, ${input.taskId ?? null}, ${input.derivedFromReviewId ?? null}, ${input.reviewModelId ?? null}, ${q.json((input.materials ?? []) as any)}, 'PLANNING', ${input.createdBy})
       `;
     },
 
@@ -123,7 +123,11 @@ export function createReviewRepositories(q: Sql): {
         .set('task_id', patch.taskId)
         .set('derived_from_review_id', patch.derivedFromReviewId)
         .setJson('materials_json', patch.materials);
-      update.set('status', patch.status).setJson('dispatch_params_json', patch.dispatchParams);
+      update
+        .set('status', patch.status)
+        .setJson('dispatch_params_json', patch.dispatchParams)
+        .set('review_model_id', patch.reviewModelId)
+        .setJson('review_rule_json', patch.reviewRule);
       if (!update.hasChanges) return;
       const statement = update.buildById(reviewId);
       await q.unsafe(statement.sql, statement.args as any[]);

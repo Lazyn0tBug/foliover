@@ -2,7 +2,7 @@ import { Bot, RotateCcw, Send } from 'lucide-react';
 import type { RubricCopilot } from './useRubricCopilot.ts';
 
 const PRESETS = [
-  '将合格线设为 85 分且第 2 次封顶 85',
+  '将合格线设为 85 分',
   '新增安全合规一票否决项',
   '新增客观项：完成率 100% 得 8 分，60% 得 5 分',
 ];

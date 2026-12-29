@@ -19,7 +19,6 @@ const reviewModelFields = {
   name: z.string({ error: '评审模型名称必须为字符串' }),
   nature: NatureSchema,
   reviewMode: ReviewModeSchema,
-  requiredExperts: intField('专家人数').nullable().optional(),
   maxRounds: intField('最多次数'),
   scoreCaps: scoreCaps.optional(),
   allowRevoke: z.boolean({ error: '能否撤回必须为是或否' }),

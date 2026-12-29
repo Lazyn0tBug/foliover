@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import {
+  DEFAULT_MAX_ROUNDS_LIMIT,
   nextReviewModelCode,
+  normalizeMaxRoundsLimit,
   normalizeReviewModel,
   type ReviewModel,
   type ReviewModelFields,
@@ -23,6 +25,16 @@ export async function listReviewModels(
   return { reviewModels };
 }
 
+/** 最多次数的上限：系统参数 review.maxRoundsLimit，缺省 10。 */
+async function maxRoundsLimit(ctx: UseCaseContext): Promise<number> {
+  return normalizeMaxRoundsLimit(
+    await ctx.repos.systemConfig.getConfigValue<unknown>(
+      'review.maxRoundsLimit',
+      DEFAULT_MAX_ROUNDS_LIMIT,
+    ),
+  );
+}
+
 function fieldsOf(m: ReviewModel): ReviewModelFields {
   const { id: _id, code: _code, createdAt: _c, updatedAt: _u, ...fields } = m;
   return fields;
@@ -33,7 +45,7 @@ export async function createReviewModel(
   input: { body: ReqBody<'createReviewModel'> },
 ) {
   const { repos, actor, traceId, clientIp } = ctx;
-  const fields = normalizeReviewModel(input.body);
+  const fields = normalizeReviewModel(input.body, undefined, await maxRoundsLimit(ctx));
   const id = crypto.randomUUID();
 
   await repos.runInTx(async (tx) => {
@@ -66,7 +78,7 @@ export async function updateReviewModel(
     throw new DomainError('NOT_FOUND', '评审模型不存在');
   }
   const before = fieldsOf(existing);
-  const after = normalizeReviewModel(input.body, before);
+  const after = normalizeReviewModel(input.body, before, await maxRoundsLimit(ctx));
 
   await repos.runInTx(async (tx) => {
     await tx.reviewModels.updateReviewModel(id, after, actor.id);

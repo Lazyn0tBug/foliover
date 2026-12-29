@@ -19,6 +19,8 @@ import { assertNoManualExperts } from './create.ts';
 import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
+import { requireReviewRuleForStart } from '../review-rule.ts';
+import { scoreCapOfRound } from '../../../domain/src/review/review-rules.ts';
 import { recomputeExecutionObjective } from '../objective.ts';
 import {
   assertBaselineSelectable,
@@ -93,7 +95,6 @@ export async function updateExecution(
       rubricSnapshot: nextRubricSnapshot,
       sopSnapshot: nextSopSnapshot,
       materialsSnapshot: nextMaterials,
-      scoreCap: body.scoreCap !== undefined ? body.scoreCap : undefined,
     });
 
     // 评分模型快照更换时，按新快照重算已录入的客观数据，清除不再适用的项。
@@ -180,6 +181,11 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       await tx.executions.listExecutionObjectiveValues(execId),
     );
 
+    // 本次的分数上限按评审规则写入（第一次开评即按此刻的评审模型记下规则）。
+    const rule = await requireReviewRuleForStart(tx, review);
+    await tx.executions.updatePreparingExecution(execId, {
+      scoreCap: scoreCapOfRound(rule, exec.depth),
+    });
     await tx.executions.startExecution(execId, {
       rubricSnapshot: validSchema,
       sopSnapshot: exec.sopSnapshot,

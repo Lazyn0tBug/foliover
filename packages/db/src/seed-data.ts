@@ -26,6 +26,7 @@ export const SEED_CONFIGS: Array<[string, unknown, string]> = [
   ['upload.allowedExts', ['.xlsx', '.pdf', '.docx', '.md'], '允许导入或登记的常见文档扩展名'],
   ['auth.maxFailedAttempts', 5, '连续登录失败锁定阈值'],
   ['auth.lockMinutes', 15, '账号锁定时长（分钟）'],
+  ['review.maxRoundsLimit', 10, '评审模型最多次数的上限（1~99）'],
   ['material.maxSizeMb', 50, '资料文件大小上限（MB），不超过请求体上限 MAX_REQUEST_BODY_MB'],
   [
     'material.allowedExts',
@@ -203,12 +204,7 @@ export const SEED_RUBRICS: Array<{
       verdictRule: {
         passScore: 80,
         customSummaryNote:
-          '主观得分（各位专家打分的平均）加附加题得分，经本轮总分上限后达到 80 分即通过；未通过可再评，最多 2 次。',
-      },
-      defaultRetryPolicy: {
-        allowRetry: true,
-        maxAttempts: 2,
-        attemptScoreCaps: [100, 90],
+          '主观得分（各位专家打分的平均）加附加题得分，经本次总分上限后达到 80 分即通过；能否再评、再评的上限按评审规则。',
       },
       dimensions: [
         {
@@ -298,11 +294,6 @@ export const SEED_RUBRICS: Array<{
         passScore: 80,
         customSummaryNote: '安全通过项须全票通过，且总分（经本轮上限后）达到 80 分及以上。',
       },
-      defaultRetryPolicy: {
-        allowRetry: true,
-        maxAttempts: 3,
-        attemptScoreCaps: [100, 90, 85],
-      },
       dimensions: [
         {
           dimensionId: 'dim_arch',
@@ -380,10 +371,6 @@ export const SEED_RUBRICS: Array<{
       verdictRule: {
         customSummaryNote:
           '安全扫描须全票通过；用例完成率与严重缺陷关闭数由业务管理员在开评前录入，全部通过方可准出。',
-      },
-      defaultRetryPolicy: {
-        allowRetry: true,
-        maxAttempts: null,
       },
       dimensions: [
         {
@@ -474,7 +461,7 @@ export const SEED_ACT4_PROJ2_INIT_ID = '55555555-5555-4555-8555-555555555504';
 
 /**
  * 种子评审。每个种子评审项都挂在一次评审下（评审项只能经评审创建）；
- * 评审项的再评规则取自评审所用评分模型。
+ * 评审按所选评审模型进行（评审任务的评审模型），已开评的在种子里记下评审规则。
  */
 export const SEED_REVIEW_INIT_ID = '77777777-7777-4777-8777-777777777701';
 export const SEED_REVIEW_DESIGN_ID = '77777777-7777-4777-8777-777777777702';

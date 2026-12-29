@@ -453,11 +453,6 @@ export function compileExcelHeuristically(
       ...(passScore !== undefined ? { passScore } : {}),
       customSummaryNote,
     },
-    defaultRetryPolicy: {
-      allowRetry: true,
-      maxAttempts: 2,
-      attemptScoreCaps: hasScoreItems ? [100, 90] : [],
-    },
     dimensions,
   };
 

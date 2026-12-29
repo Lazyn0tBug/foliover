@@ -32,7 +32,8 @@ describe('review models', () => {
       'SCORE_RESULT',
       'SCORE_RESULT',
     ]);
-    expect(models.every((m) => m.requiredExperts === null)).toBe(true);
+    // 专家人数是日常安排，评审模型里没有
+    expect(models.every((m) => m.requiredExperts === undefined)).toBe(true);
   });
 
   test('a biz admin adds a model; the code is written by the system', async () => {
@@ -40,7 +41,6 @@ describe('review models', () => {
       name: '专项评审模型',
       nature: 'DECISIVE',
       reviewMode: 'EXPERT_GROUP',
-      requiredExperts: 3,
       maxRounds: 2,
       scoreCaps: [null, 90],
       allowRevoke: true,
@@ -50,7 +50,6 @@ describe('review models', () => {
     expect(created.json.data).toMatchObject({
       code: 'RM_001',
       name: '专项评审模型',
-      requiredExperts: 3,
       scoreCaps: [null, 90],
       isActive: true,
     });
@@ -128,6 +127,38 @@ describe('review models', () => {
       { name: 'x' },
     );
     expect(missing.status).toBe(404);
+  });
+
+  test('the system parameter review.maxRoundsLimit bounds the rounds of new or changed models', async () => {
+    const admin = await api.login('admin');
+    const base = {
+      name: '次数上限测试',
+      nature: 'DECISIVE',
+      reviewMode: 'FORMAL_MEETING',
+      allowRevoke: true,
+      confirmBasis: 'SCORE_RESULT',
+    };
+    const eleven = await api.call(pmo, 'POST', '/review-models', { ...base, maxRounds: 11 });
+    expect(eleven.status).toBe(400);
+    expect(eleven.json.message).toContain('1~10');
+    const five = await api.call(pmo, 'POST', '/review-models', { ...base, maxRounds: 5 });
+    expect(five.status).toBe(200);
+
+    const set = await api.call(admin, 'PUT', '/admin/configs/review.maxRoundsLimit', { value: 3 });
+    expect(set.status).toBe(200);
+    try {
+      const four = await api.call(pmo, 'POST', '/review-models', { ...base, maxRounds: 4 });
+      expect(four.status).toBe(400);
+      expect(four.json.message).toContain('1~3');
+      // 调低上限后，已有的模型改别的属性不受影响，改次数才按新上限
+      const id = five.json.data.id as string;
+      const renamed = await api.call(pmo, 'PATCH', `/review-models/${id}`, { name: '改名' });
+      expect(renamed.status).toBe(200);
+      const more = await api.call(pmo, 'PATCH', `/review-models/${id}`, { maxRounds: 6 });
+      expect(more.status).toBe(400);
+    } finally {
+      await api.call(admin, 'PUT', '/admin/configs/review.maxRoundsLimit', { value: 10 });
+    }
   });
 
   test('only biz admins maintain review models', async () => {

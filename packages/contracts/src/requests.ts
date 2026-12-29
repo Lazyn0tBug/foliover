@@ -31,7 +31,6 @@ export {
   VisibilityScopeSchema,
   ActivityTypeSchema,
   TaskTypeSchema,
-  RetryPolicyInputSchema,
   ItemScoreSchema,
 } from './requests/fields.ts';
 

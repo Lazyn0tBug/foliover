@@ -6,7 +6,7 @@
  * - 种类：计分项的得分直接加进总分；通过项不计分，任一不通过即整体不通过；意见项只收集文字。
  * - 不设权重、不做归一化：表上写多少分，该项满分就是多少，总分为各计分项直接相加。
  * - 加分项（附加题）：得分照加进总分，但满分不计入总满分，所以总分可超过满分。
- * - 唯一的分数调整是按轮次的总分上限（retryPolicy.attemptScoreCaps）。
+ * - 唯一的分数调整是本次评审的总分上限，由评审规则给出（出分时传入 scoreCap）。
  * - 客观项录入两个个数（应完成、已完成），或填「/」表示不适用；
  *   用 Excel 式公式从个数算出得分或是否通过；常用算法做成公式模型的起始公式（formula-models.ts）。
  */
@@ -103,19 +103,12 @@ export interface VerdictRuleDTO {
   customSummaryNote?: string;
 }
 
-export interface RetryPolicyDTO {
-  allowRetry: boolean;
-  maxAttempts?: number | null;
-  attemptScoreCaps?: number[];
-}
-
 export interface HybridRubricSchemaDTO {
   schemaVersion: '3.0';
   /** 主观计分项的打分步长 */
   scoreStep: number;
   requireOverallComment: boolean;
   verdictRule: VerdictRuleDTO;
-  defaultRetryPolicy: RetryPolicyDTO;
   dimensions: HybridRubricDimensionDTO[];
 }
 
@@ -173,8 +166,8 @@ export interface OverallItemScoreDTO extends ItemScoreDTO {
   notApplicable?: boolean;
 }
 
-/** 总体评分：出分时写入一次，含全部评估项 */
-export interface OverallScoreDTO {
+/** 评分模型给出的评分结论：各项得分、总分（按本次上限截断）与是否通过 */
+export interface ScoreVerdictDTO {
   items: OverallItemScoreDTO[];
   /** 主观计分项（不含加分项）之和 */
   subjectiveScore: number;
@@ -194,9 +187,15 @@ export interface OverallScoreDTO {
   passScore: number | null;
   /** 未通过的通过项 */
   failedPassItemIds: string[];
-  outcome: ExecutionOutcome;
+  /** 通过项都通过、且总分（按本次上限截断后）不低于及格线 */
+  passed: boolean;
   /** 参与汇总的专家人数 */
   expertCount: number;
+}
+
+/** 总体评分：出分时写入一次。评分结论之外，记下按评审规则得出的本次结果 */
+export interface OverallScoreDTO extends ScoreVerdictDTO {
+  outcome: ExecutionOutcome;
 }
 
 // —— 客观数据——
@@ -274,16 +273,15 @@ export interface ObjectiveEntryViewDTO {
 
 export interface HybridSimulationCaseInput {
   label?: string;
-  depth?: number;
-  activeAttemptCap?: number | null;
+  /** 试算时本次评审的总分上限；不给即满分 */
+  scoreCap?: number | null;
   expertScores: ExpertScoreDTO[];
   objectiveValues?: ObjectiveValueDTO[];
 }
 
 export interface HybridSimulationCaseResult {
   label: string;
-  depth: number;
-  verdict: OverallScoreDTO;
+  verdict: ScoreVerdictDTO;
 }
 
 export interface ValidationIssue {

@@ -90,7 +90,7 @@ export async function compileExcelToRubric(params: {
           '每个评估项用 scoring 对象表示计分方式：EXPERT_SCORE 主观计分（maxScore）、EXPERT_PASS 主观通过（voteRule 为 UNANIMOUS 全票或 MAJORITY 多数）、EXPERT_COMMENT 主观意见、OBJECTIVE 客观（kind 为 SCORE 或 PASS_FAIL；按「应完成 / 已完成」个数录入；可设 unit、allowNotApplicable 与 notApplicableScore）。',
           `客观项分两步：先从公式模型中选一个，再按表上的分档与数字写 formula（Excel 写法，分档用 IFS，只能引用应完成、已完成、完成率，计分项另可用满分）。公式模型：${FORMULA_MODEL_GUIDE}。`,
           '公式由业务管理员检查修正，你不必自检公式；在 aiInferences 的 inferredRule 里写明选用的公式模型。',
-          '不设权重、不做归一化：总分为各计分项满分直接相加；加分项（附加题）标 bonus，满分不计入总满分；一票否决、门槛一律作为通过项；唯一的分数调整是 defaultRetryPolicy.attemptScoreCaps。',
+          '不设权重、不做归一化：总分为各计分项满分直接相加；加分项（附加题）标 bonus，满分不计入总满分；一票否决、门槛一律作为通过项；评分模型里没有分数调整，各次的分数上限与能否再评属于评审规则。',
           '请调用 compile_hybrid_rubric 工具一次性输出结构化结果与 aiInferences 解释说明。',
         ].join('\n'),
         messages: [
@@ -204,7 +204,7 @@ export async function runHybridRubricCopilot(params: {
       return {
         systemPrompt: [
           '你是 foliover 评分模型工坊 AI 助手（RUBRIC_COPILOT），评分模型为 3.0。',
-          '请根据业务管理员的自然语言要求调用原子工具调整评估维度、评估项（主观计分/通过/意见；客观项先选公式模型 formulaModel 再写公式 formula）、加分项、及格线与再评策略。',
+          '请根据业务管理员的自然语言要求调用原子工具调整评估维度、评估项（主观计分/通过/意见；客观项先选公式模型 formulaModel 再写公式 formula）、加分项与及格线（次数与分数上限属于评审规则，评分模型里不设）。',
           `公式模型：${FORMULA_MODEL_GUIDE}。公式由业务管理员检查修正，你不必自检公式。`,
           '3.0 不设权重与归一化，没有门禁/否决标记：任一通过项不通过即本次评审不通过。',
           `当前草稿 JSON：${JSON.stringify(draft.schemaJson)}`,

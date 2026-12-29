@@ -71,15 +71,6 @@ export const domainChecked = <T>(label: string) =>
 export const nullToUndefined = <T extends z.ZodType>(schema: T) =>
   schema.nullish().transform((v) => (v ?? undefined) as Exclude<z.output<T>, null> | undefined);
 
-export const RetryPolicyInputSchema = z.looseObject(
-  {
-    allowRetry: z.boolean({ error: 'retryPolicy.allowRetry 必须为布尔值' }),
-    maxAttempts: z.number().int().min(1).max(20).nullish(),
-    attemptScoreCaps: z.array(z.number().positive()).optional(),
-  },
-  { error: 'retryPolicy 必须为对象' },
-);
-
 /** 一个评估项的专家评分（计分项填 score，通过项填 passed，意见项只有 comment） */
 export const ItemScoreSchema = z.object({
   itemId: required('评估项 itemId'),

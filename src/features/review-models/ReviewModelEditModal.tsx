@@ -18,7 +18,7 @@ import {
 const LABEL = 'block text-xs font-medium text-slate-700 mb-1';
 const INPUT = 'w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm';
 
-/** 新增或修改评审模型。修改只影响之后选用它的评审。 */
+/** 新增或修改评审模型。修改对还没有开评的评审立即生效。 */
 export function ReviewModelEditModal({
   model,
   onClose,
@@ -102,17 +102,6 @@ export function ReviewModelEditModal({
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className={LABEL}>
-              专家人数（{draft.reviewMode === 'FORMAL_MEETING' ? '每场' : '每个项目'}，可不填）
-            </label>
-            <input
-              inputMode="numeric"
-              value={draft.requiredExperts}
-              onChange={(e) => set({ requiredExperts: e.target.value })}
-              className={INPUT}
-            />
           </div>
           <div>
             <label className={LABEL}>最多次数</label>

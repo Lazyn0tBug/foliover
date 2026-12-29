@@ -199,8 +199,8 @@ async function main(): Promise<void> {
       }
       for (const r of allRows('review_model')) {
         await tx`
-          INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.nature}, ${r.review_mode}, ${r.required_experts ?? null}, ${r.max_rounds}, ${tx.json(parseJsonSafe(r.score_caps_json, []) as any)}, ${sqliteIntToBoolean(r.allow_revoke)}, ${r.confirm_basis}, ${r.description ?? null}, ${sqliteIntToBoolean(r.is_active)}, ${r.sort_order ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.nature}, ${r.review_mode}, ${r.max_rounds}, ${tx.json(parseJsonSafe(r.score_caps_json, []) as any)}, ${sqliteIntToBoolean(r.allow_revoke)}, ${r.confirm_basis}, ${r.description ?? null}, ${sqliteIntToBoolean(r.is_active)}, ${r.sort_order ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -254,8 +254,8 @@ async function main(): Promise<void> {
       // 评审，评审写入后再补上评审项的 review_id；所属的评审任务不设外键，照搬
       for (const r of allRows('review')) {
         await tx`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.task_id ?? null}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, review_model_id, review_rule_json, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.task_id ?? null}, ${r.review_model_id ?? null}, ${r.review_rule_json ? tx.json(parseJsonSafe(r.review_rule_json, null) as any) : null}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       // 派生来源指向评审自身，全部写入后再补上；评审编号计数照搬
@@ -298,8 +298,8 @@ async function main(): Promise<void> {
 
       for (const r of allRows('review_activity_spec')) {
         await tx`
-          INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, allow_retry, max_attempts, retry_score_caps_json, updated_at)
-          VALUES (${r.activity_id}, ${r.rubric_baseline_id}, ${sqliteIntToBoolean(r.allow_retry)}, ${r.max_attempts}, ${tx.json(parseJsonSafe(r.retry_score_caps_json, []) as any)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
+          VALUES (${r.activity_id}, ${r.rubric_baseline_id}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

@@ -180,25 +180,38 @@ export async function confirmReviewRubric(
   expect(confirmed.status).toBe(200);
 }
 
-/** 再评规则在评分模型里；评审要不同的规则时，在评审里改评审基线的再评规则 */
-export async function setReviewRetryPolicy(
+let ruleSeq = 0;
+
+/**
+ * 评审按所选评审模型进行：新增一个决定性的评审模型（次数与各次分数上限按给的），
+ * 选给这个评审（同步到评审任务）。
+ */
+export async function useReviewRule(
   client: CookieHttpClient,
   reviewId: string,
-  retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] },
-): Promise<void> {
-  const view = await openReviewRubric(client, reviewId);
-  const schema = view.baseline.schemaJson;
-  if (JSON.stringify(schema.defaultRetryPolicy) === JSON.stringify(retryPolicy)) {
-    return;
-  }
-  const saved = await client.json<any>(`/api/v1/reviews/${reviewId}/rubric`, {
-    method: 'PUT',
+  rule: { maxRounds: number; scoreCaps: Array<number | null> },
+): Promise<string> {
+  ruleSeq += 1;
+  const model = await client.json<any>('/api/v1/review-models', {
     jsonBody: {
-      revision: view.baseline.revision,
-      schemaJson: { ...schema, defaultRetryPolicy: retryPolicy },
+      name: `E2E 评审模型 ${ruleSeq}`,
+      nature: 'DECISIVE',
+      reviewMode: 'FORMAL_MEETING',
+      maxRounds: rule.maxRounds,
+      scoreCaps: rule.scoreCaps,
+      allowRevoke: true,
+      confirmBasis: 'SCORE_RESULT',
+      description: null,
     },
   });
-  expect(saved.status).toBe(200);
+  expect(model.status).toBe(200);
+  const id = model.body.data.id as string;
+  const patched = await client.json(`/api/v1/reviews/${reviewId}`, {
+    method: 'PATCH',
+    jsonBody: { reviewModelId: id },
+  });
+  expect(patched.status).toBe(200);
+  return id;
 }
 
 /**
@@ -264,7 +277,8 @@ export async function createReviewItem(
     projectId: string;
     /** 选用的基线：初始基线或已冻结的评审基线 */
     baselineId: string;
-    retryPolicy: { allowRetry: boolean; maxAttempts: number | null; attemptScoreCaps: number[] };
+    /** 评审规则：次数与各次分数上限（为评审新增一个评审模型） */
+    rule: { maxRounds: number; scoreCaps: Array<number | null> };
     materials?: unknown[];
     dependsOnActivityId?: string;
     /** 评审项的专家来自任务；给出时按这些专家分派（每个项目全部入选）。 */
@@ -280,7 +294,7 @@ export async function createReviewItem(
   expect(created.status).toBe(200);
   const activityId = created.body.data.items[0]!.activity.id;
   const reviewId = (created.body.data as any).review.id as string;
-  await setReviewRetryPolicy(client, reviewId, input.retryPolicy);
+  await useReviewRule(client, reviewId, input.rule);
   await confirmReviewRubric(client, reviewId);
   if (input.experts) {
     await dispatchReviewTasks(client, reviewId, input.experts);

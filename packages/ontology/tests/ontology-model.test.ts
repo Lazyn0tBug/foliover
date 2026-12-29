@@ -134,7 +134,7 @@ describe('开评的前提条件', () => {
     round: { lifecycle: 'PREPARING', isRevoked: false },
     baseline: { confirmed: true, savedAfterConfirm: false, formulaErrorCount: 0 },
     reviewMode: 'EXPERT_GROUP',
-    requiredExperts: 3,
+    reviewModelReady: true,
     experts: [
       {
         personId: 'e1',
@@ -184,10 +184,11 @@ describe('开评的前提条件', () => {
     ]);
   });
 
-  test('专家人数不够、专家组评审命中回避、确认后又保存、次数用尽，都拦截', () => {
+  test('没有选用评审模型、专家组评审命中回避、确认后又保存、次数用尽，都拦截', () => {
     const result = checkAction(startScoring, {
       ...ready,
       baseline: { confirmed: true, savedAfterConfirm: true, formulaErrorCount: 0 },
+      reviewModelReady: false,
       experts: [
         {
           personId: 'e1',
@@ -209,10 +210,17 @@ describe('开评的前提条件', () => {
     expect(result.allowed).toBe(false);
     expect(result.blocked.map((b) => b.id)).toEqual([
       'baselineConfirmed',
-      'enoughExperts',
+      'reviewModelReady',
       'avoidanceClear',
       'itemOpen',
     ]);
+  });
+
+  test('专家人数是日常安排：至少一位专家即可', () => {
+    const one = checkAction(startScoring, { ...ready, experts: ready.experts.slice(0, 1) });
+    expect(one.allowed).toBe(true);
+    const none = checkAction(startScoring, { ...ready, experts: [] });
+    expect(none.blocked.map((b) => b.id)).toContain('enoughExperts');
   });
 
   test('正式评审会不校验回避', () => {

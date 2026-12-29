@@ -6,7 +6,6 @@ import {
   evaluateExecutionVerdict,
   type ExecutionOutcome,
   type OverallScoreDTO,
-  type RetryPolicyDTO,
 } from '../../../../rubric-core/src/index.ts';
 import { toStoredObjectiveValues } from '../objective.ts';
 import { DomainError } from '../../common/errors.ts';
@@ -19,6 +18,7 @@ import type {
   ReviewExecution,
 } from '../types.ts';
 import { projectReviewActivityState } from './state.ts';
+import { outcomeOfRound, type ReviewRule } from '../review-rules.ts';
 
 /**
  * 汇总出分。全部有效专家都已提交后，算出总体评分（一次写入）。
@@ -28,7 +28,7 @@ import { projectReviewActivityState } from './state.ts';
 export function completeReviewExecution(params: {
   execution: ReviewExecution;
   allExecutions: ReviewExecution[];
-  retryPolicy: RetryPolicyDTO;
+  rule: ReviewRule;
   assignments: ExecutionExpertAssignment[];
   submissions: ExecutionSubmission[];
   objectiveValues: ExecutionObjectiveValue[];
@@ -38,8 +38,7 @@ export function completeReviewExecution(params: {
   outcome: ExecutionOutcome;
   projectedActivityState: ActivityProjectionResult;
 } {
-  const { execution, allExecutions, retryPolicy, assignments, submissions, objectiveValues } =
-    params;
+  const { execution, allExecutions, rule, assignments, submissions, objectiveValues } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
     throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中且未撤回的评审才能执行汇总出分');
   }
@@ -63,14 +62,13 @@ export function completeReviewExecution(params: {
 
   let overallScore: OverallScoreDTO;
   try {
-    overallScore = evaluateExecutionVerdict({
+    const verdict = evaluateExecutionVerdict({
       schema: execution.rubricSnapshot,
-      retryPolicy,
-      depth: execution.depth,
-      activeAttemptCap: execution.scoreCap,
+      scoreCap: execution.scoreCap ?? null,
       expertScores,
       objectiveValues: toStoredObjectiveValues(objectiveValues),
     });
+    overallScore = { ...verdict, outcome: outcomeOfRound(rule, verdict.passed, execution.depth) };
   } catch (err) {
     if (err instanceof ObjectiveDataIncompleteError) {
       throw new DomainError(
@@ -93,7 +91,7 @@ export function completeReviewExecution(params: {
         }
       : e,
   );
-  const projectedActivityState = projectReviewActivityState(updatedExecutions, retryPolicy);
+  const projectedActivityState = projectReviewActivityState(updatedExecutions, rule);
 
   return {
     overallScore,
@@ -130,10 +128,10 @@ export type RevokePlan =
 export function planRevokeOrAbortExecution(params: {
   target: ReviewExecution;
   allExecutions: ReviewExecution[];
-  retryPolicy: RetryPolicyDTO;
+  rule: ReviewRule;
   reason: string;
 }): RevokePlan {
-  const { target, allExecutions, retryPolicy, reason } = params;
+  const { target, allExecutions, rule, reason } = params;
   if (!reason || reason.trim().length === 0) {
     throw new DomainError('VALIDATION_ERROR', '撤回或异常中止评审必须填写原因');
   }
@@ -161,7 +159,7 @@ export function planRevokeOrAbortExecution(params: {
       lifecycleStatus: 'COMPLETED',
       outcome: target.outcome,
       isRevoked: true,
-      projectedActivityState: projectReviewActivityState(updatedExecutions, retryPolicy),
+      projectedActivityState: projectReviewActivityState(updatedExecutions, rule),
     };
   }
 
@@ -183,6 +181,6 @@ export function planRevokeOrAbortExecution(params: {
     isRevoked: true,
     submittedExpertCount: 0,
     overallScore: { abortedBeforeCompletion: true, items: [] },
-    projectedActivityState: projectReviewActivityState(updatedExecutions, retryPolicy),
+    projectedActivityState: projectReviewActivityState(updatedExecutions, rule),
   };
 }

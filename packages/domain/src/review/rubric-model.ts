@@ -3,7 +3,6 @@ import {
   checkObjectiveSamples,
   type FormulaIssueDTO,
   type HybridRubricSchemaDTO,
-  type RetryPolicyDTO,
 } from '../../../rubric-core/src/index.ts';
 import { DomainError } from '../common/errors.ts';
 import type { Review, RubricBaseline, RubricModel } from './types.ts';
@@ -16,20 +15,6 @@ import type { Review, RubricBaseline, RubricModel } from './types.ts';
  * - 修改以修订号为准（不对即 409 VERSION_CONFLICT），确认记下修订号，修改后确认自然失效；
  * - 确认时除检查公式，还用自动样例逐项求值。
  */
-
-/** 评审还没有评分模型时评审项的再评规则（这时也不能开评，只是占位）。 */
-export const NO_RUBRIC_RETRY_POLICY: RetryPolicyDTO = {
-  allowRetry: false,
-  maxAttempts: null,
-  attemptScoreCaps: [],
-};
-
-/** 评审项的再评规则就是所用基线里的再评规则。 */
-export function retryPolicyOfRubric(
-  baseline: Pick<RubricBaseline, 'schemaJson'> | undefined | null,
-): RetryPolicyDTO {
-  return baseline?.schemaJson.defaultRetryPolicy ?? NO_RUBRIC_RETRY_POLICY;
-}
 
 /**
  * 选用基线：只能选初始基线或已冻结的评审基线；临时基线（评审尚未开评）不能选用。

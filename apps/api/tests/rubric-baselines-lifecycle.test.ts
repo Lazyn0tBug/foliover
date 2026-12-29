@@ -27,7 +27,6 @@ describe('rubric model initial baseline, binding sync and unapplied review impor
     scoreStep: 0.5,
     requireOverallComment: true,
     verdictRule: { passScore: 60 },
-    defaultRetryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
     dimensions: [
       {
         dimensionId: 'dim_1',

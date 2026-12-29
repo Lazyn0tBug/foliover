@@ -15,7 +15,6 @@ export interface ReviewModelDraft {
   name: string;
   nature: ReviewNature;
   reviewMode: ReviewMode;
-  requiredExperts: string;
   maxRounds: string;
   /** 每一次的分数上限，空白为满分；个数随最多次数增减 */
   scoreCaps: string[];
@@ -30,7 +29,6 @@ export function emptyDraft(): ReviewModelDraft {
     name: '',
     nature: 'DECISIVE',
     reviewMode: 'FORMAL_MEETING',
-    requiredExperts: '',
     maxRounds: '1',
     scoreCaps: [''],
     allowRevoke: true,
@@ -45,7 +43,6 @@ export function draftOf(m: ReviewModel): ReviewModelDraft {
     name: m.name,
     nature: m.nature,
     reviewMode: m.reviewMode,
-    requiredExperts: m.requiredExperts === null ? '' : String(m.requiredExperts),
     maxRounds: String(m.maxRounds),
     scoreCaps: Array.from({ length: m.maxRounds }, (_, i) => {
       const cap = m.scoreCaps[i];
@@ -61,7 +58,8 @@ export function draftOf(m: ReviewModel): ReviewModelDraft {
 /** 改最多次数时，分数上限的格子跟着增减；建议性评审只有一次。 */
 export function withMaxRounds(draft: ReviewModelDraft, maxRounds: string): ReviewModelDraft {
   const n = Number(maxRounds);
-  const count = Number.isInteger(n) && n >= 1 && n <= 10 ? n : draft.scoreCaps.length;
+  // 次数的上限由系统参数决定，后端校验；这里只防止格子数失控
+  const count = Number.isInteger(n) && n >= 1 && n <= 99 ? n : draft.scoreCaps.length;
   const scoreCaps = Array.from({ length: count }, (_, i) => draft.scoreCaps[i] ?? '');
   return { ...draft, maxRounds, scoreCaps };
 }
@@ -77,7 +75,6 @@ export function draftToBody(draft: ReviewModelDraft) {
     name: draft.name.trim(),
     nature: draft.nature,
     reviewMode: draft.reviewMode,
-    requiredExperts: num(draft.requiredExperts),
     maxRounds: Number(draft.maxRounds),
     scoreCaps: draft.scoreCaps.map(num),
     allowRevoke: draft.allowRevoke,

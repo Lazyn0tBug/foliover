@@ -189,17 +189,14 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
     },
   };
 
-  const setVerdictAndRetryRule: RegisteredTool = {
-    name: 'set_verdict_and_retry_rule',
+  const setVerdictRule: RegisteredTool = {
+    name: 'set_verdict_rule',
     description:
-      '配置及格线（passScore，null 表示不设）、判定说明与再评策略（轮次总分上限），并立即执行一次确定性试算模拟',
+      '配置及格线（passScore，null 表示不设）与判定说明，并立即执行一次确定性试算模拟；次数与各次分数上限属于评审规则，不在评分模型里',
     permissionLevel: 'DRAFT_WRITE',
     parameters: z.object({
       passScore: z.number().positive().nullable().optional(),
       customSummaryNote: z.string().optional(),
-      allowRetry: z.boolean().optional(),
-      maxAttempts: z.number().int().min(1).max(20).nullable().optional(),
-      attemptScoreCaps: z.array(z.number().positive()).optional(),
     }),
     async execute(params, ctx) {
       const draft = getDraft(ctx);
@@ -210,21 +207,12 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
         nextRule.customSummaryNote = params.customSummaryNote;
       }
       draft.schemaJson.verdictRule = nextRule;
-      draft.schemaJson.defaultRetryPolicy = {
-        ...draft.schemaJson.defaultRetryPolicy,
-        ...(params.allowRetry !== undefined ? { allowRetry: params.allowRetry } : {}),
-        ...(params.maxAttempts !== undefined ? { maxAttempts: params.maxAttempts } : {}),
-        ...(params.attemptScoreCaps !== undefined
-          ? { attemptScoreCaps: params.attemptScoreCaps }
-          : {}),
-      };
 
       const check = HybridRubricSchema.safeParse(draft.schemaJson);
       const samples = check.valid && check.data ? simulateRubricVerdict(check.data) : [];
       return {
         ok: true,
         verdictRule: draft.schemaJson.verdictRule,
-        defaultRetryPolicy: draft.schemaJson.defaultRetryPolicy,
         sampleCount: samples.length,
       };
     },
@@ -250,7 +238,7 @@ export function createHybridRubricCopilotTools(): RegisteredTool[] {
     upsertDimension,
     upsertItem,
     removeItem,
-    setVerdictAndRetryRule,
+    setVerdictRule,
     updateSopSection,
   ];
 }

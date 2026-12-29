@@ -4,9 +4,7 @@
  */
 import {
   HybridRubricSchema,
-  resolveAttemptScoreCap,
   type HybridRubricSchemaDTO,
-  type RetryPolicyDTO,
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { UserRecord } from '../../common/types.ts';
@@ -14,6 +12,7 @@ import { assertExpertsSatisfyAvoidance } from '../experts.ts';
 import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../research/actions.ts';
 import type { Activity, MaterialRef, SkeletonProject } from '../../research/types.ts';
 import type { ReviewExecution } from '../types.ts';
+import { scoreCapOfRound, type ReviewRule } from '../review-rules.ts';
 import { findActiveMainChainTail, projectReviewActivityState } from './state.ts';
 
 /**
@@ -25,14 +24,14 @@ export function prepareNewExecution(params: {
   project: SkeletonProject;
   activity: Activity;
   dependencyActivity?: Activity;
-  retryPolicy: RetryPolicyDTO;
+  /** 评审现在适用的评审规则：分数上限与能否再评都按它 */
+  rule: ReviewRule;
   existingExecutions: ReviewExecution[];
   rubricSnapshot: HybridRubricSchemaDTO;
   materialsSnapshot?: MaterialRef[];
   experts: UserRecord[];
   /** 项目成员（含负责人）的人员 id，用于“项目成员”回避规则。 */
   projectMemberIds: ReadonlySet<string>;
-  requestedScoreCap?: number | null;
   startImmediately?: boolean;
 }): {
   parentExecutionId: string | null;
@@ -47,13 +46,12 @@ export function prepareNewExecution(params: {
     project,
     activity,
     dependencyActivity,
-    retryPolicy,
+    rule,
     existingExecutions,
     rubricSnapshot,
     materialsSnapshot,
     experts,
     projectMemberIds,
-    requestedScoreCap,
     startImmediately = false,
   } = params;
 
@@ -77,7 +75,7 @@ export function prepareNewExecution(params: {
     );
   }
 
-  const currentProjected = projectReviewActivityState(existingExecutions, retryPolicy);
+  const currentProjected = projectReviewActivityState(existingExecutions, rule);
   if (currentProjected.status === 'PASSED') {
     throw new DomainError('RETRY_NOT_ALLOWED', '该评审活动已通过，不能再次发起评审');
   }
@@ -118,10 +116,8 @@ export function prepareNewExecution(params: {
     throw new DomainError('EXECUTION_NOT_READY', '直接发起专家评审至少需要分配 1 位合规专家');
   }
 
-  const scoreCap =
-    requestedScoreCap !== undefined
-      ? requestedScoreCap
-      : resolveAttemptScoreCap(retryPolicy, depth);
+  // 第几次按有效链上的深度：撤回的次数不计，再评接在有效链末端之后。
+  const scoreCap = scoreCapOfRound(rule, depth);
 
   return {
     parentExecutionId,

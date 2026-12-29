@@ -304,18 +304,25 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     on: 'Review',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN'),
-      requiredExperts: p('专家人数', int, false, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('modelActive', '评审模型已启用', 'PLANNED'),
-      block('notStarted', '评审尚未开评', 'PLANNED'),
+      block('modelActive', '评审模型已启用', 'IMPLEMENTED'),
+      block('notStarted', '评审尚未开评', 'IMPLEMENTED'),
     ],
-    effects: ['复制评审模型为本评审的评审规则，可以调整专家人数', '评审开评后评审规则不再改变'],
+    effects: [
+      '评审改用所选评审模型，同步为评审任务的评审模型；评审上不另改规则',
+      '开评前修改评审模型即对本评审生效，开评后不再影响',
+    ],
     audit: '记录选用人、时间、评审与评审模型',
+    implementedBy: [
+      at('packages/application/src/reviews/manage.ts', 'updateReview'),
+      at('packages/application/src/task-reviews.ts', 'syncTaskToReview'),
+      at('packages/domain/src/review/review-rules.ts', 'assertReviewModelChangeable'),
+    ],
   },
   {
     name: 'editExpertGroup',

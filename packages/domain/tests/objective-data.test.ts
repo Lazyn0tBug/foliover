@@ -21,7 +21,6 @@ const rubric: HybridRubricSchemaDTO = {
   scoreStep: 0.5,
   requireOverallComment: false,
   verdictRule: { passScore: 10 },
-  defaultRetryPolicy: { allowRetry: true, maxAttempts: 3 },
   dimensions: [
     {
       dimensionId: 'dim_out',

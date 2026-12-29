@@ -269,8 +269,5 @@ export function summarizeRubricItems(schema?: HybridRubricSchemaDTO): string {
 export function summarizeVerdictRule(schema?: HybridRubricSchemaDTO): string {
   if (!schema) return '—';
   const vr = schema.verdictRule;
-  const passPart = vr.passScore !== undefined ? `及格线 ${vr.passScore}` : '只看通过项';
-  const caps = schema.defaultRetryPolicy.attemptScoreCaps;
-  const capPart = caps && caps.length > 0 ? ` · 各轮上限 [${caps.join('/')}]` : '';
-  return `${passPart}${capPart}`;
+  return vr.passScore !== undefined ? `及格线 ${vr.passScore}` : '只看通过项';
 }

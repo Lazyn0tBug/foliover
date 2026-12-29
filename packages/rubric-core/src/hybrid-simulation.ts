@@ -150,12 +150,9 @@ export function simulateRubricVerdict(
     sampleCases && sampleCases.length > 0 ? sampleCases : buildDefaultSimulationCases(schema);
   return cases.map((c, idx) => ({
     label: c.label ?? `试算样例 ${idx + 1}`,
-    depth: c.depth ?? 1,
     verdict: evaluateExecutionVerdict({
       schema,
-      retryPolicy: schema.defaultRetryPolicy,
-      depth: c.depth ?? 1,
-      activeAttemptCap: c.activeAttemptCap,
+      scoreCap: c.scoreCap ?? null,
       expertScores: c.expertScores,
       objectiveValues: storeAll(schema, c.objectiveValues ?? []),
     }),
@@ -169,7 +166,6 @@ function buildDefaultSimulationCases(schema: HybridRubricSchemaDTO): HybridSimul
   const cases: HybridSimulationCaseInput[] = [
     {
       label: '全部满分且通过',
-      depth: 1,
       expertScores: [buildExpertScore(schema, 1), buildExpertScore(schema, 1)],
       objectiveValues: high,
     },
@@ -196,7 +192,6 @@ function buildDefaultSimulationCases(schema: HybridRubricSchemaDTO): HybridSimul
     }
     cases.push({
       label: `通过项不通过（${passItem.title}）`,
-      depth: 1,
       expertScores: [e1, e2],
       objectiveValues,
     });
@@ -206,25 +201,14 @@ function buildDefaultSimulationCases(schema: HybridRubricSchemaDTO): HybridSimul
     const low = buildObjectiveValues(schema, 'low');
     cases.push({
       label: '总分不足',
-      depth: 1,
       expertScores: [buildExpertScore(schema, 0.5), buildExpertScore(schema, 0.55)],
       objectiveValues: low,
     });
     if (all.some((i) => i.bonus)) {
       cases.push({
         label: '加分使总分超过满分',
-        depth: 1,
         expertScores: [buildExpertScore(schema, 1)],
         objectiveValues: high,
-      });
-    }
-    const policy = schema.defaultRetryPolicy;
-    if (policy.allowRetry && policy.maxAttempts) {
-      cases.push({
-        label: `达到再评上限（第 ${policy.maxAttempts} 次）· 总分不足`,
-        depth: policy.maxAttempts,
-        expertScores: [buildExpertScore(schema, 0.5)],
-        objectiveValues: low,
       });
     }
   }

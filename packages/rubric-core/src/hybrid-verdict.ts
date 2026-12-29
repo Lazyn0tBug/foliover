@@ -9,15 +9,13 @@ import {
   type FormulaValue,
 } from './formula.ts';
 import type {
-  ExecutionOutcome,
   ExpertScoreDTO,
   HybridRubricItemDTO,
   HybridRubricSchemaDTO,
   ObjectiveItemResultDTO,
   ObjectiveValueDTO,
   OverallItemScoreDTO,
-  OverallScoreDTO,
-  RetryPolicyDTO,
+  ScoreVerdictDTO,
   StoredObjectiveValueDTO,
 } from './hybrid-types.ts';
 import { itemMaxScore, itemSource, itemType, objectiveNotApplicableScore } from './hybrid-types.ts';
@@ -47,14 +45,6 @@ export class ObjectiveValueError extends Error {
     this.name = 'ObjectiveValueError';
     this.itemId = itemId;
   }
-}
-
-export function resolveAttemptScoreCap(retryPolicy: RetryPolicyDTO, depth: number): number | null {
-  if (!retryPolicy.attemptScoreCaps || retryPolicy.attemptScoreCaps.length === 0) {
-    return null;
-  }
-  const idx = Math.min(Math.max(depth - 1, 0), retryPolicy.attemptScoreCaps.length - 1);
-  return retryPolicy.attemptScoreCaps[idx] ?? null;
 }
 
 /** 一项是否已录完：填了「/」，或两个个数都有 */
@@ -224,22 +214,18 @@ export function describeItemRule(item: HybridRubricItemDTO): string {
  * 2. 客观项：直接抄录入保存时已算出的结果，不重算；有项未录完即抛 ObjectiveDataIncompleteError
  *    （开评前已校验，这里是兜底）。填「/」的计分项得不适用时得分，通过项不参与判定。
  * 3. 任一通过项不通过即不通过。
- * 4. 总分 = 全部计分项得分直接相加（含加分），按轮次上限截断后与及格线比较。
- * 5. 结合再评约定与深度给出结论。
+ * 4. 总分 = 全部计分项得分直接相加（含加分），按本次上限截断后与及格线比较。
+ * 5. 给出是否通过；这次没有通过能否再评，由评审规则决定，不在这里判断。
  */
 export function evaluateExecutionVerdict(params: {
   schema: HybridRubricSchemaDTO;
-  retryPolicy: RetryPolicyDTO;
-  depth: number;
-  activeAttemptCap?: number | null;
+  /** 本次评审的总分上限，由评审规则给出；为空即满分 */
+  scoreCap: number | null;
   expertScores: ExpertScoreDTO[];
   objectiveValues?: StoredObjectiveValueDTO[];
-}): OverallScoreDTO {
-  const { schema, retryPolicy, depth, activeAttemptCap, expertScores } = params;
+}): ScoreVerdictDTO {
+  const { schema, expertScores } = params;
   const objectiveValues = params.objectiveValues ?? [];
-  if (!Number.isInteger(depth) || depth < 1) {
-    throw new Error(`执行节点深度 depth (${depth}) 必须为正整数`);
-  }
   const allItems = schema.dimensions.flatMap((d) => d.items);
   if (allItems.some((i) => itemSource(i) === 'SUBJECTIVE') && expertScores.length === 0) {
     throw new Error('至少需要 1 份专家评分才能汇总出分');
@@ -326,16 +312,12 @@ export function evaluateExecutionVerdict(params: {
 
   let totalScore: number | null = null;
   let finalScore: number | null = null;
-  let scoreCap: number | null = null;
+  const scoreCap = hasScore ? params.scoreCap : null;
   let capped = false;
   let passScore: number | null = null;
   let scorePassed = true;
   if (hasScore) {
     totalScore = (subjectiveCents + objectiveCents + bonusCents) / 100;
-    scoreCap =
-      activeAttemptCap !== undefined
-        ? activeAttemptCap
-        : resolveAttemptScoreCap(retryPolicy, depth);
     capped = scoreCap !== null && totalScore > scoreCap + EPSILON;
     finalScore = capped && scoreCap !== null ? scoreCap : totalScore;
     passScore = schema.verdictRule.passScore ?? 0;
@@ -343,15 +325,6 @@ export function evaluateExecutionVerdict(params: {
   }
 
   const passed = failedPassItemIds.length === 0 && scorePassed;
-  const maxAttemptsReached =
-    retryPolicy.maxAttempts !== null &&
-    retryPolicy.maxAttempts !== undefined &&
-    depth >= retryPolicy.maxAttempts;
-  const outcome: ExecutionOutcome = passed
-    ? 'PASSED'
-    : !retryPolicy.allowRetry || maxAttemptsReached
-      ? 'FAILED_FINAL'
-      : 'FAILED_RETRYABLE';
 
   return {
     items,
@@ -365,7 +338,7 @@ export function evaluateExecutionVerdict(params: {
     capped,
     passScore,
     failedPassItemIds,
-    outcome,
+    passed,
     expertCount: n,
   };
 }

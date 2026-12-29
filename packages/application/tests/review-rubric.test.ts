@@ -23,7 +23,6 @@ const schema: HybridRubricSchemaDTO = {
   scoreStep: 0.5,
   requireOverallComment: false,
   verdictRule: { passScore: 60 },
-  defaultRetryPolicy: { allowRetry: true, maxAttempts: 2, attemptScoreCaps: [100, 90] },
   dimensions: [
     {
       dimensionId: 'dim_main',
@@ -60,6 +59,8 @@ function makeReview(patch: Partial<Review> = {}): Review {
     stageCode: 'INITIATION',
     taskId: null,
     derivedFromReviewId: null,
+    reviewModelId: null,
+    reviewRule: null,
     materials: [],
     status: 'PLANNING',
     dispatchParams: null,

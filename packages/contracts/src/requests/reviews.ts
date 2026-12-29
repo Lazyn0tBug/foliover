@@ -20,6 +20,7 @@ export const reviewRequests = {
   updateReview: z.object({
     title: optionalText('评审标题'),
     baselineId: optionalId('评分模型基线'),
+    reviewModelId: optionalId('评审模型'),
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),

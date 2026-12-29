@@ -1,9 +1,9 @@
 import { DomainError } from '../common/errors.ts';
 
 /**
- * 评审模型：评审怎样进行。性质、组织方式、专家人数、次数与各次分数上限、能否撤回、确认依据。
- * 评审模型与评分模型分开，可以自由组合；评审选用评审模型时复制一份评审规则。
- * 修改评审模型只影响之后选用它的评审。评审模型只停用、不删除。
+ * 评审模型：评审怎样进行。性质、组织方式、次数与各次分数上限、能否撤回、确认依据。
+ * 评审模型代表评审的性质，评审只选用、不另改；评审第一次开评时记下当时的内容（评审规则）。
+ * 修改评审模型只影响还没有开评的评审。评审模型只停用、不删除。专家人数是日常安排，不在模型里。
  */
 
 export type ReviewNature = 'DECISIVE' | 'ADVISORY';
@@ -30,9 +30,7 @@ export interface ReviewModel {
   name: string;
   nature: ReviewNature;
   reviewMode: ReviewMode;
-  /** 正式评审会为每场的人数，专家组评审为每个项目的人数；不设统一的缺省值 */
-  requiredExperts: number | null;
-  /** 最多次数；建议性评审为 1 */
+  /** 最多次数；建议性评审为 1；上限是系统参数 review.maxRoundsLimit */
   maxRounds: number;
   /** 各次的分数上限，按次序给出；null 即满分。个数不超过最多次数，少给的次数按满分 */
   scoreCaps: Array<number | null>;
@@ -52,7 +50,6 @@ export type ReviewModelInput = Partial<{
   name: unknown;
   nature: unknown;
   reviewMode: unknown;
-  requiredExperts: unknown;
   maxRounds: unknown;
   scoreCaps: unknown;
   allowRevoke: unknown;
@@ -65,8 +62,17 @@ export type ReviewModelInput = Partial<{
 const NATURES: readonly ReviewNature[] = ['DECISIVE', 'ADVISORY'];
 const MODES: readonly ReviewMode[] = ['EXPERT_GROUP', 'FORMAL_MEETING'];
 const BASES: readonly ConfirmBasis[] = ['SIGNED_MATERIAL', 'SCORE_RESULT'];
-const MAX_ROUNDS_LIMIT = 10;
-const MAX_EXPERTS_LIMIT = 50;
+/** 最多次数的上限（系统参数 review.maxRoundsLimit）的缺省值与允许范围 */
+export const DEFAULT_MAX_ROUNDS_LIMIT = 10;
+const MAX_ROUNDS_LIMIT_RANGE = { min: 1, max: 99 };
+
+/** 规整系统参数里的最多次数上限：不是 1~99 的整数时用缺省值 10。 */
+export function normalizeMaxRoundsLimit(value: unknown): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= MAX_ROUNDS_LIMIT_RANGE.min && n <= MAX_ROUNDS_LIMIT_RANGE.max
+    ? n
+    : DEFAULT_MAX_ROUNDS_LIMIT;
+}
 
 function invalid(message: string): never {
   throw new DomainError('VALIDATION_ERROR', message);
@@ -83,13 +89,13 @@ function pickEnum<T extends string>(value: unknown, allowed: readonly T[], label
  * 校验并规整评审模型的属性。新建时 base 为空，各项必填；修改时以原有属性为底，
  * 只覆盖提交了的项，再按整体校验（例如改为建议性时，最多次数须为 1）。
  * - 名称 1~60 字；
- * - 最多次数 1~10；建议性评审为 1；
- * - 各次分数上限的个数不超过最多次数，每个为空（满分）或大于 0 的数；
- * - 专家人数为空或 1~50 的整数。
+ * - 最多次数为 1 到上限（系统参数，缺省 10）的整数，上限只约束新建与改了次数的；建议性评审为 1；
+ * - 各次分数上限的个数不超过最多次数，每个为空（满分）或大于 0 的数。
  */
 export function normalizeReviewModel(
   input: ReviewModelInput,
   base?: ReviewModelFields,
+  maxRoundsLimit: number = DEFAULT_MAX_ROUNDS_LIMIT,
 ): ReviewModelFields {
   const has = (key: keyof ReviewModelInput) => input[key] !== undefined;
   const take = <K extends keyof ReviewModelFields>(key: K): unknown =>
@@ -102,19 +108,11 @@ export function normalizeReviewModel(
   const reviewMode = pickEnum(take('reviewMode'), MODES, '组织方式');
   const confirmBasis = pickEnum(take('confirmBasis'), BASES, '确认依据');
 
-  const rawExperts = take('requiredExperts');
-  let requiredExperts: number | null = null;
-  if (rawExperts !== null && rawExperts !== undefined && rawExperts !== '') {
-    const n = Number(rawExperts);
-    if (!Number.isInteger(n) || n < 1 || n > MAX_EXPERTS_LIMIT) {
-      invalid(`专家人数须为 1~${MAX_EXPERTS_LIMIT} 的整数，或不填`);
-    }
-    requiredExperts = n;
-  }
-
   const maxRounds = Number(take('maxRounds'));
-  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > MAX_ROUNDS_LIMIT) {
-    invalid(`最多次数须为 1~${MAX_ROUNDS_LIMIT} 的整数`);
+  // 上限只约束新建与改了次数的模型：调低上限后，已有模型改别的属性不受影响。
+  const limit = !base || maxRounds !== base.maxRounds ? maxRoundsLimit : Infinity;
+  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > limit) {
+    invalid(`最多次数须为 1~${maxRoundsLimit} 的整数`);
   }
   if (nature === 'ADVISORY' && maxRounds !== 1) {
     invalid('建议性评审的最多次数为 1');
@@ -155,7 +153,6 @@ export function normalizeReviewModel(
     name,
     nature,
     reviewMode,
-    requiredExperts,
     maxRounds,
     scoreCaps,
     allowRevoke,
@@ -173,12 +170,4 @@ export function nextReviewModelCode(existingCodes: readonly string[]): string {
     return m ? Math.max(acc, Number(m[1])) : acc;
   }, 0);
   return `RM_${String(max + 1).padStart(3, '0')}`;
-}
-
-/** 第几次评审（从 1 起）的分数上限；没有给出的次数为满分（null）。 */
-export function scoreCapOfRound(
-  model: Pick<ReviewModel, 'scoreCaps'>,
-  round: number,
-): number | null {
-  return model.scoreCaps[round - 1] ?? null;
 }
