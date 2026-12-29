@@ -252,17 +252,6 @@ export async function updateProject(
   }
 
   const body = input.body;
-  // 项目集归属：仅业务管理员可调整，只能移到另一个项目集，不能移出；不传表示不变。
-  let nextProjectSetId: string | undefined;
-  if (body.projectSetId !== undefined && body.projectSetId !== project.projectSetId) {
-    if (!can(actor, 'PROJECT_MANAGE')) {
-      throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员可调整项目所属项目集');
-    }
-    nextProjectSetId = assertProjectSetExists(
-      await repos.projectSets.findProjectSetById(body.projectSetId),
-    ).id;
-  }
-
   const nextVis =
     body.visibilityScope === 'PUBLIC_INTERNAL' ||
     body.visibilityScope === 'DEPT_ONLY' ||
@@ -280,7 +269,6 @@ export async function updateProject(
             : null
           : undefined,
       visibilityScope: nextVis,
-      projectSetId: nextProjectSetId,
     });
     await tx.audit.recordAuditLog({
       traceId,
@@ -289,10 +277,7 @@ export async function updateProject(
       action: 'PROJECT_UPDATED',
       targetType: 'PROJECT',
       targetId: projectId,
-      diffSnapshot: {
-        ...(nextVis !== undefined ? { visibilityScope: nextVis } : {}),
-        ...(nextProjectSetId !== undefined ? { projectSetId: nextProjectSetId } : {}),
-      },
+      diffSnapshot: nextVis !== undefined ? { visibilityScope: nextVis } : {},
       clientIp: clientIp,
     });
   });

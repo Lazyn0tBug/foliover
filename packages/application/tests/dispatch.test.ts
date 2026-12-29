@@ -3,7 +3,7 @@ import { confirmDispatch } from '../src/assignments/dispatch.ts';
 import type { Review, ReviewExecution } from '../../domain/src/review/types.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { Activity, SkeletonProject } from '../../domain/src/research/types.ts';
-import type { Task } from '../../domain/src/review/assignments/types.ts';
+import type { ReviewAssignment } from '../../domain/src/review/assignments/types.ts';
 import { expectDomainError, fakeUseCaseContext, fakeUser } from './support/fake-context.ts';
 
 // 确认分派预案：未锁定任务里范围内的项目被拿掉（空了就取消），同一承办人的新项目并回他保留的任务，
@@ -31,7 +31,7 @@ const PROJECT_IDS = ['P1', 'P2', 'P3'];
 
 function setup(
   options: {
-    tasks?: Array<Pick<Task, 'id' | 'assigneeId' | 'projectIds'>>;
+    tasks?: Array<Pick<ReviewAssignment, 'id' | 'assigneeId' | 'projectIds'>>;
     startedProjects?: string[];
   } = {},
 ) {
@@ -82,7 +82,7 @@ function setup(
   );
   const users = new Map([PMO, A, B, C, D, DISABLED].map((u) => [u.id, u]));
   let seq = 0;
-  const tasks = new Map<string, Task>(
+  const tasks = new Map<string, ReviewAssignment>(
     (options.tasks ?? []).map((t) => [
       t.id,
       {
@@ -129,7 +129,7 @@ function setup(
         findUserById: async (id) => users.get(id),
         findUsersByIds: async (ids) => ids.map((id) => users.get(id)!).filter(Boolean),
       },
-      tasks: {
+      reviewAssignments: {
         listTasks: async (filter) =>
           [...tasks.values()]
             .filter((t) => !filter.statuses || filter.statuses.includes(t.status))
@@ -169,7 +169,7 @@ function plan(projectIds: string[], tasks: Array<[string, string[]]>, expertsPer
   } as never;
 }
 
-const byAssignee = (tasks: Map<string, Task>) =>
+const byAssignee = (tasks: Map<string, ReviewAssignment>) =>
   Object.fromEntries(
     [...tasks.values()]
       .filter((t) => t.status !== 'CANCELLED')

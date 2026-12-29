@@ -348,7 +348,7 @@ export async function discardReview(
     }
     const items = await tx.activities.listActivitiesByReview(reviewId);
     for (const item of items) await assertNoDependents(tx, item, '废弃评审');
-    const taskCount = await tx.tasks.deleteTasksBySource('REVIEW', reviewId);
+    const taskCount = await tx.reviewAssignments.deleteTasksBySource('REVIEW', reviewId);
     for (const item of items) await tx.activities.deleteUnstartedActivity(item.id);
     const baseline = await tx.rubrics.findReviewBaseline(reviewId);
     await tx.reviews.deleteReview(reviewId);

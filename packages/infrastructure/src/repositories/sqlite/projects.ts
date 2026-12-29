@@ -201,8 +201,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       const update = new UpdateBuilder('sqlite', 'project')
         .set('name', patch.name)
         .set('description', patch.description)
-        .set('visibility_scope', patch.visibilityScope)
-        .set('project_set_id', patch.projectSetId);
+        .set('visibility_scope', patch.visibilityScope);
       if (!update.hasChanges) return;
       const statement = update.buildById(projectId);
       db.prepare(statement.sql).run(...(statement.args as any[]));

@@ -55,12 +55,3 @@ export const deleteProjectSet = (projectSetId: string, opts?: CallOptions) =>
     undefined,
     opts,
   );
-
-/** 把一批项目设到某个项目集（或清空项目集）。 */
-export const setProjectsProjectSet = (body: Body<'setProjectsProjectSet'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof projectSets.setProjectsProjectSet>>(
-    'PUT',
-    '/projects/project-set',
-    body,
-    opts,
-  );

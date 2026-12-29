@@ -33,6 +33,10 @@ const MaterialKindsView = lazyPage(
   () => import('../features/material-catalog/MaterialKindsView.tsx'),
   'MaterialKindsView',
 );
+const ProjectSetTasksView = lazyPage(
+  () => import('../features/project-tasks/ProjectSetTasksView.tsx'),
+  'ProjectSetTasksView',
+);
 const MaterialSetsView = lazyPage(
   () => import('../features/material-catalog/MaterialSetsView.tsx'),
   'MaterialSetsView',
@@ -81,7 +85,14 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
   const p = match.params;
   switch (match.id) {
     case 'projects':
-      return <ProjectsView onSelectProject={(pid) => navigate(`/projects/${pid}`)} />;
+      return (
+        <ProjectsView
+          onSelectProject={(pid) => navigate(`/projects/${pid}`)}
+          onOpenTasks={(id) => navigate(`/project-sets/${id}/tasks`)}
+        />
+      );
+    case 'projectSetTasks':
+      return <ProjectSetTasksView projectSetId={p.projectSetId!} />;
     case 'projectDetail':
       return (
         <ProjectDetailView

@@ -52,12 +52,6 @@ export function createCatalogRepositories(q: Sql): {
     async deleteProjectSet(projectSetId) {
       await q`DELETE FROM project_set WHERE id = ${projectSetId}`;
     },
-
-    async setProjectsProjectSet(projectIds, projectSetId) {
-      for (const id of projectIds) {
-        await q`UPDATE project SET project_set_id = ${projectSetId}, updated_at = NOW() WHERE id = ${id}`;
-      }
-    },
   };
 
   return { projectSets };

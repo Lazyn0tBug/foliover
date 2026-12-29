@@ -12,6 +12,7 @@ import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
 import {
   listTablesInForeignKeyOrder,
   parentsFirst,
+  parentsFirstBy,
   PRESET_ROW_TABLES,
 } from '../packages/db/src/sqlite/tables.ts';
 
@@ -421,8 +422,8 @@ async function main(): Promise<void> {
       // Domain C（评分模型与基线引用评审，评审写入后再写）
       // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
       const insTemplate = sqliteDb.prepare(
-        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required, predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirst(
         rowsOf('task_template') as Array<Record<string, any> & { code: string }>,
@@ -433,6 +434,8 @@ async function main(): Promise<void> {
           r.task_kind,
           r.parent_code ?? null,
           Number(r.sort_order ?? 1),
+          booleanToSqliteInt(r.is_required),
+          jsonValueToSqliteText(r.predecessor_codes_json, '[]'),
           r.check_kind ?? null,
           jsonValueToSqliteText(r.confirm_options_json, '[]'),
           jsonValueToSqliteText(r.exit_codes_json, '[]'),
@@ -686,10 +689,10 @@ async function main(): Promise<void> {
 
       // 通用任务与任务内的项目
       const insTask = sqliteDb.prepare(
-        `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
+        `INSERT INTO review_assignment (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      for (const r of rowsOf('task')) {
+      for (const r of rowsOf('review_assignment')) {
         insTask.run(
           r.id,
           r.task_type,
@@ -705,10 +708,97 @@ async function main(): Promise<void> {
         );
       }
       const insTaskProject = sqliteDb.prepare(
-        `INSERT INTO task_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
+        `INSERT INTO review_assignment_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
       );
-      for (const r of rowsOf('task_project')) {
+      for (const r of rowsOf('review_assignment_project')) {
         insTaskProject.run(r.task_id, r.project_id, Number(r.sort_order ?? 0));
+      }
+
+      // 项目集的任务（上级在前）、元任务与材料清单
+      const insProjectTask = sqliteDb.prepare(
+        `INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind, sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json, review_model_id, rubric_id, allow_late_join, started_at, created_by, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of parentsFirstBy(
+        rowsOf('task'),
+        (x) => String(x.id),
+        (x) => (x.parent_id ? String(x.parent_id) : null),
+      )) {
+        insProjectTask.run(
+          r.id,
+          r.project_set_id,
+          r.template_code,
+          r.parent_id ?? null,
+          r.name,
+          r.task_kind,
+          r.check_kind ?? null,
+          Number(r.sort_order ?? 1),
+          booleanToSqliteInt(r.is_required),
+          jsonValueToSqliteText(r.confirm_options_json, '[]'),
+          jsonValueToSqliteText(r.exit_task_ids_json, '[]'),
+          jsonValueToSqliteText(r.predecessor_ids_json, '[]'),
+          r.review_model_id ?? null,
+          r.rubric_id ?? null,
+          booleanToSqliteInt(r.allow_late_join),
+          r.started_at ? pgTimestampToSqliteUtc(r.started_at) : null,
+          r.created_by ?? null,
+          r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insMetaTaskRow = sqliteDb.prepare(
+        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('meta_task')) {
+        insMetaTaskRow.run(
+          r.id,
+          r.task_id,
+          r.template_code ?? null,
+          r.phase ?? null,
+          Number(r.sort_order ?? 1),
+          r.name,
+          r.actor,
+          jsonValueToSqliteText(r.provides_json, '[]'),
+          jsonValueToSqliteText(r.cites_json, '[]'),
+          r.condition ?? null,
+          r.completion_mode,
+          jsonValueToSqliteText(r.notify_roles_json, '[]'),
+          r.notify_at ?? null,
+          r.note ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insMaterialList = sqliteDb.prepare(
+        `INSERT INTO material_list (id, task_id, source_set_code, status, published_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('material_list')) {
+        insMaterialList.run(
+          r.id,
+          r.task_id,
+          r.source_set_code ?? null,
+          r.status,
+          r.published_at ? pgTimestampToSqliteUtc(r.published_at) : null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insMaterialListEntry = sqliteDb.prepare(
+        `INSERT INTO material_list_entry (list_id, seq, material_kind_code, submitter, required, note)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('material_list_entry')) {
+        insMaterialListEntry.run(
+          r.list_id,
+          Number(r.seq),
+          r.material_kind_code,
+          r.submitter,
+          booleanToSqliteInt(r.required),
+          r.note ?? null,
+        );
       }
 
       // 看板 AI 分析存档

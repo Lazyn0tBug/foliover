@@ -9,7 +9,10 @@ import {
   validateDispatchTasks,
   type DispatchProject,
 } from '../../../domain/src/review/assignments/dispatch.ts';
-import type { Task, TaskStatus } from '../../../domain/src/review/assignments/types.ts';
+import type {
+  ReviewAssignment,
+  ReviewAssignmentStatus,
+} from '../../../domain/src/review/assignments/types.ts';
 import type { QueryInput, ReqBody, UseCaseContext } from '../context.ts';
 import {
   listActiveReviewTasks,
@@ -57,7 +60,7 @@ export interface TaskProjectView {
 }
 
 export interface TaskView {
-  task: Task;
+  task: ReviewAssignment;
   locked: boolean;
   assignee: { id: string; displayName: string; deptCode: string; industryCode: string } | null;
   source: { type: 'REVIEW'; id: string; code: string; title: string; status: string } | null;
@@ -69,7 +72,10 @@ export interface TaskView {
  * 组装任务视图。B 组：查询次数按“评审数 + 固定几次批量查询”计，不随任务、项目数量增长；
  * 此前每个任务、每个项目各查一次，80 个项目的任务列表要 300 多次查询。
  */
-export async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Promise<TaskView[]> {
+export async function buildTaskViews(
+  repos: RepositoryBundle,
+  tasks: ReviewAssignment[],
+): Promise<TaskView[]> {
   if (tasks.length === 0) return [];
   const reviewIds = [...new Set(tasks.map((t) => t.sourceId))];
   const allProjectIds = [...new Set(tasks.flatMap((t) => t.projectIds))];
@@ -158,8 +164,8 @@ export async function buildTaskViews(repos: RepositoryBundle, tasks: Task[]): Pr
   });
 }
 
-async function loadVisibleTask(ctx: UseCaseContext, taskId: string): Promise<Task> {
-  const task = await ctx.repos.tasks.findTaskById(taskId);
+async function loadVisibleTask(ctx: UseCaseContext, taskId: string): Promise<ReviewAssignment> {
+  const task = await ctx.repos.reviewAssignments.findTaskById(taskId);
   if (!task || (!isBizAdmin(ctx.actor) && task.assigneeId !== ctx.actor.id)) {
     throw new DomainError('NOT_FOUND', '任务不存在');
   }
@@ -188,12 +194,12 @@ export async function listTasks(ctx: UseCaseContext, input: { query: QueryInput<
     throw new DomainError('VALIDATION_ERROR', `无效的任务来源类型：${q.sourceType}`);
   }
   const onlyMine = !isBizAdmin(actor) || q.mine === true;
-  const tasks = await repos.tasks.listTasks({
+  const tasks = await repos.reviewAssignments.listTasks({
     taskType: q.taskType ? 'REVIEW' : undefined,
     sourceType: q.sourceType || q.sourceId ? 'REVIEW' : undefined,
     sourceId: q.sourceId || undefined,
     assigneeId: onlyMine ? actor.id : q.assigneeId || undefined,
-    statuses: statuses.length ? (statuses as TaskStatus[]) : undefined,
+    statuses: statuses.length ? (statuses as ReviewAssignmentStatus[]) : undefined,
   });
   return { tasks: await buildTaskViews(repos, tasks) };
 }
@@ -218,7 +224,7 @@ export async function updateTask(
   }
 
   await repos.runInTx(async (tx) => {
-    const task = await tx.tasks.findTaskById(taskId);
+    const task = await tx.reviewAssignments.findTaskById(taskId);
     if (!task) throw new DomainError('NOT_FOUND', '任务不存在');
     if (body.status === 'CANCELLED') {
       const states = await loadReviewItemStates(tx, task.sourceId);
@@ -226,7 +232,7 @@ export async function updateTask(
     } else if (task.status === 'CANCELLED') {
       throw new DomainError('INVALID_STATE_TRANSITION', '任务已取消，不能再修改');
     }
-    await tx.tasks.updateTask(taskId, { title, status: body.status });
+    await tx.reviewAssignments.updateTask(taskId, { title, status: body.status });
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -252,7 +258,7 @@ export async function setTaskProjects(
   const projectIds = uniqueIds(input.body.projectIds);
 
   await repos.runInTx(async (tx) => {
-    const task = await tx.tasks.findTaskById(taskId);
+    const task = await tx.reviewAssignments.findTaskById(taskId);
     if (!task) throw new DomainError('NOT_FOUND', '任务不存在');
     const review = (await tx.reviews.findReviewByIdForUpdate(task.sourceId))!;
     assertReviewNotClosed(review);
@@ -302,12 +308,12 @@ export async function setTaskProjects(
       limits,
     });
 
-    await tx.tasks.setTaskProjects(taskId, projectIds);
+    await tx.reviewAssignments.setTaskProjects(taskId, projectIds);
     const next = projectTaskStatus(
       task.status,
       projectIds.map((id) => states.get(id)?.finished ?? false),
     );
-    if (next !== task.status) await tx.tasks.updateTask(taskId, { status: next });
+    if (next !== task.status) await tx.reviewAssignments.updateTask(taskId, { status: next });
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -334,7 +340,7 @@ export async function setTaskProjects(
 export async function buildDispatchProjects(
   repos: RepositoryBundle,
   states: ReadonlyMap<string, ReviewItemState>,
-  keptTasks: readonly Task[],
+  keptTasks: readonly ReviewAssignment[],
   projectIds: readonly string[],
   opts: { allowStarted: boolean },
 ): Promise<DispatchProject[]> {

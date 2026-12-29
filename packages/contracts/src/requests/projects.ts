@@ -34,8 +34,8 @@ export const projectRequests = {
     visibilityScope: VisibilityScopeSchema.optional(),
     name: optionalText('项目名称'),
     description: nullableText('项目描述'),
-    /** 移到另一个项目集；不传表示不变。每个项目必属一个项目集，不能移出。 */
-    projectSetId: uuidId('项目集').optional(),
+    /** 项目建立后不换项目集：带上这一项就拒绝 */
+    projectSetId: z.never({ error: '项目建立后不能更换项目集' }).optional(),
   }),
   setProjectMembers: z.object({
     members: z.array(

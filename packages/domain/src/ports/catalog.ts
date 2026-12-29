@@ -25,8 +25,6 @@ export interface ProjectSetRepository {
   ): Promise<void>;
   /** 只删除没有项目使用的项目集，调用方先检查。 */
   deleteProjectSet(projectSetId: string): Promise<void>;
-  /** 批量把项目移到一个项目集。 */
-  setProjectsProjectSet(projectIds: string[], projectSetId: string): Promise<void>;
 }
 
 /** 评审种类：评审类的任务模板，只读；维护在任务模板（ports/templates.ts）。 */

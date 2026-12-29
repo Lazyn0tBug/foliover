@@ -1,22 +1,18 @@
-import type { Task, TaskSourceType, TaskStatus, TaskType } from '../review/assignments/types.ts';
+import type { MaterialList, MetaTask, Task, TaskPatch, TaskTreePlan } from '../tasks/tasks.ts';
 
-// 任务的仓储接口。
+// 项目集里的任务、元任务与材料清单的仓储接口。
 
-/** 通用任务。任务内项目的先后顺序随任务保存。 */
 export interface TaskRepository {
-  listTasks(filter: {
-    taskType?: TaskType;
-    sourceType?: TaskSourceType;
-    sourceId?: string;
-    assigneeId?: string;
-    projectId?: string;
-    statuses?: TaskStatus[];
-  }): Promise<Task[]>;
-  findTaskById(taskId: string): Promise<Task | undefined>;
-  createTask(input: Omit<Task, 'status' | 'createdAt' | 'updatedAt'>): Promise<void>;
-  updateTask(taskId: string, patch: { title?: string; status?: TaskStatus }): Promise<void>;
-  /** 整表替换任务内的项目（按给定顺序）。 */
-  setTaskProjects(taskId: string, projectIds: string[]): Promise<void>;
-  /** 删除来源的全部任务（含任务内项目），废弃评审时使用。返回删除的任务数。 */
-  deleteTasksBySource(sourceType: TaskSourceType, sourceId: string): Promise<number>;
+  /** 项目集里的全部任务 */
+  listTasks(projectSetId: string): Promise<Task[]>;
+  findTask(taskId: string): Promise<Task | undefined>;
+  /** 项目集里全部任务的元任务 */
+  listMetaTasks(projectSetId: string): Promise<MetaTask[]>;
+  /** 项目集里全部任务的材料清单 */
+  listMaterialLists(projectSetId: string): Promise<MaterialList[]>;
+  /** 写入复制出的任务（上级在前）、元任务与材料清单 */
+  createTasks(plan: TaskTreePlan, actorId: string | null): Promise<void>;
+  updateTask(taskId: string, patch: TaskPatch, actorId: string): Promise<void>;
+  /** 删除这些任务，连同元任务与材料清单 */
+  deleteTasks(taskIds: string[]): Promise<void>;
 }

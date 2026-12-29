@@ -20,10 +20,10 @@ import type { UserRecord, UserStatus, VisibilityScope } from '../../../domain/sr
 import type { ModelConfigRecord } from '../../../domain/src/ports/models.ts';
 import type {
   DispatchParams,
-  Task,
-  TaskSourceType,
-  TaskStatus,
-  TaskType,
+  ReviewAssignment,
+  ReviewAssignmentSourceType,
+  ReviewAssignmentStatus,
+  ReviewAssignmentType,
 } from '../../../domain/src/review/assignments/types.ts';
 import type {
   Activity,
@@ -179,16 +179,16 @@ export function createRowMappers(c: RowCodec) {
     };
   }
 
-  function mapTaskRow(r: Record<string, any>, projectIds: string[]): Task {
+  function mapTaskRow(r: Record<string, any>, projectIds: string[]): ReviewAssignment {
     return {
       id: r.id,
-      taskType: r.task_type as TaskType,
+      taskType: r.task_type as ReviewAssignmentType,
       title: r.title,
       assigneeId: r.assignee_id,
       assigneeRole: r.assignee_role,
-      sourceType: r.source_type as TaskSourceType,
+      sourceType: r.source_type as ReviewAssignmentSourceType,
       sourceId: r.source_id,
-      status: r.status as TaskStatus,
+      status: r.status as ReviewAssignmentStatus,
       projectIds,
       createdBy: r.created_by,
       createdAt: c.timeRequired(r.created_at),

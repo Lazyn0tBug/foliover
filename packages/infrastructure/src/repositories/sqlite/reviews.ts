@@ -1,14 +1,14 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import type { ReviewRepository } from '../../../../domain/src/ports/reviews.ts';
-import type { TaskRepository } from '../../../../domain/src/ports/tasks.ts';
+import type { ReviewAssignmentRepository } from '../../../../domain/src/ports/review-assignments.ts';
 import { mapReviewRow, mapTaskRow } from './row-mappers.ts';
 import { selectByIds } from './select-by-ids.ts';
 
 /** 评审与任务（任务关联项目的读取两者共用）的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createReviewRepositories(db: DbClient): {
   reviews: ReviewRepository;
-  tasks: TaskRepository;
+  reviewAssignments: ReviewAssignmentRepository;
 } {
   const reviews: ReviewRepository = {
     async listReviews(filter) {
@@ -131,7 +131,7 @@ export function createReviewRepositories(db: DbClient): {
     if (taskIds.length === 0) return map;
     const rows = db
       .prepare(
-        `SELECT task_id, project_id FROM task_project
+        `SELECT task_id, project_id FROM review_assignment_project
          WHERE task_id IN (${taskIds.map(() => '?').join(', ')})
          ORDER BY sort_order, project_id`,
       )
@@ -140,7 +140,7 @@ export function createReviewRepositories(db: DbClient): {
     return map;
   }
 
-  const tasks: TaskRepository = {
+  const tasks: ReviewAssignmentRepository = {
     async listTasks(filter) {
       const where: string[] = [];
       const args: any[] = [];
@@ -162,7 +162,7 @@ export function createReviewRepositories(db: DbClient): {
       }
       if (filter.projectId) {
         where.push(
-          'EXISTS (SELECT 1 FROM task_project tp WHERE tp.task_id = t.id AND tp.project_id = ?)',
+          'EXISTS (SELECT 1 FROM review_assignment_project tp WHERE tp.task_id = t.id AND tp.project_id = ?)',
         );
         args.push(filter.projectId);
       }
@@ -172,7 +172,7 @@ export function createReviewRepositories(db: DbClient): {
       }
       const rows = db
         .prepare(
-          `SELECT t.* FROM task t
+          `SELECT t.* FROM review_assignment t
            ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
            ORDER BY t.created_at DESC, t.id`,
         )
@@ -182,7 +182,7 @@ export function createReviewRepositories(db: DbClient): {
     },
 
     async findTaskById(taskId) {
-      const row = db.prepare(`SELECT * FROM task WHERE id = ?`).get(taskId) as
+      const row = db.prepare(`SELECT * FROM review_assignment WHERE id = ?`).get(taskId) as
         | Record<string, any>
         | undefined;
       if (!row) return undefined;
@@ -191,7 +191,7 @@ export function createReviewRepositories(db: DbClient): {
 
     async createTask(input) {
       db.prepare(
-        `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+        `INSERT INTO review_assignment (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`,
       ).run(
         input.id,
@@ -207,7 +207,7 @@ export function createReviewRepositories(db: DbClient): {
     },
 
     async updateTask(taskId, patch) {
-      const update = new UpdateBuilder('sqlite', 'task')
+      const update = new UpdateBuilder('sqlite', 'review_assignment')
         .set('title', patch.title)
         .set('status', patch.status);
       if (!update.hasChanges) return;
@@ -216,25 +216,27 @@ export function createReviewRepositories(db: DbClient): {
     },
 
     async setTaskProjects(taskId, projectIds) {
-      db.prepare(`DELETE FROM task_project WHERE task_id = ?`).run(taskId);
+      db.prepare(`DELETE FROM review_assignment_project WHERE task_id = ?`).run(taskId);
       const ins = db.prepare(
-        `INSERT INTO task_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
+        `INSERT INTO review_assignment_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
       );
       projectIds.forEach((projectId, i) => ins.run(taskId, projectId, i + 1));
-      db.prepare(`UPDATE task SET updated_at = datetime('now') WHERE id = ?`).run(taskId);
+      db.prepare(`UPDATE review_assignment SET updated_at = datetime('now') WHERE id = ?`).run(
+        taskId,
+      );
     },
 
     async deleteTasksBySource(sourceType, sourceId) {
       db.prepare(
-        `DELETE FROM task_project
-          WHERE task_id IN (SELECT id FROM task WHERE source_type = ? AND source_id = ?)`,
+        `DELETE FROM review_assignment_project
+          WHERE task_id IN (SELECT id FROM review_assignment WHERE source_type = ? AND source_id = ?)`,
       ).run(sourceType, sourceId);
       const res = db
-        .prepare(`DELETE FROM task WHERE source_type = ? AND source_id = ?`)
+        .prepare(`DELETE FROM review_assignment WHERE source_type = ? AND source_id = ?`)
         .run(sourceType, sourceId);
       return Number(res.changes ?? 0);
     },
   };
 
-  return { reviews, tasks };
+  return { reviews, reviewAssignments: tasks };
 }

@@ -3,18 +3,12 @@ import { ArrowRight } from 'lucide-react';
 import { formatDateTime } from '../../lib/api.ts';
 import { listDictItems, type DictItem } from '../../api/account.ts';
 import { listUsers, type AdminUser } from '../../api/admin.ts';
-import {
-  listProjectSets,
-  listStages,
-  setProjectsProjectSet,
-  type Stage,
-} from '../../api/catalog.ts';
+import { listProjectSets, listStages, type Stage } from '../../api/catalog.ts';
 import { listProjects, type ProjectListItem } from '../../api/projects.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
 import { VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { PROJECT_OUTCOME_LABELS } from '../../../packages/domain/src/research/stages.ts';
 import { ProjectSetManageModal, type ProjectSetItem } from './ProjectSetManageModal.tsx';
-import { errorMessage } from '../../lib/errors.ts';
 import { CreateProjectModal } from './CreateProjectModal.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
@@ -24,18 +18,16 @@ import { TablePagination } from '../../components/ui/table-pagination.tsx';
 
 interface ProjectsViewProps {
   onSelectProject: (projectId: string) => void;
+  /** 打开项目集的任务树 */
+  onOpenTasks: (projectSetId: string) => void;
 }
 
-export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
+export function ProjectsView({ onSelectProject, onOpenTasks }: ProjectsViewProps) {
   const [keyword, setKeyword] = useState('');
   const [progressFilter, setProgressFilter] = useState('');
   const [industryFilter, setIndustryFilter] = useState('');
   const [projectSetFilter, setProjectSetFilter] = useState('');
   const [projectSets, setProjectSets] = useState<ProjectSetItem[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkProjectSetId, setBulkProjectSetId] = useState('');
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkError, setBulkError] = useState<string | null>(null);
   const [showProjectSets, setShowProjectSets] = useState(false);
   const canManageProjects = can(useCurrentUser(), 'PROJECT_MANAGE');
   const [depts, setDepts] = useState<DictItem[]>([]);
@@ -61,7 +53,6 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
     {
       initial: [] as ProjectListItem[],
       errorText: '加载项目列表失败',
-      onData: () => setSelected(new Set()),
     },
   );
   const { data: projects, loading, reload: loadList } = list;
@@ -90,35 +81,6 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
 
   const deptMap = Object.fromEntries(depts.map((d) => [d.code, d.label]));
   const indMap = Object.fromEntries(industries.map((i) => [i.code, i.label]));
-
-  const toggle = (id: string, on: boolean) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  const allSelected = projects.length > 0 && projects.every((p) => selected.has(p.id));
-
-  const applyBulkProjectSet = async () => {
-    if (!bulkProjectSetId) {
-      setBulkError('请选择要移入的项目集');
-      return;
-    }
-    setBulkBusy(true);
-    setBulkError(null);
-    try {
-      await setProjectsProjectSet({
-        projectIds: [...selected],
-        projectSetId: bulkProjectSetId,
-      });
-      await Promise.all([loadList(), loadProjectSets()]);
-    } catch (err) {
-      setBulkError(errorMessage(err, '设置项目集失败'));
-    } finally {
-      setBulkBusy(false);
-    }
-  };
 
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
@@ -187,60 +149,12 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
         )}
       </FilterBar>
 
-      {canManageProjects && selected.size > 0 && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
-          <span className="font-medium text-blue-900">已选 {selected.size} 个项目</span>
-          <select
-            value={bulkProjectSetId}
-            onChange={(e) => setBulkProjectSetId(e.target.value)}
-            className="px-3 py-1.5 border border-slate-300 rounded-md bg-white text-slate-700"
-          >
-            <option value="">移到项目集…</option>
-            {projectSets.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={bulkBusy}
-            onClick={() => void applyBulkProjectSet()}
-            className="px-3 py-1.5 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-          >
-            {bulkBusy ? '正在移动...' : '移到该项目集'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelected(new Set())}
-            className="px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900"
-          >
-            取消选择
-          </button>
-          {bulkError && <span className="text-red-700">{bulkError}</span>}
-        </div>
-      )}
-
       {/* Table */}
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                {canManageProjects && (
-                  <th className="py-3 pl-4 w-8">
-                    <input
-                      type="checkbox"
-                      aria-label="全选"
-                      checked={allSelected}
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked ? new Set(projects.map((p) => p.id)) : new Set(),
-                        )
-                      }
-                    />
-                  </th>
-                )}
                 <th className="py-3 px-4">项目编号</th>
                 <th className="py-3 px-4">项目名称</th>
                 <th className="py-3 px-4">部门 / 所属行业</th>
@@ -254,28 +168,19 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
             <tbody className="divide-y divide-slate-100 text-sm">
               {loading ? (
                 <tr>
-                  <td
-                    colSpan={canManageProjects ? 9 : 8}
-                    className="py-8 text-center text-xs text-slate-400"
-                  >
+                  <td colSpan={8} className="py-8 text-center text-xs text-slate-400">
                     正在加载项目列表...
                   </td>
                 </tr>
               ) : list.error ? (
                 <tr>
-                  <td
-                    colSpan={canManageProjects ? 9 : 8}
-                    className="py-8 text-center text-xs text-red-700"
-                  >
+                  <td colSpan={8} className="py-8 text-center text-xs text-red-700">
                     {list.error}
                   </td>
                 </tr>
               ) : projects.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={canManageProjects ? 9 : 8}
-                    className="py-10 text-center text-xs text-slate-500"
-                  >
+                  <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
                     暂无符合条件的项目
                   </td>
                 </tr>
@@ -288,16 +193,6 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
                       onClick={() => onSelectProject(p.id)}
                       className="hover:bg-slate-50 cursor-pointer transition-colors"
                     >
-                      {canManageProjects && (
-                        <td className="py-3 pl-4" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={`选择 ${p.projectCode}`}
-                            checked={selected.has(p.id)}
-                            onChange={(e) => toggle(p.id, e.target.checked)}
-                          />
-                        </td>
-                      )}
                       <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-600 whitespace-nowrap">
                         {p.projectCode}
                       </td>
@@ -362,6 +257,7 @@ export function ProjectsView({ onSelectProject }: ProjectsViewProps) {
       {showProjectSets && (
         <ProjectSetManageModal
           projectSets={projectSets}
+          onOpenTasks={onOpenTasks}
           onClose={() => setShowProjectSets(false)}
           onChanged={async () => {
             await Promise.all([loadProjectSets(), loadList()]);

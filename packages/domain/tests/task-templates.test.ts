@@ -20,6 +20,8 @@ function tpl(code: string, over: Partial<TaskTemplate> = {}): TaskTemplate {
     defaultReviewModelId: null,
     defaultRubricId: null,
     defaultMaterialSetCode: null,
+    isRequired: false,
+    predecessorCodes: [],
     allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],
@@ -235,5 +237,65 @@ describe('任务模板的校验', () => {
     expect(() => normalizeTaskTemplate({ sortOrder: 1.5 }, tree, find('INIT_REVIEW'))).toThrow(
       '次序',
     );
+  });
+});
+
+describe('任务模板的必要性与前置任务', () => {
+  const input = (over: Record<string, unknown>) => ({
+    code: 'NEW_TASK',
+    name: '新任务',
+    taskKind: 'GENERAL',
+    parentCode: 'INITIATION',
+    ...over,
+  });
+
+  test('一般任务默认不必要，可以改为必要；必要的环节也可以改为不必要', () => {
+    expect(normalizeTaskTemplate(input({}), tree).isRequired).toBe(false);
+    expect(normalizeTaskTemplate(input({ isRequired: true }), tree).isRequired).toBe(true);
+    expect(
+      normalizeTaskTemplate({ isRequired: false }, tree, {
+        ...find('INITIATION'),
+        isRequired: true,
+      }).isRequired,
+    ).toBe(false);
+  });
+
+  test('前置任务是别的启用的模板，不是研发管理、环节，也不是上级或下级', () => {
+    expect(
+      normalizeTaskTemplate(input({ predecessorCodes: ['init_tech_review'] }), tree)
+        .predecessorCodes,
+    ).toEqual(['INIT_TECH_REVIEW']);
+    expect(() => normalizeTaskTemplate(input({ predecessorCodes: ['NOPE'] }), tree)).toThrow(
+      '不存在',
+    );
+    expect(() => normalizeTaskTemplate(input({ predecessorCodes: ['DAILY'] }), tree)).toThrow(
+      '不能作为前置任务',
+    );
+    expect(() =>
+      normalizeTaskTemplate({ predecessorCodes: ['INIT_REVIEW'] }, tree, find('INITIATION')),
+    ).toThrow('没有前置任务');
+    // 下级不能作为前置任务
+    expect(() =>
+      normalizeTaskTemplate({ predecessorCodes: ['DESIGN_REVIEW'] }, tree, find('DESIGN_GROUP')),
+    ).toThrow('上级或下级');
+    const withInactive = tree.map((t) =>
+      t.code === 'INIT_TECH_REVIEW' ? { ...t, isActive: false } : t,
+    );
+    expect(() =>
+      normalizeTaskTemplate(input({ predecessorCodes: ['INIT_TECH_REVIEW'] }), withInactive),
+    ).toThrow('已停用');
+  });
+
+  test('前置关系不能成环', () => {
+    const chained = tree.map((t) =>
+      t.code === 'INIT_REVIEW' ? { ...t, predecessorCodes: ['INIT_TECH_REVIEW'] } : t,
+    );
+    expect(() =>
+      normalizeTaskTemplate(
+        { predecessorCodes: ['INIT_REVIEW'] },
+        chained,
+        find('INIT_TECH_REVIEW'),
+      ),
+    ).toThrow('成环');
   });
 });

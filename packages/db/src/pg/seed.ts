@@ -3,6 +3,10 @@ import crypto from 'node:crypto';
 import path from 'pathe';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
+import { createMaterialCatalogRepositories } from '../../../infrastructure/src/repositories/pg/material-catalog.ts';
+import { createTaskRepository } from '../../../infrastructure/src/repositories/pg/tasks.ts';
+import { createTemplateRepositories } from '../../../infrastructure/src/repositories/pg/templates.ts';
+import { seedTaskTrees } from '../seed-task-trees.ts';
 import { hashPassword } from '../../../infrastructure/src/security.ts';
 import { evaluateExecutionVerdict } from '../../../rubric-core/src/hybrid-verdict.ts';
 import {
@@ -205,12 +209,12 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     `;
     for (const t of SEED_TASKS) {
       await tx`
-        INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+        INSERT INTO review_assignment (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
         VALUES (${t.id}, 'REVIEW', ${t.title}, ${SEED_USERS[t.assigneeIndex]!.id}, 'EXPERT', 'REVIEW', ${t.reviewId}, 'OPEN', ${pmoId})
       `;
       for (const [i, projectId] of t.projectIds.entries()) {
         await tx`
-          INSERT INTO task_project (task_id, project_id, sort_order) VALUES (${t.id}, ${projectId}, ${i})
+          INSERT INTO review_assignment_project (task_id, project_id, sort_order) VALUES (${t.id}, ${projectId}, ${i})
         `;
       }
     }
@@ -261,6 +265,16 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
         await tx`UPDATE activity SET review_id = ${r.id} WHERE id = ${activityId}`;
       }
     }
+
+    await seedTaskTrees(
+      {
+        ...createTemplateRepositories(tx as unknown as Sql),
+        ...createMaterialCatalogRepositories(tx as unknown as Sql),
+        tasks: createTaskRepository(tx as unknown as Sql),
+      },
+      SEED_PROJECT_SETS.map((b) => b.id),
+      pmoId,
+    );
   });
 
   return { seeded: true };

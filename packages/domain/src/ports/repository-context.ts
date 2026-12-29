@@ -13,6 +13,7 @@ import type { SkeletonProjectRepository } from './projects.ts';
 import type { ReviewRepository } from './reviews.ts';
 import type { RubricRepository } from './rubrics.ts';
 import type { SystemConfigRepository } from './system-config.ts';
+import type { ReviewAssignmentRepository } from './review-assignments.ts';
 import type { TaskRepository } from './tasks.ts';
 import type {
   ReviewModelRepository,
@@ -39,6 +40,7 @@ export interface RepositoryBundle {
   materialKinds: MaterialKindRepository;
   materialSets: MaterialSetRepository;
   reviews: ReviewRepository;
+  reviewAssignments: ReviewAssignmentRepository;
   tasks: TaskRepository;
   projects: SkeletonProjectRepository;
   activities: ActivityRepository;

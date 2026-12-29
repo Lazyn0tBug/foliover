@@ -63,6 +63,10 @@ export interface TaskTemplate {
   parentCode: string | null;
   /** 次序相同的同时进行；只提示，不拦截 */
   sortOrder: number;
+  /** 必要的任务不能废弃，要先改为不必要；研发管理与五个环节默认必要 */
+  isRequired: boolean;
+  /** 前置任务：这些任务没有完成，本任务不能开始 */
+  predecessorCodes: string[];
   checkKind: CheckKind | null;
   /** 确认任务登记可选的结果 */
   confirmOptions: string[];
@@ -91,6 +95,8 @@ export type TaskTemplateInput = Partial<{
   taskKind: unknown;
   parentCode: unknown;
   sortOrder: unknown;
+  isRequired: unknown;
+  predecessorCodes: unknown;
   checkKind: unknown;
   confirmOptions: unknown;
   exitCodes: unknown;
@@ -167,6 +173,8 @@ const optionalId = (value: unknown): string | null =>
  * - 上级必须存在，且不成环；评审、确认、初验测试与成果检查必须在某个环节之下；
  * - 检查必须写检查种类，其他种类不写；确认必须有登记项；
  * - 结束点只给环节，且只能是该环节的下级；默认评审模型、评分模型与「允许后加入项目」只给评审；
+ * - 研发管理与环节默认必要，其余默认不必要；前置任务是别的启用的模板，不是研发管理、环节，
+ *   也不是自己的上级或下级，前置关系不成环；研发管理与环节没有前置任务；
  * - 评审默认沿用评审通用流程，沿用时不另设预设元任务；其余按 normalizePresetMetaTasks 校验，
  *   metaTasks 是现有的全部元任务模板。
  * 评审模型、评分模型是否存在由用例层检查。
@@ -284,6 +292,17 @@ export function normalizeTaskTemplate(
       invalid(`「${name}」是「${oldStage.name}」的结束点，请先从结束点中去掉再停用或移动`);
     }
   }
+  if (current && !isActive) {
+    // 前置任务也要一直是启用的模板：停用之前先从别的模板的前置任务中去掉
+    const dependents = templates.filter(
+      (t) => t.code !== code && t.isActive && t.predecessorCodes.includes(code),
+    );
+    if (dependents.length > 0) {
+      invalid(
+        `「${name}」是${dependents.map((t) => `「${t.name}」`).join('、')}的前置任务，请先去掉再停用`,
+      );
+    }
+  }
 
   // 评审默认沿用通用流程；沿用时不另设预设元任务
   const rawCommon = take('usesCommonFlow');
@@ -301,6 +320,18 @@ export function normalizeTaskTemplate(
         current?.presetMetaTasks,
       );
 
+  const rawRequired = take('isRequired');
+  const isRequired =
+    rawRequired === undefined ? isFixedTemplate({ taskKind }) : rawRequired === true;
+  const predecessorCodes = normalizePredecessorCodes(
+    take('predecessorCodes'),
+    code,
+    taskKind,
+    parentCode,
+    templates,
+    current?.predecessorCodes ?? [],
+  );
+
   const rawSort = take('sortOrder');
   const sortOrder = rawSort === undefined ? 1 : Number(rawSort);
   if (!Number.isInteger(sortOrder) || sortOrder < 1 || sortOrder > 999) {
@@ -313,6 +344,8 @@ export function normalizeTaskTemplate(
     taskKind,
     parentCode,
     sortOrder,
+    isRequired,
+    predecessorCodes,
     checkKind,
     confirmOptions,
     exitCodes,
@@ -324,4 +357,62 @@ export function normalizeTaskTemplate(
     presetMetaTasks,
     isActive,
   };
+}
+
+/** 自己与上级链上的编码（含自己） */
+function ancestorsOf(byCode: ReadonlyMap<string, Pick<TaskTemplate, 'parentCode'>>, code: string) {
+  const out = new Set<string>();
+  let cur: string | null = code;
+  while (cur && !out.has(cur)) {
+    out.add(cur);
+    cur = byCode.get(cur)?.parentCode ?? null;
+  }
+  return out;
+}
+
+/**
+ * 前置任务：别的启用的模板（已在列表中的停用模板可以保留），不是研发管理与环节，
+ * 不是自己的上级或下级；加上之后前置关系不成环。研发管理与环节没有前置任务。
+ */
+function normalizePredecessorCodes(
+  raw: unknown,
+  code: string,
+  taskKind: TaskKind,
+  parentCode: string | null,
+  templates: readonly TaskTemplate[],
+  previous: readonly string[],
+): string[] {
+  const codes = textList(raw ?? [], '前置任务', 10, 32).map((c) => c.toUpperCase());
+  if (isFixedTemplate({ taskKind })) {
+    if (codes.length > 0) invalid('研发管理与五个环节没有前置任务');
+    return [];
+  }
+  const byCode = new Map<string, Pick<TaskTemplate, 'parentCode'>>(
+    templates.map((t) => [t.code, t]),
+  );
+  byCode.set(code, { parentCode });
+  const mine = ancestorsOf(byCode, code);
+  for (const c of codes) {
+    const t = templates.find((x) => x.code === c);
+    if (!t) invalid(`前置任务 ${c} 不存在`);
+    if (c === code) invalid('前置任务不能是自己');
+    if (isFixedTemplate(t)) invalid('研发管理与五个环节不能作为前置任务');
+    if (!t.isActive && !previous.includes(c)) invalid(`前置任务「${t.name}」已停用`);
+    if (mine.has(c) || ancestorsOf(byCode, c).has(code)) {
+      invalid(`「${t.name}」是本任务的上级或下级，不能作为前置任务`);
+    }
+  }
+  // 沿前置关系往前找，不能回到自己
+  const preds = new Map(templates.map((t) => [t.code, t.predecessorCodes]));
+  preds.set(code, codes);
+  const seen = new Set<string>();
+  const stack = [...codes];
+  while (stack.length > 0) {
+    const c = stack.pop()!;
+    if (c === code) invalid('前置任务不能成环');
+    if (seen.has(c)) continue;
+    seen.add(c);
+    stack.push(...(preds.get(c) ?? []));
+  }
+  return codes;
 }

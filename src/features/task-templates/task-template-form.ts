@@ -40,6 +40,8 @@ export interface TaskTemplateDraft {
   taskKind: TaskKind;
   parentCode: string;
   sortOrder: string;
+  isRequired: boolean;
+  predecessorCodes: string[];
   checkKind: CheckKind | '';
   confirmOptionsText: string;
   exitCodes: string[];
@@ -66,6 +68,8 @@ export function emptyDraft(parentCode = ''): TaskTemplateDraft {
     taskKind: 'GENERAL',
     parentCode,
     sortOrder: '1',
+    isRequired: false,
+    predecessorCodes: [],
     checkKind: '',
     confirmOptionsText: '',
     exitCodes: [],
@@ -87,6 +91,8 @@ export function draftOf(t: TaskTemplate): TaskTemplateDraft {
     taskKind: t.taskKind,
     parentCode: t.parentCode ?? '',
     sortOrder: String(t.sortOrder),
+    isRequired: t.isRequired,
+    predecessorCodes: [...t.predecessorCodes],
     checkKind: t.checkKind ?? '',
     confirmOptionsText: t.confirmOptions.join('\n'),
     exitCodes: [...t.exitCodes],
@@ -108,6 +114,8 @@ export function draftToBody(d: TaskTemplateDraft): Omit<Body<'createTaskTemplate
     taskKind: d.taskKind,
     parentCode: d.parentCode || null,
     sortOrder: Number(d.sortOrder),
+    isRequired: d.isRequired,
+    predecessorCodes: isFixedTemplate({ taskKind: d.taskKind }) ? [] : d.predecessorCodes,
     checkKind: d.taskKind === 'CHECK' && d.checkKind ? d.checkKind : null,
     confirmOptions:
       d.taskKind === 'CONFIRM'
@@ -222,6 +230,39 @@ export function parentOptions(
     .filter((t) => !isUnderSelf(t));
 }
 
+/**
+ * 可作为前置任务的模板：启用的（已选的停用模板保留），不是研发管理与环节，
+ * 也不是自己、自己的上级或下级。
+ */
+export function predecessorOptions(
+  templates: readonly TaskTemplate[],
+  selfCode: string | null,
+  parentCode: string,
+  selected: readonly string[],
+): TaskTemplate[] {
+  const byCode = new Map(templates.map((t) => [t.code, t]));
+  const chainOf = (code: string | null): Set<string> => {
+    const out = new Set<string>();
+    let cur = code;
+    while (cur && !out.has(cur)) {
+      out.add(cur);
+      cur = byCode.get(cur)?.parentCode ?? null;
+    }
+    return out;
+  };
+  const above = chainOf(parentCode || null);
+  return treeRows(templates)
+    .map((r) => r.template)
+    .filter(
+      (t) =>
+        !isFixedTemplate(t) &&
+        (t.isActive || selected.includes(t.code)) &&
+        t.code !== selfCode &&
+        !above.has(t.code) &&
+        !(selfCode && chainOf(t.code).has(selfCode)),
+    );
+}
+
 /** 一行模板的说明：检查种类、登记项、结束点、默认评审模型等。 */
 export function templateSummary(
   t: TaskTemplate,
@@ -232,10 +273,14 @@ export function templateSummary(
   },
 ): string {
   const parts: string[] = [];
+  if (t.isRequired) parts.push('必要');
   if (t.checkKind) parts.push(CHECK_KIND_LABELS[t.checkKind]);
   if (t.confirmOptions.length > 0) parts.push(`登记：${t.confirmOptions.join('、')}`);
   if (t.exitCodes.length > 0) {
     parts.push(`结束点：${t.exitCodes.map((c) => names.templates.get(c) ?? c).join('、')}`);
+  }
+  if (t.predecessorCodes.length > 0) {
+    parts.push(`前置：${t.predecessorCodes.map((c) => names.templates.get(c) ?? c).join('、')}`);
   }
   if (t.defaultReviewModelId) {
     parts.push(`评审模型：${names.reviewModels.get(t.defaultReviewModelId) ?? '已停用或不存在'}`);

@@ -3,7 +3,7 @@
  * 用例层在执行前读出每一条是否满足。
  */
 import type { ActionDef } from '../kernel.ts';
-import { at, block, listOf, p, ref, str, time, warn, type Facts } from '../define.ts';
+import { at, block, bool, int, listOf, p, ref, str, time, warn, type Facts } from '../define.ts';
 
 const APP = 'packages/application/src';
 
@@ -23,6 +23,11 @@ export const conventionActions: ActionDef<Facts>[] = [
       block('fixedSkeleton', '研发管理与五个环节的种类与上级固定、不能停用', 'IMPLEMENTED'),
       block('reviewInStage', '评审、确认、初验测试与成果检查在某个环节之下', 'IMPLEMENTED'),
       block('exitsAreChildren', '结束点是本环节下启用的任务', 'IMPLEMENTED'),
+      block(
+        'predecessorsValid',
+        '前置任务是别的启用的模板，不是研发管理、环节，也不是自己的上级或下级，不成环；是别的模板的前置任务时，先去掉再停用',
+        'IMPLEMENTED',
+      ),
       block(
         'presetsPhased',
         '预设元任务存在且不重复；评审与检查的每项写明准备、实施或确认',
@@ -184,7 +189,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     on: 'ProjectSet',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       code: p('编码', str, true, 'BIZ_ADMIN'),
       name: p('名称', str, true, 'BIZ_ADMIN'),
@@ -192,7 +197,10 @@ export const projectSetActions: ActionDef<Facts>[] = [
       description: p('说明', str, false, 'BIZ_ADMIN'),
     },
     preconditions: [block('codeUnique', '编码不重复', 'IMPLEMENTED')],
-    effects: ['按当前模板复制全部任务，连同元任务、材料清单、评价项与评分模型', '研发管理开始'],
+    effects: [
+      '按当前模板复制任务树：启用的模板各复制一个任务，连同启用的预设元任务与按默认材料集复制的材料清单',
+      '前置任务与结束点换成复制出的任务；复制后与模板无关',
+    ],
     audit: '记录创建人、时间与项目集',
     implementedBy: [at(`${APP}/project-sets.ts`, 'createProjectSet')],
   },
@@ -223,16 +231,27 @@ export const projectSetActions: ActionDef<Facts>[] = [
     on: 'Task',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       projectSetId: p('项目集', ref('ProjectSet'), true, 'BIZ_ADMIN'),
       taskTemplateId: p('任务模板', ref('TaskTemplate'), true, 'BIZ_ADMIN'),
-      parentId: p('上级任务', ref('Task'), true, 'BIZ_ADMIN'),
+      parentId: p('上级任务', ref('Task'), false, 'BIZ_ADMIN'),
       name: p('名称', str, false, 'BIZ_ADMIN'),
     },
-    preconditions: [block('templateActive', '模板已启用', 'PLANNED')],
-    effects: ['项目集多一个任务'],
+    preconditions: [
+      block('templateActive', '模板已启用；不是研发管理与环节', 'IMPLEMENTED'),
+      block(
+        'parentInSet',
+        '上级任务在本项目集中；评审、确认、初验测试与成果检查在某个环节之下',
+        'IMPLEMENTED',
+      ),
+    ],
+    effects: [
+      '项目集多一个任务，连同元任务与材料清单；上级默认是模板上级复制出的任务',
+      '前置任务按模板换成本项目集里同模板的任务',
+    ],
     audit: '记录操作人、时间与任务',
+    implementedBy: [at(`${APP}/tasks.ts`, 'addTask')],
   },
   {
     name: 'editTask',
@@ -240,15 +259,47 @@ export const projectSetActions: ActionDef<Facts>[] = [
     on: 'Task',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
+    implStatus: 'PARTIAL',
     params: {
       taskId: p('任务', ref('Task'), true, 'BIZ_ADMIN'),
       name: p('名称', str, false, 'BIZ_ADMIN'),
+      sortOrder: p('次序', int, false, 'BIZ_ADMIN'),
+      isRequired: p('必要', bool, false, 'BIZ_ADMIN'),
+      predecessorIds: p('前置任务', listOf(ref('Task')), false, 'BIZ_ADMIN'),
+      reviewModelId: p('评审模型', ref('ReviewModel'), false, 'BIZ_ADMIN'),
       rubricBaselineId: p('评分模型', ref('RubricBaseline'), false, 'BIZ_ADMIN'),
     },
-    preconditions: [block('rubricNotFrozen', '评审开评后不能换评分模型', 'IMPLEMENTED')],
+    preconditions: [
+      block(
+        'predecessorsInSet',
+        '前置任务在本项目集内，不是研发管理、环节，也不是上级或下级，不成环；任务开始后不能改',
+        'IMPLEMENTED',
+      ),
+      block('rubricNotFrozen', '评审开评后不能换评分模型', 'PLANNED'),
+    ],
     effects: ['该项目集的任务更新'],
     audit: '记录操作人、时间与前后内容',
+    implementedBy: [at(`${APP}/tasks.ts`, 'updateTask')],
+  },
+  {
+    name: 'discardTask',
+    label: '废弃任务',
+    on: 'Task',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.2',
+    implStatus: 'IMPLEMENTED',
+    params: {
+      taskId: p('任务', ref('Task'), true, 'BIZ_ADMIN'),
+      reason: p('原因', str, true, 'BIZ_ADMIN'),
+    },
+    preconditions: [
+      block('notRequired', '任务与下级都不是必要的', 'IMPLEMENTED'),
+      block('notStarted', '任务与下级都还没有开始', 'IMPLEMENTED'),
+      block('notDependedOn', '不是别的任务的前置任务或结束点', 'IMPLEMENTED'),
+    ],
+    effects: ['任务及其下级、元任务与材料清单一并删除，只留审计'],
+    audit: '记录操作人、时间、原因与删除的任务',
+    implementedBy: [at(`${APP}/tasks.ts`, 'discardTask')],
   },
   {
     name: 'setScope',

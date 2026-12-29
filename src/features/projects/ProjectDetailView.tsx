@@ -195,7 +195,6 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
       {showEditProject && (
         <EditProjectModal
           project={project}
-          canEditProjectSet={canManageProjects}
           onClose={() => setShowEditProject(false)}
           onSaved={async () => {
             setShowEditProject(false);

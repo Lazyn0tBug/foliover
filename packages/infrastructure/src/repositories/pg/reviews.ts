@@ -1,13 +1,13 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
 import type { ReviewRepository } from '../../../../domain/src/ports/reviews.ts';
-import type { TaskRepository } from '../../../../domain/src/ports/tasks.ts';
+import type { ReviewAssignmentRepository } from '../../../../domain/src/ports/review-assignments.ts';
 import { mapReviewRow, mapTaskRow } from './row-mappers.ts';
 
 /** 评审与任务（任务关联项目的读取两者共用）的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createReviewRepositories(q: Sql): {
   reviews: ReviewRepository;
-  tasks: TaskRepository;
+  reviewAssignments: ReviewAssignmentRepository;
 } {
   const reviews: ReviewRepository = {
     async listReviews(filter) {
@@ -124,7 +124,7 @@ export function createReviewRepositories(q: Sql): {
     const map = new Map<string, string[]>(taskIds.map((id) => [id, []]));
     if (taskIds.length === 0) return map;
     const rows = await q<{ task_id: string; project_id: string }[]>`
-      SELECT task_id, project_id FROM task_project
+      SELECT task_id, project_id FROM review_assignment_project
       WHERE task_id = ANY(${taskIds}::uuid[])
       ORDER BY sort_order, project_id
     `;
@@ -132,7 +132,7 @@ export function createReviewRepositories(q: Sql): {
     return map;
   };
 
-  const tasks: TaskRepository = {
+  const tasks: ReviewAssignmentRepository = {
     async listTasks(filter) {
       const conditions: string[] = [];
       const args: any[] = [];
@@ -155,7 +155,7 @@ export function createReviewRepositories(q: Sql): {
       if (filter.projectId) {
         args.push(filter.projectId);
         conditions.push(
-          `EXISTS (SELECT 1 FROM task_project tp WHERE tp.task_id = t.id AND tp.project_id = $${args.length})`,
+          `EXISTS (SELECT 1 FROM review_assignment_project tp WHERE tp.task_id = t.id AND tp.project_id = $${args.length})`,
         );
       }
       if (filter.statuses && filter.statuses.length > 0) {
@@ -164,7 +164,7 @@ export function createReviewRepositories(q: Sql): {
       }
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const rows = await q.unsafe<Record<string, any>[]>(
-        `SELECT t.* FROM task t ${where} ORDER BY t.created_at DESC, t.id`,
+        `SELECT t.* FROM review_assignment t ${where} ORDER BY t.created_at DESC, t.id`,
         args,
       );
       const projectIds = await loadTaskProjectIds(rows.map((r) => r.id));
@@ -172,7 +172,9 @@ export function createReviewRepositories(q: Sql): {
     },
 
     async findTaskById(taskId) {
-      const rows = await q<Record<string, any>[]>`SELECT * FROM task WHERE id = ${taskId}`;
+      const rows = await q<
+        Record<string, any>[]
+      >`SELECT * FROM review_assignment WHERE id = ${taskId}`;
       if (!rows[0]) return undefined;
       const projectIds = await loadTaskProjectIds([rows[0].id]);
       return mapTaskRow(rows[0], projectIds.get(rows[0].id) ?? []);
@@ -180,14 +182,14 @@ export function createReviewRepositories(q: Sql): {
 
     async createTask(input) {
       await q`
-        INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+        INSERT INTO review_assignment (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
         VALUES (${input.id}, ${input.taskType}, ${input.title}, ${input.assigneeId}, ${input.assigneeRole}, ${input.sourceType}, ${input.sourceId}, 'OPEN', ${input.createdBy})
       `;
       await tasks.setTaskProjects(input.id, input.projectIds);
     },
 
     async updateTask(taskId, patch) {
-      const update = new UpdateBuilder('postgres', 'task')
+      const update = new UpdateBuilder('postgres', 'review_assignment')
         .set('title', patch.title)
         .set('status', patch.status);
       if (!update.hasChanges) return;
@@ -196,27 +198,27 @@ export function createReviewRepositories(q: Sql): {
     },
 
     async setTaskProjects(taskId, projectIds) {
-      await q`DELETE FROM task_project WHERE task_id = ${taskId}`;
+      await q`DELETE FROM review_assignment_project WHERE task_id = ${taskId}`;
       for (const [i, projectId] of projectIds.entries()) {
         await q`
-          INSERT INTO task_project (task_id, project_id, sort_order)
+          INSERT INTO review_assignment_project (task_id, project_id, sort_order)
           VALUES (${taskId}, ${projectId}, ${i + 1})
         `;
       }
-      await q`UPDATE task SET updated_at = NOW() WHERE id = ${taskId}`;
+      await q`UPDATE review_assignment SET updated_at = NOW() WHERE id = ${taskId}`;
     },
 
     async deleteTasksBySource(sourceType, sourceId) {
       await q`
-        DELETE FROM task_project
-         WHERE task_id IN (SELECT id FROM task WHERE source_type = ${sourceType} AND source_id = ${sourceId})
+        DELETE FROM review_assignment_project
+         WHERE task_id IN (SELECT id FROM review_assignment WHERE source_type = ${sourceType} AND source_id = ${sourceId})
       `;
       const rows = await q<{ id: string }[]>`
-        DELETE FROM task WHERE source_type = ${sourceType} AND source_id = ${sourceId} RETURNING id
+        DELETE FROM review_assignment WHERE source_type = ${sourceType} AND source_id = ${sourceId} RETURNING id
       `;
       return rows.length;
     },
   };
 
-  return { reviews, tasks };
+  return { reviews, reviewAssignments: tasks };
 }

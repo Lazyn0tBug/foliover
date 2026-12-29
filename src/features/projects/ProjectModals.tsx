@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { listUsers, type AdminUser } from '../../api/admin.ts';
-import { listProjectSets, type ProjectSet } from '../../api/catalog.ts';
 import {
   setProjectMembers,
   updateProject,
@@ -14,21 +13,13 @@ import { Notice } from '../../components/Notice.tsx';
 
 export function EditProjectModal({
   project,
-  canEditProjectSet,
   onClose,
   onSaved,
 }: {
   project: ProjectRecord;
-  canEditProjectSet: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [projectSets, setProjectSets] = useState<ProjectSet[]>([]);
-  const [projectSetId, setProjectSetId] = useState<string>(project.projectSetId);
-  useEffect(() => {
-    if (!canEditProjectSet) return;
-    void listProjectSets().then((d) => setProjectSets(d.projectSets));
-  }, [canEditProjectSet]);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
   const [visibilityScope, setVisibilityScope] = useState(project.visibilityScope);
@@ -44,7 +35,6 @@ export function EditProjectModal({
         name: name.trim(),
         description: description.trim() || null,
         visibilityScope,
-        ...(canEditProjectSet && projectSetId !== project.projectSetId ? { projectSetId } : {}),
       });
       onSaved();
     } catch (err) {
@@ -79,25 +69,6 @@ export function EditProjectModal({
             <option value="RESTRICTED">仅项目成员可见</option>
           </select>
         </div>
-        {canEditProjectSet && (
-          <div>
-            <label className="block text-slate-700 mb-1">项目集</label>
-            <select
-              value={projectSetId}
-              onChange={(e) => setProjectSetId(e.target.value)}
-              className="input w-full px-2.5 py-1.5 bg-white"
-            >
-              {!projectSets.some((b) => b.id === project.projectSetId) && (
-                <option value={project.projectSetId}>当前项目集</option>
-              )}
-              {projectSets.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
         <div>
           <label className="block text-slate-700 mb-1">简介</label>
           <textarea

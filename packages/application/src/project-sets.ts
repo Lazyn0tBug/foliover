@@ -1,15 +1,13 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import {
-  assertProjectSetExists,
-  normalizeProjectSetInput,
-} from '../../domain/src/research/actions.ts';
+import { normalizeProjectSetInput } from '../../domain/src/research/actions.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
+import { copyTaskTree } from './tasks.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 /**
- * 项目集是机构统一审批的一批项目，研发管理的工作对象；每个项目必属一个项目集。
- * 项目集不设停用或归档；没有项目的项目集可以删除。
+ * 项目集是机构统一审批的一批项目，研发管理的工作对象；每个项目必属一个项目集，建立后不改。
+ * 建立项目集时按当前模板复制任务树。项目集不设停用或归档；没有项目的项目集可以删除，任务树随之删除。
  */
 export async function listProjectSets(ctx: UseCaseContext) {
   const projectSets = await ctx.repos.projectSets.listProjectSets();
@@ -51,6 +49,8 @@ export async function createProjectSet(
       description: normalized.description ?? null,
       sortOrder,
     });
+    // 建立项目集时按当前模板复制任务树
+    const plan = await copyTaskTree(tx, projectSetId, actor.id);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -58,7 +58,7 @@ export async function createProjectSet(
       action: 'PROJECT_SET_CREATED',
       targetType: 'PROJECT_SET',
       targetId: projectSetId,
-      diffSnapshot: { code, name: normalized.name },
+      diffSnapshot: { code, name: normalized.name, taskCount: plan.tasks.length },
       clientIp,
     });
   });
@@ -131,43 +131,4 @@ export async function deleteProjectSet(ctx: UseCaseContext, input: { projectSetI
   });
 
   return { deleted: true };
-}
-
-/** 批量把项目移到另一个项目集（在项目列表里勾选后操作）；每个项目必属一个项目集，不能移出。 */
-export async function setProjectsProjectSet(
-  ctx: UseCaseContext,
-  input: { body: ReqBody<'setProjectsProjectSet'> },
-) {
-  const { repos, actor, traceId, clientIp } = ctx;
-  const projectIds = [...new Set(input.body.projectIds.map((x) => String(x).trim()))].filter(
-    Boolean,
-  );
-  if (projectIds.length === 0) {
-    throw new DomainError('VALIDATION_ERROR', '至少选择一个项目');
-  }
-  const projectSetId = assertProjectSetExists(
-    await repos.projectSets.findProjectSetById(input.body.projectSetId),
-  ).id;
-
-  for (const id of projectIds) {
-    if (!(await repos.projects.findProjectById(id))) {
-      throw new DomainError('NOT_FOUND', `项目不存在：${id}`);
-    }
-  }
-
-  await repos.runInTx(async (tx) => {
-    await tx.projectSets.setProjectsProjectSet(projectIds, projectSetId);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
-      action: 'PROJECTS_MOVED_TO_SET',
-      targetType: 'PROJECT_SET',
-      targetId: projectSetId,
-      diffSnapshot: { projectIds, projectSetId },
-      clientIp,
-    });
-  });
-
-  return { updated: projectIds.length, projectSetId };
 }

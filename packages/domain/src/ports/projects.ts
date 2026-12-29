@@ -63,7 +63,6 @@ export interface SkeletonProjectRepository {
       name?: string;
       description?: string | null;
       visibilityScope?: VisibilityScope;
-      projectSetId?: string;
     },
   ): Promise<void>;
   replaceProjectMembers(

@@ -26,15 +26,31 @@ export const PRESET_ROW_TABLES: ReadonlySet<string> = new Set([
 export function parentsFirst<T extends { code: string; parent_code?: string | null }>(
   rows: readonly T[],
 ): T[] {
+  return parentsFirstBy(
+    rows,
+    (r) => r.code,
+    (r) => r.parent_code ?? null,
+  );
+}
+
+/** 按任意的键与上级键排好：上级在前（任务模板按编码，项目集的任务按编号）。 */
+export function parentsFirstBy<T>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+  parentOf: (row: T) => string | null,
+): T[] {
   const placed = new Set<string>();
   const out: T[] = [];
   let rest = [...rows];
   while (rest.length > 0) {
-    const ready = rest.filter((r) => !r.parent_code || placed.has(r.parent_code));
+    const ready = rest.filter((r) => {
+      const parent = parentOf(r);
+      return !parent || placed.has(parent);
+    });
     // 上级不在表里的（坏数据）也照样放进去，由外键检查报错
     const batch = ready.length > 0 ? ready : rest;
     for (const r of batch) {
-      placed.add(r.code);
+      placed.add(keyOf(r));
       out.push(r);
     }
     rest = rest.filter((r) => !batch.includes(r));

@@ -9,6 +9,7 @@ import { catalogRequests } from './requests/catalog.ts';
 import { templateRequests } from './requests/templates.ts';
 import { reviewRequests } from './requests/reviews.ts';
 import { taskRequests } from './requests/tasks.ts';
+import { projectTaskRequests } from './requests/project-tasks.ts';
 import { dashboardRequests } from './requests/dashboard.ts';
 import { clientErrorRequests } from './requests/client-errors.ts';
 import {
@@ -43,6 +44,7 @@ export const Req = {
   ...templateRequests,
   ...reviewRequests,
   ...taskRequests,
+  ...projectTaskRequests,
   ...dashboardRequests,
   ...clientErrorRequests,
 } as const;

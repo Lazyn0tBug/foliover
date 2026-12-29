@@ -5,7 +5,6 @@ import {
   createProjectSet,
   deleteProjectSet,
   listProjectSets,
-  setProjectsProjectSet,
   updateProjectSet,
 } from '../../../packages/application/src/project-sets.ts';
 import { listReviewKinds } from '../../../packages/application/src/review-kinds.ts';
@@ -79,15 +78,6 @@ export function registerProjectSetsAndKindsRoutes(
       }
     },
   );
-
-  app.put('/projects/project-set', requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.setProjectsProjectSet);
-      return sendOk(c, await setProjectsProjectSet(useCaseContext(c, repos), { body }));
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
 
   app.get('/review-kinds', requireAuth, async (c) => {
     try {

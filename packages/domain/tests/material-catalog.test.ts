@@ -149,6 +149,8 @@ describe('任务模板的默认材料集', () => {
     defaultReviewModelId: null,
     defaultRubricId: null,
     defaultMaterialSetCode: null,
+    isRequired: false,
+    predecessorCodes: [],
     allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],

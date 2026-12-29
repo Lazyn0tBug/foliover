@@ -22,7 +22,7 @@ import {
 import type {
   DispatchParams,
   DispatchPlan,
-  Task,
+  ReviewAssignment,
 } from '../../../domain/src/review/assignments/types.ts';
 import type { ReqBody, UseCaseContext } from '../context.ts';
 import {
@@ -229,13 +229,13 @@ export async function confirmDispatch(
 
     // 未锁定任务：拿掉范围内的项目，空了就取消；同一承办人的新项目并回他保留的任务。
     const scopeSet = new Set(scope);
-    const kept = new Map<string, Task>();
+    const kept = new Map<string, ReviewAssignment>();
     let cancelled = 0;
     for (const t of base.affectedTasks) {
       const remaining = t.projectIds.filter((id) => !scopeSet.has(id));
-      await tx.tasks.setTaskProjects(t.id, remaining);
+      await tx.reviewAssignments.setTaskProjects(t.id, remaining);
       if (remaining.length === 0) {
-        await tx.tasks.updateTask(t.id, { status: 'CANCELLED' });
+        await tx.reviewAssignments.updateTask(t.id, { status: 'CANCELLED' });
         cancelled += 1;
       } else {
         kept.set(t.assigneeId, { ...t, projectIds: remaining });
@@ -252,11 +252,14 @@ export async function confirmDispatch(
       let taskId: string;
       if (existing) {
         taskId = existing.id;
-        await tx.tasks.setTaskProjects(taskId, [...existing.projectIds, ...t.projectIds]);
+        await tx.reviewAssignments.setTaskProjects(taskId, [
+          ...existing.projectIds,
+          ...t.projectIds,
+        ]);
       } else {
         taskId = crypto.randomUUID();
         const title = (t.title ?? '').trim().slice(0, 128) || defaultTitle;
-        await tx.tasks.createTask({
+        await tx.reviewAssignments.createTask({
           id: taskId,
           taskType: 'REVIEW',
           title,
@@ -325,7 +328,7 @@ export async function listReplacementCandidates(
   if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
   const [experts, openTasks, memberIds] = await Promise.all([
     loadCandidates(repos, undefined),
-    repos.tasks.listTasks({ statuses: ['OPEN'] }),
+    repos.reviewAssignments.listTasks({ statuses: ['OPEN'] }),
     repos.projects.getProjectMemberIds(project.id),
   ]);
   // 负荷只算进行中任务里尚未结束的项目（同一评审的结束情况只读一次）。

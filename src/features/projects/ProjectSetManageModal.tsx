@@ -13,15 +13,17 @@ import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 export type ProjectSetItem = ProjectSet;
 
 /**
- * 在项目列表里维护项目集（业务管理员）。
- * 项目集只是项目的属性：可新建、改名；没有项目的项目集可以删除。
+ * 在项目列表里维护项目集（业务管理员）：可新建、改名，从这里打开任务树；
+ * 建立时按当前模板复制任务树；没有项目的项目集可以删除。
  */
 export function ProjectSetManageModal({
   projectSets,
+  onOpenTasks,
   onClose,
   onChanged,
 }: {
   projectSets: ProjectSetItem[];
+  onOpenTasks: (projectSetId: string) => void;
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -86,6 +88,13 @@ export function ProjectSetManageModal({
             <span className="text-[11px] text-slate-500 whitespace-nowrap tabular-nums">
               {b.projectCount} 个项目
             </span>
+            <button
+              type="button"
+              onClick={() => onOpenTasks(b.id)}
+              className="px-2 py-1 rounded text-xs font-medium text-blue-600 hover:text-blue-700 whitespace-nowrap"
+            >
+              任务树
+            </button>
             <button
               type="button"
               title="保存名称"

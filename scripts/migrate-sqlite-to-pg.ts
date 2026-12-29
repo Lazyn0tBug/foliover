@@ -14,6 +14,7 @@ import {
   PRESET_ROW_TABLES,
   listTablesInForeignKeyOrder,
   parentsFirst,
+  parentsFirstBy,
 } from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
@@ -245,8 +246,8 @@ async function main(): Promise<void> {
         allRows('task_template') as Array<Record<string, any> & { code: string }>,
       )) {
         await tx`
-          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${r.default_material_set_code ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.uses_common_flow)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required, predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${tx.json(parseJsonSafe(r.predecessor_codes_json, []) as any)}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${r.default_material_set_code ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.uses_common_flow)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -342,16 +343,46 @@ async function main(): Promise<void> {
       }
 
       // 通用任务与任务内的项目
-      for (const r of allRows('task')) {
+      for (const r of allRows('review_assignment')) {
         await tx`
-          INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
+          INSERT INTO review_assignment (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by, created_at, updated_at)
           VALUES (${r.id}, ${r.task_type}, ${r.title}, ${r.assignee_id}, ${r.assignee_role ?? 'EXPERT'}, ${r.source_type}, ${r.source_id}, ${r.status}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
-      for (const r of allRows('task_project')) {
+      for (const r of allRows('review_assignment_project')) {
         await tx`
-          INSERT INTO task_project (task_id, project_id, sort_order)
+          INSERT INTO review_assignment_project (task_id, project_id, sort_order)
           VALUES (${r.task_id}, ${r.project_id}, ${r.sort_order ?? 0})
+        `;
+      }
+
+      // 项目集的任务（上级在前）、元任务与材料清单
+      for (const r of parentsFirstBy(
+        allRows('task'),
+        (x) => String(x.id),
+        (x) => (x.parent_id ? String(x.parent_id) : null),
+      )) {
+        await tx`
+          INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind, sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json, review_model_id, rubric_id, allow_late_join, started_at, created_by, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_set_id}, ${r.template_code}, ${r.parent_id ?? null}, ${r.name}, ${r.task_kind}, ${r.check_kind ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_task_ids_json, []) as any)}, ${tx.json(parseJsonSafe(r.predecessor_ids_json, []) as any)}, ${r.review_model_id ?? null}, ${r.rubric_id ?? null}, ${sqliteIntToBoolean(r.allow_late_join ?? 0)}, ${r.started_at ? sqliteTextToPgTimestamp(r.started_at) : null}, ${r.created_by ?? null}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('meta_task')) {
+        await tx`
+          INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, created_at, updated_at)
+          VALUES (${r.id}, ${r.task_id}, ${r.template_code ?? null}, ${r.phase ?? null}, ${r.sort_order ?? 1}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.note ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('material_list')) {
+        await tx`
+          INSERT INTO material_list (id, task_id, source_set_code, status, published_at, created_at, updated_at)
+          VALUES (${r.id}, ${r.task_id}, ${r.source_set_code ?? null}, ${r.status}, ${r.published_at ? sqliteTextToPgTimestamp(r.published_at) : null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('material_list_entry')) {
+        await tx`
+          INSERT INTO material_list_entry (list_id, seq, material_kind_code, submitter, required, note)
+          VALUES (${r.list_id}, ${r.seq}, ${r.material_kind_code}, ${r.submitter}, ${sqliteIntToBoolean(r.required)}, ${r.note ?? null})
         `;
       }
 

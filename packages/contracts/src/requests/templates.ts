@@ -54,6 +54,8 @@ const taskTemplateFields = {
   taskKind: TaskKindSchema,
   parentCode: z.string({ error: '上级必须为编码' }).nullable(),
   sortOrder: intField('次序').optional(),
+  isRequired: z.boolean({ error: '必要性必须为是或否' }).optional(),
+  predecessorCodes: codeList('前置任务').optional(),
   checkKind: CheckKindSchema.nullish(),
   confirmOptions: codeList('登记项').optional(),
   exitCodes: codeList('结束点').optional(),

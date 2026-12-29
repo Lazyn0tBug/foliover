@@ -6,24 +6,24 @@ import type { AvoidanceReason } from './avoidance.ts';
  * 各任务类型的状态投影、锁定判断与工作入口由该类型的处理器提供。
  */
 
-export type TaskType = 'REVIEW';
-export type TaskStatus = 'OPEN' | 'DONE' | 'CANCELLED';
-export type TaskSourceType = 'REVIEW';
+export type ReviewAssignmentType = 'REVIEW';
+export type ReviewAssignmentStatus = 'OPEN' | 'DONE' | 'CANCELLED';
+export type ReviewAssignmentSourceType = 'REVIEW';
 
-export interface TaskSourceRef {
-  type: TaskSourceType;
+export interface ReviewAssignmentSourceRef {
+  type: ReviewAssignmentSourceType;
   id: string;
 }
 
-export interface Task {
+export interface ReviewAssignment {
   id: string;
-  taskType: TaskType;
+  taskType: ReviewAssignmentType;
   title: string;
   assigneeId: string;
   assigneeRole: string;
-  sourceType: TaskSourceType;
+  sourceType: ReviewAssignmentSourceType;
   sourceId: string;
-  status: TaskStatus;
+  status: ReviewAssignmentStatus;
   /** 任务内的项目，按加入顺序。 */
   projectIds: string[];
   createdBy: string;
@@ -51,8 +51,8 @@ export interface DispatchConflict {
 
 /** 分派预案（只计算，不写库）。 */
 export interface DispatchPlan {
-  taskType: TaskType;
-  sourceRef: TaskSourceRef;
+  taskType: ReviewAssignmentType;
+  sourceRef: ReviewAssignmentSourceRef;
   params: DispatchParams;
   /** 本次分派的项目范围；确认时只调整未锁定任务里属于这个范围的项目。 */
   projectIds: string[];

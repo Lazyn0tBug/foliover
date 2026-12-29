@@ -48,6 +48,7 @@ describe('resolveRoute', () => {
       ['/', 'todos', {}],
       ['/projects', 'projects', {}],
       ['/projects/p1', 'projectDetail', { projectId: 'p1' }],
+      ['/project-sets/s1/tasks', 'projectSetTasks', { projectSetId: 's1' }],
       ['/reviews', 'reviews', {}],
       ['/reviews/r1', 'reviewDetail', { reviewId: 'r1' }],
       ['/dashboard', 'resultsDashboard', {}],
@@ -74,7 +75,7 @@ describe('resolveRoute', () => {
   });
 
   test('路由表里的每一项都有测试覆盖到的网址', () => {
-    expect(ROUTES.length).toBe(20);
+    expect(ROUTES.length).toBe(21);
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {

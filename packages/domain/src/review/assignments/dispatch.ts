@@ -7,7 +7,12 @@ import {
   type AvoidanceProject,
   type AvoidanceReason,
 } from './avoidance.ts';
-import type { DispatchConflict, DispatchParams, Task, TaskStatus } from './types.ts';
+import type {
+  DispatchConflict,
+  DispatchParams,
+  ReviewAssignment,
+  ReviewAssignmentStatus,
+} from './types.ts';
 
 /**
  * 分派（DOC-02 §8.3）：若干项目 + 若干候选承办人 + 任务类型参数 → 分派预案。
@@ -264,23 +269,26 @@ function assertDispatchLimits(
 
 /** 任务状态投影：取消的任务保持取消；全部项目的工作进入终态为 DONE，否则 OPEN。 */
 export function projectTaskStatus(
-  current: TaskStatus,
+  current: ReviewAssignmentStatus,
   projectsFinished: readonly boolean[],
-): TaskStatus {
+): ReviewAssignmentStatus {
   if (current === 'CANCELLED') return 'CANCELLED';
   return projectsFinished.length > 0 && projectsFinished.every(Boolean) ? 'DONE' : 'OPEN';
 }
 
 /** 任务锁定：任务内任一项目的工作已经开始。 */
 export function isTaskLocked(
-  task: Pick<Task, 'projectIds'>,
+  task: Pick<ReviewAssignment, 'projectIds'>,
   startedProjectIds: ReadonlySet<string>,
 ): boolean {
   return task.projectIds.some((id) => startedProjectIds.has(id));
 }
 
 /** 调整任务（改项目、取消）前的检查。 */
-export function assertTaskAdjustable(task: Pick<Task, 'status'>, locked: boolean): void {
+export function assertTaskAdjustable(
+  task: Pick<ReviewAssignment, 'status'>,
+  locked: boolean,
+): void {
   if (task.status === 'CANCELLED') {
     throw new DomainError('INVALID_STATE_TRANSITION', '任务已取消，不能再调整');
   }

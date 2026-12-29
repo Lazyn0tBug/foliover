@@ -35,10 +35,12 @@ export function createTemplateRepositories(q: Sql): {
 
     async createTaskTemplate(t) {
       await q`
-        INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
-          confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id, default_material_set_code,
-          allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by)
-        VALUES (${t.code}, ${t.name}, ${t.taskKind}, ${t.parentCode}, ${t.sortOrder}, ${t.checkKind},
+        INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required,
+          predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id,
+          default_rubric_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json,
+          is_active, updated_by)
+        VALUES (${t.code}, ${t.name}, ${t.taskKind}, ${t.parentCode}, ${t.sortOrder}, ${t.isRequired},
+          ${JSON.stringify(t.predecessorCodes)}::text::jsonb, ${t.checkKind},
           ${JSON.stringify(t.confirmOptions)}::text::jsonb, ${JSON.stringify(t.exitCodes)}::text::jsonb,
           ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.defaultMaterialSetCode}, ${t.allowLateJoin}, ${t.usesCommonFlow},
           ${JSON.stringify(t.presetMetaTasks)}::text::jsonb, ${t.isActive}, ${t.actorId})
@@ -51,6 +53,8 @@ export function createTemplateRepositories(q: Sql): {
         .set('task_kind', f.taskKind)
         .set('parent_code', f.parentCode)
         .set('sort_order', f.sortOrder)
+        .setBoolean('is_required', f.isRequired)
+        .setJson('predecessor_codes_json', f.predecessorCodes)
         .set('check_kind', f.checkKind)
         .setJson('confirm_options_json', f.confirmOptions)
         .setJson('exit_codes_json', f.exitCodes)

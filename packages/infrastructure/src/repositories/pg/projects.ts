@@ -178,8 +178,7 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
       const update = new UpdateBuilder('postgres', 'project')
         .set('name', patch.name)
         .set('description', patch.description)
-        .set('visibility_scope', patch.visibilityScope)
-        .set('project_set_id', patch.projectSetId);
+        .set('visibility_scope', patch.visibilityScope);
       if (!update.hasChanges) return;
       const statement = update.buildById(projectId);
       await q.unsafe(statement.sql, statement.args as any[]);

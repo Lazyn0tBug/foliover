@@ -13,6 +13,7 @@ export type RouteId =
   | 'todos'
   | 'projects'
   | 'projectDetail'
+  | 'projectSetTasks'
   | 'projectDashboard'
   | 'resultsDashboard'
   | 'reviews'
@@ -52,6 +53,7 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'todos', pattern: '/', title: '工作台与待办' },
   { id: 'projects', pattern: '/projects', title: '项目与阶段活动治理' },
   { id: 'projectDetail', pattern: '/projects/:projectId', title: '项目阶段分组看板' },
+  { id: 'projectSetTasks', pattern: '/project-sets/:projectSetId/tasks', title: '项目集任务树' },
   { id: 'reviews', pattern: '/reviews', title: '评审', allow: needs('REVIEW_MANAGE') },
   {
     id: 'reviewDetail',
@@ -187,8 +189,8 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
       path: '/projects',
       label: '项目与阶段治理',
       icon: 'projects',
-      // 活动与评审执行从项目进入，算在项目入口下
-      alsoActiveUnder: ['/activities/', '/executions/'],
+      // 活动、评审执行与项目集的任务树从项目进入，算在项目入口下
+      alsoActiveUnder: ['/activities/', '/executions/', '/project-sets/'],
     },
   ];
   if (canOpenRubrics(user)) {

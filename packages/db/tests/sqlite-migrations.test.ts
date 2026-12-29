@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +12,10 @@ import {
   runMigrations,
 } from '../src/sqlite/migrate.ts';
 import { removeTempDir } from '../../infrastructure/tests/support/temp-dir.ts';
+import { createMaterialCatalogRepositories } from '../../infrastructure/src/repositories/sqlite/material-catalog.ts';
+import { createTaskRepository } from '../../infrastructure/src/repositories/sqlite/tasks.ts';
+import { createTemplateRepositories } from '../../infrastructure/src/repositories/sqlite/templates.ts';
+import { planTaskTree } from '../../domain/src/tasks/tasks.ts';
 
 const migrations = loadSqliteMigrations();
 const baseline = migrations[0]!;
@@ -529,6 +534,94 @@ describe('没有版本号的旧 SQLite 库', () => {
     expect(() =>
       db.exec(`INSERT INTO task_template (code, name, task_kind) VALUES ('G1', 'g', 'GENERAL');`),
     ).toThrow(/CHECK/);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  test('0014 任务树：评审分派改名；已有项目集按当前模板建一次任务树，与建立项目集时复制的一致', async () => {
+    const db = memoryDb();
+    runMigrations(db, migrations.slice(0, 13));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');
+       INSERT INTO project_set (id, code, name, sort_order) VALUES ('ps1', 'S1', '一批', 1);
+       INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, project_set_id)
+       VALUES ('p1', 'P1', '项目一', 'D', 'I', 'u1', 'ps1');
+       INSERT INTO review (id, review_code, title, kind_code, stage_code, created_by)
+       VALUES ('r1', 'R1', '设计评审', 'DESIGN_REVIEW', 'DAILY', 'u1');
+       INSERT INTO task (id, task_type, title, assignee_id, source_type, source_id, created_by)
+       VALUES ('a1', 'REVIEW', '分派', 'u1', 'REVIEW', 'r1', 'u1');
+       INSERT INTO task_project (task_id, project_id) VALUES ('a1', 'p1');`,
+    );
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    // 评审分派原样改名
+    expect(db.prepare('SELECT id, title FROM review_assignment').all()).toEqual([
+      { id: 'a1', title: '分派' },
+    ]);
+    expect(db.prepare('SELECT task_id, project_id FROM review_assignment_project').all()).toEqual([
+      { task_id: 'a1', project_id: 'p1' },
+    ]);
+
+    // 必要性与预设的前置任务
+    const tpl = (code: string) =>
+      db
+        .prepare(
+          'SELECT is_required, predecessor_codes_json AS p FROM task_template WHERE code = ?',
+        )
+        .get(code);
+    expect(tpl('INITIATION')).toEqual({ is_required: 1, p: '[]' });
+    expect(tpl('INIT_REVIEW')).toEqual({ is_required: 0, p: '["INIT_PREP"]' });
+    expect(tpl('FINAL_ACCEPT_REVIEW')).toEqual({
+      is_required: 0,
+      p: '["OUTCOME_CHECK", "INCOME_AUDIT"]',
+    });
+
+    // 与建立项目集时按同一份模板复制出的任务树逐项对照（编号不同，按模板编码比较）
+    const repos = { ...createTemplateRepositories(db), ...createMaterialCatalogRepositories(db) };
+    const plan = planTaskTree(
+      {
+        templates: await repos.taskTemplates.listTaskTemplates(),
+        flows: await repos.commonFlows.listCommonFlows(),
+        metaTemplates: await repos.metaTaskTemplates.listMetaTaskTemplates(),
+        materialSets: await repos.materialSets.listMaterialSets(),
+        materialKinds: await repos.materialKinds.listMaterialKinds(),
+      },
+      'ps1',
+      () => crypto.randomUUID(),
+    );
+    const tasks = createTaskRepository(db);
+    const migrated = await tasks.listTasks('ps1');
+    const shape = (
+      list: Array<{
+        id: string;
+        templateCode: string;
+        parentId: string | null;
+        predecessorIds: string[];
+        exitTaskIds: string[];
+        isRequired: boolean;
+        name: string;
+      }>,
+    ) => {
+      const code = new Map(list.map((t) => [t.id, t.templateCode]));
+      return list
+        .map((t) => ({
+          code: t.templateCode,
+          name: t.name,
+          parent: t.parentId ? code.get(t.parentId) : null,
+          preds: t.predecessorIds.map((x) => code.get(x)).sort(),
+          exits: t.exitTaskIds.map((x) => code.get(x)).sort(),
+          required: t.isRequired,
+        }))
+        .sort((a, b) => a.code.localeCompare(b.code));
+    };
+    expect(shape(migrated)).toEqual(shape(plan.tasks));
+    expect(migrated).toHaveLength(20);
+    const metaCount = (await tasks.listMetaTasks('ps1')).length;
+    expect(metaCount).toBe(plan.metaTasks.length);
+    const lists = await tasks.listMaterialLists('ps1');
+    expect(lists.map((l) => l.entries.length).sort()).toEqual(
+      plan.materialLists.map((l) => l.entries.length).sort(),
+    );
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 });

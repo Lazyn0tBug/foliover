@@ -28,6 +28,8 @@ function tpl(
     defaultReviewModelId: null,
     defaultRubricId: null,
     defaultMaterialSetCode: null,
+    isRequired: false,
+    predecessorCodes: [],
     allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],

@@ -134,6 +134,23 @@
     "updated_at": "NOT NULL",
     "updated_by": "NULL"
   },
+  "material_list": {
+    "created_at": "NOT NULL",
+    "id": "NOT NULL",
+    "published_at": "NULL",
+    "source_set_code": "NULL",
+    "status": "NOT NULL",
+    "task_id": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
+  "material_list_entry": {
+    "list_id": "NOT NULL",
+    "material_kind_code": "NOT NULL",
+    "note": "NULL",
+    "required": "NOT NULL",
+    "seq": "NOT NULL",
+    "submitter": "NOT NULL"
+  },
   "material_set": {
     "code": "NOT NULL",
     "created_at": "NOT NULL",
@@ -150,6 +167,24 @@
     "required": "NOT NULL",
     "seq": "NOT NULL",
     "set_code": "NOT NULL"
+  },
+  "meta_task": {
+    "actor": "NOT NULL",
+    "cites_json": "NOT NULL",
+    "completion_mode": "NOT NULL",
+    "condition": "NULL",
+    "created_at": "NOT NULL",
+    "id": "NOT NULL",
+    "name": "NOT NULL",
+    "note": "NULL",
+    "notify_at": "NULL",
+    "notify_roles_json": "NOT NULL",
+    "phase": "NULL",
+    "provides_json": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "task_id": "NOT NULL",
+    "template_code": "NULL",
+    "updated_at": "NOT NULL"
   },
   "meta_task_template": {
     "actor": "NOT NULL",
@@ -218,6 +253,24 @@
     "retry_score_caps_json": "NOT NULL",
     "rubric_baseline_id": "NULL",
     "updated_at": "NOT NULL"
+  },
+  "review_assignment": {
+    "assignee_id": "NOT NULL",
+    "assignee_role": "NOT NULL",
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "id": "NOT NULL",
+    "source_id": "NOT NULL",
+    "source_type": "NOT NULL",
+    "status": "NOT NULL",
+    "task_type": "NOT NULL",
+    "title": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
+  "review_assignment_project": {
+    "project_id": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "task_id": "NOT NULL"
   },
   "review_code_seq": {
     "last_seq": "NOT NULL",
@@ -393,22 +446,26 @@
     "username": "NOT NULL"
   },
   "task": {
-    "assignee_id": "NOT NULL",
-    "assignee_role": "NOT NULL",
+    "allow_late_join": "NOT NULL",
+    "check_kind": "NULL",
+    "confirm_options_json": "NOT NULL",
     "created_at": "NOT NULL",
-    "created_by": "NOT NULL",
+    "created_by": "NULL",
+    "exit_task_ids_json": "NOT NULL",
     "id": "NOT NULL",
-    "source_id": "NOT NULL",
-    "source_type": "NOT NULL",
-    "status": "NOT NULL",
-    "task_type": "NOT NULL",
-    "title": "NOT NULL",
-    "updated_at": "NOT NULL"
-  },
-  "task_project": {
-    "project_id": "NOT NULL",
+    "is_required": "NOT NULL",
+    "name": "NOT NULL",
+    "parent_id": "NULL",
+    "predecessor_ids_json": "NOT NULL",
+    "project_set_id": "NOT NULL",
+    "review_model_id": "NULL",
+    "rubric_id": "NULL",
     "sort_order": "NOT NULL",
-    "task_id": "NOT NULL"
+    "started_at": "NULL",
+    "task_kind": "NOT NULL",
+    "template_code": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "updated_by": "NULL"
   },
   "task_template": {
     "allow_late_join": "NOT NULL",
@@ -421,8 +478,10 @@
     "default_rubric_id": "NULL",
     "exit_codes_json": "NOT NULL",
     "is_active": "NOT NULL",
+    "is_required": "NOT NULL",
     "name": "NOT NULL",
     "parent_code": "NULL",
+    "predecessor_codes_json": "NOT NULL",
     "preset_meta_tasks_json": "NOT NULL",
     "sort_order": "NOT NULL",
     "task_kind": "NOT NULL",

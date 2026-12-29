@@ -80,6 +80,8 @@ export function createTemplateRowMappers(c: RowCodec) {
       taskKind: r.task_kind as TaskKind,
       parentCode: r.parent_code ?? null,
       sortOrder: Number(r.sort_order ?? 1),
+      isRequired: Boolean(r.is_required),
+      predecessorCodes: strings('task_template.predecessor_codes_json', r.predecessor_codes_json),
       checkKind: (r.check_kind ?? null) as CheckKind | null,
       confirmOptions: strings('task_template.confirm_options_json', r.confirm_options_json),
       exitCodes: strings('task_template.exit_codes_json', r.exit_codes_json),

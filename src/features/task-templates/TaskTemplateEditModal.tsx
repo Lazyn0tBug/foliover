@@ -22,6 +22,7 @@ import {
   isFixedTemplate,
   isPhasedKind,
   parentOptions,
+  predecessorOptions,
   presetDraftsOf,
   type TaskTemplateDraft,
 } from './task-template-form.ts';
@@ -93,6 +94,20 @@ export function TaskTemplateEditModal({
   };
 
   const phased = isPhasedKind(draft.taskKind);
+
+  const predecessors = predecessorOptions(
+    templates,
+    template?.code ?? null,
+    draft.parentCode,
+    draft.predecessorCodes,
+  );
+  const togglePredecessor = (code: string, on: boolean) =>
+    setDraft((d) => ({
+      ...d,
+      predecessorCodes: on
+        ? [...d.predecessorCodes, code]
+        : d.predecessorCodes.filter((c) => c !== code),
+    }));
 
   const toggleExit = (code: string, on: boolean) =>
     setDraft((d) => ({
@@ -237,6 +252,38 @@ export function TaskTemplateEditModal({
                       onChange={(e) => toggleExit(c.code, e.target.checked)}
                     />
                     {c.name}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={draft.isRequired}
+            onChange={(e) => set({ isRequired: e.target.checked })}
+          />
+          必要：项目集里复制出的任务要先改为不必要才能废弃
+        </label>
+
+        {!isFixedTemplate({ taskKind: draft.taskKind }) && (
+          <div>
+            <label className={LABEL}>前置任务：这些任务没有完成，本任务不能开始</label>
+            {predecessors.length === 0 ? (
+              <p className="text-xs text-slate-400">没有可选的任务</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
+                {predecessors.map((c) => (
+                  <label key={c.code} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={draft.predecessorCodes.includes(c.code)}
+                      onChange={(e) => togglePredecessor(c.code, e.target.checked)}
+                    />
+                    {c.name}
+                    {c.isActive ? '' : '（已停用）'}
                   </label>
                 ))}
               </div>

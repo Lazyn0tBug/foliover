@@ -56,15 +56,6 @@ export function createCatalogRepositories(db: DbClient): {
     async deleteProjectSet(projectSetId) {
       db.prepare(`DELETE FROM project_set WHERE id = ?`).run(projectSetId);
     },
-
-    async setProjectsProjectSet(projectIds, projectSetId) {
-      const upd = db.prepare(
-        `UPDATE project SET project_set_id = ?, updated_at = datetime('now') WHERE id = ?`,
-      );
-      for (const id of projectIds) {
-        upd.run(projectSetId, id);
-      }
-    },
   };
 
   return { projectSets };

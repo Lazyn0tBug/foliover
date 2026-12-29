@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { hashPassword } from '../../infrastructure/src/security.ts';
 import { evaluateExecutionVerdict } from '../../rubric-core/src/hybrid-verdict.ts';
+import { createMaterialCatalogRepositories } from '../../infrastructure/src/repositories/sqlite/material-catalog.ts';
+import { createTaskRepository } from '../../infrastructure/src/repositories/sqlite/tasks.ts';
+import { createTemplateRepositories } from '../../infrastructure/src/repositories/sqlite/templates.ts';
+import { seedTaskTrees } from './seed-task-trees.ts';
 import { type DbClient, withTransaction } from './sqlite/connection.ts';
 import {
   SEED_ACT1_INIT_ID,
@@ -344,15 +348,25 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       SEED_REVIEW_DESIGN_ID,
     );
     const insTask = db.prepare(
-      `INSERT INTO task (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
+      `INSERT INTO review_assignment (id, task_type, title, assignee_id, assignee_role, source_type, source_id, status, created_by)
        VALUES (?, 'REVIEW', ?, ?, 'EXPERT', 'REVIEW', ?, 'OPEN', ?)`,
     );
     const insTaskProject = db.prepare(
-      `INSERT INTO task_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
+      `INSERT INTO review_assignment_project (task_id, project_id, sort_order) VALUES (?, ?, ?)`,
     );
     for (const t of SEED_TASKS) {
       insTask.run(t.id, t.title, SEED_USERS[t.assigneeIndex]!.id, t.reviewId, pmoId);
       t.projectIds.forEach((projectId, i) => insTaskProject.run(t.id, projectId, i));
     }
   });
+
+  await seedTaskTrees(
+    {
+      ...createTemplateRepositories(db),
+      ...createMaterialCatalogRepositories(db),
+      tasks: createTaskRepository(db),
+    },
+    SEED_PROJECT_SETS.map((b) => b.id),
+    pmoId,
+  );
 }

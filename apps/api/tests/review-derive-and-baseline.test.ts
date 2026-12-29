@@ -349,7 +349,8 @@ describe('review derive, review baseline edits and discard', () => {
     const activityId = created.items[0].activity.id as string;
     await dispatch(reviewId);
     expect(
-      (await api.repos.tasks.listTasks({ sourceType: 'REVIEW', sourceId: reviewId })).length,
+      (await api.repos.reviewAssignments.listTasks({ sourceType: 'REVIEW', sourceId: reviewId }))
+        .length,
     ).toBeGreaterThan(0);
     const current = await view(pmo, reviewId);
     const schema = structuredClone(current.baseline.schemaJson);
@@ -375,9 +376,9 @@ describe('review derive, review baseline edits and discard', () => {
       200,
     );
     expect((await api.call(pmo, 'GET', `/rubrics/${SEED_RUBRIC_INIT_ID}`)).status).toBe(200);
-    expect(await api.repos.tasks.listTasks({ sourceType: 'REVIEW', sourceId: reviewId })).toEqual(
-      [],
-    );
+    expect(
+      await api.repos.reviewAssignments.listTasks({ sourceType: 'REVIEW', sourceId: reviewId }),
+    ).toEqual([]);
     expect(await auditCount('REVIEW_DISCARDED', reviewId)).toBe(1);
 
     // 编号不复用
