@@ -670,26 +670,34 @@ describe('full-chain regression and security', () => {
       expect('items' in exp).toBe(false);
     }
 
-    // Also test Abort & Revoke on SCORING node (does NOT consume retry quota; export returns 409; /result has abortedBeforeCompletion)
-    const abortRes = await pmoClient.json<{
+    // 打分不会中止：打分中的节点不能作废（409）；出分后作废，不占评审次数
+    const voidWhileScoring = await pmoClient.json(`/api/v1/executions/${execId}/revoke`, {
+      jsonBody: { reason: '材料变更，想作废打分中的节点' },
+    });
+    expect(voidWhileScoring.status).toBe(409);
+    expect(voidWhileScoring.body.code).toBe('INVALID_STATE_TRANSITION');
+
+    expect((await submitHybridScore(liClient, execId, { targetTotal: 88 })).status).toBe(200);
+    const d1Done = await pmoClient.json(`/api/v1/executions/${execId}/complete`, { jsonBody: {} });
+    expect(d1Done.status).toBe(200);
+    const revokeRes = await pmoClient.json<{
       mode: string;
       execution: { isRevoked: boolean; lifecycleStatus: string };
     }>(`/api/v1/executions/${execId}/revoke`, {
-      jsonBody: { reason: '材料变更，中止并作废当前评分中节点' },
+      jsonBody: { reason: '材料变更，作废这一次' },
     });
-    expect(abortRes.status).toBe(200);
-    expect(abortRes.body.data.mode).toBe('ABORT_AND_REVOKE');
-    expect(abortRes.body.data.execution.isRevoked).toBe(true);
+    expect(revokeRes.status).toBe(200);
+    expect(revokeRes.body.data.mode).toBe('REVOKE_COMPLETED');
+    expect(revokeRes.body.data.execution.isRevoked).toBe(true);
 
-    const abortedResult = await pmoClient.json<{
+    const revokedResult = await pmoClient.json<{
       abortedBeforeCompletion: boolean;
       revokeReason: string;
     }>(`/api/v1/executions/${execId}/result`);
-    expect(abortedResult.status).toBe(200);
-    expect(abortedResult.body.data.abortedBeforeCompletion).toBe(true);
-    expect((await pmoClient.requestRaw(`/api/v1/executions/${execId}/export`)).status).toBe(409);
+    expect(revokedResult.status).toBe(200);
+    expect(revokedResult.body.data.abortedBeforeCompletion).toBe(false);
 
-    // Since D1#1 was aborted, a brand new root D1#2 still starts at depth = 1, scoreCap = 100!
+    // Since D1#1 was voided, a brand new root D1#2 still starts at depth = 1, scoreCap = 100!
     const root2 = await pmoClient.json<{
       execution: { depth: number; sequenceNo: number; scoreCap: number | null };
     }>(`/api/v1/activities/${actAvoidId}/executions`, {
@@ -740,7 +748,7 @@ describe('full-chain regression and security', () => {
     expect(zhangProg.submitted).toBe(true);
     const zhangSubId = zhangProg.submissionId!;
 
-    // Both give numerical score 95 >= 80, BUT zhang_arch fails e2e_veto_sec (UNANIMOUS) -> FAILED_RETRYABLE
+    // Both give numerical score 95 >= 80, BUT zhang_arch fails e2e_veto_sec (UNANIMOUS) -> 未通过，评审项本轮未通过（FAILED_RETRYABLE）
     expect(
       (
         await submitHybridScore(zhangClient, d1Id, {
@@ -779,12 +787,12 @@ describe('full-chain regression and security', () => {
     }>(`/api/v1/executions/${d1Id}/complete`, { jsonBody: {} });
     expect(d1Done.status).toBe(200);
     expect(d1Done.body.data.overallScore.finalScore).toBe(95);
-    expect(d1Done.body.data.overallScore.outcome).toBe('FAILED_RETRYABLE');
+    expect(d1Done.body.data.overallScore.outcome).toBe('FAILED');
     expect(d1Done.body.data.overallScore.failedPassItemIds).toEqual(['e2e_veto_sec']);
     expect(
       d1Done.body.data.overallScore.items.find((i) => i.itemId === 'e2e_veto_sec')?.votes,
     ).toEqual({ passed: 1, total: 2 });
-    expect(d1Done.body.data.execution.outcome).toBe('FAILED_RETRYABLE');
+    expect(d1Done.body.data.execution.outcome).toBe('FAILED');
     expect(d1Done.body.data.activityStatus).toBe('FAILED_RETRYABLE');
 
     // Start D2#1 (child of d1Id, depth = 2, scoreCap = 85)
@@ -807,7 +815,7 @@ describe('full-chain regression and security', () => {
     });
     expect(nonLeafRevoke.status).toBe(409);
 
-    // First make D2 fail (maxAttempts = 2 -> FAILED_FINAL!)
+    // First make D2 fail (maxAttempts = 2 -> 次数用尽, FAILED_FINAL)
     expect((await submitHybridScore(zhangClient, d2Id, { targetTotal: 72 })).status).toBe(200);
     expect((await submitHybridScore(liClient, d2Id, { targetTotal: 74 })).status).toBe(200);
     const d2FailComp = await pmoClient.json<{
@@ -815,7 +823,7 @@ describe('full-chain regression and security', () => {
       activityStatus: string;
     }>(`/api/v1/executions/${d2Id}/complete`, { jsonBody: {} });
     expect(d2FailComp.status).toBe(200);
-    expect(d2FailComp.body.data.execution.outcome).toBe('FAILED_FINAL');
+    expect(d2FailComp.body.data.execution.outcome).toBe('FAILED');
     expect(d2FailComp.body.data.activityStatus).toBe('FAILED_FINAL');
 
     // Attempt 3rd execution blocked by MAX_ROUNDS_REACHED (409)

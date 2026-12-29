@@ -225,12 +225,13 @@ export function EditActivityModal({
 
 export function RevokeModal({
   exec,
-  isAbort,
+  preparing,
   onClose,
   onConfirm,
 }: {
   exec: { depth: number; sequenceNo: number };
-  isAbort: boolean;
+  /** 作废的是还没有开评的筹备 */
+  preparing: boolean;
   onClose: () => void;
   onConfirm: (reason: string) => Promise<void>;
 }) {
@@ -257,8 +258,8 @@ export function RevokeModal({
   return (
     <Modal
       title={
-        isAbort
-          ? `中止打分中的这一次 D${exec.depth}#${exec.sequenceNo}`
+        preparing
+          ? `作废筹备中的这一次 D${exec.depth}#${exec.sequenceNo}`
           : `作废评审结果 D${exec.depth}#${exec.sequenceNo}`
       }
       size="md"
@@ -266,8 +267,8 @@ export function RevokeModal({
       closeDisabled={submitting}
     >
       <p className="text-xs text-slate-600 leading-relaxed">
-        {isAbort
-          ? '中止后这一次已提交的打分保留记录，这一次不占评审次数，评审项回到上一次有效的结果或待评。'
+        {preparing
+          ? '这一次还没有开评。作废后保留记录、不占评审次数，评审项回到上一次有效的结果或待评。'
           : '作废主链最后一次已出分的评审后，它作为旁枝保留在时间线上、不占评审次数，评审项的状态按其余有效的评审重新推出。'}
       </p>
       {error && <Notice>{error}</Notice>}

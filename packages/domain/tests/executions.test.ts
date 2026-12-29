@@ -180,7 +180,7 @@ function makeExec(overrides: Partial<ReviewExecution>): ReviewExecution {
     depth: 1,
     sequenceNo: 1,
     lifecycleStatus: 'COMPLETED',
-    outcome: 'FAILED_RETRYABLE',
+    outcome: 'FAILED',
     isRevoked: false,
     rubricSnapshot: baseRubric,
     sopSnapshot: '',
@@ -247,28 +247,28 @@ describe('skeleton and branching review executions', () => {
     expect(mats[1].artifactId).toBe('art_1');
   });
 
-  test('Topology 1: linear retries until maxRounds=3 -> FAILED_FINAL blocks further executions', () => {
+  test('Topology 1: linear retries until maxRounds=3 -> rounds exhausted (FAILED_FINAL) blocks further executions', () => {
     const policy = makeRule(3, [100, 90, 85]);
     const e1 = makeExec({
       id: 'e1',
       parentExecutionId: null,
       depth: 1,
       sequenceNo: 1,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
     });
     const e2 = makeExec({
       id: 'e2',
       parentExecutionId: 'e1',
       depth: 2,
       sequenceNo: 2,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
     });
     const e3 = makeExec({
       id: 'e3',
       parentExecutionId: 'e2',
       depth: 3,
       sequenceNo: 3,
-      outcome: 'FAILED_FINAL',
+      outcome: 'FAILED',
     });
 
     expect(projectReviewActivityState([e1, e2], policy)).toEqual({
@@ -280,7 +280,7 @@ describe('skeleton and branching review executions', () => {
       currentExecutionId: 'e3',
     });
 
-    // Cannot create new execution once FAILED_FINAL
+    // 次数用尽后不能再发起
     expect(() =>
       prepareNewExecution({
         project,
@@ -302,21 +302,21 @@ describe('skeleton and branching review executions', () => {
       parentExecutionId: null,
       depth: 1,
       sequenceNo: 1,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
     });
     const e2 = makeExec({
       id: 'e2',
       parentExecutionId: 'e1',
       depth: 2,
       sequenceNo: 2,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
     });
     const e3a = makeExec({
       id: 'e3a',
       parentExecutionId: 'e2',
       depth: 3,
       sequenceNo: 3,
-      outcome: 'FAILED_FINAL',
+      outcome: 'FAILED',
     });
 
     // Non-leaf revoke on E1 or E2 must fail with NOT_LEAF_EXECUTION (409)
@@ -342,7 +342,7 @@ describe('skeleton and branching review executions', () => {
     });
     expect(revokePlan.mode).toBe('REVOKE_COMPLETED');
     expect(revokePlan.lifecycleStatus).toBe('COMPLETED');
-    expect(revokePlan.outcome).toBe('FAILED_FINAL');
+    expect(revokePlan.outcome).toBe('FAILED');
     expect(revokePlan.isRevoked).toBe(true);
     expect(revokePlan.projectedActivityState).toEqual({
       status: 'FAILED_RETRYABLE',
@@ -401,14 +401,14 @@ describe('skeleton and branching review executions', () => {
       parentExecutionId: null,
       depth: 1,
       sequenceNo: 1,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
     });
     const e2a = makeExec({
       id: 'e2a',
       parentExecutionId: 'e1',
       depth: 2,
       sequenceNo: 2,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
       isRevoked: true,
       revokeReason: 'r1',
     });
@@ -417,7 +417,7 @@ describe('skeleton and branching review executions', () => {
       parentExecutionId: 'e1',
       depth: 2,
       sequenceNo: 3,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
       isRevoked: true,
       revokeReason: 'r2',
     });
@@ -426,7 +426,7 @@ describe('skeleton and branching review executions', () => {
       parentExecutionId: 'e1',
       depth: 2,
       sequenceNo: 4,
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
       isRevoked: false,
     });
     const e3 = makeExec({
@@ -434,7 +434,7 @@ describe('skeleton and branching review executions', () => {
       parentExecutionId: 'e2c',
       depth: 3,
       sequenceNo: 5,
-      outcome: 'FAILED_FINAL',
+      outcome: 'FAILED',
       isRevoked: false,
     });
 
@@ -448,7 +448,7 @@ describe('skeleton and branching review executions', () => {
     });
   });
 
-  test('AbortAndRevokeExecution settles in-flight SCORING cleanly and allows restart even when only one round is allowed', () => {
+  test('打分中的不能作废；筹备中的可以作废，即使只允许一次也能重新发起', () => {
     const strictPolicy = makeRule(1);
     const e1Scoring = makeExec({
       id: 'e1',
@@ -464,20 +464,34 @@ describe('skeleton and branching review executions', () => {
     expect(() => assertCanViewExecutionScores(SYS_ADMIN_VIEWER, e1Scoring)).toThrow(DomainError);
     expect(() => assertCanViewExecutionScores(BIZ_ADMIN_VIEWER, e1Scoring)).toThrow(DomainError);
 
-    const abortPlan = planRevokeOrAbortExecution({
-      target: e1Scoring,
-      allExecutions: [e1Scoring],
+    // 打分不会中止：打分中的不能作废
+    try {
+      planRevokeOrAbortExecution({
+        target: e1Scoring,
+        allExecutions: [e1Scoring],
+        rule: strictPolicy,
+        reason: '打分中想作废',
+      });
+      throw new Error('should have thrown');
+    } catch (err) {
+      expect((err as DomainError).code).toBe('INVALID_STATE_TRANSITION');
+    }
+
+    const e1Preparing = { ...e1Scoring, lifecycleStatus: 'PREPARING' as const };
+    const voidPlan = planRevokeOrAbortExecution({
+      target: e1Preparing,
+      allExecutions: [e1Preparing],
       rule: strictPolicy,
-      reason: '打分中发现评分表维度配错，中止作废',
+      reason: '评审材料版本有误，作废这次筹备',
     });
-    expect(abortPlan.mode).toBe('ABORT_AND_REVOKE');
-    if (abortPlan.mode === 'ABORT_AND_REVOKE') {
-      expect(abortPlan.lifecycleStatus).toBe('COMPLETED');
-      expect(abortPlan.outcome).toBe('FAILED_RETRYABLE');
-      expect(abortPlan.isRevoked).toBe(true);
-      expect(abortPlan.submittedExpertCount).toBe(0);
-      expect(abortPlan.overallScore).toEqual({ abortedBeforeCompletion: true, items: [] });
-      expect(abortPlan.projectedActivityState).toEqual({
+    expect(voidPlan.mode).toBe('VOID_PREPARING');
+    if (voidPlan.mode === 'VOID_PREPARING') {
+      expect(voidPlan.lifecycleStatus).toBe('COMPLETED');
+      expect(voidPlan.outcome).toBe('FAILED');
+      expect(voidPlan.isRevoked).toBe(true);
+      expect(voidPlan.submittedExpertCount).toBe(0);
+      expect(voidPlan.overallScore).toEqual({ abortedBeforeCompletion: true, items: [] });
+      expect(voidPlan.projectedActivityState).toEqual({
         status: 'PENDING',
         currentExecutionId: null,
       });
@@ -489,7 +503,7 @@ describe('skeleton and branching review executions', () => {
       depth: 1,
       sequenceNo: 1,
       lifecycleStatus: 'COMPLETED',
-      outcome: 'FAILED_RETRYABLE',
+      outcome: 'FAILED',
       isRevoked: true,
       overallScore: { abortedBeforeCompletion: true, items: [] },
     });
@@ -498,7 +512,7 @@ describe('skeleton and branching review executions', () => {
     assertCanViewExecutionScores(BIZ_ADMIN_VIEWER, e1Aborted);
     expect(() => assertCanViewExecutionScores(SYS_ADMIN_VIEWER, e1Aborted)).toThrow(DomainError);
 
-    // Even with a single round, restarting after abort creates a fresh root execution (depth=1, seq=2)
+    // 只允许一次时，作废筹备后重新发起，仍是第一次（depth=1，sequenceNo=2）
     const restartPrep = prepareNewExecution({
       project,
       activity: makeActivity(),
@@ -681,7 +695,7 @@ describe('skeleton and branching review executions', () => {
       ],
       objectiveValues: [],
     });
-    expect(failed.outcome).toBe('FAILED_RETRYABLE');
+    expect(failed.outcome).toBe('FAILED');
     expect(failed.overallScore.failedPassItemIds).toEqual(['item_veto']);
 
     // 有专家未提交

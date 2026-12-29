@@ -124,10 +124,10 @@ export const researchLogic: LogicDef[] = [
     name: 'projectOutcome',
     label: '项目的结局',
     kind: 'DERIVED',
-    on: ['Project', 'ReviewItem', 'Confirmation'],
+    on: ['Project', 'Confirmation'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '系统设计、初验或终验评审的评审项研发中止即研发中止；立项评审的评审项终止立项或立项确认为未立项即未立项；成果归集与能力入库都已完成即已交付；否则进行中。',
+    rule: '业务管理员在项目上登记研发中止即研发中止；立项任务退回或撤回，或立项确认为未立项，即未立项；成果归集与能力入库都已完成即已交付；否则进行中。评审结果不决定结局，次数用尽的项目停在所在环节。',
     implementedBy: at(STAGES_FILE, 'projectOutcome'),
   },
   {

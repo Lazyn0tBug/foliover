@@ -63,7 +63,7 @@ describe('评审执行链的部分唯一索引', () => {
     // 4. After revoking node ...92, a new non-revoked child under SEED_EXEC1_INIT_ID succeeds (branching!)
     db.prepare(
       `UPDATE review_execution
-       SET lifecycle_status = 'COMPLETED', outcome = 'FAILED_RETRYABLE', is_revoked = 1, revoke_reason = '重测'
+       SET lifecycle_status = 'COMPLETED', outcome = 'FAILED', is_revoked = 1, revoke_reason = '重测'
        WHERE id = '00000000-0000-4000-8000-000000000092'`,
     ).run();
 

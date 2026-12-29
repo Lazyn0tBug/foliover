@@ -277,7 +277,7 @@ describe('dashboard AI analysis', () => {
     );
     const round = mine.rounds[0];
     expect(round.state).toBe('RELEASED');
-    expect(round.outcome).toBe('FAILED_RETRYABLE');
+    expect(round.outcome).toBe('FAILED');
     expect(typeof round.finalScore).toBe('number');
     expect(projectDetail.reviewItems[0].materials).toBeDefined();
     const subs = (await dataSource.getRoundSubmissions(execId)) as any;

@@ -56,7 +56,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
            FROM activity a
            LEFT JOIN review r ON r.id = a.review_id
            LEFT JOIN review_model m ON m.id = r.review_model_id
-           WHERE a.activity_type = 'REVIEW' AND a.status IN ('PASSED', 'FAILED_FINAL') ${inSql}`,
+           WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED' ${inSql}`,
         )
         .all(...ids) as Array<{
         project_id: string;

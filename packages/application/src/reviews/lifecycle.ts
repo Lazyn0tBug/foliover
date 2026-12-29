@@ -16,7 +16,7 @@ import { markReviewTaskStarted } from '../task-reviews.ts';
 import { getReview } from './queries.ts';
 import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
-/** 全部评审项进入终态（通过或未通过不可再评）后关闭评审。 */
+/** 全部评审项进入终态（通过或次数用尽）后关闭评审。 */
 export async function closeReview(ctx: UseCaseContext, input: { reviewId: string }) {
   const { repos, actor, traceId, clientIp } = ctx;
   const reviewId = String(input.reviewId);

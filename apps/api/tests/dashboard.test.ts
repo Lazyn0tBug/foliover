@@ -169,7 +169,7 @@ describe('results dashboard', () => {
     });
     expect(confirm.status).toBe(200);
 
-    // 首评：两位专家都给低分并写意见，出分为“未通过可再评”
+    // 首评：两位专家都给低分并写意见，出分为未通过，可以再评
     const start1 = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });
@@ -245,7 +245,7 @@ describe('results dashboard', () => {
     const mine = itemOf(view.json.data);
     const rounds = mine.rounds as any[];
     expect(rounds).toHaveLength(2);
-    expect(rounds[0].outcome).toBe('FAILED_RETRYABLE');
+    expect(rounds[0].outcome).toBe('FAILED');
     expect(typeof rounds[0].finalScore).toBe('number');
     expect(rounds[0].opinions).toHaveLength(2);
     expect(rounds[0].opinions[0]).toContain('价值论证不足');

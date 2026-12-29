@@ -20,9 +20,6 @@ export interface ReviewRule {
   confirmBasis: 'SIGNED_MATERIAL' | 'SCORE_RESULT';
 }
 
-/** 评审所在的环节；决定性评审次数用尽仍未通过的结局由它决定 */
-export type ReviewStage = 'INITIATION' | 'DAILY' | 'INITIAL_ACCEPTANCE' | 'FINAL_ACCEPTANCE';
-
 export interface RoundFact {
   id: string;
   parentRoundId: string | null;
@@ -37,7 +34,7 @@ export type ReviewItemStatus =
   | 'FAILED_ROUND'
   | 'PASSED'
   | 'ROUNDS_EXHAUSTED'
-  | 'RESEARCH_TERMINATED';
+  | 'CLOSED';
 
 /** 未作废的轮次，按接续顺序排列 */
 export function effectiveChain(rounds: readonly RoundFact[]): RoundFact[] {
@@ -65,21 +62,16 @@ export function roundsExhausted(rule: ReviewRule, rounds: readonly RoundFact[]):
 }
 
 /**
- * 评审项的状态：按有效链的最后一轮推出。出分通过为通过，未通过且次数未用尽为本轮未通过
- * （建议性评审不限次数，总是如此）。决定性评审次数用尽仍未通过时：在立项环节为次数用尽，
- * 立项是否终止由立项任务上的退回或撤回决定；在其他环节为研发中止。
+ * 评审项的状态：按有效链的最后一轮推出。筹备中或打分中为评审中；出分通过为通过，未通过且次数
+ * 未用尽为本轮未通过（建议性评审不限次数，总是如此）；决定性评审次数用尽仍未通过为次数用尽，
+ * 各环节相同。终止立项与研发中止另行登记，不由评审结果推出；已关闭由项目的结局决定，不在这里推出。
  */
-export function reviewItemStatus(
-  rule: ReviewRule,
-  stage: ReviewStage,
-  rounds: readonly RoundFact[],
-): ReviewItemStatus {
+export function reviewItemStatus(rule: ReviewRule, rounds: readonly RoundFact[]): ReviewItemStatus {
   const last = effectiveChain(rounds).at(-1);
   if (!last) return 'PENDING';
-  if (last.lifecycle !== 'COMPLETED') return last.lifecycle === 'SCORING' ? 'IN_REVIEW' : 'PENDING';
+  if (last.lifecycle !== 'COMPLETED') return 'IN_REVIEW';
   if (last.outcome === 'PASSED') return 'PASSED';
-  if (!roundsExhausted(rule, rounds)) return 'FAILED_ROUND';
-  return stage === 'INITIATION' ? 'ROUNDS_EXHAUSTED' : 'RESEARCH_TERMINATED';
+  return roundsExhausted(rule, rounds) ? 'ROUNDS_EXHAUSTED' : 'FAILED_ROUND';
 }
 
 /** 下一轮的序号与分数上限；为空即满分 */
@@ -96,7 +88,6 @@ export interface ReviewSnapshot {
   rounds: readonly (RoundFact & {
     reviewItemId: string;
     scoreCap: number | null;
-    isAborted: boolean;
   })[];
   scores: readonly { roundId: string; expertId: string }[];
 }
@@ -163,7 +154,7 @@ export const reviewLogic: LogicDef[] = [
     on: ['ReviewItem', 'ReviewRound', 'Review'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '按有效链的最后一轮：无轮次或筹备中为待评，打分中为评审中；出分通过为通过，未通过且次数未用尽为本轮未通过（建议性评审不限次数）；决定性评审次数用尽，在立项环节为次数用尽（立项是否终止由立项任务决定），在其他环节为研发中止。',
+    rule: '按有效链的最后一轮：无轮次为待评，筹备中或打分中为评审中；出分通过为通过，未通过且次数未用尽为本轮未通过（建议性评审不限次数）；决定性评审次数用尽仍未通过为次数用尽，各环节相同；终止立项与研发中止另行登记。',
     implementedBy: at(FILE, 'reviewItemStatus'),
   },
   {

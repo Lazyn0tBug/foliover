@@ -119,7 +119,7 @@ describe('until the confirmations exist, review item results stand in for them',
   });
 
   test('advisory review items decide neither stage nor outcome', () => {
-    // 建议性评审通过不算立项，次数用尽也不中止研发
+    // 建议性评审通过不算立项，也不影响结局
     expect(progressOf([{ stageCode: 'INITIATION', status: 'PASSED', advisory: true }])).toEqual({
       stageCode: 'INITIATION',
       outcome: 'ONGOING',
@@ -133,13 +133,14 @@ describe('until the confirmations exist, review item results stand in for them',
     ).toBe('ONGOING');
   });
 
-  test('a failed-final item after initiation ends the project as terminated', () => {
+  test('rounds exhausted keeps the project at its stage; research termination is registered, not derived', () => {
     expect(
       progressOf([
         { stageCode: 'INITIATION', status: 'PASSED' },
+        { stageCode: 'DAILY', status: 'PASSED' },
         { stageCode: 'INITIAL_ACCEPTANCE', status: 'FAILED_FINAL' },
       ]),
-    ).toEqual({ stageCode: null, outcome: 'TERMINATED', label: '研发中止' });
+    ).toEqual({ stageCode: 'INITIAL_ACCEPTANCE', outcome: 'ONGOING', label: '初验' });
   });
 
   test('delivery is never derived from review items', () => {

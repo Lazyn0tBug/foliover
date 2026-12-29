@@ -13,7 +13,6 @@ import {
   roundsExhausted,
   startNextRound,
   type ReviewRule,
-  type ReviewStage,
   type RoundDecisionContext,
   type RoundFact,
 } from '../src/index.ts';
@@ -51,25 +50,24 @@ const ADVISORY: ReviewRule = {
 };
 
 describe('评审项的状态与评审规则', () => {
-  test('按有效链的最后一轮推出状态；次数用尽的结局由环节决定', () => {
-    expect(reviewItemStatus(ACCEPTANCE, 'INITIAL_ACCEPTANCE', [])).toBe('PENDING');
+  test('按有效链的最后一轮推出状态；次数用尽在各环节相同', () => {
+    expect(reviewItemStatus(ACCEPTANCE, [])).toBe('PENDING');
     expect(
-      reviewItemStatus(ACCEPTANCE, 'INITIAL_ACCEPTANCE', [
+      reviewItemStatus(ACCEPTANCE, [
+        { ...done('R1', null, 'FAILED'), lifecycle: 'PREPARING', outcome: null },
+      ]),
+    ).toBe('IN_REVIEW');
+    expect(
+      reviewItemStatus(ACCEPTANCE, [
         { ...done('R1', null, 'FAILED'), lifecycle: 'SCORING', outcome: null },
       ]),
     ).toBe('IN_REVIEW');
-    expect(reviewItemStatus(ACCEPTANCE, 'INITIATION', [done('R1', null, 'FAILED')])).toBe(
-      'FAILED_ROUND',
-    );
+    expect(reviewItemStatus(ACCEPTANCE, [done('R1', null, 'FAILED')])).toBe('FAILED_ROUND');
     const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
-    expect(reviewItemStatus(ACCEPTANCE, 'INITIATION', two)).toBe('ROUNDS_EXHAUSTED');
-    expect(reviewItemStatus(ACCEPTANCE, 'FINAL_ACCEPTANCE', two)).toBe('RESEARCH_TERMINATED');
-    expect(reviewItemStatus(DESIGN, 'DAILY', two)).toBe('FAILED_ROUND');
+    expect(reviewItemStatus(ACCEPTANCE, two)).toBe('ROUNDS_EXHAUSTED');
+    expect(reviewItemStatus(DESIGN, two)).toBe('FAILED_ROUND');
     expect(
-      reviewItemStatus(ACCEPTANCE, 'INITIATION', [
-        done('R1', null, 'FAILED'),
-        done('R2', 'R1', 'PASSED'),
-      ]),
+      reviewItemStatus(ACCEPTANCE, [done('R1', null, 'FAILED'), done('R2', 'R1', 'PASSED')]),
     ).toBe('PASSED');
     // 建议性评审：每次给出是否通过，不限次数，不会次数用尽
     const many = [
@@ -77,9 +75,9 @@ describe('评审项的状态与评审规则', () => {
       done('R2', 'R1', 'FAILED'),
       done('R3', 'R2', 'FAILED'),
     ];
-    expect(reviewItemStatus(ADVISORY, 'INITIATION', many)).toBe('FAILED_ROUND');
+    expect(reviewItemStatus(ADVISORY, many)).toBe('FAILED_ROUND');
     expect(roundsExhausted(ADVISORY, many)).toBe(false);
-    expect(reviewItemStatus(ADVISORY, 'DAILY', [done('R1', null, 'PASSED')])).toBe('PASSED');
+    expect(reviewItemStatus(ADVISORY, [done('R1', null, 'PASSED')])).toBe('PASSED');
   });
 
   test('系统设计评审第二、三次上限 85；验收评审第二次上限 80', () => {
@@ -101,52 +99,41 @@ describe('评审项的状态与评审规则', () => {
     const ctx = (
       rule: ReviewRule,
       rounds: RoundFact[],
-      stage: ReviewStage = 'FINAL_ACCEPTANCE',
       signedMaterialProvided = true,
-    ): RoundDecisionContext => ({ stage, rule, rounds, signedMaterialProvided });
+    ): RoundDecisionContext => ({ rule, rounds, signedMaterialProvided });
     const one = [done('R1', null, 'FAILED')];
     const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
     expect(checkAction(startNextRound, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual([
       'notExhausted',
     ]);
-    expect(checkAction(startNextRound, ctx(DESIGN, two, 'DAILY')).allowed).toBe(true);
-    expect(
-      checkAction(startNextRound, ctx(ADVISORY, one, 'INITIATION')).blocked.map((b) => b.id),
-    ).toEqual([]);
+    expect(checkAction(startNextRound, ctx(DESIGN, two)).allowed).toBe(true);
+    expect(checkAction(startNextRound, ctx(ADVISORY, one)).blocked.map((b) => b.id)).toEqual([]);
     expect(checkAction(confirmReview, ctx(ACCEPTANCE, one)).blocked.map((b) => b.id)).toEqual([
       'itemConcluded',
     ]);
-    expect(checkAction(confirmReview, ctx(ACCEPTANCE, two, 'INITIATION')).allowed).toBe(true);
+    expect(checkAction(confirmReview, ctx(ACCEPTANCE, two)).allowed).toBe(true);
     expect(
-      checkAction(confirmReview, ctx(ACCEPTANCE, two, 'INITIATION', false)).blocked.map(
-        (b) => b.id,
-      ),
+      checkAction(confirmReview, ctx(ACCEPTANCE, two, false)).blocked.map((b) => b.id),
     ).toEqual(['signedMaterial']);
-    expect(
-      checkAction(confirmReview, ctx(ADVISORY, one, 'INITIATION', false)).blocked.map((b) => b.id),
-    ).toEqual(['itemConcluded']);
+    expect(checkAction(confirmReview, ctx(ADVISORY, one, false)).blocked.map((b) => b.id)).toEqual([
+      'itemConcluded',
+    ]);
     const advisoryPassed = [done('R1', null, 'PASSED')];
-    expect(checkAction(confirmReview, ctx(ADVISORY, advisoryPassed, 'INITIATION')).allowed).toBe(
-      true,
-    );
+    expect(checkAction(confirmReview, ctx(ADVISORY, advisoryPassed)).allowed).toBe(true);
   });
 
   test('评审的不变量：每轮一份打分、一条有效链、次数与上限符合评审规则', () => {
-    const r = (x: RoundFact, scoreCap: number | null, isAborted = false) => ({
+    const r = (x: RoundFact, scoreCap: number | null) => ({
       ...x,
       reviewItemId: 'I1',
       scoreCap,
-      isAborted,
     });
     const rounds = [r(done('R1', null, 'FAILED'), null), r(done('R2', 'R1', 'FAILED'), 80)];
     expect(checkReviewInvariants({ rule: ACCEPTANCE, rounds, scores: [] })).toEqual([]);
     expect(
       checkReviewInvariants({
         rule: ACCEPTANCE,
-        rounds: [
-          r(done('R1', null, 'FAILED', true), null, true),
-          r(done('R1b', null, 'FAILED'), null),
-        ],
+        rounds: [r(done('R1', null, 'FAILED', true), null), r(done('R1b', null, 'FAILED'), null)],
         scores: [],
       }),
     ).toEqual([]);

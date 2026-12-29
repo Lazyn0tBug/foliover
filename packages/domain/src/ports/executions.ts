@@ -172,7 +172,7 @@ export interface ReviewExecutionRepository {
     executionId: string,
     params: {
       lifecycleStatus: ExecutionLifecycleStatus;
-      outcome: 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL';
+      outcome: 'PASSED' | 'FAILED';
       revokedBy: string;
       reason: string;
       submittedExpertCount?: number;

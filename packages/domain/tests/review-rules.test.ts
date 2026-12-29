@@ -54,14 +54,13 @@ describe('评审规则', () => {
     expect(scoreCapOfRound(rule, 3)).toBeNull();
   });
 
-  test('结果：没有通过时还有次数即可再评，次数用尽即不可再评', () => {
+  test('每一次只记通过或未通过；没有通过时还有次数即可再评，次数用尽即不可再评', () => {
     const rule = ruleFromModel(model);
+    expect(outcomeOfRound(true)).toBe('PASSED');
+    expect(outcomeOfRound(false)).toBe('FAILED');
     expect(canReviewAgain(rule, 1)).toBe(true);
     expect(canReviewAgain(rule, 2)).toBe(false);
-    expect(outcomeOfRound(rule, true, 2)).toBe('PASSED');
-    expect(outcomeOfRound(rule, false, 1)).toBe('FAILED_RETRYABLE');
-    expect(outcomeOfRound(rule, false, 2)).toBe('FAILED_FINAL');
-    expect(outcomeOfRound(STANDALONE_ITEM_RULE, false, 1)).toBe('FAILED_FINAL');
+    expect(canReviewAgain(STANDALONE_ITEM_RULE, 1)).toBe(false);
   });
 
   test('开评前须选用启用中的评审模型；开评后不能改选', () => {
@@ -104,8 +103,6 @@ describe('评审规则', () => {
     });
     expect(isAdvisory(advisory)).toBe(true);
     expect(canReviewAgain(advisory, 50)).toBe(true);
-    expect(outcomeOfRound(advisory, false, 7)).toBe('FAILED_RETRYABLE');
-    expect(outcomeOfRound(advisory, true, 7)).toBe('PASSED');
     expect(scoreCapOfRound(advisory, 3)).toBeNull();
     // 记下的建议性规则即使写着次数与上限，也按不限次数、不设上限读取
     expect(parseReviewRule({ ...advisory, maxRounds: 1, scoreCaps: [90] })).toMatchObject({

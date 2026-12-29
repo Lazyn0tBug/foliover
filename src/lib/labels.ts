@@ -19,11 +19,11 @@ export function roleLabelOf(who: RoleFacts): string {
 }
 
 export const ACTIVITY_STATUS_META: Record<string, { label: string; tone: string }> = {
-  PENDING: { label: '待筹备', tone: 'text-slate-500' },
-  IN_PROGRESS: { label: '评审推进中', tone: 'text-blue-700' },
-  PASSED: { label: '评审通过', tone: 'text-emerald-700' },
-  FAILED_RETRYABLE: { label: '未通过·可再评', tone: 'text-amber-700' },
-  FAILED_FINAL: { label: '未通过·已终局', tone: 'text-red-700' },
+  PENDING: { label: '待评', tone: 'text-slate-500' },
+  IN_PROGRESS: { label: '评审中', tone: 'text-blue-700' },
+  PASSED: { label: '通过', tone: 'text-emerald-700' },
+  FAILED_RETRYABLE: { label: '本轮未通过', tone: 'text-amber-700' },
+  FAILED_FINAL: { label: '次数用尽', tone: 'text-red-700' },
   CLOSED: { label: '已关闭', tone: 'text-slate-500' },
 };
 
@@ -49,8 +49,7 @@ export const EXECUTION_LIFECYCLE_META: Record<string, { label: string; tone: str
 
 export const EXECUTION_OUTCOME_META: Record<string, { label: string; tone: string }> = {
   PASSED: { label: '通过', tone: 'text-emerald-700' },
-  FAILED_RETRYABLE: { label: '未通过（可再评）', tone: 'text-amber-700' },
-  FAILED_FINAL: { label: '未通过（终局）', tone: 'text-red-700' },
+  FAILED: { label: '未通过', tone: 'text-amber-700' },
   REVOKED: { label: '已作废', tone: 'text-slate-500 line-through' },
 };
 
@@ -173,7 +172,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SUBMISSION_RETURNED: '退回专家评分修改',
   EXPERT_REPLACED: '更换评审专家',
   EXECUTION_COMPLETED: '执行确定性汇总出分',
-  EXECUTION_REVOKED: '作废 / 中止评审执行节点',
+  EXECUTION_REVOKED: '作废评审执行节点',
   EXPERT_POOL_CHANGED: '维护专家资格库',
   USER_CREATED: '新增人员',
   USER_UPDATED: '更新人员信息与角色',

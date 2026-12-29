@@ -1,23 +1,16 @@
 /**
  * 评审的其余动作（DOC-02 §8.3）：分配或挑选专家、更换专家、录入客观数据、打分、出分、
- * 再评、作废、中止、选用评审模型、评审确认、维护专家组。
+ * 再评、作废、选用评审模型、评审确认、维护专家组。
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, int, listOf, p, ref, shape, str, warn, type Facts } from '../define.ts';
-import {
-  reviewItemStatus,
-  roundsExhausted,
-  type ReviewRule,
-  type ReviewStage,
-  type RoundFact,
-} from './logic.ts';
+import { reviewItemStatus, roundsExhausted, type ReviewRule, type RoundFact } from './logic.ts';
 
 const APP = 'packages/application/src';
 const DOMAIN = 'packages/domain/src';
 
-/** 再评与评审确认所需的事实：评审所在的环节、评审规则与该评审项的轮次 */
+/** 再评与评审确认所需的事实：评审规则与该评审项的轮次 */
 export interface RoundDecisionContext {
-  stage: ReviewStage;
   rule: ReviewRule;
   rounds: readonly RoundFact[];
   /** 评审规则的确认依据为签字材料时，签字材料是否已提供 */
@@ -29,7 +22,7 @@ const lastFailed = (c: RoundDecisionContext) => {
   return live.length > 0 && live.at(-1)?.outcome === 'FAILED';
 };
 
-const CONCLUDED = new Set(['PASSED', 'ROUNDS_EXHAUSTED', 'RESEARCH_TERMINATED']);
+const CONCLUDED = new Set(['PASSED', 'ROUNDS_EXHAUSTED']);
 
 export const startNextRound: ActionDef<RoundDecisionContext> = {
   name: 'startNextRound',
@@ -81,9 +74,9 @@ export const confirmReview: ActionDef<RoundDecisionContext> = {
     {
       id: 'itemConcluded',
       level: 'BLOCK',
-      label: '评审项已有结论：通过、次数用尽或研发中止',
+      label: '评审项已有结论：通过或次数用尽',
       implStatus: 'PLANNED',
-      holds: (c) => CONCLUDED.has(reviewItemStatus(c.rule, c.stage, c.rounds)),
+      holds: (c) => CONCLUDED.has(reviewItemStatus(c.rule, c.rounds)),
     },
     {
       id: 'signedMaterial',
@@ -95,7 +88,7 @@ export const confirmReview: ActionDef<RoundDecisionContext> = {
   ],
   effects: [
     '评审项的确认登记，项目人员看到结论与意见',
-    '终止立项时项目结局为未立项；研发中止时项目结局为研发中止',
+    '决定性评审确认通过后，按环节推出项目的环节；次数用尽不改变结局，研发中止另行登记',
   ],
   audit: '记录确认人、时间、评审项与依据',
 };
@@ -257,35 +250,16 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       reason: p('原因', str, true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('roundCompleted', '轮次已出分', 'IMPLEMENTED'),
+      block('notScoring', '轮次已出分，或在筹备中还没有开评；打分中的不能作废', 'IMPLEMENTED'),
       block('lastRound', '只能作废最后一个未作废的轮次', 'IMPLEMENTED'),
       block('reasonGiven', '填写了原因', 'IMPLEMENTED'),
     ],
-    effects: ['该轮标为作废，保留记录，不计入评审次数', '作废之后的处理以后实现'],
+    effects: ['该轮标为作废，保留记录，不计入评审次数', '评审项的状态按其余有效的轮次重新推出'],
     audit: '记录作废人、时间、轮次与原因',
     implementedBy: [
       at(`${DOMAIN}/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
       at(`${APP}/executions/finish.ts`, 'revokeExecution'),
     ],
-  },
-  {
-    name: 'abortRound',
-    label: '中止一轮',
-    on: 'ReviewRound',
-    actor: 'BIZ_ADMIN',
-    docRef: 'DOC-02 §8.3',
-    implStatus: 'PARTIAL',
-    params: {
-      roundId: p('评审轮次', ref('ReviewRound'), true, 'BIZ_ADMIN'),
-      reason: p('原因', str, true, 'BIZ_ADMIN'),
-    },
-    preconditions: [
-      block('roundScoring', '轮次在打分中', 'IMPLEMENTED'),
-      block('reasonGiven', '填写了原因', 'IMPLEMENTED'),
-    ],
-    effects: ['该轮标为中止，按作废处理，保留记录，不计入评审次数'],
-    audit: '记录中止人、时间、轮次与原因',
-    implementedBy: [at(`${DOMAIN}/review/execution/finish.ts`, 'planRevokeOrAbortExecution')],
   },
   {
     name: 'selectReviewModel',

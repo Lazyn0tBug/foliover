@@ -17,7 +17,7 @@ import { findActiveMainChainTail, projectReviewActivityState } from './state.ts'
 
 /**
  * Prepares a brand-new ReviewExecution node appended to the active main-chain tail
- * (covers initial creation, re-review after FAILED_RETRYABLE, and restart after revoke/abort).
+ * (covers initial creation, re-review after a failed round, and restart after a void).
  * Never mutates or overwrites historical executions.
  */
 export function prepareNewExecution(params: {
@@ -82,7 +82,7 @@ export function prepareNewExecution(params: {
   if (currentProjected.status === 'FAILED_FINAL') {
     throw new DomainError(
       'RETRY_NOT_ALLOWED',
-      '该评审活动已处于「未通过不可再评」终态，需作废最后一次评审后方可重新发起',
+      '该评审项次数已用尽，不能再评；需作废最后一次评审后方可重新发起',
     );
   }
 

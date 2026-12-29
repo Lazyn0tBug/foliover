@@ -6,8 +6,9 @@ import type { ReviewExecution } from '../types.ts';
 import { canReviewAgain, type ReviewRule } from '../review-rules.ts';
 
 /**
- * Pure deterministic projection of REVIEW Activity status from its branching linked list.
- * Matches DOC-04-ARCH §2.4 with canonical FAILED_FINAL terminal status.
+ * 评审项的状态：有筹备中或打分中的一次为评审中；否则看主链最后一次出分：通过即通过，
+ * 未通过时按评审规则看次数，还能再评为本轮未通过（FAILED_RETRYABLE），否则为次数用尽
+ * （FAILED_FINAL）。每一次只记通过或未通过，能不能再评不记在这一次上。
  */
 export function projectReviewActivityState(
   executions: ReviewExecution[],
@@ -31,10 +32,6 @@ export function projectReviewActivityState(
   if (tail.outcome === 'PASSED') {
     return { status: 'PASSED', currentExecutionId: tail.id };
   }
-  if (tail.outcome === 'FAILED_FINAL') {
-    return { status: 'FAILED_FINAL', currentExecutionId: tail.id };
-  }
-
   const canRetry = canReviewAgain(rule, activeCompleted.length);
 
   return {

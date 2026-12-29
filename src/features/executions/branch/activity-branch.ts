@@ -67,8 +67,8 @@ export function executionActions(
     viewResult: !viewer.scoreBlind && completed,
     /** 导出：已撤回的不导出 */
     exportResult: !viewer.scoreBlind && completed && live,
-    /** 中止打分中的节点 */
-    abort: viewer.canOrchestrate && scoring,
+    /** 作废筹备中、还没有开评的节点；打分中的不能作废 */
+    voidPreparing: viewer.canOrchestrate && live && exec.lifecycleStatus === 'PREPARING',
     /** 只能撤回主链末端的已出分节点 */
     leafRevoke: viewer.canOrchestrate && isLeaf && completed,
   };

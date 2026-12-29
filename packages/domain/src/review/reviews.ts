@@ -2,7 +2,7 @@ import { DomainError } from '../common/errors.ts';
 import type { Activity, ActivityStatus } from '../research/types.ts';
 import type { Review, ReviewExecution } from './types.ts';
 
-/** 评审项的终态：通过、未通过不可再评、已关闭。未通过可再评不算终态。 */
+/** 评审项的终态：通过、次数用尽、已关闭。本轮未通过不算终态。 */
 const TERMINAL_ITEM_STATUSES: ReadonlySet<ActivityStatus> = new Set([
   'PASSED',
   'FAILED_FINAL',

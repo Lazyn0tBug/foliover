@@ -103,17 +103,9 @@ export function isAdvisory(rule: Pick<ReviewRule, 'nature'> | null | undefined):
   return rule?.nature === 'ADVISORY';
 }
 
-/**
- * 一次评审的结果：通过与否由评分模型算出；没有通过时，按评审规则看这是第几次，
- * 还能再评即未通过可再评，次数用尽即未通过不可再评。
- */
-export function outcomeOfRound(
-  rule: Pick<ReviewRule, 'maxRounds'>,
-  passed: boolean,
-  round: number,
-): ExecutionOutcome {
-  if (passed) return 'PASSED';
-  return canReviewAgain(rule, round) ? 'FAILED_RETRYABLE' : 'FAILED_FINAL';
+/** 一次评审的结果：通过与否由评分模型算出，只记通过或未通过。 */
+export function outcomeOfRound(passed: boolean): ExecutionOutcome {
+  return passed ? 'PASSED' : 'FAILED';
 }
 
 const NATURES = new Set(['DECISIVE', 'ADVISORY']);

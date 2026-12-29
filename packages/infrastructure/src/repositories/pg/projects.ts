@@ -45,7 +45,7 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
         FROM activity a
         LEFT JOIN review r ON r.id = a.review_id
         LEFT JOIN review_model m ON m.id = r.review_model_id
-        WHERE a.activity_type = 'REVIEW' AND a.status IN ('PASSED', 'FAILED_FINAL')
+        WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED'
           AND (${projectIds ?? null}::uuid[] IS NULL OR a.project_id = ANY(${projectIds ?? null}::uuid[]))
       `;
       return rows.map((r) => ({

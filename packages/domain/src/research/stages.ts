@@ -4,6 +4,7 @@
  * 环节固定为立项、日常管理、初验、终验、交付，不由业务管理员维护；项目的当前环节与结局都由
  * 登记推出，不手工设置。确认登记（立项确认、初验测试确认、成果归集与能力入库）与评审确认尚未
  * 落地，现在由评审项的结果代为推出（projectRecordFromReviewItems），落地后改为从登记读取。
+ * 研发中止不由评审结果推出：业务管理员按评审意见与规则判断后在项目上登记（尚未实施）。
  */
 import { DomainError } from '../common/errors.ts';
 import type { ActivityStatus } from './types.ts';
@@ -68,7 +69,7 @@ export interface ProjectRecord {
   initiation: 'INITIATED' | 'NOT_INITIATED' | null;
   /** 立项终止：业务管理员退回或项目人员撤回，记在立项任务上（尚未实施）；评审结果不终止立项 */
   initiationTerminated: boolean;
-  /** 系统设计、初验或终验评审次数用尽仍未通过，评审项研发中止 */
+  /** 研发中止：业务管理员在项目上登记（尚未实施）；评审结果不中止研发 */
   researchTerminated: boolean;
   /** 系统设计评审通过并确认 */
   systemDesignPassed: boolean;
@@ -110,7 +111,7 @@ export interface StageReviewItemResult {
  * - 立项环节的评审项通过即已立项；没有通过不终止立项，终止立项由立项任务上的退回或撤回决定；
  * - 日常管理环节的评审项（系统设计评审）通过即系统设计通过；
  * - 初验环节的评审项通过即初验测试与初验评审都已确认；终验同理；
- * - 日常管理、初验、终验任一环节有未通过不可再评、且该环节没有通过的，即研发中止；
+ * - 评审项次数用尽不改变结局，项目停在该环节，研发中止由业务管理员登记；
  * - 交付（成果归集与能力入库）尚未实施，不会完成。
  * 同一环节只要有一个评审项通过就算通过，与原来按阶段推出项目状态的口径一致。
  */
@@ -118,17 +119,13 @@ export function projectRecordFromReviewItems(
   items: readonly StageReviewItemResult[],
 ): ProjectRecord {
   const passed = new Set<StageCode>();
-  const failedFinal = new Set<StageCode>();
   for (const it of items) {
-    if (it.advisory) continue;
-    if (it.status === 'PASSED') passed.add(it.stageCode);
-    else if (it.status === 'FAILED_FINAL') failedFinal.add(it.stageCode);
+    if (!it.advisory && it.status === 'PASSED') passed.add(it.stageCode);
   }
-  const ended = (s: StageCode) => failedFinal.has(s) && !passed.has(s);
   return {
     initiation: passed.has('INITIATION') ? 'INITIATED' : null,
     initiationTerminated: false,
-    researchTerminated: ended('DAILY') || ended('INITIAL_ACCEPTANCE') || ended('FINAL_ACCEPTANCE'),
+    researchTerminated: false,
     systemDesignPassed: passed.has('DAILY'),
     initialTestConfirmed: passed.has('INITIAL_ACCEPTANCE'),
     initialReviewConfirmed: passed.has('INITIAL_ACCEPTANCE'),

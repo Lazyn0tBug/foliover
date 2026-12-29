@@ -72,17 +72,26 @@ describe('executionActions', () => {
       executionActions(ex({ id: 'e3', isRevoked: true }), orchestrator, parents).leafRevoke,
     ).toBe(false);
   });
-  test('打分中：编排者可看进度、可中止；被指派的有效专家可去打分', () => {
+  test('打分中：编排者可看进度、不能作废；被指派的有效专家可去打分', () => {
     const exec = ex({
       lifecycleStatus: 'SCORING',
       experts: [expert({ userId: 'u1' }), expert({ userId: 'u2', status: 'REPLACED' })],
     });
     const a = executionActions(exec, orchestrator, new Set());
-    expect([a.manage, a.abort, a.score, a.leafRevoke]).toEqual([true, true, false, false]);
+    expect([a.manage, a.voidPreparing, a.score, a.leafRevoke]).toEqual([true, false, false, false]);
     const me: ViewerCaps = { canOrchestrate: false, scoreBlind: false, userId: 'u1' };
     expect(executionActions(exec, me, new Set()).score).toBe(true);
     const replaced: ViewerCaps = { ...me, userId: 'u2' };
     expect(executionActions(exec, replaced, new Set()).score).toBe(false);
+  });
+  test('筹备中：编排者可以作废筹备，其他人不能', () => {
+    const exec = ex({ lifecycleStatus: 'PREPARING', outcome: null });
+    expect(executionActions(exec, orchestrator, new Set()).voidPreparing).toBe(true);
+    const viewer: ViewerCaps = { canOrchestrate: false, scoreBlind: false, userId: 'u1' };
+    expect(executionActions(exec, viewer, new Set()).voidPreparing).toBe(false);
+    expect(
+      executionActions({ ...exec, isRevoked: true }, orchestrator, new Set()).voidPreparing,
+    ).toBe(false);
   });
   test('盲评角色看不到结果与导出，也不去打分', () => {
     const done = executionActions(ex({}), blindViewer, new Set());

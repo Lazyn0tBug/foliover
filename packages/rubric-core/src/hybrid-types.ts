@@ -16,7 +16,8 @@ export type RubricItemSource = 'SUBJECTIVE' | 'OBJECTIVE';
 /** SCORE 计分项 / PASS_FAIL 通过项 / TEXT 意见项 */
 export type RubricItemType = 'SCORE' | 'PASS_FAIL' | 'TEXT';
 
-export type ExecutionOutcome = 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL';
+/** 一次评审的结果：通过或未通过；还能不能再评由评审规则按次数推出，不记在这一次上 */
+export type ExecutionOutcome = 'PASSED' | 'FAILED';
 
 /** 主观通过项的多人判定规则 */
 export type PassVoteRule = 'UNANIMOUS' | 'MAJORITY';

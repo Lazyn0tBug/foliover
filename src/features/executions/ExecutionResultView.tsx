@@ -35,7 +35,7 @@ export function ExecutionResultView({
     useExecutionResult(execId, mode, canOrchestrate);
 
   const [replaceTarget, setReplaceTarget] = useState<ProgressExpert | null>(null);
-  const [showRevokeModal, setShowRevokeModal] = useState<'ABORT' | 'LEAF' | null>(null);
+  const [showRevokeModal, setShowRevokeModal] = useState(false);
   const [summaryComment, setSummaryComment] = useState('');
 
   if (loading && !execInfo) {
@@ -98,15 +98,6 @@ export function ExecutionResultView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {progress && canOrchestrate && (
-            <button
-              type="button"
-              onClick={() => setShowRevokeModal('ABORT')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> 中止本次评审
-            </button>
-          )}
           {resultData && !resultData.abortedBeforeCompletion && (
             <DownloadButton
               path={executionsApi.executionExportPath(execId)}
@@ -122,7 +113,7 @@ export function ExecutionResultView({
             exec?.lifecycleStatus === 'COMPLETED' && (
               <button
                 type="button"
-                onClick={() => setShowRevokeModal('LEAF')}
+                onClick={() => setShowRevokeModal(true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> 作废评审结果
@@ -166,7 +157,7 @@ export function ExecutionResultView({
             <div className="p-4 rounded-lg border border-slate-300 bg-slate-100 text-xs text-slate-700">
               <span className="font-semibold">
                 {resultData.abortedBeforeCompletion
-                  ? '本次评审已在打分阶段中止（未生成正式成绩，不占评审次数）：'
+                  ? '本次评审没有出分即已作废（未生成正式成绩，不占评审次数）：'
                   : '本次评审结果已作废（不占评审次数）：'}
               </span>
               {resultData.revokeReason}
@@ -206,14 +197,14 @@ export function ExecutionResultView({
 
       {showRevokeModal && (
         <ReasonModal
-          title={showRevokeModal === 'ABORT' ? '中止打分中的这一次' : '作废本次评审结果'}
+          title="作废本次评审结果"
           description="作废后这一次保留记录、不占评审次数，评审项的状态按其余有效的评审重新推出。"
           confirmText="确认作废"
           danger
-          onClose={() => setShowRevokeModal(null)}
+          onClose={() => setShowRevokeModal(false)}
           onConfirm={async (reason) => {
             await executionsApi.revokeExecution(execId, { reason });
-            setShowRevokeModal(null);
+            setShowRevokeModal(false);
             if (activity) onNavigate(`/activities/${activity.id}`);
             else await reload();
           }}

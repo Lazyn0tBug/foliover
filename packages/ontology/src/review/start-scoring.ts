@@ -22,7 +22,7 @@ export interface StartScoringContext {
   }[];
   /** 评分模型含客观项时，客观数据是否录完；不含客观项为是 */
   objectiveComplete: boolean;
-  /** 评审项已有结论（通过、次数用尽、研发中止） */
+  /** 评审项已有结论（通过、次数用尽）或已关闭 */
   itemClosed: boolean;
   /** 只用于提示 */
   missingMaterials: readonly string[];

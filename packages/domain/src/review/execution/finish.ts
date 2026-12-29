@@ -1,5 +1,5 @@
 /**
- * 结束一次评审执行：完成时汇总评分得出结论；撤回或中止时决定撤哪些执行、是否回到上一版。
+ * 结束一次评审执行：完成时汇总评分得出结论；作废时决定评审项回到什么状态。
  */
 import {
   ObjectiveDataIncompleteError,
@@ -68,7 +68,7 @@ export function completeReviewExecution(params: {
       expertScores,
       objectiveValues: toStoredObjectiveValues(objectiveValues),
     });
-    overallScore = { ...verdict, outcome: outcomeOfRound(rule, verdict.passed, execution.depth) };
+    overallScore = { ...verdict, outcome: outcomeOfRound(verdict.passed) };
   } catch (err) {
     if (err instanceof ObjectiveDataIncompleteError) {
       throw new DomainError(
@@ -110,9 +110,9 @@ export type RevokePlan =
       projectedActivityState: ActivityProjectionResult;
     }
   | {
-      mode: 'ABORT_AND_REVOKE';
+      mode: 'VOID_PREPARING';
       lifecycleStatus: 'COMPLETED';
-      outcome: 'FAILED_RETRYABLE';
+      outcome: 'FAILED';
       isRevoked: true;
       submittedExpertCount: 0;
       overallScore: AbortedExecutionSummary;
@@ -120,10 +120,10 @@ export type RevokePlan =
     };
 
 /**
- * Branching linked-list revocation & mid-scoring abnormal termination.
- * - Completed nodes MUST be the active main-chain leaf (no non-revoked children, including in-flight children).
- * - Revoking keeps lifecycleStatus = COMPLETED intact and sets isRevoked = true without consuming retry quota.
- * - In-flight (PREPARING / SCORING) abort settles into COMPLETED + isRevoked = true + abortedBeforeCompletion marker.
+ * 作废一次评审：只能作废主链最后一次，且须写原因；作废的不占评审次数，保留记录。
+ * - 已出分的：保持已完成与原结果，标为作废；
+ * - 筹备中、还没有开评的：直接作废，记为已完成、作废，没有评分结果；
+ * - 打分中的不能作废：打分不会中止，专家有变动时更换专家，全部提交后出分。
  */
 export function planRevokeOrAbortExecution(params: {
   target: ReviewExecution;
@@ -133,10 +133,16 @@ export function planRevokeOrAbortExecution(params: {
 }): RevokePlan {
   const { target, allExecutions, rule, reason } = params;
   if (!reason || reason.trim().length === 0) {
-    throw new DomainError('VALIDATION_ERROR', '作废或中止评审必须填写原因');
+    throw new DomainError('VALIDATION_ERROR', '作废评审必须填写原因');
   }
   if (target.isRevoked) {
     throw new DomainError('INVALID_STATE_TRANSITION', '这一次评审已作废，不能重复作废');
+  }
+  if (target.lifecycleStatus === 'SCORING') {
+    throw new DomainError(
+      'INVALID_STATE_TRANSITION',
+      '打分中的评审不能作废；专家有变动请更换专家，全部提交后出分，出分后可以作废',
+    );
   }
 
   const activeChild = allExecutions.find((e) => e.parentExecutionId === target.id && !e.isRevoked);
@@ -160,21 +166,21 @@ export function planRevokeOrAbortExecution(params: {
     };
   }
 
-  // PREPARING or SCORING -> AbortAndRevokeExecution
+  // 筹备中：直接作废
   const updatedExecutions = allExecutions.map((e) =>
     e.id === target.id
       ? {
           ...e,
           lifecycleStatus: 'COMPLETED' as const,
-          outcome: 'FAILED_RETRYABLE' as const,
+          outcome: 'FAILED' as const,
           isRevoked: true,
         }
       : e,
   );
   return {
-    mode: 'ABORT_AND_REVOKE',
+    mode: 'VOID_PREPARING',
     lifecycleStatus: 'COMPLETED',
-    outcome: 'FAILED_RETRYABLE',
+    outcome: 'FAILED',
     isRevoked: true,
     submittedExpertCount: 0,
     overallScore: { abortedBeforeCompletion: true, items: [] },

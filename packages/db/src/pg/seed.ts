@@ -58,7 +58,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
   });
   const initOverall = {
     ...initVerdict,
-    outcome: initVerdict.passed ? 'PASSED' : 'FAILED_RETRYABLE',
+    outcome: initVerdict.passed ? 'PASSED' : 'FAILED',
   };
 
   await sql.begin(async (tx) => {

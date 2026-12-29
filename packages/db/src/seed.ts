@@ -54,7 +54,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
   });
   const initOverall = {
     ...initVerdict,
-    outcome: initVerdict.passed ? 'PASSED' : 'FAILED_RETRYABLE',
+    outcome: initVerdict.passed ? 'PASSED' : 'FAILED',
   };
 
   withTransaction(db, () => {

@@ -12,11 +12,7 @@ import { itemSource, itemType } from '../../../rubric-core/src/hybrid-types.ts';
 import { describeItemRule } from '../../../rubric-core/src/hybrid-verdict.ts';
 
 function outcomeText(outcome: OverallScoreDTO['outcome']): string {
-  return outcome === 'PASSED'
-    ? '通过'
-    : outcome === 'FAILED_RETRYABLE'
-      ? '未通过（可再评）'
-      : '未通过（终局）';
+  return outcome === 'PASSED' ? '通过' : '未通过';
 }
 
 function itemScoreCell(score: ItemScoreDTO | undefined, type: string): string | number {

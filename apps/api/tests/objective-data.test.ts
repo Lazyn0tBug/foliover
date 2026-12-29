@@ -204,7 +204,27 @@ describe('objective data entry', () => {
     const adminView = await api.call(pmo, 'GET', `/executions/${execId}/objective`);
     expect(adminView.json.data.editable).toBe(false);
 
-    // 撤回后新开执行：沿用上一轮客观数据
+    // 打分不会中止：打分中的不能作废；出分后作废，新开执行沿用上一轮客观数据
+    const whileScoring = await api.call(pmo, 'POST', `/executions/${execId}/revoke`, {
+      reason: '材料补充',
+    });
+    expect(whileScoring.status).toBe(409);
+    for (const userId of experts) {
+      const sub = await api.call(
+        tokenOf(userId),
+        'POST',
+        `/executions/${execId}/submissions/me/submit`,
+        {
+          overallComment: '同意。',
+          items: [
+            { itemId: 'rel_sec_gate', passed: true },
+            { itemId: 'rel_notes', comment: '已具备上线条件。' },
+          ],
+        },
+      );
+      expect(sub.status).toBe(200);
+    }
+    expect((await api.call(pmo, 'POST', `/executions/${execId}/complete`, {})).status).toBe(200);
     const revoked = await api.call(pmo, 'POST', `/executions/${execId}/revoke`, {
       reason: '材料补充',
     });

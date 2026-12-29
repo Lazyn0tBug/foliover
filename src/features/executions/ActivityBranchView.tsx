@@ -46,7 +46,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
   const [showEditModal, setShowEditModal] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<{
     exec: executionsApi.ActivityExecution;
-    isAbort: boolean;
+    preparing: boolean;
   } | null>(null);
 
   if (loading && !data) {
@@ -182,7 +182,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
         executions={executions}
         viewer={{ canOrchestrate, scoreBlind, userId: currentUser.id }}
         onNavigate={onNavigate}
-        onRevoke={(exec, isAbort) => setRevokeTarget({ exec, isAbort })}
+        onRevoke={(exec, preparing) => setRevokeTarget({ exec, preparing })}
       />
 
       {showEditModal && (
@@ -203,7 +203,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
       {revokeTarget && (
         <RevokeModal
           exec={revokeTarget.exec}
-          isAbort={revokeTarget.isAbort}
+          preparing={revokeTarget.preparing}
           onClose={() => setRevokeTarget(null)}
           onConfirm={async (reason) => {
             await executionsApi.revokeExecution(revokeTarget.exec.id, { reason });

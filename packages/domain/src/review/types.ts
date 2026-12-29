@@ -82,10 +82,10 @@ export interface AbortedExecutionSummary {
   items: [];
 }
 
-/** 执行节点的总体评分：正常出分为 OverallScoreDTO；开评前或打分中中止时只留中止标记。 */
+/** 执行节点的总体评分：正常出分为 OverallScoreDTO；筹备中作废的（以及从前打分中中止的）只留这个标记。 */
 export type ExecutionOverallScore = OverallScoreDTO | AbortedExecutionSummary;
 
-/** 判断总体评分是否为正常出分的结果（不是中止标记）。 */
+/** 判断总体评分是否为正常出分的结果（不是未出分即作废的标记）。 */
 export function isOverallScore(
   value: ExecutionOverallScore | null | undefined,
 ): value is OverallScoreDTO {

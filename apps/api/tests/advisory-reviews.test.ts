@@ -107,7 +107,7 @@ describe('advisory reviews', () => {
     // 三次都没有通过，仍可再评：不会因次数用尽而不可再评
     for (let round = 1; round <= 3; round += 1) {
       const result = await holdRound(LOW_SCORES);
-      expect(result.execution.outcome).toBe('FAILED_RETRYABLE');
+      expect(result.execution.outcome).toBe('FAILED');
       expect(result.activityStatus).toBe('FAILED_RETRYABLE');
       expect(result.overallScore.passed).toBe(false);
     }

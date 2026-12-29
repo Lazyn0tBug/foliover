@@ -116,10 +116,10 @@ function buildSystemPrompt(input: DashboardAnalysisRunInput): string {
 
 const STATUS_LABEL: Record<string, string> = {
   PASSED: '通过',
-  FAILED_RETRYABLE: '未通过可再评',
-  FAILED_FINAL: '最终未通过',
+  FAILED_RETRYABLE: '本轮未通过',
+  FAILED_FINAL: '次数用尽',
   IN_PROGRESS: '评审中',
-  PENDING: '未开始',
+  PENDING: '待评',
   CLOSED: '已关闭',
 };
 

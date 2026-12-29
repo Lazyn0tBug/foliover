@@ -141,9 +141,8 @@ export async function revokeExecution(
       outcome: plan.outcome,
       revokedBy: actor.id,
       reason,
-      submittedExpertCount:
-        plan.mode === 'ABORT_AND_REVOKE' ? plan.submittedExpertCount : undefined,
-      overallScore: plan.mode === 'ABORT_AND_REVOKE' ? plan.overallScore : undefined,
+      submittedExpertCount: plan.mode === 'VOID_PREPARING' ? plan.submittedExpertCount : undefined,
+      overallScore: plan.mode === 'VOID_PREPARING' ? plan.overallScore : undefined,
     });
 
     await tx.activities.updateActivityProjection(

@@ -24,7 +24,7 @@ export interface SkeletonProjectListItem {
 export interface SkeletonProjectRepository {
   listProjects(filter?: { projectSetId?: string }): Promise<SkeletonProjectListItem[]>;
   /**
-   * 各项目已有结果的评审项（通过，或未通过不可再评）及其环节、是否建议性评审，
+   * 各项目已通过的评审项及其环节、是否建议性评审，
    * 用于推出项目的当前环节与结局。不传 projectIds 表示全部项目。
    */
   listReviewItemResults(

@@ -13,7 +13,7 @@ import {
   type ViewerCaps,
 } from './activity-branch.ts';
 
-type RevokeHandler = (exec: ActivityExecution, isAbort: boolean) => void;
+type RevokeHandler = (exec: ActivityExecution, preparing: boolean) => void;
 
 /** 分支链表执行时间线：主链与撤回旁枝，每个节点带当前用户能做的操作 */
 export function ExecutionTimeline({
@@ -36,7 +36,7 @@ export function ExecutionTimeline({
         <div>
           <h2 className="text-sm font-semibold text-slate-900">分支链表执行时间线</h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            作废只追加旁枝，保留记录、不占评审次数；只能作废主链最后一次已出分的评审，打分中的可以中止
+            作废只追加旁枝，保留记录、不占评审次数；可以作废主链最后一次已出分的评审，或还没有开评的筹备，打分中的不能作废
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums text-slate-500">
@@ -145,7 +145,7 @@ function ExecutionNodeRow({
 
         {exec.revokeReason && (
           <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 inline-block">
-            作废或中止的原因：{exec.revokeReason}
+            作废的原因：{exec.revokeReason}
           </div>
         )}
         {exec.summaryComment && !scoreBlind && (
@@ -195,13 +195,13 @@ function ExecutionNodeRow({
           </>
         )}
 
-        {actions.abort && (
+        {actions.voidPreparing && (
           <button
             type="button"
             onClick={() => onRevoke(exec, true)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded btn-danger"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> 中止
+            <RotateCcw className="w-3.5 h-3.5" /> 作废筹备
           </button>
         )}
 

@@ -24,10 +24,10 @@ type Bucket = 'PASSED' | 'FAILED_RETRYABLE' | 'FAILED_FINAL' | 'IN_PROGRESS' | '
 
 const BUCKETS: Array<{ key: Bucket; label: string; color: string }> = [
   { key: 'PASSED', label: '通过', color: 'var(--color-success)' },
-  { key: 'FAILED_RETRYABLE', label: '未通过可再评', color: 'var(--color-warning)' },
-  { key: 'FAILED_FINAL', label: '未通过不可再评', color: 'var(--color-danger)' },
-  { key: 'IN_PROGRESS', label: '进行中', color: 'var(--color-primary)' },
-  { key: 'PENDING', label: '未开评', color: 'var(--color-text-tertiary)' },
+  { key: 'FAILED_RETRYABLE', label: '本轮未通过', color: 'var(--color-warning)' },
+  { key: 'FAILED_FINAL', label: '次数用尽', color: 'var(--color-danger)' },
+  { key: 'IN_PROGRESS', label: '评审中', color: 'var(--color-primary)' },
+  { key: 'PENDING', label: '待评', color: 'var(--color-text-tertiary)' },
   { key: 'CLOSED', label: '已关闭', color: 'var(--color-text-secondary)' },
 ];
 

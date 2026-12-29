@@ -244,7 +244,7 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(reSubmitGov.json.data.id).toBe(expGovSubmit.json.data.id);
     expect(reSubmitGov.json.data.overallComment).toBe('已补充整改时限要求。');
 
-    // Complete Execution #1 -> HYBRID fails due to veto -> FAILED_RETRYABLE
+    // Complete Execution #1 -> HYBRID fails due to veto -> 未通过，评审项本轮未通过（FAILED_RETRYABLE）
     const comp1 = await api.call<{ execution: any; overallScore: any; activityStatus: string }>(
       pmoToken,
       'POST',
@@ -253,9 +253,9 @@ describe('review stages, branching executions, export and blindness', () => {
     );
     expect(comp1.status).toBe(200);
     expect(comp1.json.data.overallScore.failedPassItemIds).toContain('sec_veto_01');
-    expect(comp1.json.data.overallScore.outcome).toBe('FAILED_RETRYABLE');
+    expect(comp1.json.data.overallScore.outcome).toBe('FAILED');
     expect(comp1.json.data.overallScore.expertCount).toBe(2);
-    expect(comp1.json.data.execution.outcome).toBe('FAILED_RETRYABLE');
+    expect(comp1.json.data.execution.outcome).toBe('FAILED');
     expect(comp1.json.data.activityStatus).toBe('FAILED_RETRYABLE');
 
     // After finalize, resubmitting is refused
@@ -267,13 +267,13 @@ describe('review stages, branching executions, export and blindness', () => {
     );
     expect(lateSubmit.status).toBe(409);
 
-    // Create & start Execution #2 (branch child with depth 2, scoreCap = 90), then abort/revoke in SCORING!
+    // Prepare Execution #2 (branch child with depth 2, scoreCap = 90), then void it before scoring
     const exec2Res = await api.call<{ execution: any }>(
       pmoToken,
       'POST',
       `/activities/${actAId}/executions`,
       {
-        startImmediately: true,
+        startImmediately: false,
       },
     );
     expect(exec2Res.status).toBe(200);
@@ -289,7 +289,7 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(revokeNonLeaf.status).toBe(409);
     expect(revokeNonLeaf.json.code).toBe('NOT_LEAF_EXECUTION');
 
-    // Abort & revoke leaf exec2 while in SCORING -> Activity returns to FAILED_RETRYABLE & depth resets on next child
+    // Void leaf exec2 while PREPARING -> Activity returns to FAILED_RETRYABLE & depth resets on next child
     const abort2 = await api.call<{ mode: string; projectedActivityState: any }>(
       pmoToken,
       'POST',
@@ -297,7 +297,7 @@ describe('review stages, branching executions, export and blindness', () => {
       { reason: '评审材料版本有误，作废重来' },
     );
     expect(abort2.status).toBe(200);
-    expect(abort2.json.data.mode).toBe('ABORT_AND_REVOKE');
+    expect(abort2.json.data.mode).toBe('VOID_PREPARING');
     expect(abort2.json.data.projectedActivityState.status).toBe('FAILED_RETRYABLE');
 
     // Create Execution #3 off active main-chain tail exec1 -> depth=2, sequenceNo=3, scoreCap=90!
@@ -314,6 +314,13 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(exec3Res.json.data.execution.parentExecutionId).toBe(exec1Id);
     expect(exec3Res.json.data.execution.depth).toBe(2);
     expect(exec3Res.json.data.execution.sequenceNo).toBe(3);
+
+    // 打分不会中止：打分中的这一次不能作废
+    const voidScoring = await api.call(pmoToken, 'POST', `/executions/${exec3Id}/revoke`, {
+      reason: '打分中想作废',
+    });
+    expect(voidScoring.status).toBe(409);
+    expect(voidScoring.json.code).toBe('INVALID_STATE_TRANSITION');
 
     // Both experts submit passing responses (raw ~95 -> capped at 90!)
     for (const tk of [expFinToken, expGovToken]) {
