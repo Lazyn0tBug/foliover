@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   createTaskTemplate,
   updateTaskTemplate,
+  type MaterialSet,
   type MetaTaskTemplate,
   type ReviewModel,
   type TaskTemplate,
@@ -37,6 +38,7 @@ export function TaskTemplateEditModal({
   templates,
   reviewModels,
   rubrics,
+  materialSets,
   metaTasks,
   commonFlow,
   onClose,
@@ -49,6 +51,7 @@ export function TaskTemplateEditModal({
   templates: TaskTemplate[];
   reviewModels: ReviewModel[];
   rubrics: RubricModel[];
+  materialSets: MaterialSet[];
   metaTasks: MetaTaskTemplate[];
   /** 评审通用流程的预设元任务 */
   commonFlow: PresetMetaTask[];
@@ -66,6 +69,9 @@ export function TaskTemplateEditModal({
   const children = template
     ? templates.filter((t) => t.parentCode === template.code && t.isActive)
     : [];
+  const selectableSets = materialSets.filter(
+    (m) => m.isActive || m.code === template?.defaultMaterialSetCode,
+  );
   const activeModels = reviewModels.filter(
     (m) => m.isActive || m.id === template?.defaultReviewModelId,
   );
@@ -235,6 +241,28 @@ export function TaskTemplateEditModal({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {!isFixedTemplate({ taskKind: draft.taskKind }) && (
+          <div>
+            <label className={LABEL}>默认材料集</label>
+            <select
+              value={draft.defaultMaterialSetCode}
+              onChange={(e) => set({ defaultMaterialSetCode: e.target.value })}
+              className={`${INPUT} bg-white`}
+            >
+              <option value="">不要求提交材料</option>
+              {selectableSets.map((m) => (
+                <option key={m.code} value={m.code}>
+                  {m.name}
+                  {m.isActive ? '' : '（已停用）'}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              创建项目集时，任务按它复制出自己的材料清单，之后在项目集里调整、发布。
+            </p>
           </div>
         )}
 

@@ -497,6 +497,19 @@ describe('没有版本号的旧 SQLite 库', () => {
       'RECORD_INTAKE',
     ]);
 
+    // 0013：材料名录与材料集；任务模板的默认材料集（自定义种类不带）
+    expect(db.prepare('SELECT COUNT(*) AS n FROM material_kind').get()).toEqual({ n: 16 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM material_set').get()).toEqual({ n: 11 });
+    const defaultSet = (code: string) =>
+      (
+        db
+          .prepare('SELECT default_material_set_code AS s FROM task_template WHERE code = ?')
+          .get(code) as { s: string | null }
+      ).s;
+    expect(defaultSet('INIT_REVIEW')).toBe('INITIATION_SET');
+    expect(defaultSet('INITIAL_TEST')).toBe('INITIAL_TEST_SET');
+    expect(defaultSet('SECURITY_REVIEW')).toBeNull();
+
     // 评审仍指向原种类；外键改指任务模板
     expect(db.prepare('SELECT kind_code FROM review').get()).toEqual({
       kind_code: 'SECURITY_REVIEW',

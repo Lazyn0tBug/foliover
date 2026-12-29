@@ -177,6 +177,25 @@ async function main(): Promise<void> {
           VALUES (${r.task_kind}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
+      // 材料名录与材料集（任务模板引用材料集，先写）
+      for (const r of allRows('material_kind')) {
+        await tx`
+          INSERT INTO material_kind (code, name, tags_json, default_submitter, suggested_stages_json, suggested_task_kinds_json, condition, note, sort_order, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${tx.json(parseJsonSafe(r.tags_json, []) as any)}, ${r.default_submitter}, ${tx.json(parseJsonSafe(r.suggested_stages_json, []) as any)}, ${tx.json(parseJsonSafe(r.suggested_task_kinds_json, []) as any)}, ${r.condition ?? null}, ${r.note ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('material_set')) {
+        await tx`
+          INSERT INTO material_set (code, name, description, sort_order, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.description ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('material_set_entry')) {
+        await tx`
+          INSERT INTO material_set_entry (set_code, seq, material_kind_code, required, note)
+          VALUES (${r.set_code}, ${r.seq}, ${r.material_kind_code}, ${sqliteIntToBoolean(r.required)}, ${r.note ?? null})
+        `;
+      }
       for (const r of allRows('review_model')) {
         await tx`
           INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
@@ -226,8 +245,8 @@ async function main(): Promise<void> {
         allRows('task_template') as Array<Record<string, any> & { code: string }>,
       )) {
         await tx`
-          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.uses_common_flow)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${r.default_material_set_code ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.uses_common_flow)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

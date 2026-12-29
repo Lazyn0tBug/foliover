@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
   listCommonFlows,
+  listMaterialSets,
   listMetaTaskTemplates,
   listReviewModels,
   listTaskTemplates,
   type CommonFlow,
+  type MaterialSet,
   type MetaTaskTemplate,
   type ReviewModel,
   type TaskTemplate,
@@ -40,6 +42,7 @@ export function TaskTemplatesView() {
   const [rubrics, setRubrics] = useState<RubricModel[]>([]);
   const [metaTasks, setMetaTasks] = useState<MetaTaskTemplate[]>([]);
   const [flows, setFlows] = useState<CommonFlow[]>([]);
+  const [materialSets, setMaterialSets] = useState<MaterialSet[]>([]);
   const [editingFlow, setEditingFlow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<Feedback | null>(null);
@@ -49,13 +52,15 @@ export function TaskTemplatesView() {
   const load = async () => {
     setLoading(true);
     try {
-      const [t, m, r, mt, f] = await Promise.all([
+      const [t, m, r, mt, f, ms] = await Promise.all([
         listTaskTemplates(),
         listReviewModels({ includeInactive: true }),
         listRubrics({ pageSize: 100 }),
         listMetaTaskTemplates(),
         listCommonFlows(),
+        listMaterialSets(),
       ]);
+      setMaterialSets(ms.materialSets);
       setMetaTasks(mt.metaTaskTemplates);
       setFlows(f.commonFlows);
       setTemplates(t.taskTemplates);
@@ -78,8 +83,9 @@ export function TaskTemplatesView() {
     () => ({
       templates: new Map(templates.map((t) => [t.code, t.name])),
       reviewModels: new Map(reviewModels.map((m) => [m.id, m.name])),
+      materialSets: new Map(materialSets.map((m) => [m.code, m.name])),
     }),
-    [templates, reviewModels],
+    [templates, reviewModels, materialSets],
   );
 
   return (
@@ -94,7 +100,7 @@ export function TaskTemplatesView() {
         <div>
           研发管理与五个环节随系统提供，种类与上级固定，不能停用；其他模板只停用不删除。
           环节的结束点都完成，环节即完成。次序相同的任务同时进行，次序只作提示，不拦截。
-          修改只影响之后新建的项目集。
+          各任务可以选一个默认材料集，材料集在「材料集」页维护。修改只影响之后新建的项目集。
         </div>
       </div>
 
@@ -207,6 +213,7 @@ export function TaskTemplatesView() {
           templates={templates}
           reviewModels={reviewModels}
           rubrics={rubrics}
+          materialSets={materialSets}
           metaTasks={metaTasks}
           commonFlow={reviewFlow}
           onClose={() => setEditing(null)}

@@ -70,6 +70,8 @@ export interface TaskTemplate {
   exitCodes: string[];
   defaultReviewModelId: string | null;
   defaultRubricId: string | null;
+  /** 默认材料集：创建项目集时按它复制出任务的材料清单；研发管理与环节为空 */
+  defaultMaterialSetCode: string | null;
   /** 评审进行中可否加入项目（一般只给立项评审） */
   allowLateJoin: boolean;
   /** 评审是否沿用评审通用流程；沿用时 presetMetaTasks 为空 */
@@ -94,6 +96,7 @@ export type TaskTemplateInput = Partial<{
   exitCodes: unknown;
   defaultReviewModelId: unknown;
   defaultRubricId: unknown;
+  defaultMaterialSetCode: unknown;
   allowLateJoin: unknown;
   usesCommonFlow: unknown;
   presetMetaTasks: unknown;
@@ -266,6 +269,10 @@ export function normalizeTaskTemplate(
   const defaultReviewModelId = isReview ? optionalId(take('defaultReviewModelId')) : null;
   const defaultRubricId = isReview ? optionalId(take('defaultRubricId')) : null;
   const allowLateJoin = isReview ? take('allowLateJoin') === true : false;
+  // 研发管理与环节是任务层次的结构，不要求材料
+  const defaultMaterialSetCode = isFixedTemplate({ taskKind })
+    ? null
+    : (optionalId(take('defaultMaterialSetCode'))?.toUpperCase() ?? null);
 
   const rawActive = take('isActive');
   const isActive = rawActive === undefined ? true : rawActive === true;
@@ -311,6 +318,7 @@ export function normalizeTaskTemplate(
     exitCodes,
     defaultReviewModelId,
     defaultRubricId,
+    defaultMaterialSetCode,
     allowLateJoin,
     usesCommonFlow,
     presetMetaTasks,

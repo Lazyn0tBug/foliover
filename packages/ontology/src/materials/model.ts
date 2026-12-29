@@ -1,5 +1,5 @@
 /**
- * 材料的推出值与不变量（DOC-02 §7）：齐缺、项目文档基线、版本只增不改。
+ * 材料的推出值与不变量（DOC-02 §7）：齐缺、项目材料基线、版本只增不改。
  * 上传、发布与维护清单的动作在研发管理的动作里（DOC-02 §8.1、§8.2）。
  */
 import type { LogicDef } from '../kernel.ts';
@@ -8,7 +8,7 @@ import { at } from '../define.ts';
 const FILE = 'packages/ontology/src/materials/model.ts';
 
 export interface VersionRef {
-  /** 归属对象与条目；项目文档以项目与文档类别为键 */
+  /** 项目与材料；清理过的版本不进入基线 */
   key: string;
   versionNo: number;
   uploadedAt: string;
@@ -22,7 +22,7 @@ export function missingMaterials(
   return entries.filter((e) => e.required && !submittedEntryIds.has(e.id)).map((e) => e.name);
 }
 
-/** 某一时刻的项目文档基线：每个键取当时最新的版本 */
+/** 某一时刻的项目材料基线：每个键取当时最新的版本 */
 export function documentBaselineAt(versions: readonly VersionRef[], moment: string): VersionRef[] {
   const best = new Map<string, VersionRef>();
   for (const v of versions) {
@@ -58,12 +58,12 @@ export const materialLogic: LogicDef[] = [
   },
   {
     name: 'documentBaseline',
-    label: '项目文档基线',
+    label: '项目材料基线',
     kind: 'DERIVED',
-    on: ['Material', 'DocumentKind', 'ReviewRound'],
+    on: ['Material', 'MaterialKind', 'ReviewRound'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PLANNED',
-    rule: '开评时各文档类别的最新版本，作为本轮评审依据。',
+    rule: '项目各材料当时最新、未清理的版本；开评时引用的作为本轮评审依据。',
     implementedBy: at(FILE, 'documentBaselineAt'),
   },
   {
@@ -73,7 +73,7 @@ export const materialLogic: LogicDef[] = [
     on: ['Material', 'Confirmation'],
     docRef: 'DOC-02 §7.2 第 6 条',
     implStatus: 'PLANNED',
-    rule: '更新材料新增版本，版本号在同一归属内递增；更正登记新增一条。',
+    rule: '更新材料新增版本，版本号在同一项目、同一材料内递增；清理只是不再列出，被开评引用过的版本不删除；更正登记新增一条。',
     implementedBy: at(FILE, 'checkVersionsAppendOnly'),
   },
 ];

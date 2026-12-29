@@ -29,6 +29,14 @@ const TaskTemplatesView = lazyPage(
   () => import('../features/task-templates/TaskTemplatesView.tsx'),
   'TaskTemplatesView',
 );
+const MaterialKindsView = lazyPage(
+  () => import('../features/material-catalog/MaterialKindsView.tsx'),
+  'MaterialKindsView',
+);
+const MaterialSetsView = lazyPage(
+  () => import('../features/material-catalog/MaterialSetsView.tsx'),
+  'MaterialSetsView',
+);
 const ReviewModelsView = lazyPage(
   () => import('../features/review-models/ReviewModelsView.tsx'),
   'ReviewModelsView',
@@ -132,6 +140,10 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       return <MetaTaskTemplatesView />;
     case 'reviewModels':
       return <ReviewModelsView />;
+    case 'materialKinds':
+      return <MaterialKindsView />;
+    case 'materialSets':
+      return <MaterialSetsView />;
     case 'experts':
       return <ExpertsPoolView />;
     case 'people':

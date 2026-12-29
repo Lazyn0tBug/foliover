@@ -54,6 +54,13 @@ export const TaskTemplate: ObjectDef = {
     ),
     defaultReviewModelId: p('默认评审模型', ref('ReviewModel'), false, 'BIZ_ADMIN', '评审用'),
     defaultRubricId: p('默认评分模型', ref('RubricModel'), false, 'BIZ_ADMIN', '评审用'),
+    defaultMaterialSetId: p(
+      '默认材料集',
+      ref('MaterialSet'),
+      false,
+      'BIZ_ADMIN',
+      '创建项目集时按它复制出任务的材料清单；研发管理与环节没有',
+    ),
     allowLateJoin: p(
       '进行中可加入项目',
       bool,
@@ -389,6 +396,14 @@ export const tasksRelations: RelationDef[] = [
     'TaskTemplate',
     'RubricModel',
     'defaultRubricId',
+    false,
+  ),
+  rel(
+    'taskTemplateMaterialSet',
+    '任务模板的默认材料集',
+    'TaskTemplate',
+    'MaterialSet',
+    'defaultMaterialSetId',
     false,
   ),
   rel('taskProjectSet', '任务的项目集', 'Task', 'ProjectSet', 'projectSetId', true),

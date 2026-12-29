@@ -45,6 +45,7 @@ export interface TaskTemplateDraft {
   exitCodes: string[];
   defaultReviewModelId: string;
   defaultRubricId: string;
+  defaultMaterialSetCode: string;
   allowLateJoin: boolean;
   usesCommonFlow: boolean;
   presetMetaTasks: PresetDraft[];
@@ -70,6 +71,7 @@ export function emptyDraft(parentCode = ''): TaskTemplateDraft {
     exitCodes: [],
     defaultReviewModelId: '',
     defaultRubricId: '',
+    defaultMaterialSetCode: '',
     allowLateJoin: false,
     // 新的评审默认沿用评审通用流程
     usesCommonFlow: true,
@@ -90,6 +92,7 @@ export function draftOf(t: TaskTemplate): TaskTemplateDraft {
     exitCodes: [...t.exitCodes],
     defaultReviewModelId: t.defaultReviewModelId ?? '',
     defaultRubricId: t.defaultRubricId ?? '',
+    defaultMaterialSetCode: t.defaultMaterialSetCode ?? '',
     allowLateJoin: t.allowLateJoin,
     usesCommonFlow: t.usesCommonFlow,
     presetMetaTasks: presetDraftsOf(t.presetMetaTasks),
@@ -116,6 +119,10 @@ export function draftToBody(d: TaskTemplateDraft): Omit<Body<'createTaskTemplate
     exitCodes: d.taskKind === 'STAGE' ? d.exitCodes : [],
     defaultReviewModelId: review && d.defaultReviewModelId ? d.defaultReviewModelId : null,
     defaultRubricId: review && d.defaultRubricId ? d.defaultRubricId : null,
+    defaultMaterialSetCode:
+      !isFixedTemplate({ taskKind: d.taskKind }) && d.defaultMaterialSetCode
+        ? d.defaultMaterialSetCode
+        : null,
     allowLateJoin: review ? d.allowLateJoin : false,
     usesCommonFlow: review && d.usesCommonFlow,
     presetMetaTasks:
@@ -218,7 +225,11 @@ export function parentOptions(
 /** 一行模板的说明：检查种类、登记项、结束点、默认评审模型等。 */
 export function templateSummary(
   t: TaskTemplate,
-  names: { templates: ReadonlyMap<string, string>; reviewModels: ReadonlyMap<string, string> },
+  names: {
+    templates: ReadonlyMap<string, string>;
+    reviewModels: ReadonlyMap<string, string>;
+    materialSets?: ReadonlyMap<string, string>;
+  },
 ): string {
   const parts: string[] = [];
   if (t.checkKind) parts.push(CHECK_KIND_LABELS[t.checkKind]);
@@ -228,6 +239,11 @@ export function templateSummary(
   }
   if (t.defaultReviewModelId) {
     parts.push(`评审模型：${names.reviewModels.get(t.defaultReviewModelId) ?? '已停用或不存在'}`);
+  }
+  if (t.defaultMaterialSetCode) {
+    parts.push(
+      `材料集：${names.materialSets?.get(t.defaultMaterialSetCode) ?? t.defaultMaterialSetCode}`,
+    );
   }
   if (t.allowLateJoin) parts.push('进行中可加入项目');
   if (t.usesCommonFlow) parts.push('沿用评审通用流程');

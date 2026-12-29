@@ -10,6 +10,7 @@ import { createUserRepositories } from './users.ts';
 import { createSystemConfigRepositories } from './system-config.ts';
 import { createModelConfigRepositories } from './models.ts';
 import { createCatalogRepositories } from './catalog.ts';
+import { createMaterialCatalogRepositories } from './material-catalog.ts';
 import { createTemplateRepositories } from './templates.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
@@ -88,6 +89,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   const { projectSets } = createCatalogRepositories(db);
   const { taskTemplates, metaTaskTemplates, commonFlows, reviewKinds, reviewModels } =
     createTemplateRepositories(db);
+  const { materialKinds, materialSets } = createMaterialCatalogRepositories(db);
   const { projects } = createProjectRepositories(db);
   const { reviews, tasks } = createReviewRepositories(db);
   const { activities } = createActivityRepositories(db);
@@ -132,6 +134,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     taskTemplates,
     metaTaskTemplates,
     commonFlows,
+    materialKinds,
+    materialSets,
     reviews,
     tasks,
     projects,
@@ -157,6 +161,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     taskTemplates: guardRepository(taskTemplates),
     metaTaskTemplates: guardRepository(metaTaskTemplates),
     commonFlows: guardRepository(commonFlows),
+    materialKinds: guardRepository(materialKinds),
+    materialSets: guardRepository(materialSets),
     reviews: guardRepository(reviews),
     tasks: guardRepository(tasks),
     projects: guardRepository(projects),

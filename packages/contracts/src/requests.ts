@@ -179,6 +179,8 @@ export const PathText = {
   templateCode: required('任务模板编码').max(32, { error: '任务模板编码过长' }),
   metaTaskCode: required('元任务编码').max(40, { error: '元任务编码过长' }),
   taskKind: required('任务种类').max(24, { error: '任务种类过长' }),
+  materialKindCode: required('材料编码').max(40, { error: '材料编码过长' }),
+  materialSetCode: required('材料集编码').max(40, { error: '材料集编码过长' }),
 } as const;
 
 // ---- 上傳表單欄位 ----

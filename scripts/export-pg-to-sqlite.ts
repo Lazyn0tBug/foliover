@@ -259,6 +259,57 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
+      // 材料名录与材料集（任务模板引用材料集，先写）
+      const insMaterialKind = sqliteDb.prepare(
+        `INSERT INTO material_kind (code, name, tags_json, default_submitter, suggested_stages_json, suggested_task_kinds_json, condition, note, sort_order, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('material_kind')) {
+        insMaterialKind.run(
+          r.code,
+          r.name,
+          jsonValueToSqliteText(r.tags_json, '[]'),
+          r.default_submitter,
+          jsonValueToSqliteText(r.suggested_stages_json, '[]'),
+          jsonValueToSqliteText(r.suggested_task_kinds_json, '[]'),
+          r.condition ?? null,
+          r.note ?? null,
+          Number(r.sort_order ?? 1),
+          booleanToSqliteInt(r.is_active),
+          r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insMaterialSet = sqliteDb.prepare(
+        `INSERT INTO material_set (code, name, description, sort_order, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('material_set')) {
+        insMaterialSet.run(
+          r.code,
+          r.name,
+          r.description ?? null,
+          Number(r.sort_order ?? 1),
+          booleanToSqliteInt(r.is_active),
+          r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insMaterialSetEntry = sqliteDb.prepare(
+        `INSERT INTO material_set_entry (set_code, seq, material_kind_code, required, note)
+         VALUES (?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('material_set_entry')) {
+        insMaterialSetEntry.run(
+          r.set_code,
+          Number(r.seq),
+          r.material_kind_code,
+          booleanToSqliteInt(r.required),
+          r.note ?? null,
+        );
+      }
       const insReviewModel = sqliteDb.prepare(
         `INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -370,8 +421,8 @@ async function main(): Promise<void> {
       // Domain C（评分模型与基线引用评审，评审写入后再写）
       // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
       const insTemplate = sqliteDb.prepare(
-        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirst(
         rowsOf('task_template') as Array<Record<string, any> & { code: string }>,
@@ -386,6 +437,7 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.confirm_options_json, '[]'),
           jsonValueToSqliteText(r.exit_codes_json, '[]'),
           r.default_review_model_id ?? null,
+          r.default_material_set_code ?? null,
           booleanToSqliteInt(r.allow_late_join),
           booleanToSqliteInt(r.uses_common_flow),
           jsonValueToSqliteText(r.preset_meta_tasks_json, '[]'),

@@ -17,6 +17,8 @@ import type { TaskRepository } from './tasks.ts';
 import type {
   ReviewModelRepository,
   CommonFlowRepository,
+  MaterialKindRepository,
+  MaterialSetRepository,
   MetaTaskTemplateRepository,
   TaskTemplateRepository,
 } from './templates.ts';
@@ -34,6 +36,8 @@ export interface RepositoryBundle {
   taskTemplates: TaskTemplateRepository;
   metaTaskTemplates: MetaTaskTemplateRepository;
   commonFlows: CommonFlowRepository;
+  materialKinds: MaterialKindRepository;
+  materialSets: MaterialSetRepository;
   reviews: ReviewRepository;
   tasks: TaskRepository;
   projects: SkeletonProjectRepository;

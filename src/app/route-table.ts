@@ -25,6 +25,8 @@ export type RouteId =
   | 'taskTemplates'
   | 'metaTaskTemplates'
   | 'reviewModels'
+  | 'materialKinds'
+  | 'materialSets'
   | 'experts'
   | 'people'
   | 'admin';
@@ -92,6 +94,18 @@ export const ROUTES: readonly RouteDef[] = [
     title: '评审模型',
     allow: needs('TEMPLATE_MANAGE'),
   },
+  {
+    id: 'materialKinds',
+    pattern: '/material-kinds',
+    title: '材料名录',
+    allow: needs('TEMPLATE_MANAGE'),
+  },
+  {
+    id: 'materialSets',
+    pattern: '/material-sets',
+    title: '材料集',
+    allow: needs('TEMPLATE_MANAGE'),
+  },
   { id: 'experts', pattern: '/experts', title: '专家库维护', allow: needs('EXPERT_POOL_MANAGE') },
   { id: 'people', pattern: '/people', title: '人员与角色', allow: needs('PERSON_MANAGE') },
   {
@@ -151,6 +165,8 @@ export type NavIconKey =
   | 'taskTemplates'
   | 'metaTaskTemplates'
   | 'reviewModels'
+  | 'materialKinds'
+  | 'materialSets'
   | 'experts'
   | 'people'
   | 'admin';
@@ -188,6 +204,8 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
     items.push({ path: '/task-templates', label: '任务模板', icon: 'taskTemplates' });
     items.push({ path: '/meta-task-templates', label: '元任务', icon: 'metaTaskTemplates' });
     items.push({ path: '/review-models', label: '评审模型', icon: 'reviewModels' });
+    items.push({ path: '/material-sets', label: '材料集', icon: 'materialSets' });
+    items.push({ path: '/material-kinds', label: '材料名录', icon: 'materialKinds' });
   }
   if (can(user, 'PERSON_MANAGE')) {
     items.push({ path: '/people', label: '人员与角色', icon: 'people' });

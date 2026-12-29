@@ -17,8 +17,15 @@ export async function listTaskTemplates(ctx: UseCaseContext) {
   return { taskTemplates };
 }
 
-/** 默认评审模型须存在且启用，默认评分模型须存在。 */
-async function assertDefaultsExist(ctx: UseCaseContext, t: TaskTemplateFields) {
+/**
+ * 默认评审模型须存在且启用，默认评分模型须存在；默认材料集须存在，新选的须启用
+ * （原来就选着、后来停用的可以保留）。
+ */
+async function assertDefaultsExist(
+  ctx: UseCaseContext,
+  t: TaskTemplateFields,
+  before?: TaskTemplateFields,
+) {
   if (t.defaultReviewModelId) {
     const model = await ctx.repos.reviewModels.findReviewModelById(t.defaultReviewModelId);
     if (!model) throw new DomainError('VALIDATION_ERROR', '默认评审模型不存在');
@@ -28,6 +35,13 @@ async function assertDefaultsExist(ctx: UseCaseContext, t: TaskTemplateFields) {
   }
   if (t.defaultRubricId && !(await ctx.repos.rubrics.findRubricModel(t.defaultRubricId))) {
     throw new DomainError('VALIDATION_ERROR', '默认评分模型不存在');
+  }
+  if (t.defaultMaterialSetCode) {
+    const set = await ctx.repos.materialSets.findMaterialSet(t.defaultMaterialSetCode);
+    if (!set) throw new DomainError('VALIDATION_ERROR', '默认材料集不存在');
+    if (!set.isActive && before?.defaultMaterialSetCode !== set.code) {
+      throw new DomainError('VALIDATION_ERROR', `材料集「${set.name}」已停用，不能设为默认`);
+    }
   }
 }
 
@@ -77,8 +91,8 @@ export async function updateTaskTemplate(
   }
   const metaTasks = await repos.metaTaskTemplates.listMetaTaskTemplates();
   const { code: _same, ...after } = normalizeTaskTemplate(input.body, all, existing, metaTasks);
-  await assertDefaultsExist(ctx, after);
   const before = fieldsOf(existing);
+  await assertDefaultsExist(ctx, after, before);
 
   await repos.runInTx(async (tx) => {
     await tx.taskTemplates.updateTaskTemplate(code, after, actor.id);

@@ -19,6 +19,7 @@ function tpl(code: string, over: Partial<TaskTemplate> = {}): TaskTemplate {
     exitCodes: [],
     defaultReviewModelId: null,
     defaultRubricId: null,
+    defaultMaterialSetCode: null,
     allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],

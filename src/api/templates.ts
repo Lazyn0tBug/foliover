@@ -1,4 +1,5 @@
-// 模板与目录：任务模板、元任务模板、评审模型。
+// 模板与目录：任务模板、元任务模板、评审模型、材料名录与材料集。
+import type * as materialCatalog from '../../packages/application/src/material-catalog.ts';
 import type * as metaTaskTemplates from '../../packages/application/src/meta-task-templates.ts';
 import type * as reviewModels from '../../packages/application/src/review-models.ts';
 import type * as taskTemplates from '../../packages/application/src/task-templates.ts';
@@ -108,6 +109,59 @@ export const updateReviewModel = (
   sendJson<UseCaseResult<typeof reviewModels.updateReviewModel>>(
     'PATCH',
     `/review-models/${seg(reviewModelId)}`,
+    body,
+    opts,
+  );
+
+export type MaterialKindList = UseCaseResult<typeof materialCatalog.listMaterialKinds>;
+export type MaterialKind = MaterialKindList['materialKinds'][number];
+export type MaterialSetList = UseCaseResult<typeof materialCatalog.listMaterialSets>;
+export type MaterialSet = MaterialSetList['materialSets'][number];
+
+// ---- 材料名录 ----
+export const listMaterialKinds = (opts?: CallOptions) =>
+  getJson<MaterialKindList>('/material-kinds', opts);
+
+export const createMaterialKind = (body: Body<'createMaterialKind'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof materialCatalog.createMaterialKind>>(
+    'POST',
+    '/material-kinds',
+    body,
+    opts,
+  );
+
+export const updateMaterialKind = (
+  materialKindCode: string,
+  body: Body<'updateMaterialKind'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof materialCatalog.updateMaterialKind>>(
+    'PATCH',
+    `/material-kinds/${seg(materialKindCode)}`,
+    body,
+    opts,
+  );
+
+// ---- 材料集 ----
+export const listMaterialSets = (opts?: CallOptions) =>
+  getJson<MaterialSetList>('/material-sets', opts);
+
+export const createMaterialSet = (body: Body<'createMaterialSet'>, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof materialCatalog.createMaterialSet>>(
+    'POST',
+    '/material-sets',
+    body,
+    opts,
+  );
+
+export const updateMaterialSet = (
+  materialSetCode: string,
+  body: Body<'updateMaterialSet'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof materialCatalog.updateMaterialSet>>(
+    'PATCH',
+    `/material-sets/${seg(materialSetCode)}`,
     body,
     opts,
   );

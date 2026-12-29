@@ -7,12 +7,16 @@ import type { DbClient } from './connection.ts';
 export const FIXED_ROW_TABLES: ReadonlySet<string> = new Set(['stage_definition']);
 
 /**
- * 由迁移写入预设行、之后可以维护的表（任务模板、元任务模板、通用流程、评审模型）。检查目标库是否为空时跳过；
+ * 由迁移写入预设行、之后可以维护的表（任务模板、材料集与材料名录、元任务模板、通用流程、评审模型）。
+ * 检查目标库是否为空时跳过；
  * 复制时先清掉目标库里的预设行（按这里的顺序，引用者在前），再复制源库的全部行，
  * 维护过的内容照原样过去。
  */
 export const PRESET_ROW_TABLES: ReadonlySet<string> = new Set([
   'task_template',
+  'material_set_entry',
+  'material_set',
+  'material_kind',
   'meta_task_template',
   'common_flow',
   'review_model',

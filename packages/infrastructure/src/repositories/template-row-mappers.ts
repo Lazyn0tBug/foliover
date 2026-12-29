@@ -1,4 +1,10 @@
 import type {
+  MaterialKind,
+  MaterialSubmitter,
+} from '../../../domain/src/materials/material-kinds.ts';
+import type { MaterialSet, MaterialSetEntry } from '../../../domain/src/materials/material-sets.ts';
+import type { StageCode } from '../../../domain/src/research/stages.ts';
+import type {
   ConfirmBasis,
   ReviewMode,
   ReviewModel,
@@ -79,6 +85,7 @@ export function createTemplateRowMappers(c: RowCodec) {
       exitCodes: strings('task_template.exit_codes_json', r.exit_codes_json),
       defaultReviewModelId: r.default_review_model_id ?? null,
       defaultRubricId: r.default_rubric_id ?? null,
+      defaultMaterialSetCode: r.default_material_set_code ?? null,
       allowLateJoin: Boolean(r.allow_late_join),
       usesCommonFlow: Boolean(r.uses_common_flow),
       presetMetaTasks: presetsOf('task_template.preset_meta_tasks_json', r.preset_meta_tasks_json),
@@ -118,5 +125,64 @@ export function createTemplateRowMappers(c: RowCodec) {
     };
   }
 
-  return { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow, mapCommonFlowRow };
+  function mapMaterialKindRow(r: Record<string, any>): MaterialKind {
+    return {
+      code: r.code,
+      name: r.name,
+      tags: strings('material_kind.tags_json', r.tags_json),
+      defaultSubmitter: r.default_submitter as MaterialSubmitter,
+      suggestedStages: strings(
+        'material_kind.suggested_stages_json',
+        r.suggested_stages_json,
+      ) as StageCode[],
+      suggestedTaskKinds: strings(
+        'material_kind.suggested_task_kinds_json',
+        r.suggested_task_kinds_json,
+      ) as TaskKind[],
+      condition: (r.condition ?? null) as MetaTaskCondition | null,
+      note: r.note ?? null,
+      sortOrder: Number(r.sort_order ?? 1),
+      isActive: Boolean(r.is_active),
+      createdAt: c.timeRequired(r.created_at),
+      updatedAt: c.timeRequired(r.updated_at),
+    };
+  }
+
+  function mapMaterialSetEntryRow(r: Record<string, any>): MaterialSetEntry {
+    return {
+      materialKindCode: r.material_kind_code,
+      required: Boolean(r.required),
+      note: r.note ?? null,
+    };
+  }
+
+  /** 材料集与它的条目（条目已按 set_code、seq 排好） */
+  function mapMaterialSetRows(
+    sets: Record<string, any>[],
+    entries: Record<string, any>[],
+  ): MaterialSet[] {
+    const bySet = new Map<string, MaterialSetEntry[]>();
+    for (const e of entries) {
+      bySet.set(e.set_code, [...(bySet.get(e.set_code) ?? []), mapMaterialSetEntryRow(e)]);
+    }
+    return sets.map((r) => ({
+      code: r.code,
+      name: r.name,
+      description: r.description ?? null,
+      entries: bySet.get(r.code) ?? [],
+      sortOrder: Number(r.sort_order ?? 1),
+      isActive: Boolean(r.is_active),
+      createdAt: c.timeRequired(r.created_at),
+      updatedAt: c.timeRequired(r.updated_at),
+    }));
+  }
+
+  return {
+    mapReviewModelRow,
+    mapTaskTemplateRow,
+    mapMetaTaskTemplateRow,
+    mapCommonFlowRow,
+    mapMaterialKindRow,
+    mapMaterialSetRows,
+  };
 }

@@ -1,6 +1,7 @@
 /**
- * 请求体·模板与目录（routes-templates.ts，前端 templates.ts）：任务模板、元任务模板、评审模型。
- * 只检查形状；业务规则由 domain/tasks/、domain/review/review-models.ts 校验。
+ * 请求体·模板与目录（routes-templates.ts，前端 templates.ts）：任务模板、元任务模板、评审模型、
+ * 材料名录与材料集。只检查形状；业务规则由 domain/tasks/、domain/materials/、
+ * domain/review/review-models.ts 校验。
  */
 import { z } from 'zod';
 import { nullableText, uuidId } from './fields.ts';
@@ -58,6 +59,7 @@ const taskTemplateFields = {
   exitCodes: codeList('结束点').optional(),
   defaultReviewModelId: optionalUuid('默认评审模型'),
   defaultRubricId: optionalUuid('默认评分模型'),
+  defaultMaterialSetCode: z.string({ error: '默认材料集必须为编码' }).nullish(),
   allowLateJoin: z.boolean({ error: '允许后加入项目必须为是或否' }).optional(),
   usesCommonFlow: z.boolean({ error: '沿用通用流程必须为是或否' }).optional(),
   presetMetaTasks: presetList.optional(),
@@ -90,6 +92,43 @@ const metaTaskTemplateFields = {
   isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
 };
 
+const ConditionSchema = z
+  .enum(['FORMAL_MEETING', 'SIGNED_MATERIAL', 'RUBRIC_HAS_OBJECTIVE'], {
+    error: '无效的适用条件',
+  })
+  .nullish();
+
+const materialKindFields = {
+  name: z.string({ error: '材料名称必须为字符串' }),
+  tags: codeList('标签').optional(),
+  defaultSubmitter: z
+    .enum(['PROJECT_MEMBER', 'BIZ_ADMIN'], { error: '无效的默认提交方' })
+    .optional(),
+  suggestedStages: codeList('适用环节').optional(),
+  suggestedTaskKinds: codeList('适用任务种类').optional(),
+  condition: ConditionSchema,
+  note: nullableText('说明').optional(),
+  sortOrder: intField('次序').optional(),
+  isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
+};
+
+const materialSetFields = {
+  name: z.string({ error: '材料集名称必须为字符串' }),
+  description: nullableText('说明').optional(),
+  entries: z
+    .array(
+      z.object({
+        materialKindCode: z.string({ error: '材料必须为编码' }),
+        required: z.boolean({ error: '必需必须为是或否' }).optional(),
+        note: nullableText('说明').optional(),
+      }),
+      { error: '材料集的条目必须为数组' },
+    )
+    .optional(),
+  sortOrder: intField('次序').optional(),
+  isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
+};
+
 export const templateRequests = {
   createTaskTemplate: z.object({
     code: z.string({ error: '任务模板编码必须为字符串' }),
@@ -105,6 +144,18 @@ export const templateRequests = {
   updateMetaTaskTemplate: z.object(metaTaskTemplateFields).partial(),
   /** 修改通用流程：整个列表一起保存 */
   updateCommonFlow: z.object({ presetMetaTasks: presetList }),
+  createMaterialKind: z.object({
+    code: z.string({ error: '材料编码必须为字符串' }),
+    ...materialKindFields,
+  }),
+  /** 修改名录里的材料：只提交要改的项，编码不可改 */
+  updateMaterialKind: z.object(materialKindFields).partial(),
+  createMaterialSet: z.object({
+    code: z.string({ error: '材料集编码必须为字符串' }),
+    ...materialSetFields,
+  }),
+  /** 修改材料集：只提交要改的项，条目整份保存，编码不可改 */
+  updateMaterialSet: z.object(materialSetFields).partial(),
   createReviewModel: z.object(reviewModelFields),
   /** 修改评审模型：只提交要改的项，编码不可改 */
   updateReviewModel: z.object(reviewModelFields).partial(),

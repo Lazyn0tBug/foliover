@@ -38,9 +38,9 @@ export function createTemplateRepositories(db: DbClient): {
     async createTaskTemplate(t) {
       db.prepare(
         `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
-           confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id,
+           confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id, default_material_set_code,
            allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.code,
         t.name,
@@ -52,6 +52,7 @@ export function createTemplateRepositories(db: DbClient): {
         JSON.stringify(t.exitCodes),
         t.defaultReviewModelId,
         t.defaultRubricId,
+        t.defaultMaterialSetCode,
         t.allowLateJoin ? 1 : 0,
         t.usesCommonFlow ? 1 : 0,
         JSON.stringify(t.presetMetaTasks),
@@ -71,6 +72,7 @@ export function createTemplateRepositories(db: DbClient): {
         .setJson('exit_codes_json', f.exitCodes)
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)
+        .set('default_material_set_code', f.defaultMaterialSetCode)
         .setBoolean('allow_late_join', f.allowLateJoin)
         .setBoolean('uses_common_flow', f.usesCommonFlow)
         .setJson('preset_meta_tasks_json', f.presetMetaTasks)

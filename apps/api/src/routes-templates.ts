@@ -14,6 +14,14 @@ import {
   updateTaskTemplate,
 } from '../../../packages/application/src/task-templates.ts';
 import {
+  createMaterialKind,
+  createMaterialSet,
+  listMaterialKinds,
+  listMaterialSets,
+  updateMaterialKind,
+  updateMaterialSet,
+} from '../../../packages/application/src/material-catalog.ts';
+import {
   createReviewModel,
   listReviewModels,
   updateReviewModel,
@@ -24,7 +32,10 @@ import { parseJsonBody, parseQuery, pathId, pathText } from './http/request.ts';
 import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 
-/** 模板与目录（业务管理员维护，所有登录用户可读）：任务模板、元任务模板、评审模型。 */
+/**
+ * 模板与目录（业务管理员维护，所有登录用户可读）：任务模板、元任务模板、评审模型、
+ * 材料名录与材料集。
+ */
 export function registerTemplatesRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
 
@@ -121,6 +132,80 @@ export function registerTemplatesRoutes(app: Hono<AppEnv>, repos: RepositoryCont
           c,
           await updateTaskTemplate(useCaseContext(c, repos), {
             templateCode: pathText(c, 'templateCode'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.get('/material-kinds', requireAuth, async (c) => {
+    try {
+      return sendOk(c, await listMaterialKinds(useCaseContext(c, repos)));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/material-kinds', requireAuth, requireCapability('TEMPLATE_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.createMaterialKind);
+      return sendOk(c, await createMaterialKind(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.patch(
+    '/material-kinds/:materialKindCode',
+    requireAuth,
+    requireCapability('TEMPLATE_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateMaterialKind);
+        return sendOk(
+          c,
+          await updateMaterialKind(useCaseContext(c, repos), {
+            materialKindCode: pathText(c, 'materialKindCode'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.get('/material-sets', requireAuth, async (c) => {
+    try {
+      return sendOk(c, await listMaterialSets(useCaseContext(c, repos)));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/material-sets', requireAuth, requireCapability('TEMPLATE_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.createMaterialSet);
+      return sendOk(c, await createMaterialSet(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.patch(
+    '/material-sets/:materialSetCode',
+    requireAuth,
+    requireCapability('TEMPLATE_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateMaterialSet);
+        return sendOk(
+          c,
+          await updateMaterialSet(useCaseContext(c, repos), {
+            materialSetCode: pathText(c, 'materialSetCode'),
             body,
           }),
         );

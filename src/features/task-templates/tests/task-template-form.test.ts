@@ -27,6 +27,7 @@ function tpl(
     exitCodes: [],
     defaultReviewModelId: null,
     defaultRubricId: null,
+    defaultMaterialSetCode: null,
     allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],

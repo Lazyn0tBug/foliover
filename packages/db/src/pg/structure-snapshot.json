@@ -119,6 +119,38 @@
     "target_type": "NOT NULL",
     "trace_id": "NOT NULL"
   },
+  "material_kind": {
+    "code": "NOT NULL",
+    "condition": "NULL",
+    "created_at": "NOT NULL",
+    "default_submitter": "NOT NULL",
+    "is_active": "NOT NULL",
+    "name": "NOT NULL",
+    "note": "NULL",
+    "sort_order": "NOT NULL",
+    "suggested_stages_json": "NOT NULL",
+    "suggested_task_kinds_json": "NOT NULL",
+    "tags_json": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "updated_by": "NULL"
+  },
+  "material_set": {
+    "code": "NOT NULL",
+    "created_at": "NOT NULL",
+    "description": "NULL",
+    "is_active": "NOT NULL",
+    "name": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "updated_by": "NULL"
+  },
+  "material_set_entry": {
+    "material_kind_code": "NOT NULL",
+    "note": "NULL",
+    "required": "NOT NULL",
+    "seq": "NOT NULL",
+    "set_code": "NOT NULL"
+  },
   "meta_task_template": {
     "actor": "NOT NULL",
     "cites_json": "NOT NULL",
@@ -384,6 +416,7 @@
     "code": "NOT NULL",
     "confirm_options_json": "NOT NULL",
     "created_at": "NOT NULL",
+    "default_material_set_code": "NULL",
     "default_review_model_id": "NULL",
     "default_rubric_id": "NULL",
     "exit_codes_json": "NOT NULL",

@@ -1,3 +1,5 @@
+import type { MaterialKind, MaterialKindFields } from '../materials/material-kinds.ts';
+import type { MaterialSet, MaterialSetFields } from '../materials/material-sets.ts';
 import type { ReviewModel, ReviewModelFields } from '../review/review-models.ts';
 import type {
   CommonFlow,
@@ -8,7 +10,7 @@ import type {
 } from '../tasks/meta-task-templates.ts';
 import type { TaskTemplate, TaskTemplateFields } from '../tasks/task-templates.ts';
 
-// 模板与目录的仓储接口（DOC-02 §8.1）：任务模板、元任务模板、评审模型。
+// 模板与目录的仓储接口（DOC-02 §8.1）：任务模板、元任务模板、评审模型、材料名录与材料集。
 // 模板只影响之后新建的任务与评审，已建的项目集、评审各自持有复制的内容。
 
 /** 任务模板。以编码为标识，编码建立后不改；只停用、不删除。 */
@@ -43,6 +45,24 @@ export interface CommonFlowRepository {
     presetMetaTasks: PresetMetaTask[],
     actorId: string,
   ): Promise<void>;
+}
+
+/** 材料名录（共享目录）。以编码为标识，编码建立后不改；只停用、不删除。 */
+export interface MaterialKindRepository {
+  /** 全部材料（含停用的），按次序、编码排好 */
+  listMaterialKinds(): Promise<MaterialKind[]>;
+  findMaterialKind(code: string): Promise<MaterialKind | undefined>;
+  createMaterialKind(input: { code: string; actorId: string } & MaterialKindFields): Promise<void>;
+  updateMaterialKind(code: string, fields: MaterialKindFields, actorId: string): Promise<void>;
+}
+
+/** 材料集（模板）。以编码为标识，编码建立后不改；只停用、不删除；条目随材料集整份保存。 */
+export interface MaterialSetRepository {
+  /** 全部材料集（含停用的），按次序、编码排好，带条目 */
+  listMaterialSets(): Promise<MaterialSet[]>;
+  findMaterialSet(code: string): Promise<MaterialSet | undefined>;
+  createMaterialSet(input: { code: string; actorId: string } & MaterialSetFields): Promise<void>;
+  updateMaterialSet(code: string, fields: MaterialSetFields, actorId: string): Promise<void>;
 }
 
 /** 评审模型。只停用、不删除；编码由系统写入。 */

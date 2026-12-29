@@ -37,6 +37,8 @@ export * from './review/kinds.ts';
 export * from './review/review-models.ts';
 export * from './tasks/task-templates.ts';
 export * from './tasks/meta-task-templates.ts';
+export * from './materials/material-kinds.ts';
+export * from './materials/material-sets.ts';
 export * from './review/reviews.ts';
 export * from './review/assignments/avoidance.ts';
 export * from './review/assignments/types.ts';

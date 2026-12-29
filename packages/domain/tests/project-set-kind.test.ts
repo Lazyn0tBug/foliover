@@ -16,6 +16,7 @@ describe('review kinds', () => {
       isActive: true,
       defaultReviewModelId: null,
       defaultRubricId: null,
+      defaultMaterialSetCode: null,
     };
     expect(assertReviewKindUsable(kind).kindCode).toBe('A_REVIEW');
     expect(() => assertReviewKindUsable({ ...kind, isActive: false })).toThrow('已停用');
