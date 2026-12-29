@@ -195,9 +195,7 @@ export function ExecutionScoringView({ execId, onBack, onNavigate }: ExecutionSc
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
             <span>阶段 {activity?.stageName}</span>
             <span aria-hidden="true">·</span>
-            <span className={lifeMeta.tone}>
-              {execution.isRevoked ? '已撤回作废' : lifeMeta.label}
-            </span>
+            <span className={lifeMeta.tone}>{execution.isRevoked ? '已作废' : lifeMeta.label}</span>
             <span aria-hidden="true">·</span>
             <span>本轮上限 {execution.scoreCap ?? '不设上限'}</span>
             {execution.rubricSnapshot.verdictRule.passScore !== undefined && (

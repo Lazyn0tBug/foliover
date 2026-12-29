@@ -1,6 +1,6 @@
 /**
  * 评审的推出值与不变量（DOC-02 §7、§9.3）：评审项的状态、评审次数与下一轮的分数上限、
- * 次数是否用尽，以及轮次链、打分与撤回的不变量。
+ * 次数是否用尽，以及轮次链与打分的不变量。
  */
 import type { LogicDef } from '../kernel.ts';
 import { at } from '../define.ts';
@@ -10,19 +10,17 @@ const DOMAIN = 'packages/domain/src';
 
 /** 评审规则：评审选用评审模型时复制的一份（DOC-02 §4.3） */
 export interface ReviewRule {
-  /** 性质：决定性评审给出通过或未通过；建议性评审只给出建议与意见 */
+  /** 性质：决定性评审的结果决定环节与结局；建议性评审只供参考，不决定环节与结局 */
   nature: 'DECISIVE' | 'ADVISORY';
-  /** 最多次数 */
-  maxRounds: number;
-  /** 每一次的分数上限，按次序；缺的或为空即满分 */
+  /** 最多次数；建议性评审不限次数，为 null */
+  maxRounds: number | null;
+  /** 每一次的分数上限，按次序；缺的或为空即满分；建议性评审不设上限 */
   caps: readonly (number | null)[];
-  /** 已出分的一次评审能否撤回 */
-  allowRevoke: boolean;
   /** 确认依据：签字材料，或评分结果 */
   confirmBasis: 'SIGNED_MATERIAL' | 'SCORE_RESULT';
 }
 
-/** 评审所在的环节；次数用尽仍未通过的结局由它决定 */
+/** 评审所在的环节；决定性评审次数用尽仍未通过的结局由它决定 */
 export type ReviewStage = 'INITIATION' | 'DAILY' | 'INITIAL_ACCEPTANCE' | 'FINAL_ACCEPTANCE';
 
 export interface RoundFact {
@@ -38,11 +36,10 @@ export type ReviewItemStatus =
   | 'IN_REVIEW'
   | 'FAILED_ROUND'
   | 'PASSED'
-  | 'ADVISED'
-  | 'INITIATION_TERMINATED'
+  | 'ROUNDS_EXHAUSTED'
   | 'RESEARCH_TERMINATED';
 
-/** 未撤回的轮次，按接续顺序排列 */
+/** 未作废的轮次，按接续顺序排列 */
 export function effectiveChain(rounds: readonly RoundFact[]): RoundFact[] {
   const live = rounds.filter((r) => !r.isRevoked);
   const chain: RoundFact[] = [];
@@ -55,20 +52,22 @@ export function effectiveChain(rounds: readonly RoundFact[]): RoundFact[] {
   }
 }
 
-/** 已出分的未撤回轮次数，即评审次数 */
+/** 已出分的未作废轮次数，即评审次数 */
 export function roundCount(rounds: readonly RoundFact[]): number {
   return effectiveChain(rounds).filter((r) => r.lifecycle === 'COMPLETED').length;
 }
 
-/** 次数已用尽：已出分的次数达到最多次数，且最后一轮未通过 */
+/** 次数已用尽：已出分的次数达到最多次数，且最后一轮未通过；不限次数的不会用尽 */
 export function roundsExhausted(rule: ReviewRule, rounds: readonly RoundFact[]): boolean {
+  if (rule.maxRounds === null) return false;
   const chain = effectiveChain(rounds);
   return roundCount(rounds) >= rule.maxRounds && chain.at(-1)?.outcome === 'FAILED';
 }
 
 /**
- * 评审项的状态：按有效链的最后一轮推出。建议性评审出分即为已出意见；决定性评审次数用尽
- * 仍未通过时，在立项环节为终止立项，在其他环节为研发中止。
+ * 评审项的状态：按有效链的最后一轮推出。出分通过为通过，未通过且次数未用尽为本轮未通过
+ * （建议性评审不限次数，总是如此）。决定性评审次数用尽仍未通过时：在立项环节为次数用尽，
+ * 立项是否终止由立项任务上的退回或撤回决定；在其他环节为研发中止。
  */
 export function reviewItemStatus(
   rule: ReviewRule,
@@ -78,10 +77,9 @@ export function reviewItemStatus(
   const last = effectiveChain(rounds).at(-1);
   if (!last) return 'PENDING';
   if (last.lifecycle !== 'COMPLETED') return last.lifecycle === 'SCORING' ? 'IN_REVIEW' : 'PENDING';
-  if (rule.nature === 'ADVISORY') return 'ADVISED';
   if (last.outcome === 'PASSED') return 'PASSED';
   if (!roundsExhausted(rule, rounds)) return 'FAILED_ROUND';
-  return stage === 'INITIATION' ? 'INITIATION_TERMINATED' : 'RESEARCH_TERMINATED';
+  return stage === 'INITIATION' ? 'ROUNDS_EXHAUSTED' : 'RESEARCH_TERMINATED';
 }
 
 /** 下一轮的序号与分数上限；为空即满分 */
@@ -133,14 +131,14 @@ export function checkReviewInvariants(s: ReviewSnapshot): ReviewViolation[] {
       if (n > 1)
         out.push({
           rule: 'oneActiveNext',
-          detail: `评审项 ${item} 在 ${parent ?? '开头'} 之后有 ${n} 个未撤回的轮次`,
+          detail: `评审项 ${item} 在 ${parent ?? '开头'} 之后有 ${n} 个未作废的轮次`,
         });
     }
     const chain = effectiveChain(rounds);
-    if (chain.length > s.rule.maxRounds) {
+    if (s.rule.maxRounds !== null && chain.length > s.rule.maxRounds) {
       out.push({
         rule: 'roundsWithinRule',
-        detail: `评审项 ${item} 有 ${chain.length} 个未撤回轮次，超过 ${s.rule.maxRounds} 次`,
+        detail: `评审项 ${item} 有 ${chain.length} 个未作废轮次，超过 ${s.rule.maxRounds} 次`,
       });
     }
     chain.forEach((r, i) => {
@@ -153,12 +151,6 @@ export function checkReviewInvariants(s: ReviewSnapshot): ReviewViolation[] {
         });
       }
     });
-    if (!s.rule.allowRevoke && rounds.some((r) => r.isRevoked && !r.isAborted)) {
-      out.push({
-        rule: 'acceptanceNotRevoked',
-        detail: `评审项 ${item} 所在评审不允许撤回，却有撤回的轮次`,
-      });
-    }
   }
   return out;
 }
@@ -171,7 +163,7 @@ export const reviewLogic: LogicDef[] = [
     on: ['ReviewItem', 'ReviewRound', 'Review'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '按有效链的最后一轮：无轮次或筹备中为待评，打分中为评审中；建议性评审出分即为已出意见；决定性评审出分通过为通过，未通过且次数未用尽为本轮未通过，次数用尽在立项环节为终止立项、在其他环节为研发中止。',
+    rule: '按有效链的最后一轮：无轮次或筹备中为待评，打分中为评审中；出分通过为通过，未通过且次数未用尽为本轮未通过（建议性评审不限次数）；决定性评审次数用尽，在立项环节为次数用尽（立项是否终止由立项任务决定），在其他环节为研发中止。',
     implementedBy: at(FILE, 'reviewItemStatus'),
   },
   {
@@ -181,7 +173,7 @@ export const reviewLogic: LogicDef[] = [
     on: ['ReviewItem', 'ReviewRound', 'Review'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '评审次数是未撤回的已出分轮次数；下一轮序号对应的分数上限取自评审规则。',
+    rule: '评审次数是未作废的已出分轮次数；下一轮序号对应的分数上限取自评审规则。',
     implementedBy: at(FILE, 'nextRoundCap'),
   },
   {
@@ -191,7 +183,7 @@ export const reviewLogic: LogicDef[] = [
     on: ['ReviewItem', 'Review'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '已出分轮次数达到评审规则的最多次数，且最后一轮未通过。',
+    rule: '已出分轮次数达到评审规则的最多次数，且最后一轮未通过；建议性评审不限次数，不会用尽。',
     implementedBy: at(FILE, 'roundsExhausted'),
   },
   {
@@ -241,17 +233,17 @@ export const reviewLogic: LogicDef[] = [
     on: ['ReviewItem', 'ReviewRound', 'Review'],
     docRef: 'DOC-02 §7.2 第 4 条',
     implStatus: 'PARTIAL',
-    rule: '未撤回轮次数不超过最多次数；每一轮的分数上限与评审规则一致。',
+    rule: '未作废轮次数不超过最多次数（建议性评审不限）；每一轮的分数上限与评审规则一致。',
     implementedBy: at(FILE, 'checkReviewInvariants'),
   },
   {
     name: 'oneActiveNext',
-    label: '每一轮之后至多一个未撤回的轮次',
+    label: '每一轮之后至多一个未作废的轮次',
     kind: 'INVARIANT',
     on: ['ReviewRound'],
     docRef: 'DOC-02 §7.2 第 4 条',
     implStatus: 'IMPLEMENTED',
-    rule: '任一轮次（含开头）之后至多一个未撤回的轮次，其余是已撤回的旁枝。',
+    rule: '任一轮次（含开头）之后至多一个未作废的轮次，其余是已作废的旁枝。',
     implementedBy: at(FILE, 'checkReviewInvariants'),
   },
   {
@@ -261,7 +253,7 @@ export const reviewLogic: LogicDef[] = [
     on: ['RubricBaseline', 'Review'],
     docRef: 'DOC-02 §7.2 第 5 条',
     implStatus: 'IMPLEMENTED',
-    rule: '评审内任一评审项开评后，评审基线不再改变，撤回也不解冻。',
+    rule: '评审内任一评审项开评后，评审基线不再改变，作废也不解冻。',
   },
   {
     name: 'taskLocked',
@@ -280,15 +272,5 @@ export const reviewLogic: LogicDef[] = [
     docRef: 'DOC-02 §7.2 第 8 条',
     implStatus: 'IMPLEMENTED',
     rule: '专家组评审的评审分派不命中回避；正式评审会的专家选择不做回避校验。',
-  },
-  {
-    name: 'acceptanceNotRevoked',
-    label: '不允许撤回的评审，轮次不撤回',
-    kind: 'INVARIANT',
-    on: ['Review', 'ReviewRound'],
-    docRef: 'DOC-02 §7.2 第 14 条',
-    implStatus: 'PARTIAL',
-    rule: '评审规则不允许撤回时，轮次上没有撤回标记；打分中的中止不受此限。',
-    implementedBy: at(FILE, 'checkReviewInvariants'),
   },
 ];

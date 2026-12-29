@@ -11,7 +11,6 @@ const acceptance = {
   reviewMode: 'FORMAL_MEETING',
   maxRounds: 2,
   scoreCaps: [null, 80],
-  allowRevoke: false,
   confirmBasis: 'SIGNED_MATERIAL',
 };
 
@@ -24,7 +23,6 @@ describe('评审模型的校验', () => {
       reviewMode: 'FORMAL_MEETING',
       maxRounds: 2,
       scoreCaps: [null, 80],
-      allowRevoke: false,
       confirmBasis: 'SIGNED_MATERIAL',
       description: null,
       isActive: true,
@@ -32,15 +30,19 @@ describe('评审模型的校验', () => {
     });
   });
 
-  test('最多次数至少为 1；建议性评审为 1', () => {
+  test('决定性评审最多次数至少为 1；建议性评审不限次数、不设上限', () => {
     expect(() => normalizeReviewModel({ ...acceptance, maxRounds: 0 })).toThrow('最多次数');
-    expect(() =>
-      normalizeReviewModel({ ...acceptance, nature: 'ADVISORY', maxRounds: 2, scoreCaps: [] }),
-    ).toThrow('建议性评审的最多次数为 1');
+    expect(() => normalizeReviewModel({ ...acceptance, maxRounds: null })).toThrow('最多次数');
+    const advisory = normalizeReviewModel({
+      ...acceptance,
+      nature: 'ADVISORY',
+      maxRounds: 2,
+      scoreCaps: [null, 80],
+    });
+    expect([advisory.maxRounds, advisory.scoreCaps]).toEqual([null, []]);
     expect(
-      normalizeReviewModel({ ...acceptance, nature: 'ADVISORY', maxRounds: 1, scoreCaps: [] })
-        .maxRounds,
-    ).toBe(1);
+      normalizeReviewModel({ ...acceptance, nature: 'ADVISORY', maxRounds: null }).maxRounds,
+    ).toBeNull();
   });
 
   test('各次分数上限的个数不超过最多次数，每个为空或大于 0；末尾的满分不保存', () => {
@@ -71,8 +73,11 @@ describe('评审模型的校验', () => {
   test('修改：只覆盖提交了的项，再按整体校验', () => {
     const base = normalizeReviewModel(acceptance);
     expect(normalizeReviewModel({ name: '改名' }, base)).toEqual({ ...base, name: '改名' });
-    // 改成建议性而次数仍为 2，整体不通过
-    expect(() => normalizeReviewModel({ nature: 'ADVISORY' }, base)).toThrow('建议性');
+    // 改成建议性：次数与上限不再保存；再改回决定性须重新给出最多次数
+    const advisory = normalizeReviewModel({ nature: 'ADVISORY' }, base);
+    expect([advisory.maxRounds, advisory.scoreCaps]).toEqual([null, []]);
+    expect(() => normalizeReviewModel({ nature: 'DECISIVE' }, advisory)).toThrow('最多次数');
+    expect(normalizeReviewModel({ nature: 'DECISIVE', maxRounds: 3 }, advisory).maxRounds).toBe(3);
     expect(normalizeReviewModel({ isActive: false }, base).isActive).toBe(false);
   });
 });

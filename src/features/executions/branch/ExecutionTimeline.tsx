@@ -36,11 +36,11 @@ export function ExecutionTimeline({
         <div>
           <h2 className="text-sm font-semibold text-slate-900">分支链表执行时间线</h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            撤回操作为只追加旁枝（isRevoked=true，不消耗重评次数）；仅允许撤回当前主链末端节点或打分中节点
+            作废只追加旁枝，保留记录、不占评审次数；只能作废主链最后一次已出分的评审，打分中的可以中止
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums text-slate-500">
-          总节点 {counts.total} · 主链 {counts.main} · 撤回旁枝 {counts.revoked}
+          总节点 {counts.total} · 主链 {counts.main} · 作废旁枝 {counts.revoked}
         </span>
       </div>
 
@@ -120,7 +120,7 @@ function ExecutionNodeRow({
             </>
           )}
           {exec.isRevoked && (
-            <span className="font-medium text-slate-500">· 已撤回作废（不计次旁枝）</span>
+            <span className="font-medium text-slate-500">· 已作废（不占次数）</span>
           )}
         </div>
 
@@ -145,7 +145,7 @@ function ExecutionNodeRow({
 
         {exec.revokeReason && (
           <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 inline-block">
-            撤回 / 中止原因：{exec.revokeReason}
+            作废或中止的原因：{exec.revokeReason}
           </div>
         )}
         {exec.summaryComment && !scoreBlind && (
@@ -201,7 +201,7 @@ function ExecutionNodeRow({
             onClick={() => onRevoke(exec, true)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded btn-danger"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> 中止并撤回
+            <RotateCcw className="w-3.5 h-3.5" /> 中止
           </button>
         )}
 
@@ -211,7 +211,7 @@ function ExecutionNodeRow({
             onClick={() => onRevoke(exec, false)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded btn-danger"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> 末端撤回作废
+            <RotateCcw className="w-3.5 h-3.5" /> 作废
           </button>
         )}
       </div>

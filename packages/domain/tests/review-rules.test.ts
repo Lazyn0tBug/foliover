@@ -6,6 +6,7 @@ import {
   assertReviewModelReady,
   canReviewAgain,
   effectiveReviewRule,
+  isAdvisory,
   outcomeOfRound,
   parseReviewRule,
   ruleFromModel,
@@ -20,7 +21,6 @@ const model: ReviewModel = {
   reviewMode: 'FORMAL_MEETING',
   maxRounds: 2,
   scoreCaps: [null, 80],
-  allowRevoke: false,
   confirmBasis: 'SIGNED_MATERIAL',
   description: null,
   isActive: true,
@@ -39,7 +39,6 @@ describe('评审规则', () => {
       reviewMode: 'FORMAL_MEETING',
       maxRounds: 2,
       scoreCaps: [null, 80],
-      allowRevoke: false,
       confirmBasis: 'SIGNED_MATERIAL',
     });
     expect(effectiveReviewRule({ reviewRule: null }, model)).toEqual(rule);
@@ -90,5 +89,28 @@ describe('评审规则', () => {
     expect(
       parseReviewRule({ ...ruleFromModel(model), scoreCaps: [90, 'x', 0] })?.scoreCaps,
     ).toEqual([90, null, null]);
+    // 记下的旧规则里有能否撤回，读取时不再保留
+    expect('allowRevoke' in parseReviewRule({ ...ruleFromModel(model), allowRevoke: false })!).toBe(
+      false,
+    );
+  });
+
+  test('建议性评审：不限次数、不设上限，没有通过总能再评', () => {
+    const advisory = ruleFromModel({
+      ...model,
+      nature: 'ADVISORY',
+      maxRounds: null,
+      scoreCaps: [],
+    });
+    expect(isAdvisory(advisory)).toBe(true);
+    expect(canReviewAgain(advisory, 50)).toBe(true);
+    expect(outcomeOfRound(advisory, false, 7)).toBe('FAILED_RETRYABLE');
+    expect(outcomeOfRound(advisory, true, 7)).toBe('PASSED');
+    expect(scoreCapOfRound(advisory, 3)).toBeNull();
+    // 记下的建议性规则即使写着次数与上限，也按不限次数、不设上限读取
+    expect(parseReviewRule({ ...advisory, maxRounds: 1, scoreCaps: [90] })).toMatchObject({
+      maxRounds: null,
+      scoreCaps: [],
+    });
   });
 });

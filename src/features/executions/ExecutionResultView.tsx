@@ -84,7 +84,7 @@ export function ExecutionResultView({
               <span className={`text-xs font-medium ${outMeta.tone}`}>· {outMeta.label}</span>
             )}
             {exec?.isRevoked && (
-              <span className="text-xs font-medium text-slate-500">· 已撤回作废</span>
+              <span className="text-xs font-medium text-slate-500">· 已作废</span>
             )}
           </div>
           {exec && activity && (
@@ -104,7 +104,7 @@ export function ExecutionResultView({
               onClick={() => setShowRevokeModal('ABORT')}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> 中止并撤回本次评审
+              <RotateCcw className="w-3.5 h-3.5" /> 中止本次评审
             </button>
           )}
           {resultData && !resultData.abortedBeforeCompletion && (
@@ -125,7 +125,7 @@ export function ExecutionResultView({
                 onClick={() => setShowRevokeModal('LEAF')}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100"
               >
-                <RotateCcw className="w-3.5 h-3.5" /> 撤回评审结果
+                <RotateCcw className="w-3.5 h-3.5" /> 作废评审结果
               </button>
             )}
         </div>
@@ -166,8 +166,8 @@ export function ExecutionResultView({
             <div className="p-4 rounded-lg border border-slate-300 bg-slate-100 text-xs text-slate-700">
               <span className="font-semibold">
                 {resultData.abortedBeforeCompletion
-                  ? '本次评审已在打分阶段中止撤回（未生成正式成绩，不消耗有效重评次数）：'
-                  : '本次评审结果已末端撤回作废（不消耗有效重评次数）：'}
+                  ? '本次评审已在打分阶段中止（未生成正式成绩，不占评审次数）：'
+                  : '本次评审结果已作废（不占评审次数）：'}
               </span>
               {resultData.revokeReason}
             </div>
@@ -206,9 +206,9 @@ export function ExecutionResultView({
 
       {showRevokeModal && (
         <ReasonModal
-          title={showRevokeModal === 'ABORT' ? '中止并撤回打分中节点' : '撤回本次评审结果'}
-          description="撤回后本执行节点标记为已撤回作废旁枝（不消耗有效重评次数），活动状态按剩余有效主链自动重新投影。"
-          confirmText="确认撤回"
+          title={showRevokeModal === 'ABORT' ? '中止打分中的这一次' : '作废本次评审结果'}
+          description="作废后这一次保留记录、不占评审次数，评审项的状态按其余有效的评审重新推出。"
+          confirmText="确认作废"
           danger
           onClose={() => setShowRevokeModal(null)}
           onConfirm={async (reason) => {

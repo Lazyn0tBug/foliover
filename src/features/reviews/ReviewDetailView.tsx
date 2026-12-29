@@ -3,7 +3,7 @@ import { ArrowLeft, Info, ListTree, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import * as reviews from '../../api/reviews.ts';
 import { listReviewModels, type ReviewModel } from '../../api/templates.ts';
-import { roundsSummary } from '../review-models/review-model-form.ts';
+import { REVIEW_NATURE_LABELS, roundsSummary } from '../review-models/review-model-form.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import { DispatchDesk } from '../tasks/DispatchDesk.tsx';
 import { ReviewRubricPanel } from './ReviewRubricPanel.tsx';
@@ -17,6 +17,7 @@ import type { ReviewDetail } from './review-types.ts';
 import { MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
 import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { useConfirm } from '../../components/ConfirmDialog.tsx';
+import { AdvisoryTag } from '../review-models/AdvisoryTag.tsx';
 
 /**
  * 评审详情：所属的评审任务、评审项（每个项目一项）、改名称、评审模型与评分模型、分派、关闭评审。
@@ -238,8 +239,7 @@ export function ReviewDetailView({
             </select>
             {detail.reviewRule && (
               <div className="text-[11px] text-slate-500 mt-1">
-                {roundsSummary(detail.reviewRule)}；{detail.reviewRule.allowRevoke ? '能' : '不能'}
-                撤回
+                {REVIEW_NATURE_LABELS[detail.reviewRule.nature]}；{roundsSummary(detail.reviewRule)}
                 {detail.reviewRule.frozen ? '（开评时已记下）' : ''}
               </div>
             )}
@@ -339,6 +339,9 @@ export function ReviewDetailView({
                     </td>
                     <td className={`px-3 py-2 ${a?.tone ?? ''}`}>
                       {a?.label ?? i.activity.status}
+                      {detail.reviewRule?.nature === 'ADVISORY' && (
+                        <AdvisoryTag className="ml-1.5" />
+                      )}
                     </td>
                     <td className="px-3 py-2 text-slate-600">
                       {i.currentExecution ? (

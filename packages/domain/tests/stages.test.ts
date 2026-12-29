@@ -103,17 +103,32 @@ describe('until the confirmations exist, review item results stand in for them',
     ).toBe('DAILY');
   });
 
-  test('a failed-final initiation item with no pass ends the project as not initiated', () => {
+  test('review results never end initiation; the initiation task records a return or withdrawal', () => {
+    // 立项评审次数用尽仍未通过，项目仍在立项环节
     expect(progressOf([{ stageCode: 'INITIATION', status: 'FAILED_FINAL' }])).toEqual({
-      stageCode: null,
-      outcome: 'NOT_INITIATED',
-      label: '未立项',
+      stageCode: 'INITIATION',
+      outcome: 'ONGOING',
+      label: '立项',
     });
-    // 同环节另有通过的评审项时不算未立项
     expect(
       progressOf([
         { stageCode: 'INITIATION', status: 'FAILED_FINAL' },
         { stageCode: 'INITIATION', status: 'PASSED' },
+      ]).stageCode,
+    ).toBe('DAILY');
+  });
+
+  test('advisory review items decide neither stage nor outcome', () => {
+    // 建议性评审通过不算立项，次数用尽也不中止研发
+    expect(progressOf([{ stageCode: 'INITIATION', status: 'PASSED', advisory: true }])).toEqual({
+      stageCode: 'INITIATION',
+      outcome: 'ONGOING',
+      label: '立项',
+    });
+    expect(
+      progressOf([
+        { stageCode: 'INITIATION', status: 'PASSED' },
+        { stageCode: 'DAILY', status: 'FAILED_FINAL', advisory: true },
       ]).outcome,
     ).toBe('ONGOING');
   });
@@ -139,7 +154,7 @@ describe('until the confirmations exist, review item results stand in for them',
 describe('progress filter', () => {
   test('a stage code matches ongoing projects at that stage; an outcome code matches that outcome', () => {
     const daily = progressOf([{ stageCode: 'INITIATION', status: 'PASSED' }]);
-    const notInitiated = progressOf([{ stageCode: 'INITIATION', status: 'FAILED_FINAL' }]);
+    const notInitiated = projectProgressOf({ ...blank, initiation: 'NOT_INITIATED' });
     expect(matchesProgressFilter(daily, 'DAILY')).toBe(true);
     expect(matchesProgressFilter(daily, 'INITIATION')).toBe(false);
     expect(matchesProgressFilter(notInitiated, 'NOT_INITIATED')).toBe(true);

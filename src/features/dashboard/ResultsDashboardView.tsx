@@ -11,10 +11,12 @@ import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
 import { Card, CardContent } from '../../components/ui/card.tsx';
 import { Notice } from '../../components/Notice.tsx';
+import { AdvisoryTag } from '../review-models/AdvisoryTag.tsx';
 
 /**
  * 结果看板（规则统计）。只读，以整体视图为主：按项目集、环节、评审查看评审项的
  * 结果分布、再评次数与打分进度（只含人数）。不监察、不排名专家，不展示按专家统计的打分。
+ * 结果分布与再评只算决定性评审；建议性评审不决定结局，另列已评与通过的项数。
  * 下方的 AI 分析按当前筛选范围生成。
  */
 
@@ -36,6 +38,14 @@ function progressText(stats: Pick<GroupStats, 'scoringAssigned' | 'scoringSubmit
   return stats.scoringAssigned > 0
     ? `已提交 ${stats.scoringSubmitted}/${stats.scoringAssigned} 人`
     : '—';
+}
+
+/** 建议性评审的评审项：已评与通过的项数；没有时为空。 */
+function advisoryText(stats: Pick<GroupStats, 'advisory'>): string | null {
+  const a = stats.advisory;
+  return a.itemCount > 0
+    ? `建议性 ${a.itemCount} 项：已评 ${a.reviewedCount}，通过 ${a.passedCount}`
+    : null;
 }
 
 function GroupTable<T extends GroupStats>({
@@ -77,7 +87,7 @@ function GroupTable<T extends GroupStats>({
                 <tr className="text-left">
                   <th className="px-4 py-2 font-medium">名称</th>
                   <th className="px-4 py-2 font-medium w-1/3">结果分布</th>
-                  <th className="px-4 py-2 font-medium">评审项 / 项目</th>
+                  <th className="px-4 py-2 font-medium">决定性评审项 / 项目</th>
                   <th className="px-4 py-2 font-medium">再评</th>
                   <th className="px-4 py-2 font-medium">打分进度</th>
                 </tr>
@@ -130,12 +140,15 @@ function GroupTable<T extends GroupStats>({
                             className="text-[0.75rem] whitespace-nowrap"
                             style={{ color: 'var(--color-text-tertiary)' }}
                           >
-                            {parts.length ? parts.join(' · ') : '暂无'}
+                            {parts.length ? parts.join(' · ') : row.itemCount ? '暂无' : '—'}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">
                         {row.itemCount} / {row.projectCount}
+                        {advisoryText(row) && (
+                          <div className="text-[0.75rem] text-slate-500">{advisoryText(row)}</div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">
                         {row.retryCount > 0
@@ -242,7 +255,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
           <Card>
             <CardContent className="pt-5">
               <div className="text-[0.75rem]" style={{ color: 'var(--color-text-tertiary)' }}>
-                评审项 / 项目
+                决定性评审项 / 项目
               </div>
               <div
                 className="text-2xl font-bold tabular-nums mt-1"
@@ -250,6 +263,14 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
               >
                 {totals.itemCount} / {totals.projectCount}
               </div>
+              {advisoryText(totals) && (
+                <div
+                  className="text-[0.75rem] mt-0.5"
+                  style={{ color: 'var(--color-text-tertiary)' }}
+                >
+                  另有{advisoryText(totals)}
+                </div>
+              )}
             </CardContent>
           </Card>
           <Card>
@@ -394,6 +415,7 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
                     <td className="px-4 py-2.5">{item.projectSetName ?? '未分批'}</td>
                     <td className={`px-4 py-2.5 ${meta?.tone ?? ''}`}>
                       {meta?.label ?? item.status}
+                      {item.advisory && <AdvisoryTag className="ml-1.5" />}
                     </td>
                     <td className="px-4 py-2.5 tabular-nums">
                       {item.roundCount > 0 ? `第 ${item.roundCount} 轮` : '—'}

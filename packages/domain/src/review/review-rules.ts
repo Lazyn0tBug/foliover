@@ -5,7 +5,7 @@ import type { ConfirmBasis, ReviewMode, ReviewModel, ReviewNature } from './revi
 /**
  * 评审规则：评审按所选评审模型进行。开评前评审跟着评审模型走（修改评审模型即生效）；
  * 评审第一次开评时记下当时的模型内容，之后不再改变，开评后加入的项目也照这一份进行。
- * 评审上不另改规则：要换就改选评审模型。
+ * 评审上不另改规则：要换就改选评审模型。建议性评审不限次数、不设上限，没有通过就可以再评。
  */
 export interface ReviewRule {
   reviewModelId: string;
@@ -13,11 +13,10 @@ export interface ReviewRule {
   reviewModelName: string;
   nature: ReviewNature;
   reviewMode: ReviewMode;
-  /** 最多次数 */
-  maxRounds: number;
+  /** 最多次数；建议性评审不限次数，为 null */
+  maxRounds: number | null;
   /** 各次的分数上限，按次序；缺的或为空即满分 */
   scoreCaps: Array<number | null>;
-  allowRevoke: boolean;
   confirmBasis: ConfirmBasis;
 }
 
@@ -30,7 +29,6 @@ export function ruleFromModel(model: ReviewModel): ReviewRule {
     reviewMode: model.reviewMode,
     maxRounds: model.maxRounds,
     scoreCaps: [...model.scoreCaps],
-    allowRevoke: model.allowRevoke,
     confirmBasis: model.confirmBasis,
   };
 }
@@ -46,7 +44,6 @@ export const STANDALONE_ITEM_RULE: ReviewRule = {
   reviewMode: 'FORMAL_MEETING',
   maxRounds: 1,
   scoreCaps: [],
-  allowRevoke: true,
   confirmBasis: 'SCORE_RESULT',
 };
 
@@ -93,12 +90,17 @@ export function scoreCapOfRound(rule: Pick<ReviewRule, 'scoreCaps'>, round: numb
   return rule.scoreCaps[round - 1] ?? null;
 }
 
-/** 已出分 completedRounds 次之后，没有通过时还能不能再评。 */
+/** 已出分 completedRounds 次之后，没有通过时还能不能再评；不限次数的总能再评。 */
 export function canReviewAgain(
   rule: Pick<ReviewRule, 'maxRounds'>,
   completedRounds: number,
 ): boolean {
-  return completedRounds < rule.maxRounds;
+  return rule.maxRounds === null || completedRounds < rule.maxRounds;
+}
+
+/** 建议性评审：不决定项目的环节与结局。 */
+export function isAdvisory(rule: Pick<ReviewRule, 'nature'> | null | undefined): boolean {
+  return rule?.nature === 'ADVISORY';
 }
 
 /**
@@ -122,17 +124,17 @@ const BASES = new Set(['SIGNED_MATERIAL', 'SCORE_RESULT']);
 export function parseReviewRule(raw: unknown): ReviewRule | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const maxRounds = Number(r.maxRounds);
   if (
     !NATURES.has(String(r.nature)) ||
     !MODES.has(String(r.reviewMode)) ||
-    !BASES.has(String(r.confirmBasis)) ||
-    !Number.isInteger(maxRounds) ||
-    maxRounds < 1
+    !BASES.has(String(r.confirmBasis))
   ) {
     return null;
   }
-  const caps = Array.isArray(r.scoreCaps) ? r.scoreCaps : [];
+  const advisory = r.nature === 'ADVISORY';
+  const maxRounds = advisory ? null : Number(r.maxRounds);
+  if (maxRounds !== null && (!Number.isInteger(maxRounds) || maxRounds < 1)) return null;
+  const caps = !advisory && Array.isArray(r.scoreCaps) ? r.scoreCaps : [];
   return {
     reviewModelId: typeof r.reviewModelId === 'string' ? r.reviewModelId : '',
     reviewModelName: typeof r.reviewModelName === 'string' ? r.reviewModelName : '',
@@ -140,7 +142,6 @@ export function parseReviewRule(raw: unknown): ReviewRule | null {
     reviewMode: r.reviewMode as ReviewMode,
     maxRounds,
     scoreCaps: caps.map((c) => (typeof c === 'number' && Number.isFinite(c) && c > 0 ? c : null)),
-    allowRevoke: r.allowRevoke === true,
     confirmBasis: r.confirmBasis as ConfirmBasis,
   };
 }

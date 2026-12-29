@@ -16,7 +16,6 @@ const acceptance = {
   reviewMode: 'FORMAL_MEETING',
   maxRounds: 2,
   scoreCaps: [null, 80],
-  allowRevoke: false,
   confirmBasis: 'SIGNED_MATERIAL',
   description: null,
   isActive: true,
@@ -33,13 +32,18 @@ describe('评审模型表单', () => {
     expect('requiredExperts' in d).toBe(false);
   });
 
-  test('改最多次数时分数上限格子随之增减；改成建议性时只剩一次', () => {
+  test('改最多次数时分数上限格子随之增减；建议性评审提交时不带次数与上限', () => {
     const d = withMaxRounds({ ...emptyDraft(), scoreCaps: ['', '80'] }, '3');
     expect(d.scoreCaps).toEqual(['', '80', '']);
     expect(withMaxRounds(d, '1').scoreCaps).toEqual(['']);
     const advisory = withNature(d, 'ADVISORY');
-    expect(advisory.maxRounds).toBe('1');
-    expect(advisory.scoreCaps).toHaveLength(1);
+    // 表单里保留，改回决定性时仍在
+    expect(withNature(advisory, 'DECISIVE').maxRounds).toBe('3');
+    expect(draftToBody({ ...advisory, name: '建议性' })).toMatchObject({
+      nature: 'ADVISORY',
+      maxRounds: null,
+      scoreCaps: [],
+    });
   });
 
   test('提交时空白转成不填，数字转成数', () => {
@@ -63,5 +67,6 @@ describe('评审模型表单', () => {
       '最多 2 次；第 2 次最高 80 分',
     );
     expect(roundsSummary({ maxRounds: 1, scoreCaps: [] })).toBe('一次');
+    expect(roundsSummary({ maxRounds: null, scoreCaps: [] })).toBe('不限次数，不设上限');
   });
 });

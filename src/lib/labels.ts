@@ -51,7 +51,7 @@ export const EXECUTION_OUTCOME_META: Record<string, { label: string; tone: strin
   PASSED: { label: '通过', tone: 'text-emerald-700' },
   FAILED_RETRYABLE: { label: '未通过（可再评）', tone: 'text-amber-700' },
   FAILED_FINAL: { label: '未通过（终局）', tone: 'text-red-700' },
-  REVOKED: { label: '已撤回作废', tone: 'text-slate-500 line-through' },
+  REVOKED: { label: '已作废', tone: 'text-slate-500 line-through' },
 };
 
 export const RUBRIC_SOURCE_LABELS: Record<string, string> = {
@@ -173,7 +173,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SUBMISSION_RETURNED: '退回专家评分修改',
   EXPERT_REPLACED: '更换评审专家',
   EXECUTION_COMPLETED: '执行确定性汇总出分',
-  EXECUTION_REVOKED: '撤回 / 中止评审执行节点',
+  EXECUTION_REVOKED: '作废 / 中止评审执行节点',
   EXPERT_POOL_CHANGED: '维护专家资格库',
   USER_CREATED: '新增人员',
   USER_UPDATED: '更新人员信息与角色',

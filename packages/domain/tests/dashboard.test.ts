@@ -14,6 +14,7 @@ const row = (patch: Partial<DashboardItemRow>): DashboardItemRow => ({
   projectName: '项目一',
   projectSetId: 'b1',
   status: 'PENDING',
+  advisory: false,
   roundCount: 0,
   scoringAssigned: 0,
   scoringSubmitted: 0,

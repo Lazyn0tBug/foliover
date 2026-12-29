@@ -165,8 +165,8 @@ export async function revokeExecution(
         id: crypto.randomUUID(),
         recipientId: uid,
         category: 'EXECUTION_REVOKED',
-        title: `评审已撤回作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-        content: `原因：${reason}（不消耗再评次数，可基于父节点重新发起）`,
+        title: `评审已作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+        content: `原因：${reason}（不占评审次数，可在上一次的基础上重新发起）`,
         targetUrl: `/activities/${activity.id}`,
         refEntityId: execId,
       });

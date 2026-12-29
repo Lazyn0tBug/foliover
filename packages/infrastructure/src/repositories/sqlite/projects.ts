@@ -47,17 +47,28 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
     async listReviewItemResults(projectIds) {
       const ids = projectIds ?? [];
       if (projectIds && ids.length === 0) return [];
-      const inSql = projectIds ? `AND project_id IN (${ids.map(() => '?').join(', ')})` : '';
+      const inSql = projectIds ? `AND a.project_id IN (${ids.map(() => '?').join(', ')})` : '';
+      // 评审性质：已开评取记下的评审规则，否则取所选评审模型
       const rows = db
         .prepare(
-          `SELECT DISTINCT project_id, stage_code, status FROM activity
-           WHERE activity_type = 'REVIEW' AND status IN ('PASSED', 'FAILED_FINAL') ${inSql}`,
+          `SELECT DISTINCT a.project_id, a.stage_code, a.status,
+                  COALESCE(json_extract(r.review_rule_json, '$.nature'), m.nature) AS nature
+           FROM activity a
+           LEFT JOIN review r ON r.id = a.review_id
+           LEFT JOIN review_model m ON m.id = r.review_model_id
+           WHERE a.activity_type = 'REVIEW' AND a.status IN ('PASSED', 'FAILED_FINAL') ${inSql}`,
         )
-        .all(...ids) as Array<{ project_id: string; stage_code: string; status: string }>;
+        .all(...ids) as Array<{
+        project_id: string;
+        stage_code: string;
+        status: string;
+        nature: string | null;
+      }>;
       return rows.map((r) => ({
         projectId: r.project_id,
         stageCode: r.stage_code as StageCode,
         status: r.status as ActivityStatus,
+        advisory: r.nature === 'ADVISORY',
       }));
     },
 

@@ -19,9 +19,9 @@ const reviewModelFields = {
   name: z.string({ error: '评审模型名称必须为字符串' }),
   nature: NatureSchema,
   reviewMode: ReviewModeSchema,
-  maxRounds: intField('最多次数'),
+  // 建议性评审不限次数、不设上限，两项可以不给或为 null
+  maxRounds: intField('最多次数').nullish(),
   scoreCaps: scoreCaps.optional(),
-  allowRevoke: z.boolean({ error: '能否撤回必须为是或否' }),
   confirmBasis: ConfirmBasisSchema,
   description: nullableText('说明'),
   isActive: z.boolean({ error: '启用必须为是或否' }).optional(),

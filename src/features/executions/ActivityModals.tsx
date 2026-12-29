@@ -241,7 +241,7 @@ export function RevokeModal({
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reason.trim()) {
-      setError('撤回原因不能为空');
+      setError('原因不能为空');
       return;
     }
     setSubmitting(true);
@@ -258,8 +258,8 @@ export function RevokeModal({
     <Modal
       title={
         isAbort
-          ? `中止并撤回打分中节点 D${exec.depth}#${exec.sequenceNo}`
-          : `末端撤回作废 D${exec.depth}#${exec.sequenceNo}`
+          ? `中止打分中的这一次 D${exec.depth}#${exec.sequenceNo}`
+          : `作废评审结果 D${exec.depth}#${exec.sequenceNo}`
       }
       size="md"
       onClose={onClose}
@@ -267,8 +267,8 @@ export function RevokeModal({
     >
       <p className="text-xs text-slate-600 leading-relaxed">
         {isAbort
-          ? '中止后本次已提交的部分打分保留审计留痕，执行节点标记为已撤回旁枝（不消耗有效重评次数），活动回退到上一有效结果或 PENDING。'
-          : '撤回作废当前主链末端节点后，该节点作为已撤回旁枝保留于时间线（不计重评次数），活动状态同步按剩余有效链重新投影。'}
+          ? '中止后这一次已提交的打分保留记录，这一次不占评审次数，评审项回到上一次有效的结果或待评。'
+          : '作废主链最后一次已出分的评审后，它作为旁枝保留在时间线上、不占评审次数，评审项的状态按其余有效的评审重新推出。'}
       </p>
       {error && <Notice>{error}</Notice>}
       <form onSubmit={handleConfirm} className="space-y-4">
@@ -277,7 +277,7 @@ export function RevokeModal({
           required
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="请填写撤回原因（必填，永久写入审计日志）"
+          placeholder="请填写原因（必填，永久写入审计日志）"
           className="input w-full px-3 py-2 text-xs"
         />
         <div className="flex justify-end gap-2">
@@ -293,7 +293,7 @@ export function RevokeModal({
             disabled={submitting}
             className="px-4 py-2 rounded btn-danger text-xs font-medium hover:bg-red-700 disabled:opacity-60"
           >
-            {submitting ? '正在撤回...' : '确认撤回作废'}
+            {submitting ? '正在处理...' : '确认'}
           </button>
         </div>
       </form>

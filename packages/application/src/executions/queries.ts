@@ -164,7 +164,7 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
   if (!isOverallScore(overall)) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '该评审在打分完成前已中止撤回，无可导出的汇总成绩表',
+      '该评审在打分完成前已中止，无可导出的汇总成绩表',
     );
   }
 

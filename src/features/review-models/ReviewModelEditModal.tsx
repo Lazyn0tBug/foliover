@@ -83,11 +83,6 @@ export function ReviewModelEditModal({
                 </option>
               ))}
             </select>
-            {advisory && (
-              <p className="mt-1 text-[11px] text-slate-500">
-                建议性评审只记建议与意见，不判定通过与否，只有一次。
-              </p>
-            )}
           </div>
           <div>
             <label className={LABEL}>组织方式</label>
@@ -103,38 +98,47 @@ export function ReviewModelEditModal({
               ))}
             </select>
           </div>
-          <div>
-            <label className={LABEL}>最多次数</label>
-            <input
-              inputMode="numeric"
-              required
-              disabled={advisory}
-              value={draft.maxRounds}
-              onChange={(e) => setDraft((d) => withMaxRounds(d, e.target.value))}
-              className={INPUT}
-            />
-          </div>
-          <div className="col-span-2">
-            <label className={LABEL}>各次分数上限（空白为满分）</label>
-            <div className="flex flex-wrap gap-2">
-              {draft.scoreCaps.map((cap, i) => (
-                <label key={i} className="flex items-center gap-1 text-xs text-slate-600">
-                  第 {i + 1} 次
-                  <input
-                    inputMode="decimal"
-                    value={cap}
-                    placeholder="满分"
-                    onChange={(e) =>
-                      set({
-                        scoreCaps: draft.scoreCaps.map((c, j) => (j === i ? e.target.value : c)),
-                      })
-                    }
-                    className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
+          {advisory ? (
+            <p className="col-span-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              建议性评审不限次数、不设分数上限：每次照评分模型给出是否通过，没有通过可以再评，不决定项目的环节与结局。
+            </p>
+          ) : (
+            <>
+              <div>
+                <label className={LABEL}>最多次数</label>
+                <input
+                  inputMode="numeric"
+                  required
+                  value={draft.maxRounds}
+                  onChange={(e) => setDraft((d) => withMaxRounds(d, e.target.value))}
+                  className={INPUT}
+                />
+              </div>
+              <div className="col-span-2">
+                <label className={LABEL}>各次分数上限（空白为满分）</label>
+                <div className="flex flex-wrap gap-2">
+                  {draft.scoreCaps.map((cap, i) => (
+                    <label key={i} className="flex items-center gap-1 text-xs text-slate-600">
+                      第 {i + 1} 次
+                      <input
+                        inputMode="decimal"
+                        value={cap}
+                        placeholder="满分"
+                        onChange={(e) =>
+                          set({
+                            scoreCaps: draft.scoreCaps.map((c, j) =>
+                              j === i ? e.target.value : c,
+                            ),
+                          })
+                        }
+                        className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
           <div>
             <label className={LABEL}>确认依据</label>
             <select
@@ -150,14 +154,6 @@ export function ReviewModelEditModal({
             </select>
           </div>
           <div className="flex items-end gap-4 pb-1.5 text-xs text-slate-700">
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={draft.allowRevoke}
-                onChange={(e) => set({ allowRevoke: e.target.checked })}
-              />
-              能撤回
-            </label>
             <label className="flex items-center gap-1.5">
               <input
                 type="checkbox"

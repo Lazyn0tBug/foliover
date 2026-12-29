@@ -199,7 +199,6 @@ export async function useReviewRule(
       reviewMode: 'FORMAL_MEETING',
       maxRounds: rule.maxRounds,
       scoreCaps: rule.scoreCaps,
-      allowRevoke: true,
       confirmBasis: 'SCORE_RESULT',
       description: null,
     },

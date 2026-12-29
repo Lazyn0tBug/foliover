@@ -30,7 +30,6 @@ const makeRule = (maxRounds: number, scoreCaps: Array<number | null> = []): Revi
   reviewMode: 'FORMAL_MEETING',
   maxRounds,
   scoreCaps,
-  allowRevoke: true,
   confirmBasis: 'SCORE_RESULT',
 });
 

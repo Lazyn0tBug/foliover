@@ -210,6 +210,7 @@ export function buildDashboardAnalysisDataSource(
               reviewTitle: review?.title ?? null,
               stageName: s.stageNames.get(r.stageCode) ?? r.stageCode,
               status: r.status,
+              advisory: r.advisory,
               roundCount: r.roundCount,
               scoring:
                 r.scoringAssigned > 0

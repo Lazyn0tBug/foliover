@@ -39,6 +39,7 @@ export function createDashboardRepositories(q: Sql): {
       const rows = await q.unsafe<Record<string, any>[]>(
         `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status, a.current_execution_id,
                 p.id AS project_id, p.project_code, p.name AS project_name, p.project_set_id,
+                COALESCE(rv.review_rule_json ->> 'nature', rm.nature) AS nature,
                 (SELECT COUNT(*)::int FROM review_execution e
                   WHERE e.activity_id = a.id AND NOT e.is_revoked
                     AND e.lifecycle_status <> 'PREPARING') AS round_count,
@@ -53,6 +54,8 @@ export function createDashboardRepositories(q: Sql): {
                   WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING') AS scoring_submitted
          FROM activity a
          JOIN project p ON p.id = a.project_id
+         LEFT JOIN review rv ON rv.id = a.review_id
+         LEFT JOIN review_model rm ON rm.id = rv.review_model_id
          ${where}
          ORDER BY a.stage_order, p.project_code, a.sort_order`,
         args,
@@ -66,6 +69,7 @@ export function createDashboardRepositories(q: Sql): {
         projectName: String(r.project_name),
         projectSetId: r.project_set_id ? String(r.project_set_id) : null,
         status: r.status as ActivityStatus,
+        advisory: r.nature === 'ADVISORY',
         currentExecutionId: r.current_execution_id ? String(r.current_execution_id) : null,
         roundCount: Number(r.round_count ?? 0),
         scoringAssigned: Number(r.scoring_assigned ?? 0),

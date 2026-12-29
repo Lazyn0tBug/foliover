@@ -23,10 +23,10 @@ describe('review models', () => {
     expect(models.map((m) => [m.code, m.name, m.nature, m.reviewMode, m.maxRounds])).toEqual([
       ['ACCEPTANCE_REVIEW', '验收评审模型', 'DECISIVE', 'FORMAL_MEETING', 2],
       ['DOCUMENT_REVIEW', '文档评审模型', 'DECISIVE', 'EXPERT_GROUP', 3],
-      ['ADVISORY_REVIEW', '建议性评审模型', 'ADVISORY', 'FORMAL_MEETING', 1],
+      ['ADVISORY_REVIEW', '建议性评审模型', 'ADVISORY', 'FORMAL_MEETING', null],
     ]);
     expect(models.map((m) => m.scoreCaps)).toEqual([[null, 80], [null, 85, 85], []]);
-    expect(models.map((m) => m.allowRevoke)).toEqual([false, true, true]);
+    expect(models.every((m) => !('allowRevoke' in m))).toBe(true);
     expect(models.map((m) => m.confirmBasis)).toEqual([
       'SIGNED_MATERIAL',
       'SCORE_RESULT',
@@ -43,7 +43,6 @@ describe('review models', () => {
       reviewMode: 'EXPERT_GROUP',
       maxRounds: 2,
       scoreCaps: [null, 90],
-      allowRevoke: true,
       confirmBasis: 'SCORE_RESULT',
     });
     expect(created.status).toBe(200);
@@ -86,7 +85,6 @@ describe('review models', () => {
       nature: 'ADVISORY',
       reviewMode: 'FORMAL_MEETING',
       maxRounds: 1,
-      allowRevoke: true,
       confirmBasis: 'SCORE_RESULT',
     });
     expect(second.json.data.code).toBe('RM_002');
@@ -98,14 +96,22 @@ describe('review models', () => {
       nature: 'DECISIVE',
       reviewMode: 'FORMAL_MEETING',
       maxRounds: 2,
-      allowRevoke: true,
       confirmBasis: 'SCORE_RESULT',
     };
-    const advisoryTwice = await api.call(pmo, 'POST', '/review-models', {
+    // 建议性评审不限次数、不设上限：提交的次数与上限不保存
+    const advisory = await api.call(pmo, 'POST', '/review-models', {
       ...base,
+      name: '建议性的',
       nature: 'ADVISORY',
+      scoreCaps: [null, 80],
     });
-    expect(advisoryTwice.status).toBe(400);
+    expect(advisory.status).toBe(200);
+    expect(advisory.json.data).toMatchObject({ maxRounds: null, scoreCaps: [] });
+    const decisiveWithoutRounds = await api.call(pmo, 'POST', '/review-models', {
+      ...base,
+      maxRounds: null,
+    });
+    expect(decisiveWithoutRounds.status).toBe(400);
     const tooManyCaps = await api.call(pmo, 'POST', '/review-models', {
       ...base,
       scoreCaps: [null, 80, 70],
@@ -115,11 +121,12 @@ describe('review models', () => {
     expect(noRounds.status).toBe(400);
 
     const models = (await api.call(pmo, 'GET', '/review-models')).json.data.reviewModels as any[];
-    const acceptance = models.find((m) => m.code === 'ACCEPTANCE_REVIEW');
-    const toAdvisory = await api.call(pmo, 'PATCH', `/review-models/${acceptance.id}`, {
-      nature: 'ADVISORY',
+    // 建议性评审改成决定性，须给出最多次数
+    const advisoryPreset = models.find((m) => m.code === 'ADVISORY_REVIEW');
+    const toDecisive = await api.call(pmo, 'PATCH', `/review-models/${advisoryPreset.id}`, {
+      nature: 'DECISIVE',
     });
-    expect(toAdvisory.status).toBe(400);
+    expect(toDecisive.status).toBe(400);
     const missing = await api.call(
       pmo,
       'PATCH',
@@ -135,7 +142,6 @@ describe('review models', () => {
       name: '次数上限测试',
       nature: 'DECISIVE',
       reviewMode: 'FORMAL_MEETING',
-      allowRevoke: true,
       confirmBasis: 'SCORE_RESULT',
     };
     const eleven = await api.call(pmo, 'POST', '/review-models', { ...base, maxRounds: 11 });
@@ -167,7 +173,6 @@ describe('review models', () => {
       nature: 'DECISIVE',
       reviewMode: 'FORMAL_MEETING',
       maxRounds: 1,
-      allowRevoke: true,
       confirmBasis: 'SCORE_RESULT',
     });
     expect(res.status).toBe(403);

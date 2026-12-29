@@ -87,7 +87,7 @@ export async function loadProjectProgress(
   const byProject = new Map<string, StageReviewItemResult[]>();
   for (const r of results) {
     const list = byProject.get(r.projectId) ?? [];
-    list.push({ stageCode: r.stageCode, status: r.status });
+    list.push({ stageCode: r.stageCode, status: r.status, advisory: r.advisory });
     byProject.set(r.projectId, list);
   }
   return (projectId) =>

@@ -82,7 +82,7 @@ export function prepareNewExecution(params: {
   if (currentProjected.status === 'FAILED_FINAL') {
     throw new DomainError(
       'RETRY_NOT_ALLOWED',
-      '该评审活动已处于「未通过不可再评」终态，需撤回末端节点后方可重新发起',
+      '该评审活动已处于「未通过不可再评」终态，需作废最后一次评审后方可重新发起',
     );
   }
 

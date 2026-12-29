@@ -287,7 +287,6 @@ describe('review derive, review baseline edits and discard', () => {
       reviewModelName: '验收评审模型',
       maxRounds: 2,
       scoreCaps: [null, 80],
-      allowRevoke: false,
       frozen: false,
     });
     expect(await ruleOf()).toMatchObject({ maxRounds: 2, scoreCaps: [null, 80] });

@@ -127,6 +127,7 @@ export async function getDashboardOverview(
             ? (projectSetById.get(r.projectSetId)?.name ?? null)
             : null,
           status: r.status,
+          advisory: r.advisory,
           roundCount: r.roundCount,
           scoringAssigned: r.scoringAssigned,
           scoringSubmitted: r.scoringSubmitted,

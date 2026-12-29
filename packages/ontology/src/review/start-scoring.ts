@@ -22,7 +22,7 @@ export interface StartScoringContext {
   }[];
   /** 评分模型含客观项时，客观数据是否录完；不含客观项为是 */
   objectiveComplete: boolean;
-  /** 评审项已有结论（通过、已出意见、终止立项、研发中止），或次数已用尽 */
+  /** 评审项已有结论（通过、次数用尽、研发中止） */
   itemClosed: boolean;
   /** 只用于提示 */
   missingMaterials: readonly string[];
@@ -45,7 +45,7 @@ export const startScoring: ActionDef<StartScoringContext> = {
     {
       id: 'roundPreparing',
       level: 'BLOCK',
-      label: '轮次处于筹备中且未撤回',
+      label: '轮次处于筹备中且未作废',
       implStatus: 'IMPLEMENTED',
       holds: (c) => c.round.lifecycle === 'PREPARING' && !c.round.isRevoked,
     },

@@ -40,7 +40,7 @@ export function completeReviewExecution(params: {
 } {
   const { execution, allExecutions, rule, assignments, submissions, objectiveValues } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中且未撤回的评审才能执行汇总出分');
+    throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中且未作废的评审才能执行汇总出分');
   }
 
   const activeExperts = assignments.filter((a) => a.status === 'ASSIGNED');
@@ -133,18 +133,15 @@ export function planRevokeOrAbortExecution(params: {
 }): RevokePlan {
   const { target, allExecutions, rule, reason } = params;
   if (!reason || reason.trim().length === 0) {
-    throw new DomainError('VALIDATION_ERROR', '撤回或异常中止评审必须填写原因');
+    throw new DomainError('VALIDATION_ERROR', '作废或中止评审必须填写原因');
   }
   if (target.isRevoked) {
-    throw new DomainError('INVALID_STATE_TRANSITION', '该评审执行节点已被撤回，不能重复撤回');
+    throw new DomainError('INVALID_STATE_TRANSITION', '这一次评审已作废，不能重复作废');
   }
 
   const activeChild = allExecutions.find((e) => e.parentExecutionId === target.id && !e.isRevoked);
   if (activeChild) {
-    throw new DomainError(
-      'NOT_LEAF_EXECUTION',
-      '仅允许撤回当前有效主链最末端的评审节点，请先撤回其后续有效节点',
-    );
+    throw new DomainError('NOT_LEAF_EXECUTION', '只能作废主链最后一次评审，请先作废其后的评审');
   }
 
   if (target.lifecycleStatus === 'COMPLETED') {

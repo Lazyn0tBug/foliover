@@ -45,7 +45,7 @@ export function ReviewModelsView() {
     <div className="space-y-4">
       <PageHeader
         title="评审模型"
-        description="评审模型规定评审怎样进行：性质、组织方式、次数与分数上限、能否撤回、确认依据。评审只选用评审模型，修改在这里进行，只影响还没有开评的评审。评分模型规定怎样打分，两者分开、可以自由组合。"
+        description="评审模型规定评审怎样进行：性质、组织方式、次数与分数上限、确认依据；建议性评审不限次数、不设上限，不决定项目的环节与结局。评审只选用评审模型，修改在这里进行，只影响还没有开评的评审。评分模型规定怎样打分，两者分开、可以自由组合。"
         actions={
           canManage
             ? [{ children: '新增评审模型', variant: 'default', onClick: () => setEditing(null) }]
@@ -57,7 +57,7 @@ export function ReviewModelsView() {
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
         <div>
           评审模型只停用不删除；修改对还没有开评的评审立即生效，已开评的评审按开评时记下的规则进行。
-          次数用尽仍未通过的结局由评审所在的环节决定：立项环节为未立项，其他环节为研发中止。
+          决定性评审次数用尽仍未通过：立项环节不自动终止立项（由立项任务上的退回或撤回决定），其他环节为研发中止；建议性评审不决定项目的环节与结局。
         </div>
       </div>
 
@@ -76,7 +76,6 @@ export function ReviewModelsView() {
                 <th className="text-left font-medium px-3 py-2">性质</th>
                 <th className="text-left font-medium px-3 py-2">组织方式</th>
                 <th className="text-left font-medium px-3 py-2">次数与分数上限</th>
-                <th className="text-left font-medium px-3 py-2">能否撤回</th>
                 <th className="text-left font-medium px-3 py-2">确认依据</th>
                 <th className="text-left font-medium px-3 py-2">状态</th>
                 {canManage && <th className="px-3 py-2" />}
@@ -92,7 +91,6 @@ export function ReviewModelsView() {
                   <td className="px-3 py-2">{REVIEW_NATURE_LABELS[m.nature]}</td>
                   <td className="px-3 py-2">{REVIEW_MODE_LABELS[m.reviewMode]}</td>
                   <td className="px-3 py-2">{roundsSummary(m)}</td>
-                  <td className="px-3 py-2">{m.allowRevoke ? '能' : '不能'}</td>
                   <td className="px-3 py-2">{CONFIRM_BASIS_LABELS[m.confirmBasis]}</td>
                   <td className="px-3 py-2">{m.isActive ? '启用' : '停用'}</td>
                   {canManage && (

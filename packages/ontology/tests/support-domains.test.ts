@@ -35,21 +35,18 @@ const DESIGN: ReviewRule = {
   nature: 'DECISIVE',
   maxRounds: 3,
   caps: [null, 85, 85],
-  allowRevoke: true,
   confirmBasis: 'SCORE_RESULT',
 };
 const ACCEPTANCE: ReviewRule = {
   nature: 'DECISIVE',
   maxRounds: 2,
   caps: [null, 80],
-  allowRevoke: false,
   confirmBasis: 'SIGNED_MATERIAL',
 };
 const ADVISORY: ReviewRule = {
   nature: 'ADVISORY',
-  maxRounds: 1,
+  maxRounds: null,
   caps: [],
-  allowRevoke: true,
   confirmBasis: 'SCORE_RESULT',
 };
 
@@ -65,7 +62,7 @@ describe('评审项的状态与评审规则', () => {
       'FAILED_ROUND',
     );
     const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
-    expect(reviewItemStatus(ACCEPTANCE, 'INITIATION', two)).toBe('INITIATION_TERMINATED');
+    expect(reviewItemStatus(ACCEPTANCE, 'INITIATION', two)).toBe('ROUNDS_EXHAUSTED');
     expect(reviewItemStatus(ACCEPTANCE, 'FINAL_ACCEPTANCE', two)).toBe('RESEARCH_TERMINATED');
     expect(reviewItemStatus(DESIGN, 'DAILY', two)).toBe('FAILED_ROUND');
     expect(
@@ -74,7 +71,15 @@ describe('评审项的状态与评审规则', () => {
         done('R2', 'R1', 'PASSED'),
       ]),
     ).toBe('PASSED');
-    expect(reviewItemStatus(ADVISORY, 'INITIATION', [done('R1', null, 'FAILED')])).toBe('ADVISED');
+    // 建议性评审：每次给出是否通过，不限次数，不会次数用尽
+    const many = [
+      done('R1', null, 'FAILED'),
+      done('R2', 'R1', 'FAILED'),
+      done('R3', 'R2', 'FAILED'),
+    ];
+    expect(reviewItemStatus(ADVISORY, 'INITIATION', many)).toBe('FAILED_ROUND');
+    expect(roundsExhausted(ADVISORY, many)).toBe(false);
+    expect(reviewItemStatus(ADVISORY, 'DAILY', [done('R1', null, 'PASSED')])).toBe('PASSED');
   });
 
   test('系统设计评审第二、三次上限 85；验收评审第二次上限 80', () => {
@@ -92,7 +97,7 @@ describe('评审项的状态与评审规则', () => {
     ).toBe(false);
   });
 
-  test('再评按性质与次数拦截；评审确认要有结论，签字材料按确认依据要求', () => {
+  test('再评按次数拦截（建议性评审不限）；评审确认要有结论，签字材料按确认依据要求', () => {
     const ctx = (
       rule: ReviewRule,
       rounds: RoundFact[],
@@ -107,7 +112,7 @@ describe('评审项的状态与评审规则', () => {
     expect(checkAction(startNextRound, ctx(DESIGN, two, 'DAILY')).allowed).toBe(true);
     expect(
       checkAction(startNextRound, ctx(ADVISORY, one, 'INITIATION')).blocked.map((b) => b.id),
-    ).toEqual(['decisive', 'notExhausted']);
+    ).toEqual([]);
     expect(checkAction(confirmReview, ctx(ACCEPTANCE, one)).blocked.map((b) => b.id)).toEqual([
       'itemConcluded',
     ]);
@@ -117,10 +122,16 @@ describe('评审项的状态与评审规则', () => {
         (b) => b.id,
       ),
     ).toEqual(['signedMaterial']);
-    expect(checkAction(confirmReview, ctx(ADVISORY, one, 'INITIATION', false)).allowed).toBe(true);
+    expect(
+      checkAction(confirmReview, ctx(ADVISORY, one, 'INITIATION', false)).blocked.map((b) => b.id),
+    ).toEqual(['itemConcluded']);
+    const advisoryPassed = [done('R1', null, 'PASSED')];
+    expect(checkAction(confirmReview, ctx(ADVISORY, advisoryPassed, 'INITIATION')).allowed).toBe(
+      true,
+    );
   });
 
-  test('评审的不变量：每轮一份打分、一条有效链、上限与规则一致、不允许撤回的不撤回', () => {
+  test('评审的不变量：每轮一份打分、一条有效链、次数与上限符合评审规则', () => {
     const r = (x: RoundFact, scoreCap: number | null, isAborted = false) => ({
       ...x,
       reviewItemId: 'I1',
@@ -152,8 +163,13 @@ describe('评审项的状态与评审规则', () => {
         { roundId: 'R1', expertId: 'e1' },
       ],
     }).map((v) => v.rule);
-    expect(new Set(bad)).toEqual(
-      new Set(['scoreUnique', 'oneActiveNext', 'roundsWithinRule', 'acceptanceNotRevoked']),
+    expect(new Set(bad)).toEqual(new Set(['scoreUnique', 'oneActiveNext', 'roundsWithinRule']));
+    // 建议性评审不限次数，也不设上限
+    const advisoryRounds = [1, 2, 3, 4].map((n) =>
+      r(done(`A${n}`, n === 1 ? null : `A${n - 1}`, 'FAILED'), null),
+    );
+    expect(checkReviewInvariants({ rule: ADVISORY, rounds: advisoryRounds, scores: [] })).toEqual(
+      [],
     );
   });
 });

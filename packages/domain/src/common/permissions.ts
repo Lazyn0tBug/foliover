@@ -185,7 +185,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   TASK_MANAGE: '任务派发与维护',
   ACTIVITY_MANAGE: '评审活动与材料说明配置',
   REVIEW_MANAGE: '评审与评审种类维护',
-  EXECUTION_ORCHESTRATE: '发起/换人/出分/撤回',
+  EXECUTION_ORCHESTRATE: '发起/换人/出分/作废',
   DASHBOARD_ANALYZE: '看板 AI 分析',
   PROJECT_VIEW_VISIBLE: '可见范围项目查看',
   ACTIVITY_VIEW_VISIBLE: '阶段评审活动查看',

@@ -101,7 +101,10 @@ export function MaterialsPanel({ materials }: { materials: readonly MaterialRef[
 /** 评审规则：评审按所选评审模型进行，开评时记下 */
 export function ReviewRulePanel({ rule }: { rule: ActivityDetail['reviewRule'] }) {
   if (!rule) return null;
-  const caps = Array.from({ length: rule.maxRounds }, (_, i) => rule.scoreCaps[i] ?? null);
+  const caps =
+    rule.maxRounds === null
+      ? []
+      : Array.from({ length: rule.maxRounds }, (_, i) => rule.scoreCaps[i] ?? null);
   return (
     <section className="card p-5 space-y-3 text-xs">
       <h2 className="text-sm font-semibold text-slate-900">评审规则</h2>
@@ -119,20 +122,29 @@ export function ReviewRulePanel({ rule }: { rule: ActivityDetail['reviewRule'] }
             {REVIEW_NATURE_LABELS[rule.nature]} · {REVIEW_MODE_LABELS[rule.reviewMode]}
           </span>
         </div>
+        {rule.maxRounds === null ? (
+          <div>
+            次数与分数上限：
+            <span className="font-medium text-slate-900">
+              不限次数，不设上限；没有通过可以再评，不决定项目的环节与结局
+            </span>
+          </div>
+        ) : (
+          <>
+            <div>
+              最多次数：
+              <span className="font-mono font-medium text-slate-900">{rule.maxRounds} 次</span>
+            </div>
+            <div>
+              各次分数上限：
+              <span className="font-mono font-medium text-slate-900">
+                {caps.map((c) => (c === null ? '满分' : `${c}`)).join(' → ')}
+              </span>
+            </div>
+          </>
+        )}
         <div>
-          最多次数：
-          <span className="font-mono font-medium text-slate-900">{rule.maxRounds} 次</span>
-        </div>
-        <div>
-          各次分数上限：
-          <span className="font-mono font-medium text-slate-900">
-            {caps.map((c) => (c === null ? '满分' : `${c}`)).join(' → ')}
-          </span>
-        </div>
-        <div>
-          能否撤回：
-          <span className="font-medium text-slate-900">{rule.allowRevoke ? '能' : '不能'}</span>
-          ；确认依据：
+          确认依据：
           <span className="font-medium text-slate-900">
             {CONFIRM_BASIS_LABELS[rule.confirmBasis]}
           </span>

@@ -1,9 +1,10 @@
 import { DomainError } from '../common/errors.ts';
 
 /**
- * 评审模型：评审怎样进行。性质、组织方式、次数与各次分数上限、能否撤回、确认依据。
+ * 评审模型：评审怎样进行。性质、组织方式、次数与各次分数上限、确认依据。
  * 评审模型代表评审的性质，评审只选用、不另改；评审第一次开评时记下当时的内容（评审规则）。
  * 修改评审模型只影响还没有开评的评审。评审模型只停用、不删除。专家人数是日常安排，不在模型里。
+ * 建议性评审不限次数、不设分数上限：没有通过就可以再评，不决定项目的环节与结局。
  */
 
 export type ReviewNature = 'DECISIVE' | 'ADVISORY';
@@ -30,11 +31,10 @@ export interface ReviewModel {
   name: string;
   nature: ReviewNature;
   reviewMode: ReviewMode;
-  /** 最多次数；建议性评审为 1；上限是系统参数 review.maxRoundsLimit */
-  maxRounds: number;
-  /** 各次的分数上限，按次序给出；null 即满分。个数不超过最多次数，少给的次数按满分 */
+  /** 最多次数；上限是系统参数 review.maxRoundsLimit。建议性评审不限次数，为 null */
+  maxRounds: number | null;
+  /** 各次的分数上限，按次序给出；null 即满分。个数不超过最多次数，少给的次数按满分；建议性评审为空 */
   scoreCaps: Array<number | null>;
-  allowRevoke: boolean;
   confirmBasis: ConfirmBasis;
   description: string | null;
   isActive: boolean;
@@ -52,7 +52,6 @@ export type ReviewModelInput = Partial<{
   reviewMode: unknown;
   maxRounds: unknown;
   scoreCaps: unknown;
-  allowRevoke: unknown;
   confirmBasis: unknown;
   description: unknown;
   isActive: unknown;
@@ -87,10 +86,11 @@ function pickEnum<T extends string>(value: unknown, allowed: readonly T[], label
 
 /**
  * 校验并规整评审模型的属性。新建时 base 为空，各项必填；修改时以原有属性为底，
- * 只覆盖提交了的项，再按整体校验（例如改为建议性时，最多次数须为 1）。
+ * 只覆盖提交了的项，再按整体校验（例如由建议性改为决定性时，须给出最多次数）。
  * - 名称 1~60 字；
- * - 最多次数为 1 到上限（系统参数，缺省 10）的整数，上限只约束新建与改了次数的；建议性评审为 1；
- * - 各次分数上限的个数不超过最多次数，每个为空（满分）或大于 0 的数。
+ * - 决定性评审：最多次数为 1 到上限（系统参数，缺省 10）的整数，上限只约束新建与改了次数的；
+ *   各次分数上限的个数不超过最多次数，每个为空（满分）或大于 0 的数；
+ * - 建议性评审：不限次数、不设分数上限，提交的次数与上限不保存。
  */
 export function normalizeReviewModel(
   input: ReviewModelInput,
@@ -108,32 +108,10 @@ export function normalizeReviewModel(
   const reviewMode = pickEnum(take('reviewMode'), MODES, '组织方式');
   const confirmBasis = pickEnum(take('confirmBasis'), BASES, '确认依据');
 
-  const maxRounds = Number(take('maxRounds'));
-  // 上限只约束新建与改了次数的模型：调低上限后，已有模型改别的属性不受影响。
-  const limit = !base || maxRounds !== base.maxRounds ? maxRoundsLimit : Infinity;
-  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > limit) {
-    invalid(`最多次数须为 1~${maxRoundsLimit} 的整数`);
-  }
-  if (nature === 'ADVISORY' && maxRounds !== 1) {
-    invalid('建议性评审的最多次数为 1');
-  }
-
-  const rawCaps = take('scoreCaps') ?? [];
-  if (!Array.isArray(rawCaps)) invalid('各次分数上限必须为列表');
-  if (rawCaps.length > maxRounds) {
-    invalid(`各次分数上限有 ${rawCaps.length} 个，超过了最多次数 ${maxRounds}`);
-  }
-  const scoreCaps = rawCaps.map((c, idx) => {
-    if (c === null || c === undefined || c === '') return null;
-    const n = Number(c);
-    if (!Number.isFinite(n) || n <= 0) invalid(`第 ${idx + 1} 次的分数上限须为大于 0 的数，或不填`);
-    return n;
-  });
-  // 末尾的「满分」不必保存
-  while (scoreCaps.length > 0 && scoreCaps[scoreCaps.length - 1] === null) scoreCaps.pop();
-
-  const allowRevoke = take('allowRevoke');
-  if (typeof allowRevoke !== 'boolean') invalid('能否撤回须为是或否');
+  const { maxRounds, scoreCaps } =
+    nature === 'ADVISORY'
+      ? { maxRounds: null, scoreCaps: [] }
+      : decisiveRounds(take('maxRounds'), take('scoreCaps'), base, maxRoundsLimit);
 
   const rawDescription = take('description');
   const description =
@@ -155,12 +133,40 @@ export function normalizeReviewModel(
     reviewMode,
     maxRounds,
     scoreCaps,
-    allowRevoke,
     confirmBasis,
     description,
     isActive,
     sortOrder,
   };
+}
+
+/** 决定性评审的最多次数与各次分数上限。 */
+function decisiveRounds(
+  rawMax: unknown,
+  rawCapsInput: unknown,
+  base: ReviewModelFields | undefined,
+  maxRoundsLimit: number,
+): { maxRounds: number; scoreCaps: Array<number | null> } {
+  const maxRounds = rawMax === null || rawMax === undefined || rawMax === '' ? NaN : Number(rawMax);
+  // 上限只约束新建与改了次数的模型：调低上限后，已有模型改别的属性不受影响。
+  const limit = !base || maxRounds !== base.maxRounds ? maxRoundsLimit : Infinity;
+  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > limit) {
+    invalid(`最多次数须为 1~${maxRoundsLimit} 的整数`);
+  }
+  const rawCaps = rawCapsInput ?? [];
+  if (!Array.isArray(rawCaps)) invalid('各次分数上限必须为列表');
+  if (rawCaps.length > maxRounds) {
+    invalid(`各次分数上限有 ${rawCaps.length} 个，超过了最多次数 ${maxRounds}`);
+  }
+  const scoreCaps = rawCaps.map((c, idx) => {
+    if (c === null || c === undefined || c === '') return null;
+    const n = Number(c);
+    if (!Number.isFinite(n) || n <= 0) invalid(`第 ${idx + 1} 次的分数上限须为大于 0 的数，或不填`);
+    return n;
+  });
+  // 末尾的「满分」不必保存
+  while (scoreCaps.length > 0 && scoreCaps[scoreCaps.length - 1] === null) scoreCaps.pop();
+  return { maxRounds, scoreCaps };
 }
 
 /** 新评审模型的编码：RM_ 加三位序号，取已有编码里最大的序号加一。 */

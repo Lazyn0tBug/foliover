@@ -4,6 +4,7 @@ import type { ActivityStatus } from '../research/types.ts';
  * 结果看板读模型（规则统计）。
  * 看板只读：这里只把仓储给出的评审项行做纯计算汇总，不改变任何业务状态，
  * 也不在领域对象上增加统计字段。不含按专家统计的打分，提交进度只含人数。
+ * 结果分布、通过与再评只算决定性评审的评审项；建议性评审的评审项不决定结局，另列已评与通过的项数。
  */
 
 /** 评审项的结果分布口径，与评审项状态一一对应。 */
@@ -28,6 +29,8 @@ export interface DashboardItemRow {
   projectName: string;
   projectSetId: string | null;
   status: ActivityStatus;
+  /** 建议性评审的评审项 */
+  advisory: boolean;
   /** 评审项当前指向的执行节点（换轮、废止后会变；用于判断底层数据是否有变动）。 */
   currentExecutionId?: string | null;
   /** 已开评且未废止的评审轮次数（首评 + 再评）；筹备中的执行节点不计。 */
@@ -40,7 +43,15 @@ export interface DashboardItemRow {
 
 export type DashboardDistribution = Record<DashboardResultBucket, number>;
 
+/** 建议性评审的评审项：已评（有已出分的一次）与通过的项数。 */
+export interface AdvisoryStats {
+  itemCount: number;
+  reviewedCount: number;
+  passedCount: number;
+}
+
 export interface DashboardGroupStats {
+  /** 决定性评审的评审项数与涉及的项目数 */
   itemCount: number;
   projectCount: number;
   distribution: DashboardDistribution;
@@ -52,6 +63,7 @@ export interface DashboardGroupStats {
   scoringItemCount: number;
   scoringAssigned: number;
   scoringSubmitted: number;
+  advisory: AdvisoryStats;
 }
 
 export function emptyDistribution(): DashboardDistribution {
@@ -73,12 +85,21 @@ export function summarizeDashboardItems(rows: readonly DashboardItemRow[]): Dash
   let scoringItemCount = 0;
   let scoringAssigned = 0;
   let scoringSubmitted = 0;
+  const advisory: AdvisoryStats = { itemCount: 0, reviewedCount: 0, passedCount: 0 };
+  let decisiveCount = 0;
   for (const row of rows) {
-    distribution[row.status] += 1;
-    projects.add(row.projectId);
-    if (row.roundCount > 1) {
-      retriedItemCount += 1;
-      retryCount += row.roundCount - 1;
+    if (row.advisory) {
+      advisory.itemCount += 1;
+      if (row.roundCount > 0) advisory.reviewedCount += 1;
+      if (row.status === 'PASSED') advisory.passedCount += 1;
+    } else {
+      decisiveCount += 1;
+      distribution[row.status] += 1;
+      projects.add(row.projectId);
+      if (row.roundCount > 1) {
+        retriedItemCount += 1;
+        retryCount += row.roundCount - 1;
+      }
     }
     if (row.scoringAssigned > 0) {
       scoringItemCount += 1;
@@ -87,7 +108,7 @@ export function summarizeDashboardItems(rows: readonly DashboardItemRow[]): Dash
     }
   }
   return {
-    itemCount: rows.length,
+    itemCount: decisiveCount,
     projectCount: projects.size,
     distribution,
     retriedItemCount,
@@ -95,6 +116,7 @@ export function summarizeDashboardItems(rows: readonly DashboardItemRow[]): Dash
     scoringItemCount,
     scoringAssigned,
     scoringSubmitted,
+    advisory,
   };
 }
 

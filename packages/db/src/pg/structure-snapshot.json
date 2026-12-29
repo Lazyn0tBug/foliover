@@ -360,14 +360,13 @@
     "target_count": "NULL"
   },
   "review_model": {
-    "allow_revoke": "NOT NULL",
     "code": "NOT NULL",
     "confirm_basis": "NOT NULL",
     "created_at": "NOT NULL",
     "description": "NULL",
     "id": "NOT NULL",
     "is_active": "NOT NULL",
-    "max_rounds": "NOT NULL",
+    "max_rounds": "NULL",
     "name": "NOT NULL",
     "nature": "NOT NULL",
     "review_mode": "NOT NULL",

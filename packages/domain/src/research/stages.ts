@@ -66,7 +66,7 @@ export const PROJECT_OUTCOME_LABELS: Record<ProjectOutcome, string> = {
 export interface ProjectRecord {
   /** 立项确认的登记：已立项、未立项，或尚未登记 */
   initiation: 'INITIATED' | 'NOT_INITIATED' | null;
-  /** 立项评审次数用尽仍未通过，评审项终止立项 */
+  /** 立项终止：业务管理员退回或项目人员撤回，记在立项任务上（尚未实施）；评审结果不终止立项 */
   initiationTerminated: boolean;
   /** 系统设计、初验或终验评审次数用尽仍未通过，评审项研发中止 */
   researchTerminated: boolean;
@@ -101,11 +101,13 @@ export function currentStage(r: ProjectRecord): StageCode | null {
 export interface StageReviewItemResult {
   stageCode: StageCode;
   status: ActivityStatus;
+  /** 建议性评审的评审项：不决定环节与结局 */
+  advisory?: boolean;
 }
 
 /**
- * 在确认登记与评审确认落地之前，由评审项的结果代为推出登记：
- * - 立项环节的评审项通过即已立项；未通过不可再评、且没有通过的即终止立项；
+ * 在确认登记与评审确认落地之前，由决定性评审的评审项结果代为推出登记（建议性评审不计入）：
+ * - 立项环节的评审项通过即已立项；没有通过不终止立项，终止立项由立项任务上的退回或撤回决定；
  * - 日常管理环节的评审项（系统设计评审）通过即系统设计通过；
  * - 初验环节的评审项通过即初验测试与初验评审都已确认；终验同理；
  * - 日常管理、初验、终验任一环节有未通过不可再评、且该环节没有通过的，即研发中止；
@@ -118,13 +120,14 @@ export function projectRecordFromReviewItems(
   const passed = new Set<StageCode>();
   const failedFinal = new Set<StageCode>();
   for (const it of items) {
+    if (it.advisory) continue;
     if (it.status === 'PASSED') passed.add(it.stageCode);
     else if (it.status === 'FAILED_FINAL') failedFinal.add(it.stageCode);
   }
   const ended = (s: StageCode) => failedFinal.has(s) && !passed.has(s);
   return {
     initiation: passed.has('INITIATION') ? 'INITIATED' : null,
-    initiationTerminated: ended('INITIATION'),
+    initiationTerminated: false,
     researchTerminated: ended('DAILY') || ended('INITIAL_ACCEPTANCE') || ended('FINAL_ACCEPTANCE'),
     systemDesignPassed: passed.has('DAILY'),
     initialTestConfirmed: passed.has('INITIAL_ACCEPTANCE'),

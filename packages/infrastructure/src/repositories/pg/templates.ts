@@ -169,9 +169,9 @@ export function createTemplateRepositories(q: Sql): {
     async createReviewModel(m) {
       await q`
         INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds,
-          score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by)
+          score_caps_json, confirm_basis, description, is_active, sort_order, updated_by)
         VALUES (${m.id}, ${m.code}, ${m.name}, ${m.nature}, ${m.reviewMode},
-          ${m.maxRounds}, ${JSON.stringify(m.scoreCaps)}::text::jsonb, ${m.allowRevoke},
+          ${m.maxRounds}, ${JSON.stringify(m.scoreCaps)}::text::jsonb,
           ${m.confirmBasis}, ${m.description}, ${m.isActive}, ${m.sortOrder}, ${m.actorId})
       `;
     },
@@ -183,7 +183,6 @@ export function createTemplateRepositories(q: Sql): {
         .set('review_mode', f.reviewMode)
         .set('max_rounds', f.maxRounds)
         .setJson('score_caps_json', f.scoreCaps)
-        .setBoolean('allow_revoke', f.allowRevoke)
         .set('confirm_basis', f.confirmBasis)
         .set('description', f.description)
         .setBoolean('is_active', f.isActive)

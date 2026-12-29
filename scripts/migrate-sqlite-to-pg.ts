@@ -199,8 +199,8 @@ async function main(): Promise<void> {
       }
       for (const r of allRows('review_model')) {
         await tx`
-          INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.nature}, ${r.review_mode}, ${r.max_rounds}, ${tx.json(parseJsonSafe(r.score_caps_json, []) as any)}, ${sqliteIntToBoolean(r.allow_revoke)}, ${r.confirm_basis}, ${r.description ?? null}, ${sqliteIntToBoolean(r.is_active)}, ${r.sort_order ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds, score_caps_json, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.nature}, ${r.review_mode}, ${r.max_rounds}, ${tx.json(parseJsonSafe(r.score_caps_json, []) as any)}, ${r.confirm_basis}, ${r.description ?? null}, ${sqliteIntToBoolean(r.is_active)}, ${r.sort_order ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

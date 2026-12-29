@@ -24,7 +24,7 @@ export function assertCanStartExecution(params: {
   if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '只有处于「筹备中」且未撤回的评审执行记录才能发起专家打分',
+      '只有处于「筹备中」且未作废的评审执行记录才能发起专家打分',
     );
   }
   assertActivityDependencySatisfied(activity, dependencyActivity);

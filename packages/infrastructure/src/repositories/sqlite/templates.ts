@@ -200,8 +200,8 @@ export function createTemplateRepositories(db: DbClient): {
     async createReviewModel(m) {
       db.prepare(
         `INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds,
-           score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           score_caps_json, confirm_basis, description, is_active, sort_order, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         m.id,
         m.code,
@@ -210,7 +210,6 @@ export function createTemplateRepositories(db: DbClient): {
         m.reviewMode,
         m.maxRounds,
         JSON.stringify(m.scoreCaps),
-        m.allowRevoke ? 1 : 0,
         m.confirmBasis,
         m.description,
         m.isActive ? 1 : 0,
@@ -226,7 +225,6 @@ export function createTemplateRepositories(db: DbClient): {
         .set('review_mode', f.reviewMode)
         .set('max_rounds', f.maxRounds)
         .setJson('score_caps_json', f.scoreCaps)
-        .setBoolean('allow_revoke', f.allowRevoke)
         .set('confirm_basis', f.confirmBasis)
         .set('description', f.description)
         .setBoolean('is_active', f.isActive)

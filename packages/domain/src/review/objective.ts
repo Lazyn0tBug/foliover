@@ -121,7 +121,7 @@ export function assertObjectiveEditable(execution: ReviewExecution): void {
   if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '客观数据只能在筹备中的执行节点上录入；开评后已冻结，如需修改请撤回后重新发起',
+      '客观数据只能在筹备中的执行节点上录入；开评后已冻结，如需修改请作废后重新发起',
     );
   }
 }

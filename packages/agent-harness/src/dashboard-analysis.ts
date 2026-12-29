@@ -188,7 +188,12 @@ export const dashboardAnalysisMockResponder: MockModelResponder = async (message
   const distText = Object.entries(STATUS_LABEL)
     .map(([k, label]) => `${label} ${Number(dist[k] ?? 0)}`)
     .join('，');
-  const summary = `本次范围共 ${Number(totals.itemCount ?? 0)} 个评审项、${Number(totals.projectCount ?? 0)} 个项目：${distText}；再评 ${Number(totals.retryCount ?? 0)} 次。`;
+  const advisory = totals.advisory ?? {};
+  const advisoryText =
+    Number(advisory.itemCount ?? 0) > 0
+      ? `另有建议性评审的评审项 ${Number(advisory.itemCount)} 个（已评 ${Number(advisory.reviewedCount ?? 0)}，通过 ${Number(advisory.passedCount ?? 0)}），不决定结局。`
+      : '';
+  const summary = `本次范围共 ${Number(totals.itemCount ?? 0)} 个决定性评审的评审项、${Number(totals.projectCount ?? 0)} 个项目：${distText}；再评 ${Number(totals.retryCount ?? 0)} 次。${advisoryText}`;
 
   const findings: DashboardAnalysisOutput['findings'] = [];
   const watchItems: DashboardAnalysisOutput['watchItems'] = [];

@@ -89,7 +89,7 @@ export async function createReview(
   return api.call(token, 'GET', `/reviews/${reviewId}`);
 }
 
-/** 新增一个决定性的评审模型（测试用），返回编号：次数与各次分数上限按给的，能撤回，按评分结果确认 */
+/** 新增一个决定性的评审模型（测试用），返回编号：次数与各次分数上限按给的，按评分结果确认 */
 export async function createDecisiveReviewModel(
   api: ApiHarness,
   token: string,
@@ -97,7 +97,6 @@ export async function createDecisiveReviewModel(
     name: string;
     maxRounds: number;
     scoreCaps?: Array<number | null>;
-    allowRevoke?: boolean;
   },
 ): Promise<string> {
   const res = await api.call(token, 'POST', '/review-models', {
@@ -106,7 +105,6 @@ export async function createDecisiveReviewModel(
     reviewMode: 'FORMAL_MEETING',
     maxRounds: rule.maxRounds,
     scoreCaps: rule.scoreCaps ?? [],
-    allowRevoke: rule.allowRevoke ?? true,
     confirmBasis: 'SCORE_RESULT',
     description: null,
   });

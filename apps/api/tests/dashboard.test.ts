@@ -42,17 +42,18 @@ describe('results dashboard', () => {
     const res = await api.call(pmo, 'GET', '/dashboard/overview');
     expect(res.status).toBe(200);
     const data = res.json.data;
-    // 筹备中的评审照常计入：初验评审，以及随评审任务建立的立项技术、立项业务与终验评审（各 2 个项目）
-    expect(data.totals.itemCount).toBe(10);
+    // 筹备中的评审照常计入：初验评审与终验评审；立项技术、立项业务评审是建议性评审，另列
+    expect(data.totals.itemCount).toBe(6);
     expect(data.totals.projectCount).toBe(2);
     expect(data.totals.distribution).toEqual({
       PASSED: 1,
       FAILED_RETRYABLE: 0,
       FAILED_FINAL: 0,
       IN_PROGRESS: 1,
-      PENDING: 8,
+      PENDING: 4,
       CLOSED: 0,
     });
+    expect(data.totals.advisory).toEqual({ itemCount: 4, reviewedCount: 0, passedCount: 0 });
     // 设计评审正在打分：2 位专家，1 人已提交（只含人数）
     expect(data.totals.scoringItemCount).toBe(1);
     expect(data.totals.scoringAssigned).toBe(2);

@@ -12,6 +12,7 @@ import { canCreateNextExecution, inFlightExecutions } from './branch/activity-br
 import { useActivityBranch } from './branch/useActivityBranch.ts';
 import { DependencyNotice, MaterialsPanel, ReviewRulePanel } from './branch/ActivityPanels.tsx';
 import { ExecutionTimeline } from './branch/ExecutionTimeline.tsx';
+import { AdvisoryTag } from '../review-models/AdvisoryTag.tsx';
 
 interface ActivityBranchViewProps {
   activityId: string;
@@ -92,6 +93,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-xl font-semibold text-slate-900">{activity.title}</h1>
             <span className={`text-xs font-medium ${aMeta.tone}`}>{aMeta.label}</span>
+            {reviewRule?.nature === 'ADVISORY' && <AdvisoryTag />}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className="font-mono">{project.projectCode}</span>
@@ -206,7 +208,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           onConfirm={async (reason) => {
             await executionsApi.revokeExecution(revokeTarget.exec.id, { reason });
             setRevokeTarget(null);
-            setBanner('已生成撤回旁枝记录，未消耗有效重评次数。');
+            setBanner('已作废，保留记录，不占评审次数。');
             await reload();
           }}
         />

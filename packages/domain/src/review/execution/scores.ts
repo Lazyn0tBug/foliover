@@ -25,7 +25,7 @@ export function validateExpertScoreSubmission(params: {
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '本次评审已出分或已撤回，不能再提交或修改评分',
+      '本次评审已出分或已作废，不能再提交或修改评分',
     );
   }
   if (!assignment || assignment.status !== 'ASSIGNED') {

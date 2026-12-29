@@ -21,7 +21,7 @@
    - `packages/domain` 与 `packages/rubric-core` 零外部框架/数据库驱动依赖，由 `scripts/check-consistency.ts` 静态门禁强制守卫。
    - **本体模型 `packages/ontology`**：按 `DOC-02-ONTOLOGY-DESIGN` 宣告对象、属性、状态、关系、逻辑与动作（`kernel.ts` 是描述方式与完整性检查，`define.ts` 是共用简写，按领域分目录：`research/` 研发管理、`tasks/` 任务与元任务、`review/` 评审、评分模型与评审分派、`check/` 检查、`materials/` 资料与材料、`people/` 人员与权限、`notifications/` 通知、`capability/` 能力与成果；各目录的 `objects.ts` 写对象与关系，其余文件写逻辑与动作；`index.ts` 汇总全部领域），不执行业务；动作仍由领域层与用例层实现，模型用 `implementedBy` 写明实现位置，由它的单元测试核对；对象、属性、动作与推出值与 `DOC-02-ONTOLOGY-DESIGN` 一致，由一致性检查第 29 条核对。与领域层一样不得引用框架、数据库驱动与日志（一致性检查第 2 条）。`bun run ontology:page` 由模型生成可读页面。
    - **用例层 `packages/application`**：每个业务动作一个用例函数（如 `createProject`、`startExecution`、`submitMySubmission`、`revokeExecution`），接收 `UseCaseContext`（仓储、平台服务端口、当前用户、追踪号、客户端 IP）与已校验的请求数据，负责权限判定、事务（`runInTx`）、审计与通知编排。用例只依赖 domain / contracts / rubric-core 与 `packages/domain/src/ports` 中的端口（`RepositoryContext`、`PlatformServices`），**不得引用** Hono、数据库驱动或 `packages/infrastructure`；端口由 `apps/api/src/platform-services.ts` 注入实现。
-   - **评审执行按同一套分组放在两层**：领域规则在 `packages/domain/src/review/execution/`（`state.ts` 状态推导、`create.ts` 新建、`start.ts` 开评前检查、`scores.ts` 评分校验与可见性、`replace-expert.ts` 换专家、`finish.ts` 完成与撤回），用例在 `packages/application/src/executions/`（`create.ts` 新建、`start.ts` 筹备中修改与开评、`replace-expert.ts`、`finish.ts`、`submission.ts` 专家本人评分、`queries.ts` 查看与导出）。改一种操作时两层各看同名文件即可。跨项目评审的用例同样按操作分在 `packages/application/src/reviews/`：`queries.ts` 列表与详情、`manage.ts` 新建、修改、调整关联项目与废弃、`lifecycle.ts` 评审状态随评审项推进（开评、撤回后恢复、关闭）、`locks.ts` 执行用例写操作前按“评审 → 评审项 → 执行节点”加锁。几个用例文件都要用的小工具（按编号取评审、编号去重、默认再评规则、查看项目的权限）放在 `review-shared.ts`。其他较长的用例文件按职责拆出：评审分派在 `assignments/`（`dispatch.ts` 分派、`tasks.ts` 评审任务本身、`review-tasks.ts` 任务视图），评分模型的导入与 AI 调整在 `review-rubric-import.ts`，看板分析的只读数据源在 `dashboard-analysis-data.ts`。一致性检查第 12 条按解析后的路径判断依赖，所以用例层可以有子目录。按 §1.1 第 2 条的子域重排时，按操作分文件、两层同名的做法不变。
+   - **评审执行按同一套分组放在两层**：领域规则在 `packages/domain/src/review/execution/`（`state.ts` 状态推导、`create.ts` 新建、`start.ts` 开评前检查、`scores.ts` 评分校验与可见性、`replace-expert.ts` 换专家、`finish.ts` 完成与作废），用例在 `packages/application/src/executions/`（`create.ts` 新建、`start.ts` 筹备中修改与开评、`replace-expert.ts`、`finish.ts`、`submission.ts` 专家本人评分、`queries.ts` 查看与导出）。改一种操作时两层各看同名文件即可。跨项目评审的用例同样按操作分在 `packages/application/src/reviews/`：`queries.ts` 列表与详情、`manage.ts` 新建、修改、调整关联项目与废弃、`lifecycle.ts` 评审状态随评审项推进（开评、作废后恢复、关闭）、`locks.ts` 执行用例写操作前按“评审 → 评审项 → 执行节点”加锁。几个用例文件都要用的小工具（按编号取评审、编号去重、默认再评规则、查看项目的权限）放在 `review-shared.ts`。其他较长的用例文件按职责拆出：评审分派在 `assignments/`（`dispatch.ts` 分派、`tasks.ts` 评审任务本身、`review-tasks.ts` 任务视图），评分模型的导入与 AI 调整在 `review-rubric-import.ts`，看板分析的只读数据源在 `dashboard-analysis-data.ts`。一致性检查第 12 条按解析后的路径判断依赖，所以用例层可以有子目录。按 §1.1 第 2 条的子域重排时，按操作分文件、两层同名的做法不变。
    - **维护动作也是用例**：数据库备份与 AI 执行记录清理在 `packages/application/src/maintenance.ts`，接收只含仓储、备份存放端口（`BackupStorage`）、追踪号与日志的 `MaintenanceContext`，审计记 `actorRole = SYSTEM`。手动备份（系统管理员）与每日自动备份走同一份流程；`apps/worker` 只负责调度（何时做、失败后 30 分钟再试、错误日志限流），从环境变量读出开关与钟点后传给用例。两个应用之间不互相引用，只有 `apps/api/src/index.ts` 内嵌 worker 时可以启动它的调度循环（一致性检查第 18 条）。
    - **接口层路由只做三件事**：鉴权与角色守卫、用 zod 解析请求（请求体、查询参数与路径参数；系统里的编号都是 UUID，入口先检查格式：路径上的不对回 `404`，请求体与查询里的不对回 `400`）、调用用例并返回统一响应。仅与协议强相关的端点（登录/登出的会话 Cookie、Excel 上传）保留在路由中。以上边界同样由一致性门禁守卫。
    - **接口层的公共部分在 `apps/api/src/http/`**：`context.ts`（每个请求挂在上下文上的变量类型）、`responses.ts`（统一成功与错误响应、错误日志）、`request.ts`（请求体、查询、路径参数与上传文件的 zod 校验，一致性检查第 10 条只允许这里直接读请求）、`trace.ts`（客户端 IP 与追踪号、每请求一条访问日志）、`security.ts`（来源校验与安全响应头）、`session.ts`（会话令牌、登录校验、按能力放行、会话 Cookie）、`use-case.ts`（为用例组装调用上下文）。路由文件按需从这几个文件引入。
@@ -80,7 +80,7 @@
 │ 3. 核心业务层 (Domain & Core — 零外部依赖)                                         │
 │    ├── research/        : 项目集、项目、项目人员，环节与结局推出              │
 │    ├── tasks/           : 任务、元任务、组织安排、确认登记（不依赖任务种类）  │
-│    ├── review/          : 评审、轮次、评审模型与规则、评审分派、盲评、撤回    │
+│    ├── review/          : 评审、轮次、评审模型与规则、评审分派、盲评、作废    │
 │    ├── materials/ check/ capability/ people/ notifications/                   │
 │    └── rubric-core/     : 评分模型校验, 公式引擎, 整数精度算分, 通过项与总判定   │
 ├────────────────────────────────────────▲─────────────────────────────────────────┤
@@ -118,7 +118,7 @@
 | **公式模型**             | 按完成率分档（缺省）、按完成数分档、按完成率折算、按未完成数扣分、完成率达标、完成数达标；`FORMULA_MODELS` 只是起始公式文本（分档用 `IFS`），供编辑台与 AI 编译选用，存储与计算只认 `formula`，不记录来自哪个模型                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **方式注册表**           | 每种计分方式一个模块，提供参数校验、录入/打分表单描述、汇总算法与说明文字；`hybrid-schema.ts` 与 `hybrid-verdict.ts` 只按 `method` 分派，新增方式不改汇总主流程                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **总体判定 (`verdict`)** | 1. 全部通过项（主观、客观）必须通过，填「/」的客观通过项不参与判定；<br>2. 总分 = 全部计分项得分直接相加（含加分项），不设权重、不做归一化；满分只累计非加分项；<br>3. 按本次的分数上限（取自评审规则）截断总分得 `finalScore`（唯一的计分调整），校验 `finalScore >= passScore`；<br>4. 结果拆出主观分、客观分、加分；没有计分项时只看通过项                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **评审规则**             | 次数与各次分数上限、能否撤回、确认依据属于评审模型，不属于评分模型：评审选用评审模型（与评审任务同步，评审上不另改），开评前按评审模型的当前内容，第一次开评时记下为评审的评审规则（`domain/review/review-rules.ts` 的 `ReviewRule`，存 `review.review_rule_json`），之后不再改变；`rubric-core` 出分时只接收本次的分数上限 `scoreCap`、只给出是否通过，没有通过能否再评由领域层按评审规则判断（`outcomeOfRound`、`canReviewAgain`）；分数上限在开评时按评审规则写入执行节点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **评审规则**             | 次数与各次分数上限、确认依据属于评审模型，不属于评分模型（建议性评审不限次数、不设上限）：评审选用评审模型（与评审任务同步，评审上不另改），开评前按评审模型的当前内容，第一次开评时记下为评审的评审规则（`domain/review/review-rules.ts` 的 `ReviewRule`，存 `review.review_rule_json`），之后不再改变；`rubric-core` 出分时只接收本次的分数上限 `scoreCap`、只给出是否通过，没有通过能否再评由领域层按评审规则判断（`outcomeOfRound`、`canReviewAgain`）；分数上限在开评时按评审规则写入执行节点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | **评分模型与评审**       | 评分模型（`rubric`）一行一个，只有编码、名称与绑定的评审（`boundReviewId`）；内容在基线（`rubric_baseline`）里。每个评分模型有一份初始基线，未绑定评审时可随时修改与确认；每个评审有一份评审基线，由所选基线复制而来（`copiedFromBaselineId` 记来源）或在评审里导入产生，评审首次开评前是临时基线，开评时冻结，此后不再修改，可被其他评审选用（复制）。保存基线时比对修订号（`revision`），不等即 `409 VERSION_CONFLICT`，不设修改锁；确认记下确认时的修订号，相等即有效，可多次确认，开评时须已确认且公式没有错误（`422 RUBRIC_NOT_CONFIRMED`），确认时用自动样例逐项求值，运行出错 `422 RUBRIC_FORMULA_INVALID`。在评审里导入时新建评分模型与初始基线并绑定本评审，评审确认时同步到它的初始基线，开评时解除绑定；再次导入覆盖同一份评审基线，原评分模型解除绑定、保留。评审项与执行节点引用本评审的评审基线（`rubricBaselineId`），指定别的基线即 `409`。新建评审可派生自往次评审（`derivedFromReviewId`，复制其评审基线）；未开评的评审可废弃，即删除评审及其评审项、节点、录入、任务与评审基线，绑定的评分模型解除绑定、保留，只留审计。有评审基线或绑定评审的评分模型不能删除（`409 RUBRIC_IN_USE`）。结构与事务见 `DOC-06-DB` §3.9 |
 | **评分记录**             | 专家评分与总体评分是同一种逐项结构（`ItemScore`：分数或通过 + 说明）。专家评分只含主观项，提交时写入 `review_submission.score_json`，出分前可重新提交覆盖；总体评分含全部评估项（主观项为主观得分与通过票数，客观项抄录录入时算出的结果），出分时一次写入 `review_execution.overall_score_json`，同时写总分、最终分与结论列；不设草稿与单人退回                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **客观数据**             | 每个执行节点每个客观项一条（`review_execution_objective`：应完成、已完成或不适用），由业务管理员在 `PREPARING` 期间录入、自动保存；保存时按当前快照公式算出结果并存下，筹备期更换评分模型时重算或清除不再适用的项；开评前必须齐全，开评时冻结；汇总出分时直接读取、不重算；新建执行节点时从同一评审项上一个节点带出                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -127,15 +127,15 @@
 
 ### 2.3 评审轮次的一致性
 
-评审项的每一次评审是一个**评审轮次**，按先后链接；撤回与中止只做标记，被标记的轮次成为旁枝，保留全部打分与意见。**现状**：轮次即执行节点 `ReviewExecution`，挂在 `Activity` 上，以分支链表存储；目标模型沿用这套存储与约束，只改归属与结果。
+评审项的每一次评审是一个**评审轮次**，按先后链接；作废与中止只做标记，被标记的轮次成为旁枝，保留全部打分与意见。**现状**：轮次即执行节点 `ReviewExecution`，挂在 `Activity` 上，以分支链表存储；目标模型沿用这套存储与约束，只改归属与结果。
 
 1. **存储层部分唯一索引（SQLite 与 PostgreSQL 同构）**：
-   - 每个评审项在根位置至多一个未撤回的轮次，同一轮次之后至多一个未撤回的轮次；
+   - 每个评审项在根位置至多一个未作废的轮次，同一轮次之后至多一个未作废的轮次；
    - 每个评审项同时至多一个进行中（筹备或打分中）的轮次。
-2. **行锁串行化**：开评、打分、更换专家、出分、撤回、中止与评审确认都在单事务内先锁住评审、评审项与目标轮次，再执行领域断言；涉及评分模型时按「评审 → 评分模型 → 基线 → 评审项 → 轮次」的顺序加锁，使开评与基线修改互斥且不互相等待成环。
-3. **撤回与中止**：
-   - **撤回**：只能撤回最后一个已出分、未撤回的轮次，且评审规则允许撤回；须填写原因。轮次保留结果，只打上撤回标记，不占用次数。
-   - **中止**：打分中的轮次发现重大错误时中止，须填写原因；中止标记（`isAborted`）同时视为撤回，不受能否撤回的限制。**现状**：中止写成已完成、未通过可再评且已撤回，并在总体评分里记 `abortedBeforeCompletion`。
+2. **行锁串行化**：开评、打分、更换专家、出分、作废、中止与评审确认都在单事务内先锁住评审、评审项与目标轮次，再执行领域断言；涉及评分模型时按「评审 → 评分模型 → 基线 → 评审项 → 轮次」的顺序加锁，使开评与基线修改互斥且不互相等待成环。
+3. **作废与中止**（业务管理员纠正出错的一次，不受评审模型限制；接口与字段沿用 `revoke`、`isRevoked`）：
+   - **作废**：只能作废最后一个已出分、未作废的轮次；须填写原因。轮次保留结果，只打上作废标记，不占用次数。
+   - **中止**：打分中的轮次发现重大错误时中止，须填写原因；中止标记（`isAborted`）同时视为作废。**现状**：中止写成已完成、未通过可再评且已作废，并在总体评分里记 `abortedBeforeCompletion`。
 4. **轮次的结果只有通过与未通过**：未通过之后能否再评、最终结局，都由评审规则与环节推出（§2.4），不写在轮次上。**现状**：轮次结果有通过、未通过可再评、未通过不可再评三种。
 
 ### 2.4 评审项状态与评审确认
@@ -149,19 +149,19 @@ function reviewItemStatus(
   stage: ReviewStage,
   rounds: RoundFact[],
 ): ReviewItemStatus {
-  const last = effectiveChain(rounds).at(-1); // 未撤回的轮次链的末端
+  const last = effectiveChain(rounds).at(-1); // 未作废的轮次链的末端
   if (!last) return 'PENDING';
   if (last.lifecycle !== 'COMPLETED') return last.lifecycle === 'SCORING' ? 'IN_REVIEW' : 'PENDING';
-  if (rule.nature === 'ADVISORY') return 'ADVISED'; // 建议性评审只记建议与意见
   if (last.outcome === 'PASSED') return 'PASSED';
-  if (!roundsExhausted(rule, rounds)) return 'FAILED_ROUND'; // 可以再评
-  return stage === 'INITIATION' ? 'INITIATION_TERMINATED' : 'RESEARCH_TERMINATED';
+  if (!roundsExhausted(rule, rounds)) return 'FAILED_ROUND'; // 可以再评；建议性评审不会用尽
+  return stage === 'INITIATION' ? 'ROUNDS_EXHAUSTED' : 'RESEARCH_TERMINATED';
 }
 ```
 
-- **再评**：决定性评审、最后一轮未通过且次数未用尽时才能再评；下一轮的分数上限按评审规则（`nextRoundCap`）。
-- **评审确认**：评审项已有结论（已出意见、通过、终止立项或研发中止）后，按确认依据确认：确认依据是签字材料时，签字材料须已提供。确认写一条确认登记，项目的结局在此时生效。
-- **现状**：评审活动的状态由 `projectReviewActivityState` 按分支链表投影（待发起、进行中、通过、未通过可再评、未通过不可再评），能否再评按评审规则的最多次数，没有评审确认，终态即时生效。
+- **再评**：最后一轮未通过且次数未用尽时才能再评（建议性评审不限次数）；下一轮的分数上限按评审规则（`nextRoundCap`）。
+- **环节与结局**：只看决定性评审；建议性评审的结果只供参考。立项环节的评审次数用尽不终止立项，立项由立项任务上的退回或撤回终止。
+- **评审确认**：评审项已有结论（通过、次数用尽或研发中止）后，按确认依据确认：确认依据是签字材料时，签字材料须已提供。确认写一条确认登记，项目的结局在此时生效。
+- **现状**：评审活动的状态由 `projectReviewActivityState` 按分支链表投影（待发起、进行中、通过、未通过可再评、未通过不可再评），能否再评按评审规则的最多次数（建议性评审不限），没有评审确认，终态即时生效；项目进展由决定性评审的评审项代为推出（`projectRecordFromReviewItems`），评审项的性质取评审的评审规则或评审模型。
 
 ### 2.5 评审分派、回避与兼任冲突（`review/assignments/`）
 
@@ -180,7 +180,7 @@ function reviewItemStatus(
 ### 2.6 结果看板读模型
 
 - 看板只读，不改变任何业务状态。用例层 `dashboard` 通过仓储端口的只读聚合查询计算，不在领域对象上增加统计字段：仓储端口 `DashboardRepository.listDashboardItems` 按筛选条件返回评审项行（状态、已开评轮次数、当前打分中的专家人数与已提交人数），分组汇总由领域纯函数（`review/dashboard.ts`）完成。
-- **整体视图**：按项目集、环节、评审维度统计评审项的状态分布（未开评、评审中、通过、未通过可再评、已出意见、终止立项、研发中止）、再评次数（已开评且未废止的轮次减一，筹备中的不计）、进行中评审的专家提交进度（只含人数，不含分数）；选定一次评审时另给出各评审项进度。
+- **整体视图**：按项目集、环节、评审维度统计决定性评审的评审项状态分布（未开评、评审中、通过、未通过可再评、次数用尽、研发中止），建议性评审的评审项另列已评与通过的项数（`advisory`）；再评次数（已开评且未废止的轮次减一，筹备中的不计）、进行中评审的专家提交进度（只含人数，不含分数）；选定一次评审时另给出各评审项进度。
 - **单项目视图**：项目在各环节的评审结果时间线与专家意见汇编，意见按轮次汇总（每轮只含本轮）。已出分轮次给结论、得分与本轮已提交专家的明细；打分中的轮次给提交人数与已提交专家的明细（总分与总体意见），未提交的不显示，本轮分配的专家（含已被更换的）看这一轮时只给提交人数、不给明细；已废止的轮次只给状态与原因。明细按提交先后编号，不署名。
 - **可见性**：整体视图仅 `BIZ_ADMIN`；单项目视图对 `BIZ_ADMIN` 与该项目成员开放（系统管理员拒绝）。这是盲评隔离的一个明确例外（用户确认）：打分期间，看板可显示已提交专家的明细，未提交专家的分数与意见仍看不到，同组专家也看不到本轮明细；评审结果页、执行详情与导出的盲评规则不变。不提供按专家统计的打分数据。
 - **AI 增强分析**：仅 `BIZ_ADMIN`，手动生成，范围为整体视图的当前筛选或单个项目。用例层 `dashboard-analysis` 先做权限、范围与模型检查（没有启用的模型返回 `409`），再按范围装配只读数据源（领域端口 `DashboardAnalysisDataSource`），经 `PlatformServices.runDashboardAnalysis` 交给 `agent-harness` 的 `DASHBOARD_ANALYSIS` 智能体按模型优先顺序调用；生成以长任务在后台执行（任务对象为范围键），页面轮询进度，离开再回来时接着显示进度或补一次结果。
@@ -294,6 +294,7 @@ function reviewItemStatus(
 
 本文正文写目标架构，与现有实现不同处写明「现状」，不标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-06-IMPL-PLAN` 与 git 记录。
 
+- **2026-12-29（建议性评审）**：§2.3 撤回改称作废，不受评审模型限制；§2.4 推出规则去掉已出意见、立项环节次数用尽改为次数用尽，再评不限建议性评审的次数，环节与结局只看决定性评审；§2.6 看板分布只算决定性评审，建议性评审另列。
 - **2026-12-29（评审规则）**：§1.1 `review/` 的现状改为评审规则在 `review-rules.ts`；§2.3 评审规则改为评审引用评审模型、开评时记下，`rubric-core` 只按本次上限给出是否通过；§2.4 现状改为能否再评按评审规则。
 - **2026-12-29（评审接入评审任务）**：§1.1 `tasks/` 的现状加上评审推出的元任务完成，`review/` 的现状加上一个评审任务一个评审。
 - **2026-12-29（元任务）**：§1.1 `tasks/` 的现状加上任务项的状态推出、元任务的调整（`progress.ts`、`meta-tasks.ts`）；§5.1「不按时间推进」改写为按完成记录开始、前置任务按同一个项目判断。

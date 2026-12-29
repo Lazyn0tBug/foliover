@@ -1,6 +1,6 @@
 /**
  * 评审的其余动作（DOC-02 §8.3）：分配或挑选专家、更换专家、录入客观数据、打分、出分、
- * 再评、撤回、中止、选用评审模型、评审确认、维护专家组。
+ * 再评、作废、中止、选用评审模型、评审确认、维护专家组。
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, int, listOf, p, ref, shape, str, warn, type Facts } from '../define.ts';
@@ -29,7 +29,7 @@ const lastFailed = (c: RoundDecisionContext) => {
   return live.length > 0 && live.at(-1)?.outcome === 'FAILED';
 };
 
-const CONCLUDED = new Set(['PASSED', 'ADVISED', 'INITIATION_TERMINATED', 'RESEARCH_TERMINATED']);
+const CONCLUDED = new Set(['PASSED', 'ROUNDS_EXHAUSTED', 'RESEARCH_TERMINATED']);
 
 export const startNextRound: ActionDef<RoundDecisionContext> = {
   name: 'startNextRound',
@@ -43,13 +43,6 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
     sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
   },
   preconditions: [
-    {
-      id: 'decisive',
-      level: 'BLOCK',
-      label: '是决定性评审',
-      implStatus: 'PLANNED',
-      holds: (c) => c.rule.nature === 'DECISIVE',
-    },
     {
       id: 'lastFailed',
       level: 'BLOCK',
@@ -66,7 +59,7 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
     },
   ],
   effects: [
-    '新建一轮，接在最后一个未撤回的轮次之后，不覆盖历史',
+    '新建一轮，接在最后一个未作废的轮次之后，不覆盖历史',
     '项目人员整改、更新评审材料后再评，沿用同一评审模型与评分模型',
   ],
   audit: '记录操作人、时间、评审项与评审会',
@@ -88,7 +81,7 @@ export const confirmReview: ActionDef<RoundDecisionContext> = {
     {
       id: 'itemConcluded',
       level: 'BLOCK',
-      label: '评审项已有结论：通过、已出意见、终止立项或研发中止',
+      label: '评审项已有结论：通过、次数用尽或研发中止',
       implStatus: 'PLANNED',
       holds: (c) => CONCLUDED.has(reviewItemStatus(c.rule, c.stage, c.rounds)),
     },
@@ -254,7 +247,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
   },
   {
     name: 'revokeRound',
-    label: '撤回一轮',
+    label: '作废一轮',
     on: 'ReviewRound',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
@@ -264,13 +257,12 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       reason: p('原因', str, true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('revokeAllowed', '评审规则允许撤回', 'PARTIAL'),
       block('roundCompleted', '轮次已出分', 'IMPLEMENTED'),
-      block('lastRound', '只能撤回最后一个未撤回的轮次', 'IMPLEMENTED'),
+      block('lastRound', '只能作废最后一个未作废的轮次', 'IMPLEMENTED'),
       block('reasonGiven', '填写了原因', 'IMPLEMENTED'),
     ],
-    effects: ['该轮标为撤回，保留记录，不计入评审次数', '撤回之后的处理以后实现'],
-    audit: '记录撤回人、时间、轮次与原因',
+    effects: ['该轮标为作废，保留记录，不计入评审次数', '作废之后的处理以后实现'],
+    audit: '记录作废人、时间、轮次与原因',
     implementedBy: [
       at(`${DOMAIN}/review/execution/finish.ts`, 'planRevokeOrAbortExecution'),
       at(`${APP}/executions/finish.ts`, 'revokeExecution'),
@@ -291,10 +283,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
       block('roundScoring', '轮次在打分中', 'IMPLEMENTED'),
       block('reasonGiven', '填写了原因', 'IMPLEMENTED'),
     ],
-    effects: [
-      '该轮标为中止，按撤回处理，保留记录，不计入评审次数',
-      '这一次还没有结论，所以不受能否撤回的限制',
-    ],
+    effects: ['该轮标为中止，按作废处理，保留记录，不计入评审次数'],
     audit: '记录中止人、时间、轮次与原因',
     implementedBy: [at(`${DOMAIN}/review/execution/finish.ts`, 'planRevokeOrAbortExecution')],
   },

@@ -313,8 +313,8 @@ async function main(): Promise<void> {
         );
       }
       const insReviewModel = sqliteDb.prepare(
-        `INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review_model (id, code, name, nature, review_mode, max_rounds, score_caps_json, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_model')) {
         insReviewModel.run(
@@ -323,9 +323,8 @@ async function main(): Promise<void> {
           r.name,
           r.nature,
           r.review_mode,
-          Number(r.max_rounds),
+          r.max_rounds === null ? null : Number(r.max_rounds),
           jsonValueToSqliteText(r.score_caps_json, '[]'),
-          booleanToSqliteInt(r.allow_revoke),
           r.confirm_basis,
           r.description ?? null,
           booleanToSqliteInt(r.is_active),
