@@ -9,6 +9,7 @@ import { readEnv } from '../../../packages/infrastructure/src/env.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError } from './http/responses.ts';
 import { getSysConfigValue } from './http/use-case.ts';
+import { materialFileLimits } from '../../../packages/application/src/materials.ts';
 
 const MB = 1024 * 1024;
 
@@ -70,4 +71,13 @@ export async function uploadFileMaxBytes(repos: RepositoryContext): Promise<numb
       ? configured
       : DEFAULT_UPLOAD_MAX_MB;
   return Math.min(Math.floor(mb * MB), requestBodyMaxBytes() - MULTIPART_OVERHEAD_BYTES);
+}
+
+/**
+ * 单个资料文件的上限（字节）：取系统参数 material.maxSizeMb（默认 50），
+ * 但不超过请求体硬上限减去 multipart 开销；更大的文件请以链接提交。
+ */
+export async function materialFileMaxBytes(repos: RepositoryContext): Promise<number> {
+  const { maxSizeMb } = await materialFileLimits(repos);
+  return Math.min(Math.floor(maxSizeMb * MB), requestBodyMaxBytes() - MULTIPART_OVERHEAD_BYTES);
 }

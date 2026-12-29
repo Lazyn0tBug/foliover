@@ -53,6 +53,10 @@ const ProjectDetailView = lazyPage(
   () => import('../features/projects/ProjectDetailView.tsx'),
   'ProjectDetailView',
 );
+const ProjectMaterialsView = lazyPage(
+  () => import('../features/materials/ProjectMaterialsView.tsx'),
+  'ProjectMaterialsView',
+);
 const ProjectsView = lazyPage(
   () => import('../features/projects/ProjectsView.tsx'),
   'ProjectsView',
@@ -99,6 +103,13 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
           projectId={p.projectId!}
           onBack={() => navigate('/projects')}
           onNavigate={navigate}
+        />
+      );
+    case 'projectMaterials':
+      return (
+        <ProjectMaterialsView
+          projectId={p.projectId!}
+          onBack={() => navigate(`/projects/${p.projectId!}`)}
         />
       );
     case 'projectDashboard':

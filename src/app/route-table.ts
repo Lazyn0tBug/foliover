@@ -13,6 +13,7 @@ export type RouteId =
   | 'todos'
   | 'projects'
   | 'projectDetail'
+  | 'projectMaterials'
   | 'projectSetTasks'
   | 'projectDashboard'
   | 'resultsDashboard'
@@ -53,6 +54,7 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'todos', pattern: '/', title: '工作台与待办' },
   { id: 'projects', pattern: '/projects', title: '项目与阶段活动治理' },
   { id: 'projectDetail', pattern: '/projects/:projectId', title: '项目阶段分组看板' },
+  { id: 'projectMaterials', pattern: '/projects/:projectId/materials', title: '项目材料' },
   { id: 'projectSetTasks', pattern: '/project-sets/:projectSetId/tasks', title: '项目集任务树' },
   { id: 'reviews', pattern: '/reviews', title: '评审', allow: needs('REVIEW_MANAGE') },
   {

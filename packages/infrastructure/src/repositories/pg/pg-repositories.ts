@@ -10,6 +10,7 @@ import { createModelConfigRepositories } from './models.ts';
 import { createCatalogRepositories } from './catalog.ts';
 import { createTaskRepository } from './tasks.ts';
 import { createMaterialCatalogRepositories } from './material-catalog.ts';
+import { createMaterialRepository } from './materials.ts';
 import { createTemplateRepositories } from './templates.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
@@ -32,6 +33,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     const { taskTemplates, metaTaskTemplates, commonFlows, reviewKinds, reviewModels } =
       createTemplateRepositories(q);
     const { materialKinds, materialSets } = createMaterialCatalogRepositories(q);
+    const materials = createMaterialRepository(q);
     const { projects } = createProjectRepositories(q);
     const { reviews, reviewAssignments } = createReviewRepositories(q);
     const tasks = createTaskRepository(q);
@@ -56,6 +58,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       commonFlows,
       materialKinds,
       materialSets,
+      materials,
       reviews,
       reviewAssignments,
       tasks,

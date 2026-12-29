@@ -803,6 +803,32 @@ async function main(): Promise<void> {
         );
       }
 
+      // 项目的资料（文件在存储目录里，按 storage_path 对应，随存储目录一并迁移）
+      const insMaterial = sqliteDb.prepare(
+        `INSERT INTO material (id, project_id, material_kind_code, series_id, version_no, title, form, url, file_name, file_size, mime_type, checksum, storage_path, note, uploaded_by, uploaded_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('material')) {
+        insMaterial.run(
+          r.id,
+          r.project_id,
+          r.material_kind_code,
+          r.series_id,
+          Number(r.version_no),
+          r.title,
+          r.form,
+          r.url ?? null,
+          r.file_name ?? null,
+          r.file_size === null || r.file_size === undefined ? null : Number(r.file_size),
+          r.mime_type ?? null,
+          r.checksum ?? null,
+          r.storage_path ?? null,
+          r.note ?? null,
+          r.uploaded_by,
+          pgTimestampToSqliteUtc(r.uploaded_at),
+        );
+      }
+
       // 任务项与元任务的完成记录
       const insTaskItem = sqliteDb.prepare(
         `INSERT INTO task_item (task_id, project_id, completed_at, completed_by, removed_at, removed_by, removed_reason, created_at)

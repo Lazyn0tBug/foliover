@@ -146,6 +146,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   TASK_ITEM_UNDONE: '撤回项目的完成',
   TASK_ITEM_REMOVED: '把项目移出任务',
   TASK_ITEM_RESTORED: '把项目放回任务',
+  MATERIAL_PROVIDED: '提供资料',
+  MATERIAL_REMOVED: '清理资料',
   REVIEW_MODEL_CREATED: '新增评审模型',
   REVIEW_MODEL_UPDATED: '修改评审模型',
   PROJECT_SET_CREATED: '创建项目集',

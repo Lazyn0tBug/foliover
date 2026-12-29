@@ -386,6 +386,14 @@ async function main(): Promise<void> {
         `;
       }
 
+      // 项目的资料（文件在存储目录里，按 storage_path 对应，随存储目录一并迁移）
+      for (const r of allRows('material')) {
+        await tx`
+          INSERT INTO material (id, project_id, material_kind_code, series_id, version_no, title, form, url, file_name, file_size, mime_type, checksum, storage_path, note, uploaded_by, uploaded_at)
+          VALUES (${r.id}, ${r.project_id}, ${r.material_kind_code}, ${r.series_id}, ${r.version_no}, ${r.title}, ${r.form}, ${r.url ?? null}, ${r.file_name ?? null}, ${r.file_size ?? null}, ${r.mime_type ?? null}, ${r.checksum ?? null}, ${r.storage_path ?? null}, ${r.note ?? null}, ${r.uploaded_by}, ${sqliteTextToPgTimestamp(r.uploaded_at)})
+        `;
+      }
+
       // 任务项与元任务的完成记录
       for (const r of allRows('task_item')) {
         await tx`

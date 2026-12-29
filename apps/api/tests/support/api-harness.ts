@@ -9,7 +9,8 @@
  *   const pmo = await api.login('pmo');
  *   const res = await api.call(pmo, 'GET', '/reviews');
  *
- * 备份目录（BACKUP_DIR）指到本文件的临时目录，close() 时还原，测试不会把备份写进工作目录。
+ * 备份目录（BACKUP_DIR）与存储目录（STORAGE_ROOT）指到本文件的临时目录，close() 时还原，
+ * 测试不会把备份与资料文件写进工作目录。
  * 需要测原始 HTTP 细节（Cookie、Origin、请求头）的测试直接用 api.app.request。
  */
 import fs from 'node:fs';
@@ -66,7 +67,7 @@ export interface ApiHarness {
   loginSession(username: string, password?: string): Promise<{ token: string; user: any }>;
   /** 开评前的确认：读评审基线的当前修订号 → 带修订号确认；返回确认后的数据。 */
   confirmReviewRubric(token: string, reviewId: string): Promise<any>;
-  /** 关库（PG 临时库一并删除）、删临时目录、还原 BACKUP_DIR。 */
+  /** 关库（PG 临时库一并删除）、删临时目录、还原 BACKUP_DIR 与 STORAGE_ROOT。 */
   close(): Promise<void>;
 }
 
@@ -82,6 +83,8 @@ export async function createApiHarness(
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `foliover-${name}-`));
   const prevBackupDir = process.env.BACKUP_DIR;
   process.env.BACKUP_DIR = path.join(tmpDir, 'backups');
+  const prevStorageRoot = process.env.STORAGE_ROOT;
+  process.env.STORAGE_ROOT = path.join(tmpDir, 'storage');
 
   const repos = await createTestRepositoryContext(path.join(tmpDir, `${name}.sqlite`));
   const app = createApiApp(options.wrapRepos ? options.wrapRepos(repos) : repos);
@@ -136,6 +139,8 @@ export async function createApiHarness(
       await repos.maintenance.close();
       if (prevBackupDir === undefined) delete process.env.BACKUP_DIR;
       else process.env.BACKUP_DIR = prevBackupDir;
+      if (prevStorageRoot === undefined) delete process.env.STORAGE_ROOT;
+      else process.env.STORAGE_ROOT = prevStorageRoot;
       removeTempDir(tmpDir);
     },
   };

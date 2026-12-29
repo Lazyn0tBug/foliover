@@ -173,6 +173,7 @@ export const PathId = {
   metaTaskId: { label: '元任务', schema: uuidId('元任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
   jobId: { label: '任务', schema: uuidId('任务') },
+  materialId: { label: '资料', schema: uuidId('资料') },
 } as const;
 
 /** 路径上的编码（不是编号）。 */
@@ -191,6 +192,15 @@ export const UploadFields = {
   /** 导入 Excel 评分表（评审内或评分模型页），新建评分模型与初始基线 */
   importReviewRubricExcel: z.object({
     name: z.string().optional(),
+  }),
+  /** 提供资料：新增一份，或给出 seriesId 更新某一份；文件随表单上传，链接写在 url */
+  provideMaterial: z.object({
+    materialKindCode: z.string().max(40, { error: '材料编码过长' }).optional(),
+    form: z.enum(['FILE', 'LINK'], { error: '资料形式须为文件或链接' }),
+    title: z.string().max(200, { error: '资料名称过长' }).optional(),
+    url: z.string().max(2000, { error: '链接过长' }).optional(),
+    note: z.string().max(1000, { error: '说明过长' }).optional(),
+    seriesId: z.uuid({ error: '要更新的资料编号格式不对' }).optional(),
   }),
 } as const;
 

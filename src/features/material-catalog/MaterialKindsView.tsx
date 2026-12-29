@@ -21,7 +21,7 @@ import {
 } from './material-form.ts';
 
 /**
- * 材料名录维护页（业务管理员）：要求提交的各种材料。材料天然归属项目，按材料与标签归类；
+ * 材料名录维护页（业务管理员）：要求提交的各种材料。材料天然归属项目，按材料归类；
  * 适用建议只作提示。只停用不删除。
  */
 export function MaterialKindsView() {
@@ -56,7 +56,7 @@ export function MaterialKindsView() {
     <div className="space-y-4">
       <PageHeader
         title="材料名录"
-        description="要求提交的各种材料，例如系统设计文档、测试报告、签字材料。材料归属项目，按材料与标签归类，评审时按标签取用。"
+        description="要求提交的各种材料，例如系统设计文档、测试报告、签字材料。材料归属项目，按材料归类；评审要哪些材料由材料清单给出。"
         actions={
           canManage
             ? [{ children: '新增材料', variant: 'default', onClick: () => setEditing(null) }]

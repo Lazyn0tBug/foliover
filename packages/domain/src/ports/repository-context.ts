@@ -6,6 +6,7 @@ import type { ProjectSetRepository, ReviewKindRepository } from './catalog.ts';
 import type { DashboardAnalysisRepository, DashboardRepository } from './dashboard.ts';
 import type { ReviewExecutionRepository } from './executions.ts';
 import type { LongJobRepository } from './long-jobs.ts';
+import type { MaterialRepository } from './materials.ts';
 import type { DatabaseMaintenancePort } from './maintenance.ts';
 import type { ModelConfigRepository } from './models.ts';
 import type { NotificationRepository } from './notifications.ts';
@@ -39,6 +40,7 @@ export interface RepositoryBundle {
   commonFlows: CommonFlowRepository;
   materialKinds: MaterialKindRepository;
   materialSets: MaterialSetRepository;
+  materials: MaterialRepository;
   reviews: ReviewRepository;
   reviewAssignments: ReviewAssignmentRepository;
   tasks: TaskRepository;

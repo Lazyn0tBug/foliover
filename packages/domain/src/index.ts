@@ -44,6 +44,7 @@ export * from './tasks/meta-tasks.ts';
 export * from './tasks/review-progress.ts';
 export * from './materials/material-kinds.ts';
 export * from './materials/material-sets.ts';
+export * from './materials/materials.ts';
 export * from './review/reviews.ts';
 export * from './review/assignments/avoidance.ts';
 export * from './review/assignments/types.ts';

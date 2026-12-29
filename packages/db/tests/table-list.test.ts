@@ -15,7 +15,7 @@ describe('复制脚本用的表清单', () => {
   test('包含全部业务表，被引用的表排在引用它的表前面', () => {
     const db = migratedDb();
     const tables = listTablesInForeignKeyOrder(db);
-    expect(tables).toHaveLength(40);
+    expect(tables).toHaveLength(41);
     expect(new Set(tables).size).toBe(tables.length);
     for (const [position, table] of tables.entries()) {
       const refs = db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<{
@@ -32,6 +32,9 @@ describe('复制脚本用的表清单', () => {
     expect(tables.indexOf('review')).toBeLessThan(tables.indexOf('activity'));
     // 评审引用评审种类（任务模板），任务模板的默认评分模型在复制时补写
     expect(tables.indexOf('task_template')).toBeLessThan(tables.indexOf('review'));
+    // 资料引用项目与材料名录
+    expect(tables.indexOf('project')).toBeLessThan(tables.indexOf('material'));
+    expect(tables.indexOf('material_kind')).toBeLessThan(tables.indexOf('material'));
   });
 
   test('每张表在 PostgreSQL 迁移里都有建表语句，已删的旧表两边都没有', () => {

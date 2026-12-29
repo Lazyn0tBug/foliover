@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Edit3, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Edit3, FolderOpen, Plus, Users } from 'lucide-react';
 import { VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { CreateActivityModal } from './CreateActivityModal.tsx';
 import { EditProjectModal, MembersModal } from './ProjectModals.tsx';
@@ -124,6 +124,16 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
             >
               <Plus className="w-3.5 h-3.5" />
               新建检查活动
+            </button>
+          )}
+          {(canViewDashboard || isMember) && (
+            <button
+              type="button"
+              onClick={() => onNavigate(`/projects/${projectId}/materials`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              项目材料
             </button>
           )}
           {(canViewDashboard || isMember) && (

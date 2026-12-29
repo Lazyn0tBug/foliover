@@ -119,6 +119,24 @@
     "target_type": "NOT NULL",
     "trace_id": "NOT NULL"
   },
+  "material": {
+    "checksum": "NULL",
+    "file_name": "NULL",
+    "file_size": "NULL",
+    "form": "NOT NULL",
+    "id": "NOT NULL",
+    "material_kind_code": "NOT NULL",
+    "mime_type": "NULL",
+    "note": "NULL",
+    "project_id": "NOT NULL",
+    "series_id": "NOT NULL",
+    "storage_path": "NULL",
+    "title": "NOT NULL",
+    "uploaded_at": "NOT NULL",
+    "uploaded_by": "NOT NULL",
+    "url": "NULL",
+    "version_no": "NOT NULL"
+  },
   "material_kind": {
     "code": "NOT NULL",
     "condition": "NULL",

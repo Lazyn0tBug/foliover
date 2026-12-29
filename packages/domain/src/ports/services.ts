@@ -161,7 +161,31 @@ export interface BackupStorage {
   };
 }
 
-export interface PlatformServices extends BackupStorage {
+/** 资料文件的存放：按内容寻址，同一内容只存一份；数据库只记文件信息。 */
+export interface MaterialFileStorage {
+  /**
+   * 检查扩展名、大小与文件头后存入存储目录，返回写进数据库的信息。
+   * 扩展名不在允许之列、超过上限或文件头与扩展名不符时报 VALIDATION_ERROR。
+   */
+  saveMaterialFile(input: {
+    name: string;
+    content: Uint8Array;
+    allowedExts: readonly string[];
+    maxSizeMb: number;
+  }): {
+    fileName: string;
+    fileSize: number;
+    mimeType: string;
+    checksum: string;
+    storagePath: string;
+  };
+  /** 读出文件内容；文件不在时报 NOT_FOUND */
+  readMaterialFile(storagePath: string): Uint8Array;
+  /** 删除文件；不在时忽略 */
+  removeMaterialFile(storagePath: string): void;
+}
+
+export interface PlatformServices extends BackupStorage, MaterialFileStorage {
   /** 会话有效期（天），由接口层从环境变量注入。 */
   readonly sessionTtlDays: number;
   hashPassword(plainPassword: string): Promise<string>;

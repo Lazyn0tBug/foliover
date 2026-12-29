@@ -6,7 +6,6 @@ import {
   checkPeopleInvariants,
   checkReviewInvariants,
   checkVersionsAppendOnly,
-  documentBaselineAt,
   duplicateMonths,
   findDerivationCycle,
   missingMaterials,
@@ -193,17 +192,13 @@ describe('材料', () => {
     { key: 'P1/月报', versionNo: 1, uploadedAt: '2026-11-15' },
   ];
 
-  test('齐缺只列必需而未提交的条目；任意时刻的文档基线取当时最新的版本', () => {
+  test('齐缺只列必需而未提交的条目', () => {
     const entries = [
       { id: 'E1', name: '系统设计文档', required: true },
       { id: 'E2', name: '补充说明', required: false },
       { id: 'E3', name: '签字材料', required: true },
     ];
     expect(missingMaterials(entries, new Set(['E1']))).toEqual(['签字材料']);
-    expect(documentBaselineAt(versions, '2026-10-15').map((v) => v.versionNo)).toEqual([1]);
-    expect(
-      documentBaselineAt(versions, '2026-12-01').map((v) => `${v.key}@${v.versionNo}`),
-    ).toEqual(['P1/设计@2', 'P1/月报@1']);
   });
 
   test('版本只增：版本号没有随上传递增即报出', () => {

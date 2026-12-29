@@ -26,6 +26,33 @@ export const SEED_CONFIGS: Array<[string, unknown, string]> = [
   ['upload.allowedExts', ['.xlsx', '.pdf', '.docx', '.md'], '允许导入或登记的常见文档扩展名'],
   ['auth.maxFailedAttempts', 5, '连续登录失败锁定阈值'],
   ['auth.lockMinutes', 15, '账号锁定时长（分钟）'],
+  ['material.maxSizeMb', 50, '资料文件大小上限（MB），不超过请求体上限 MAX_REQUEST_BODY_MB'],
+  [
+    'material.allowedExts',
+    [
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.xls',
+      '.xlsx',
+      '.ppt',
+      '.pptx',
+      '.wps',
+      '.et',
+      '.dps',
+      '.ofd',
+      '.txt',
+      '.md',
+      '.csv',
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.zip',
+      '.7z',
+      '.rar',
+    ],
+    '资料文件允许的扩展名',
+  ],
 ];
 
 export const SEED_USERS = [

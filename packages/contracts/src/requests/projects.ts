@@ -19,6 +19,10 @@ import {
 } from './fields.ts';
 
 export const projectRequests = {
+  /** 清理资料：一个版本，或整份资料（全部版本） */
+  removeMaterial: z.object({
+    scope: z.enum(['VERSION', 'COPY'], { error: '清理范围须为一个版本或整份资料' }),
+  }),
   createProject: z.object({
     projectCode: optionalText('项目编号'),
     name: optionalText('项目名称'),
