@@ -1,6 +1,6 @@
 /**
  * 端到端测试的评审流程步骤：为专家生成打分并提交、按给定专家分派任务、取评分模型修改锁、
- * 确认评分模型、改再评规则、经评审建评审项。
+ * 确认评分模型、改再评规则、经评审任务建评审与评审项。
  */
 import { expect } from 'bun:test';
 import type {
@@ -201,6 +201,61 @@ export async function setReviewRetryPolicy(
   expect(saved.status).toBe(200);
 }
 
+/**
+ * 建立评审：一个评审任务对应一个评审，在项目所在项目集的任务树上增加评审任务，评审同时建立；
+ * 不参加的项目从任务里移出，再选用评分模型基线。返回评审详情，与原来新建评审的响应一样。
+ */
+export async function createReviewViaTask(
+  client: CookieHttpClient,
+  input: {
+    title: string;
+    kindCode: string;
+    projectIds: string[];
+    baselineId?: string;
+    /** 沿用往次评审已冻结的评审基线，即派生自那次评审 */
+    derivedFromReviewId?: string;
+  },
+): Promise<{ status: number; body: { data: any } }> {
+  const project = await client.json<any>(`/api/v1/projects/${input.projectIds[0]}`);
+  expect(project.status).toBe(200);
+  const setId = project.body.data.project.projectSetId as string;
+  const tree = await client.json<any>(`/api/v1/project-sets/${setId}/tasks`);
+  expect(tree.status).toBe(200);
+  const sameKind = (tree.body.data.tasks as any[]).find((t) => t.templateCode === input.kindCode);
+  const added = await client.json<any>(`/api/v1/project-sets/${setId}/tasks`, {
+    jsonBody: {
+      templateCode: input.kindCode,
+      ...(sameKind?.parentId ? { parentId: sameKind.parentId } : {}),
+      name: input.title,
+    },
+  });
+  if (added.status !== 200) return added;
+  const taskId = added.body.data.id as string;
+  const after = await client.json<any>(`/api/v1/project-sets/${setId}/tasks`);
+  const reviewId = after.body.data.reviews[taskId].id as string;
+  for (const row of after.body.data.taskItems as any[]) {
+    if (row.taskId !== taskId || input.projectIds.includes(row.projectId)) continue;
+    const removed = await client.json(
+      `/api/v1/project-sets/${setId}/tasks/${taskId}/projects/${row.projectId}/remove`,
+      { jsonBody: { reason: '不参加这个评审' } },
+    );
+    expect(removed.status).toBe(200);
+  }
+  let baselineId = input.baselineId;
+  if (input.derivedFromReviewId) {
+    const source = await client.json<any>(`/api/v1/reviews/${input.derivedFromReviewId}`);
+    baselineId = source.body.data.rubricMeta?.baselineId;
+  }
+  if (baselineId) {
+    const patched = await client.json(`/api/v1/reviews/${reviewId}`, {
+      method: 'PATCH',
+      jsonBody: { baselineId },
+    });
+    if (patched.status !== 200) return patched;
+  }
+  return client.json<any>(`/api/v1/reviews/${reviewId}`);
+}
+
 export async function createReviewItem(
   client: CookieHttpClient,
   input: {
@@ -216,17 +271,12 @@ export async function createReviewItem(
     experts?: string[];
   },
 ): Promise<string> {
-  const created = await client.json<{ items: Array<{ activity: { id: string } }> }>(
-    '/api/v1/reviews',
-    {
-      jsonBody: {
-        title: input.title,
-        kindCode: input.kindCode,
-        baselineId: input.baselineId,
-        projectIds: [input.projectId],
-      },
-    },
-  );
+  const created = await createReviewViaTask(client, {
+    title: input.title,
+    kindCode: input.kindCode,
+    baselineId: input.baselineId,
+    projectIds: [input.projectId],
+  });
   expect(created.status).toBe(200);
   const activityId = created.body.data.items[0]!.activity.id;
   const reviewId = (created.body.data as any).review.id as string;

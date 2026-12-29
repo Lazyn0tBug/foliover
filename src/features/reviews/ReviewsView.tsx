@@ -1,29 +1,26 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ListTree } from 'lucide-react';
 import { listProjectSets, listReviewKinds } from '../../api/catalog.ts';
-import { listProjects } from '../../api/projects.ts';
 import { listReviews } from '../../api/reviews.ts';
 import { useLatestQuery } from '../../lib/latest-query.ts';
-import { loadSelectableBaselines, type RubricBaselineOption } from '../../lib/rubric-options.ts';
 import { REVIEW_STATUS_META } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { KindOption, ProjectSetOption, ProjectOption, ReviewRow } from './review-types.ts';
-import { CreateReviewModal } from './CreateReviewModal.tsx';
+import type { KindOption, ProjectSetOption, ReviewRow } from './review-types.ts';
 import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
 import { TablePagination } from '../../components/ui/table-pagination.tsx';
 
-/** 跨项目评审列表（业务管理员）。一个评审按环节针对若干项目开展。 */
+/**
+ * 评审列表（业务管理员）。一个评审任务对应一个评审：在项目集的任务树上增加评审任务时评审同时建立，
+ * 参加的项目在任务上调整。
+ */
 export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [kinds, setKinds] = useState<KindOption[]>([]);
-  const [rubrics, setRubrics] = useState<RubricBaselineOption[]>([]);
   const [projectSets, setProjectSets] = useState<ProjectSetOption[]>([]);
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [kindFilter, setKindFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [projectSetFilter, setProjectSetFilter] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
 
   // 筛选连续切换时只认最后一次请求
@@ -41,17 +38,10 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
   const { data: reviews, loading } = list;
 
   useEffect(() => {
-    void Promise.all([
-      listReviewKinds({ includeInactive: true }),
-      loadSelectableBaselines(),
-      listProjectSets(),
-      listProjects(),
-    ])
-      .then(([k, r, b, p]) => {
+    void Promise.all([listReviewKinds({ includeInactive: true }), listProjectSets()])
+      .then(([k, b]) => {
         setKinds(k.kinds);
-        setRubrics(r);
         setProjectSets(b.projectSets);
-        setProjects(p);
       })
       .catch((err) => setBanner({ type: 'err', text: errorMessage(err, '加载基础数据失败') }));
   }, []);
@@ -64,7 +54,7 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
     <div className="space-y-4">
       <PageHeader
         title="评审"
-        description="一个评审针对某个环节，可包含多个项目；评分模型（含再评规则）在评审中设置，可派生自往次评审。"
+        description="一个评审任务对应一个评审：在项目集的任务树上增加评审任务，评审就同时建立；参加的项目在任务上调整，评分模型在评审中设置。"
       />
 
       <FeedbackNotice feedback={banner} />
@@ -95,15 +85,17 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
         ]}
         count={reviews.length > 0 ? `共 ${reviews.length} 条` : null}
       >
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-white transition-colors"
-          style={{ backgroundColor: 'var(--color-primary)' }}
-        >
-          <Plus className="w-3.5 h-3.5" />
-          新建评审
-        </button>
+        {projectSetFilter && (
+          <button
+            type="button"
+            onClick={() => onNavigate(`/project-sets/${projectSetFilter}/tasks`)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-white transition-colors"
+            style={{ backgroundColor: 'var(--color-primary)' }}
+          >
+            <ListTree className="w-3.5 h-3.5" />
+            打开任务树
+          </button>
+        )}
       </FilterBar>
 
       <section className="card">
@@ -202,20 +194,6 @@ export function ReviewsView({ onNavigate }: { onNavigate: (path: string) => void
           />
         )}
       </section>
-
-      {showCreate && (
-        <CreateReviewModal
-          kinds={kinds}
-          rubrics={rubrics}
-          projects={projects}
-          projectSets={projectSets}
-          onClose={() => setShowCreate(false)}
-          onCreated={(id) => {
-            setShowCreate(false);
-            onNavigate(`/reviews/${id}`);
-          }}
-        />
-      )}
     </div>
   );
 }

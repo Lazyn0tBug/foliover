@@ -427,7 +427,7 @@ describe('没有版本号的旧 SQLite 库', () => {
     const row = (code: string) =>
       db
         .prepare(
-          `SELECT task_kind, parent_code, sort_order, allow_late_join, is_active, default_review_model_id
+          `SELECT task_kind, parent_code, sort_order, is_active, default_review_model_id
            FROM task_template WHERE code = ?`,
         )
         .get(code);
@@ -435,12 +435,11 @@ describe('没有版本号的旧 SQLite 库', () => {
       task_kind: 'REVIEW',
       parent_code: 'FINAL_ACCEPTANCE',
       sort_order: 107,
-      allow_late_join: 0,
       is_active: 0,
       // 自定义种类不设默认评审模型，由业务管理员按需选
       default_review_model_id: null,
     });
-    expect(row('INIT_REVIEW')).toMatchObject({ sort_order: 4, allow_late_join: 1 });
+    expect(row('INIT_REVIEW')).toMatchObject({ sort_order: 4 });
     expect(row('INIT_TECH_REVIEW')).toMatchObject({
       parent_code: 'INITIATION',
       default_review_model_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03',
@@ -673,6 +672,134 @@ describe('没有版本号的旧 SQLite 库', () => {
     db.prepare(
       `INSERT INTO meta_task_progress (id, meta_task_id, project_id) VALUES ('g3', ?, 'p1')`,
     ).run(meta.id);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  test('0016 评审接入评审任务：已有评审按项目集与种类接到任务上，多出来的照模板增加任务', () => {
+    const db = memoryDb();
+    runMigrations(db, migrations.slice(0, 6));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');`,
+    );
+    runMigrations(db, migrations.slice(0, 7));
+    db.exec(
+      `INSERT INTO project_set (id, code, name, sort_order) VALUES ('ps1', 'S1', '一批', 1);
+       INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, project_set_id)
+       VALUES ('p1', 'P1', '项目一', 'D', 'I', 'u1', 'ps1'), ('p2', 'P2', '项目二', 'D', 'I', 'u1', 'ps1');`,
+    );
+    runMigrations(db, migrations.slice(0, 15));
+    db.exec(
+      `INSERT INTO review (id, review_code, title, kind_code, stage_code, status, created_by, created_at)
+       VALUES ('rA', 'RV-2026-001', '第一次立项评审', 'INIT_REVIEW', 'INITIATION', 'IN_PROGRESS', 'u1', '2026-01-01 00:00:00'),
+              ('rB', 'RV-2026-002', '补评的立项评审', 'INIT_REVIEW', 'INITIATION', 'PLANNING', 'u1', '2026-02-01 00:00:00'),
+              ('rC', 'RV-2026-003', '还没有项目的设计评审', 'DESIGN_REVIEW', 'DAILY', 'PLANNING', 'u1', '2026-03-01 00:00:00');
+       INSERT INTO activity (id, project_id, stage_code, stage_name, stage_order, title, status, created_by, review_id)
+       VALUES ('a1', 'p1', 'INITIATION', '立项', 1, '第一次立项评审', 'PASSED', 'u1', 'rA'),
+              ('a2', 'p2', 'INITIATION', '立项', 1, '补评的立项评审', 'PENDING', 'u1', 'rB');`,
+    );
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    const taskOf = (reviewId: string) =>
+      db
+        .prepare(
+          `SELECT t.id, t.name, t.template_code AS code, t.started_at IS NOT NULL AS started,
+                  p.template_code AS parent
+           FROM review r JOIN task t ON t.id = r.task_id LEFT JOIN task p ON p.id = t.parent_id
+           WHERE r.id = ?`,
+        )
+        .get(reviewId) as {
+        id: string;
+        name: string;
+        code: string;
+        started: number;
+        parent: string;
+      };
+    const a = taskOf('rA');
+    const b = taskOf('rB');
+    const c = taskOf('rC');
+    // 第一个立项评审接到模板复制的立项评审任务上；第二个照模板增加一个，名称用评审标题
+    expect(a).toMatchObject({ name: '立项评审', code: 'INIT_REVIEW', started: 1 });
+    expect(b).toMatchObject({
+      name: '补评的立项评审',
+      code: 'INIT_REVIEW',
+      parent: 'INITIATION',
+      started: 0,
+    });
+    // 没有评审项的评审接到排序第一的项目集
+    expect(c).toMatchObject({ code: 'DESIGN_REVIEW', started: 0 });
+    const items = (taskId: string) =>
+      db
+        .prepare(
+          `SELECT project_id AS p, completed_at IS NOT NULL AS done, removed_reason AS removed
+           FROM task_item WHERE task_id = ? ORDER BY project_id`,
+        )
+        .all(taskId);
+    expect(items(a.id)).toEqual([
+      { p: 'p1', done: 1, removed: null },
+      { p: 'p2', done: 0, removed: '未参加此评审' },
+    ]);
+    expect(items(b.id)).toEqual([
+      { p: 'p1', done: 0, removed: '未参加此评审' },
+      { p: 'p2', done: 0, removed: null },
+    ]);
+    expect(items(c.id).map((r: any) => r.removed)).toEqual(['未参加此评审', '未参加此评审']);
+    // 增加的任务连同预设元任务与材料清单，与模板复制的同种任务一样
+    const metaCount = (taskId: string) =>
+      (
+        db.prepare('SELECT COUNT(*) AS n FROM meta_task WHERE task_id = ?').get(taskId) as {
+          n: number;
+        }
+      ).n;
+    expect(metaCount(b.id)).toBe(metaCount(a.id));
+    expect(metaCount(b.id)).toBeGreaterThan(0);
+    const listCount = (taskId: string) =>
+      (
+        db.prepare('SELECT COUNT(*) AS n FROM material_list WHERE task_id = ?').get(taskId) as {
+          n: number;
+        }
+      ).n;
+    expect(listCount(b.id)).toBe(listCount(a.id));
+    // 还没有评审的评审任务，照建立时的做法建立评审：标题取任务名称，任务里的项目各加一个评审项
+    const fresh = db
+      .prepare(
+        `SELECT t.template_code AS code, r.title, r.status, r.review_code AS reviewCode,
+                (SELECT COUNT(*) FROM activity x WHERE x.review_id = r.id) AS items,
+                (SELECT COUNT(*) FROM review_activity_spec s JOIN activity x ON x.id = s.activity_id
+                  WHERE x.review_id = r.id) AS specs
+         FROM task t JOIN review r ON r.task_id = t.id
+         WHERE t.task_kind = 'REVIEW' AND r.id NOT IN ('rA', 'rB', 'rC')
+         ORDER BY t.sort_order, t.template_code`,
+      )
+      .all() as Array<{
+      code: string;
+      title: string;
+      status: string;
+      reviewCode: string;
+      items: number;
+      specs: number;
+    }>;
+    expect(fresh.map((r) => r.code).sort()).toEqual([
+      'FINAL_ACCEPT_REVIEW',
+      'INIT_BIZ_REVIEW',
+      'INIT_TECH_REVIEW',
+      'PRE_ACCEPT_REVIEW',
+    ]);
+    for (const r of fresh) {
+      expect(r).toMatchObject({ status: 'PLANNING', items: 2, specs: 2 });
+      expect(r.reviewCode).toMatch(/^RV-\d{4}-\d{3}$/);
+    }
+    const unlinked = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM task t WHERE t.task_kind = 'REVIEW'
+           AND NOT EXISTS (SELECT 1 FROM review r WHERE r.task_id = t.id)`,
+      )
+      .get() as { n: number };
+    expect(unlinked.n).toBe(0);
+    const codes = db.prepare('SELECT review_code FROM review').all() as Array<{
+      review_code: string;
+    }>;
+    expect(new Set(codes.map((c) => c.review_code)).size).toBe(codes.length);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 });

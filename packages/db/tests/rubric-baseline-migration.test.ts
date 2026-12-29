@@ -76,7 +76,17 @@ describe('SQLite 迁移 0005：评分模型基线', () => {
       (c) => c.name,
     );
     expect(columns.filter((c) => c.startsWith('rubric'))).toEqual([]);
-    expect((db.prepare('SELECT COUNT(*) AS n FROM review').get() as { n: number }).n).toBe(6);
+    // 旧的六个评审都在（之后的迁移另为还没有评审的评审任务建了评审）
+    const legacyIds = [L.r1, L.r2, L.r3, L.r4, L.r5, L.r6];
+    expect(
+      (
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM review WHERE id IN (${legacyIds.map(() => '?').join(', ')})`,
+          )
+          .get(...legacyIds) as { n: number }
+      ).n,
+    ).toBe(6);
     expect(
       (
         db.prepare('SELECT review_id FROM activity WHERE id = ?').get(L.act2) as {

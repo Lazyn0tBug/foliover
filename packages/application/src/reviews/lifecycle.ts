@@ -11,6 +11,7 @@ import type { Activity, ActivityStatus } from '../../../domain/src/research/type
 import type { UseCaseContext } from '../context.ts';
 import { freezeReviewRubric } from '../review-rubric.ts';
 import { loadReview } from '../review-shared.ts';
+import { markReviewTaskStarted } from '../task-reviews.ts';
 import { getReview } from './queries.ts';
 import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
@@ -41,8 +42,8 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
 }
 
 /**
- * 评审项开评时调用：评审由筹备中转为进行中，评审基线冻结（之后不再修改，可被其他评审选用），
- * 绑定在本评审上的评分模型解除绑定。
+ * 评审项开评时调用：评审由筹备中转为进行中，所属的评审任务记为已开始，
+ * 评审基线冻结（之后不再修改，可被其他评审选用），绑定在本评审上的评分模型解除绑定。
  */
 export async function markReviewStarted(
   tx: RepositoryBundle,
@@ -55,12 +56,14 @@ export async function markReviewStarted(
   if (review.status === 'PLANNING') {
     await tx.reviews.updateReview(review.id, { status: 'IN_PROGRESS' });
   }
+  await markReviewTaskStarted(tx, review);
   await freezeReviewRubric(tx, review, ctx);
 }
 
 /**
- * 已关闭的评审不重新开放；只有废止（撤回）某个评审项的结果、使该项回到未结束状态时，
- * 评审随之回到进行中，以便该项继续评审。返回评审是否因此恢复。
+ * 已关闭的评审不由业务管理员重新开放；废止（撤回）某个评审项的结果、使该项回到未结束状态时，
+ * 评审随之回到进行中，以便该项继续评审（项目集加入新项目时同样回到进行中，见 task-reviews.ts）。
+ * 返回评审是否因此恢复。
  */
 export async function resumeReviewAfterRevoke(
   tx: RepositoryBundle,

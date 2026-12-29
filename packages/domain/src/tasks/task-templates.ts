@@ -76,8 +76,6 @@ export interface TaskTemplate {
   defaultRubricId: string | null;
   /** 默认材料集：创建项目集时按它复制出任务的材料清单；研发管理与环节为空 */
   defaultMaterialSetCode: string | null;
-  /** 评审进行中可否加入项目（一般只给立项评审） */
-  allowLateJoin: boolean;
   /** 评审是否沿用评审通用流程；沿用时 presetMetaTasks 为空 */
   usesCommonFlow: boolean;
   /** 预设的元任务（不沿用通用流程时）：评审与检查分准备、实施、确认三段 */
@@ -103,7 +101,6 @@ export type TaskTemplateInput = Partial<{
   defaultReviewModelId: unknown;
   defaultRubricId: unknown;
   defaultMaterialSetCode: unknown;
-  allowLateJoin: unknown;
   usesCommonFlow: unknown;
   presetMetaTasks: unknown;
   isActive: unknown;
@@ -172,7 +169,7 @@ const optionalId = (value: unknown): string | null =>
  * - 任务种类、检查种类取已有的值；研发管理与环节随迁移写入，不能新增，也不能改种类与上级、不能停用；
  * - 上级必须存在，且不成环；评审、确认、初验测试与成果检查必须在某个环节之下；
  * - 检查必须写检查种类，其他种类不写；确认必须有登记项；
- * - 结束点只给环节，且只能是该环节的下级；默认评审模型、评分模型与「允许后加入项目」只给评审；
+ * - 结束点只给环节，且只能是该环节的下级；默认评审模型与评分模型只给评审；
  * - 研发管理与环节默认必要，其余默认不必要；前置任务是别的启用的模板，不是研发管理、环节，
  *   也不是自己的上级或下级，前置关系不成环；研发管理与环节没有前置任务；
  * - 评审默认沿用评审通用流程，沿用时不另设预设元任务；其余按 normalizePresetMetaTasks 校验，
@@ -276,7 +273,6 @@ export function normalizeTaskTemplate(
   const isReview = taskKind === 'REVIEW';
   const defaultReviewModelId = isReview ? optionalId(take('defaultReviewModelId')) : null;
   const defaultRubricId = isReview ? optionalId(take('defaultRubricId')) : null;
-  const allowLateJoin = isReview ? take('allowLateJoin') === true : false;
   // 研发管理与环节是任务层次的结构，不要求材料
   const defaultMaterialSetCode = isFixedTemplate({ taskKind })
     ? null
@@ -352,7 +348,6 @@ export function normalizeTaskTemplate(
     defaultReviewModelId,
     defaultRubricId,
     defaultMaterialSetCode,
-    allowLateJoin,
     usesCommonFlow,
     presetMetaTasks,
     isActive,

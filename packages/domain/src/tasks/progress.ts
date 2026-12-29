@@ -11,7 +11,7 @@ import type { MetaTask, Task } from './tasks.ts';
  * - 业务管理员的元任务在任务上办一次，前置任务都已开始即可办；完成第一项即任务开始，
  *   开始一个任务是业务管理员在任务树上的决定，开始后其余的元任务才进待办；
  * - 项目人员的元任务按项目办，要等任务开始、本项目的前置任务都完成；
- * - 专家与系统的元任务在评审中完成。
+ * - 专家与系统的元任务在评审中完成，由评审的事实推出（review-progress.ts）。
  * 状态一律由这些记录推出，不另存。
  */
 
@@ -34,6 +34,8 @@ export interface MetaTaskProgress {
   completedBy: string | null;
   /** 提供资料的说明 */
   note: string | null;
+  /** 由评审推出、不另外记的完成（见 review-progress.ts） */
+  derived?: boolean;
 }
 
 /** 未开始（前置任务未完成）、可开始、进行中、已完成；任务项另有已移出 */
@@ -289,6 +291,7 @@ export function assertCanUndoMetaTask(
   if (isPerProjectMetaTask(meta) && !projectId) invalid('请选择项目');
   const p = board.progressOf(meta.id, key);
   if (!p) invalid(`「${meta.name}」还没有完成`);
+  if (p.derived) invalid(`「${meta.name}」的完成由评审推出，不能撤回`);
   if (key) {
     const row = requireRow(input, task, key);
     if (row.completedAt) invalid('本项目的这个任务已标记完成，请先撤回完成');
@@ -350,7 +353,7 @@ export function assertCanRestoreProject(input: TaskBoardInput, task: Task, proje
 export function shouldClearStart(input: TaskBoardInput, task: Task): boolean {
   if (!task.startedAt) return false;
   const metaIds = new Set(input.metaTasks.filter((m) => m.taskId === task.id).map((m) => m.id));
-  if (input.progress.some((p) => metaIds.has(p.metaTaskId))) return false;
+  if (input.progress.some((p) => !p.derived && metaIds.has(p.metaTaskId))) return false;
   if (input.taskItems.some((r) => r.taskId === task.id && r.completedAt)) return false;
   return !input.tasks.some((s) => s.predecessorIds.includes(task.id) && s.startedAt);
 }

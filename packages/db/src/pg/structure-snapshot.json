@@ -254,6 +254,7 @@
     "review_code": "NOT NULL",
     "stage_code": "NOT NULL",
     "status": "NOT NULL",
+    "task_id": "NULL",
     "title": "NOT NULL",
     "updated_at": "NOT NULL"
   },
@@ -457,7 +458,6 @@
     "username": "NOT NULL"
   },
   "task": {
-    "allow_late_join": "NOT NULL",
     "check_kind": "NULL",
     "confirm_options_json": "NOT NULL",
     "created_at": "NOT NULL",
@@ -489,7 +489,6 @@
     "task_id": "NOT NULL"
   },
   "task_template": {
-    "allow_late_join": "NOT NULL",
     "check_kind": "NULL",
     "code": "NOT NULL",
     "confirm_options_json": "NOT NULL",

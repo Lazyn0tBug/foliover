@@ -29,25 +29,10 @@ export const listReviews = (query: QueryParams<'listReviews'> = {}, opts?: CallO
 export const getReview = (reviewId: string, opts?: CallOptions) =>
   getJson<ReviewDetail>(`/reviews/${seg(reviewId)}`, opts);
 
-export const createReview = (body: Body<'createReview'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof reviewManage.createReview>>('POST', '/reviews', body, opts);
-
 export const updateReview = (reviewId: string, body: Body<'updateReview'>, opts?: CallOptions) =>
   sendJson<UseCaseResult<typeof reviewManage.updateReview>>(
     'PATCH',
     `/reviews/${seg(reviewId)}`,
-    body,
-    opts,
-  );
-
-export const setReviewProjects = (
-  reviewId: string,
-  body: Body<'setReviewProjects'>,
-  opts?: CallOptions,
-) =>
-  sendJson<UseCaseResult<typeof reviewManage.setReviewProjects>>(
-    'PUT',
-    `/reviews/${seg(reviewId)}/projects`,
     body,
     opts,
   );
@@ -57,14 +42,6 @@ export const closeReview = (reviewId: string, opts?: CallOptions) =>
     'POST',
     `/reviews/${seg(reviewId)}/close`,
     {},
-    opts,
-  );
-
-export const discardReview = (reviewId: string, body: Body<'discardReview'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof reviewManage.discardReview>>(
-    'POST',
-    `/reviews/${seg(reviewId)}/discard`,
-    body,
     opts,
   );
 

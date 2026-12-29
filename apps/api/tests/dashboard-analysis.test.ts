@@ -13,6 +13,7 @@ import {
   SEED_USERNAME_BY_ID,
   SEED_USER_IDS,
 } from './support/seed.ts';
+import { createReview } from './support/review-tasks.ts';
 
 const EXPERT_IDS: string[] = Object.values(SEED_EXPERT_IDS);
 const SCORES = [
@@ -146,7 +147,7 @@ describe('dashboard AI analysis', () => {
       memberIds: [SEED_USER_IDS.chen_dev],
     });
     expect(project.status).toBe(200);
-    const review = await api.call(pmo, 'POST', '/reviews', {
+    const review = await createReview(api, pmo, {
       title: 'AI 分析测试立项评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -215,7 +216,7 @@ describe('dashboard AI analysis', () => {
       memberIds: [SEED_USER_IDS.chen_dev],
     });
     const projectId = project.json.data.id as string;
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: 'AI 分析明细评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -270,7 +271,11 @@ describe('dashboard AI analysis', () => {
     const { dataSource, allowedRefs } = await openDashboardAnalysisDataSource(ctx, scope);
     expect(allowedRefs).toContain('PRJ-AI-B');
     const projectDetail = (await dataSource.getProjectDetail('PRJ-AI-B')) as any;
-    const round = projectDetail.reviewItems[0].rounds[0];
+    // 项目也加入了项目集里各评审任务的评审，这里看本测试的评审
+    const mine = (projectDetail.reviewItems as any[]).find(
+      (i) => i.reviewCode === created.json.data.review.reviewCode,
+    );
+    const round = mine.rounds[0];
     expect(round.state).toBe('RELEASED');
     expect(round.outcome).toBe('FAILED_RETRYABLE');
     expect(typeof round.finalScore).toBe('number');

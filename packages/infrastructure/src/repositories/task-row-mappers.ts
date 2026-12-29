@@ -43,7 +43,6 @@ export function createTaskRowMappers(c: RowCodec) {
       predecessorIds: strings('task.predecessor_ids_json', r.predecessor_ids_json),
       reviewModelId: r.review_model_id ? String(r.review_model_id) : null,
       rubricId: r.rubric_id ? String(r.rubric_id) : null,
-      allowLateJoin: Boolean(r.allow_late_join),
       startedAt: c.time(r.started_at),
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),

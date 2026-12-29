@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Ban, Info, Save } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Info, ListTree, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
-import { listProjectSets } from '../../api/catalog.ts';
-import { listProjects } from '../../api/projects.ts';
 import * as reviews from '../../api/reviews.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import { DispatchDesk } from '../tasks/DispatchDesk.tsx';
@@ -13,12 +11,15 @@ import {
   REVIEW_STATUS_META,
 } from '../../lib/labels.ts';
 import { errorMessage } from '../../lib/errors.ts';
-import type { ProjectSetOption, ProjectOption, ReviewDetail } from './review-types.ts';
-import { ProjectPicker, MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
+import type { ReviewDetail } from './review-types.ts';
+import { MaterialListEditor, cleanMaterials } from './ReviewFormParts.tsx';
 import { type Feedback, FeedbackNotice } from '../../components/Notice.tsx';
 import { useConfirm } from '../../components/ConfirmDialog.tsx';
 
-/** 评审详情：评审项（每个项目一项）、加减项目、改名称与规则、关闭评审。 */
+/**
+ * 评审详情：所属的评审任务、评审项（每个项目一项）、改名称与评分模型、分派、关闭评审。
+ * 参加的项目在任务树上调整（移出、放回），评审随评审任务废弃。
+ */
 export function ReviewDetailView({
   reviewId,
   onNavigate,
@@ -27,22 +28,16 @@ export function ReviewDetailView({
   onNavigate: (path: string) => void;
 }) {
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
-  const [projectSets, setProjectSets] = useState<ProjectSetOption[]>([]);
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [title, setTitle] = useState('');
   const [materials, setMaterials] = useState<MaterialRef[]>([]);
-  const [discarded, setDiscarded] = useState(false);
-  const [editingProjects, setEditingProjects] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Feedback | null>(null);
-  const { confirm, confirmWithReason, confirmDialog } = useConfirm();
+  const { confirm, confirmDialog } = useConfirm();
 
   const apply = (d: ReviewDetail) => {
     setDetail(d);
     setTitle(d.review.title);
     setMaterials(d.review.materials ?? []);
-    setSelected(new Set(d.items.map((i) => i.activity.projectId)));
   };
 
   const load = async () => {
@@ -55,21 +50,11 @@ export function ReviewDetailView({
 
   useEffect(() => {
     void load();
-    void Promise.all([listProjectSets(), listProjects()]).then(([b, p]) => {
-      setProjectSets(b.projectSets);
-      setProjects(p);
-    });
   }, [reviewId]);
-
-  const startedProjects = useMemo(
-    () => new Set((detail?.items ?? []).filter((i) => i.started).map((i) => i.activity.projectId)),
-    [detail],
-  );
 
   // 评审信息（名称与通用材料）未保存的修改
   const infoDirty =
     !!detail &&
-    !discarded &&
     (title !== detail.review.title ||
       JSON.stringify(cleanMaterials(materials)) !==
         JSON.stringify(cleanMaterials(detail.review.materials ?? [])));
@@ -90,10 +75,10 @@ export function ReviewDetailView({
     );
   }
 
-  const { review, kind } = detail;
+  const { review, kind, task } = detail;
   const closed = review.status === 'CLOSED';
   const planning = review.status === 'PLANNING';
-  const canAddProjects = !closed && (planning || (kind?.allowLateJoin ?? false));
+  const taskTreePath = task ? `/project-sets/${task.projectSetId}/tasks` : null;
   const statusMeta = REVIEW_STATUS_META[review.status];
 
   const run = async (
@@ -126,45 +111,6 @@ export function ReviewDetailView({
       '保存评审失败',
     );
 
-  const saveProjects = () => {
-    let added = 0;
-    return run(
-      async () => {
-        const res = await reviews.setReviewProjects(reviewId, { projectIds: [...selected] });
-        setEditingProjects(false);
-        added = res.added;
-        return res;
-      },
-      () =>
-        added > 0
-          ? `参评项目已更新。新加入的 ${added} 个项目还没有专家，请在下方「任务与分派」生成预案并确认。`
-          : '参评项目已更新。',
-      '调整项目失败',
-    );
-  };
-
-  /** 废弃未开评的评审，即删除评审及其评审项、任务与本评审的临时基线，只留审计。 */
-  const discardReview = async () => {
-    const reason = await confirmWithReason({
-      title: '废弃评审',
-      message: `确认废弃评审「${review.title}」？评审、评审项、分派任务与本评审的临时基线都会被删除，不能恢复。`,
-      reasonLabel: '废弃原因（记入审计）',
-      confirmLabel: '废弃',
-      danger: true,
-    });
-    if (!reason) return;
-    setBusy(true);
-    setBanner(null);
-    try {
-      await reviews.discardReview(reviewId, { reason });
-      setDiscarded(true);
-      setTimeout(() => onNavigate('/reviews'), 0);
-    } catch (err) {
-      setBanner({ type: 'err', text: errorMessage(err, '废弃评审失败') });
-      setBusy(false);
-    }
-  };
-
   const closeReview = async () => {
     const ok = await confirm({
       title: '关闭评审',
@@ -192,6 +138,19 @@ export function ReviewDetailView({
             <span className="font-mono">{review.reviewCode}</span> · {kind?.name ?? review.kindCode}{' '}
             · {detail.stageName ?? '—'} ·{' '}
             <span className={statusMeta?.tone}>{statusMeta?.label ?? review.status}</span>
+            {task && taskTreePath && (
+              <>
+                {' '}
+                · 评审任务{' '}
+                <button
+                  type="button"
+                  onClick={() => onNavigate(taskTreePath)}
+                  className="text-blue-700 hover:underline"
+                >
+                  {task.projectSetName ?? '项目集'} · {task.name}
+                </button>
+              </>
+            )}
             {detail.derivedFrom && (
               <>
                 {' '}
@@ -209,17 +168,6 @@ export function ReviewDetailView({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {planning && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void discardReview()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-red-200 text-xs text-red-700 hover:bg-red-50 disabled:opacity-60"
-            >
-              <Ban className="w-3.5 h-3.5" />
-              废弃评审
-            </button>
-          )}
           {!closed && (
             <button
               type="button"
@@ -276,6 +224,7 @@ export function ReviewDetailView({
 
       <ReviewRubricPanel
         reviewId={reviewId}
+        reviewTitle={detail.review.title}
         kindCode={detail.review.kindCode}
         closed={closed}
         onChanged={() => void load()}
@@ -286,57 +235,21 @@ export function ReviewDetailView({
           <h2 className="text-sm font-semibold text-slate-900">
             参评项目（{detail.items.length}）
           </h2>
-          {!closed && !editingProjects && (
+          {taskTreePath && !closed && (
             <button
               type="button"
-              onClick={() => setEditingProjects(true)}
-              className="px-3 py-1 rounded-md border border-slate-300 text-[11px] text-slate-700 hover:bg-slate-50"
+              onClick={() => onNavigate(taskTreePath)}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-md border border-slate-300 text-[11px] text-slate-700 hover:bg-slate-50"
             >
-              调整项目
+              <ListTree className="w-3.5 h-3.5" />
+              在任务树上调整
             </button>
           )}
         </div>
-        {editingProjects ? (
-          <div className="p-4 space-y-3">
-            <p className="text-[11px] text-slate-500">
-              已开评的项目不能移出（带锁）。
-              {canAddProjects
-                ? ''
-                : `评审已开评，「${kind?.name ?? review.kindCode}」不允许中途加入新项目。`}
-            </p>
-            <ProjectPicker
-              projects={
-                canAddProjects
-                  ? projects
-                  : projects.filter((p) => detail.items.some((i) => i.activity.projectId === p.id))
-              }
-              projectSets={projectSets}
-              selected={selected}
-              locked={startedProjects}
-              onChange={setSelected}
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={saveProjects}
-                className="px-3.5 py-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-              >
-                保存项目清单
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingProjects(false);
-                  setSelected(new Set(detail.items.map((i) => i.activity.projectId)));
-                }}
-                className="px-3.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700"
-              >
-                取消
-              </button>
-            </div>
-          </div>
-        ) : detail.items.length === 0 ? (
+        <p className="px-4 pt-3 text-[11px] text-slate-500">
+          参加的项目就是评审任务里没有移出的项目。项目在任务树上移出、放回，项目集加入的新项目随之加入，开评后也照加，待分派后评审；已开评的项目不能移出。
+        </p>
+        {detail.items.length === 0 ? (
           <div className="empty-state p-6">
             <div className="empty-state-title">还没有参评项目</div>
           </div>
@@ -345,7 +258,6 @@ export function ReviewDetailView({
             <thead className="bg-slate-50 text-slate-500">
               <tr>
                 <th className="text-left font-medium px-4 py-2">项目</th>
-                <th className="text-left font-medium px-3 py-2">项目集</th>
                 <th className="text-left font-medium px-3 py-2">项目材料</th>
                 <th className="text-left font-medium px-3 py-2">专家</th>
                 <th className="text-left font-medium px-3 py-2">评审项状态</th>
@@ -370,7 +282,6 @@ export function ReviewDetailView({
                       </span>
                       <span className="text-slate-900">{i.project?.name ?? '项目已不存在'}</span>
                     </td>
-                    <td className="px-3 py-2 text-slate-600">{i.project?.projectSetName ?? '—'}</td>
                     <td className="px-3 py-2 text-slate-600 tabular-nums">
                       {(i.activity.materials ?? []).length} 份
                     </td>

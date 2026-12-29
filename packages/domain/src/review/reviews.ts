@@ -1,6 +1,6 @@
 import { DomainError } from '../common/errors.ts';
 import type { Activity, ActivityStatus } from '../research/types.ts';
-import type { Review, ReviewExecution, ReviewKind } from './types.ts';
+import type { Review, ReviewExecution } from './types.ts';
 
 /** 评审项的终态：通过、未通过不可再评、已关闭。未通过可再评不算终态。 */
 const TERMINAL_ITEM_STATUSES: ReadonlySet<ActivityStatus> = new Set([
@@ -44,46 +44,6 @@ export function assertReviewNotClosed(review: Review): void {
   if (review.status === 'CLOSED') {
     throw new DomainError('INVALID_STATE_TRANSITION', `评审「${review.title}」已关闭`);
   }
-}
-
-export interface ReviewProjectsPlan {
-  addProjectIds: string[];
-  removeItems: Activity[];
-}
-
-/**
- * 按目标项目清单得出要加入的项目与要移出的评审项。
- * - 已关闭的评审不能改项目；
- * - 评审开评后，只有允许中途加入的评审种类（默认仅立项评审）可加入项目；
- * - 已开评的评审项不能移出。
- */
-export function planReviewProjects(params: {
-  review: Review;
-  kind: ReviewKind;
-  items: readonly Activity[];
-  executionsByItem: ReadonlyMap<string, readonly ReviewExecution[]>;
-  targetProjectIds: readonly string[];
-}): ReviewProjectsPlan {
-  const { review, kind, items, executionsByItem, targetProjectIds } = params;
-  assertReviewNotClosed(review);
-
-  const target = new Set(targetProjectIds);
-  const current = new Set(items.map((i) => i.projectId));
-  const addProjectIds = [...target].filter((id) => !current.has(id));
-  const removeItems = items.filter((i) => !target.has(i.projectId));
-
-  if (addProjectIds.length > 0 && review.status !== 'PLANNING' && !kind.allowLateJoin) {
-    throw new DomainError(
-      'INVALID_STATE_TRANSITION',
-      `评审已开评，「${kind.name}」不允许中途加入项目`,
-    );
-  }
-  for (const item of removeItems) {
-    if (hasReviewItemStarted(executionsByItem.get(item.id) ?? [])) {
-      throw new DomainError('INVALID_STATE_TRANSITION', `评审项「${item.title}」已开评，不能移出`);
-    }
-  }
-  return { addProjectIds, removeItems };
 }
 
 /** 全部评审项进入终态后才能关闭评审。 */

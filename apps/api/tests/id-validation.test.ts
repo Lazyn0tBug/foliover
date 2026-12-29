@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
-import { MISSING_ID, SEED_PROJ1_ID, SEED_REVIEW_DESIGN_ID } from './support/seed.ts';
+import { MISSING_ID, SEED_PROJ1_ID } from './support/seed.ts';
 
 /**
  * 编号入口校验：系统里的编号都是 UUID。路径上的编号格式不对按“不存在”回 404，
@@ -55,16 +55,16 @@ describe('id validation at the API boundary', () => {
     });
     expect(members.status).toBe(400);
 
-    const reviewProjects = await call('PUT', `/reviews/${SEED_REVIEW_DESIGN_ID}/projects`, {
+    const taskProjects = await call('PUT', `/tasks/${MISSING_ID}/projects`, {
       projectIds: ['abc'],
     });
-    expect(reviewProjects.status).toBe(400);
-    expect(reviewProjects.json.message).toContain('项目编号格式无效');
+    expect(taskProjects.status).toBe(400);
+    expect(taskProjects.json.message).toContain('项目编号格式无效');
 
     // 编号列表只收字符串
-    expect(
-      (await call('PUT', `/reviews/${SEED_REVIEW_DESIGN_ID}/projects`, { projectIds: [1] })).status,
-    ).toBe(400);
+    expect((await call('PUT', `/tasks/${MISSING_ID}/projects`, { projectIds: [1] })).status).toBe(
+      400,
+    );
 
     expect(
       (await call('PATCH', `/projects/${SEED_PROJ1_ID}`, { projectSetId: 'abc' })).status,

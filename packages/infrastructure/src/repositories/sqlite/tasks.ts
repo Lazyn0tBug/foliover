@@ -83,8 +83,8 @@ export function createTaskRepository(db: DbClient): TaskRepository {
       const insTask = db.prepare(
         `INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind,
            sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json,
-           review_model_id, rubric_id, allow_late_join, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           review_model_id, rubric_id, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const t of plan.tasks) {
         insTask.run(
@@ -102,7 +102,6 @@ export function createTaskRepository(db: DbClient): TaskRepository {
           JSON.stringify(t.predecessorIds),
           t.reviewModelId,
           t.rubricId,
-          t.allowLateJoin ? 1 : 0,
           actorId,
           actorId,
         );

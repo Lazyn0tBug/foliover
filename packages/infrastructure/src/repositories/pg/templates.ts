@@ -37,12 +37,12 @@ export function createTemplateRepositories(q: Sql): {
       await q`
         INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required,
           predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id,
-          default_rubric_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json,
+          default_rubric_id, default_material_set_code, uses_common_flow, preset_meta_tasks_json,
           is_active, updated_by)
         VALUES (${t.code}, ${t.name}, ${t.taskKind}, ${t.parentCode}, ${t.sortOrder}, ${t.isRequired},
           ${JSON.stringify(t.predecessorCodes)}::text::jsonb, ${t.checkKind},
           ${JSON.stringify(t.confirmOptions)}::text::jsonb, ${JSON.stringify(t.exitCodes)}::text::jsonb,
-          ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.defaultMaterialSetCode}, ${t.allowLateJoin}, ${t.usesCommonFlow},
+          ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.defaultMaterialSetCode}, ${t.usesCommonFlow},
           ${JSON.stringify(t.presetMetaTasks)}::text::jsonb, ${t.isActive}, ${t.actorId})
       `;
     },
@@ -61,7 +61,6 @@ export function createTemplateRepositories(q: Sql): {
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)
         .set('default_material_set_code', f.defaultMaterialSetCode)
-        .setBoolean('allow_late_join', f.allowLateJoin)
         .setBoolean('uses_common_flow', f.usesCommonFlow)
         .setJson('preset_meta_tasks_json', f.presetMetaTasks)
         .setBoolean('is_active', f.isActive)

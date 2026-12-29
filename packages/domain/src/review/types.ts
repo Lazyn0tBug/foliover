@@ -191,8 +191,6 @@ export interface ReviewKind {
   kindCode: string;
   name: string;
   stageCode: StageCode;
-  /** 评审进行中可否加入新项目；默认仅立项评审为是。 */
-  allowLateJoin: boolean;
   /** 在任务树中的顺序，从 1 起 */
   sortOrder: number;
   isActive: boolean;
@@ -214,12 +212,14 @@ export interface Review {
   title: string;
   kindCode: string;
   stageCode: string;
+  /** 所属的评审任务：一个评审任务对应一个评审，项目集由任务而来；升级前没有项目集可接的为空 */
+  taskId: string | null;
   /** 派生来源评审，只作记录与展示 */
   derivedFromReviewId: string | null;
   /** 各项目通用的材料说明；项目自己的材料仍记在评审项上。 */
   materials: MaterialRef[];
   status: ReviewStatus;
-  /** 最近一次确认的分派参数；中途加入项目后重新分派时带出。 */
+  /** 最近一次确认的分派参数；项目集加入新项目后重新分派时带出。 */
   dispatchParams: DispatchParams | null;
   createdBy: string;
   createdAt: string;

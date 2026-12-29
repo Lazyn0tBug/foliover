@@ -1,9 +1,7 @@
 import crypto from 'node:crypto';
 import { hashPassword } from '../../infrastructure/src/security.ts';
 import { evaluateExecutionVerdict } from '../../rubric-core/src/hybrid-verdict.ts';
-import { createMaterialCatalogRepositories } from '../../infrastructure/src/repositories/sqlite/material-catalog.ts';
-import { createTaskRepository } from '../../infrastructure/src/repositories/sqlite/tasks.ts';
-import { createTemplateRepositories } from '../../infrastructure/src/repositories/sqlite/templates.ts';
+import { createSqliteRepositoryContext } from '../../infrastructure/src/repositories/sqlite/sqlite-repositories.ts';
 import { seedTaskTrees } from './seed-task-trees.ts';
 import { type DbClient, withTransaction } from './sqlite/connection.ts';
 import {
@@ -360,13 +358,12 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     }
   });
 
-  await seedTaskTrees(
-    {
-      ...createTemplateRepositories(db),
-      ...createMaterialCatalogRepositories(db),
-      tasks: createTaskRepository(db),
-    },
-    SEED_PROJECT_SETS.map((b) => b.id),
-    pmoId,
+  const repos = createSqliteRepositoryContext(db);
+  await repos.runInTx((tx) =>
+    seedTaskTrees(
+      tx,
+      SEED_PROJECT_SETS.map((b) => b.id),
+      pmoId,
+    ),
   );
 }

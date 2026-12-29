@@ -201,9 +201,13 @@ export const projectSetActions: ActionDef<Facts>[] = [
     effects: [
       '按当前模板复制任务树：启用的模板各复制一个任务，连同启用的预设元任务与按默认材料集复制的材料清单',
       '前置任务与结束点换成复制出的任务；复制后与模板无关',
+      '评审任务同时建立评审：标题取任务名称，评分模型取任务上的',
     ],
     audit: '记录创建人、时间与项目集',
-    implementedBy: [at(`${APP}/project-sets.ts`, 'createProjectSet')],
+    implementedBy: [
+      at(`${APP}/project-sets.ts`, 'createProjectSet'),
+      at(`${APP}/task-reviews.ts`, 'createReviewsForTasks'),
+    ],
   },
   {
     name: 'createProject',
@@ -250,9 +254,13 @@ export const projectSetActions: ActionDef<Facts>[] = [
     effects: [
       '项目集多一个任务，连同元任务与材料清单；上级默认是模板上级复制出的任务',
       '前置任务按模板换成本项目集里同模板的任务',
+      '评审任务同时建立评审，项目集里的项目加入评审；同一种评审再评一次就再增加一个评审任务',
     ],
     audit: '记录操作人、时间与任务',
-    implementedBy: [at(`${APP}/tasks.ts`, 'addTask')],
+    implementedBy: [
+      at(`${APP}/tasks.ts`, 'addTask'),
+      at(`${APP}/task-reviews.ts`, 'createReviewsForTasks'),
+    ],
   },
   {
     name: 'editTask',
@@ -276,11 +284,14 @@ export const projectSetActions: ActionDef<Facts>[] = [
         '前置任务在本项目集内，不是研发管理、环节，也不是上级或下级，不成环；任务开始后不能改',
         'IMPLEMENTED',
       ),
-      block('rubricNotFrozen', '评审开评后不能换评分模型', 'PLANNED'),
+      block('rubricNotFrozen', '评审开评后不能换评分模型', 'IMPLEMENTED'),
     ],
-    effects: ['该项目集的任务更新'],
+    effects: ['该项目集的任务更新', '评审任务的名称与评分模型同步到评审；评审页改的同步回任务'],
     audit: '记录操作人、时间与前后内容',
-    implementedBy: [at(`${APP}/tasks.ts`, 'updateTask')],
+    implementedBy: [
+      at(`${APP}/tasks.ts`, 'updateTask'),
+      at(`${APP}/task-reviews.ts`, 'syncTaskToReview'),
+    ],
   },
   {
     name: 'discardTask',
@@ -297,10 +308,17 @@ export const projectSetActions: ActionDef<Facts>[] = [
       block('notRequired', '任务与下级都不是必要的', 'IMPLEMENTED'),
       block('notStarted', '任务与下级都还没有开始', 'IMPLEMENTED'),
       block('notDependedOn', '不是别的任务的前置任务或结束点', 'IMPLEMENTED'),
+      block('reviewPlanning', '评审任务的评审还在筹备中', 'IMPLEMENTED'),
     ],
-    effects: ['任务及其下级、元任务与材料清单一并删除，只留审计'],
+    effects: [
+      '任务及其下级、元任务与材料清单一并删除，只留审计',
+      '评审任务的评审连同评审项与分派一并删除',
+    ],
     audit: '记录操作人、时间、原因与删除的任务',
-    implementedBy: [at(`${APP}/tasks.ts`, 'discardTask')],
+    implementedBy: [
+      at(`${APP}/tasks.ts`, 'discardTask'),
+      at(`${APP}/task-reviews.ts`, 'deleteReviewsOfTasks'),
+    ],
   },
   {
     name: 'setScope',
@@ -325,13 +343,16 @@ export const projectSetActions: ActionDef<Facts>[] = [
     effects: [
       '新建任务时加入项目集的全部项目；新项目加入还没有完成的任务',
       '移出的任务项不计入完成数，可以放回',
+      '评审任务的评审随之加减评审项：评审的范围就是任务里没有移出的项目；已开评的项目不能移出',
+      '评审开评后加入或放回的项目同样加评审项，待分派；评审已关闭的回到进行中',
     ],
     audit: '记录操作人、时间、项目与原因',
     implementedBy: [
       at(`${APP}/task-progress.ts`, 'removeProjectFromTask'),
       at(`${APP}/task-progress.ts`, 'restoreProjectToTask'),
       at(`${APP}/task-progress.ts`, 'joinNewProjectToTasks'),
-      at(`${APP}/reviews/manage.ts`, 'setReviewProjects'),
+      at(`${APP}/task-reviews.ts`, 'addProjectsToTaskReview'),
+      at(`${APP}/task-reviews.ts`, 'removeProjectFromTaskReview'),
     ],
   },
   {
@@ -348,7 +369,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     preconditions: [block('projectsInScope', '参与的项目在该任务的范围内', 'PLANNED')],
     effects: ['组织安排；评审时为评审会', '安排在通知发出后调整的，通知须重发'],
     audit: '记录操作人、时间与安排',
-    implementedBy: [at(`${APP}/reviews/manage.ts`, 'createReview')],
+    implementedBy: [at(`${APP}/task-reviews.ts`, 'createReviewsForTasks')],
   },
   {
     name: 'sendNotice',

@@ -7,7 +7,7 @@ import type {
   HybridRubricSchemaDTO,
   HybridSimulationCaseInput,
 } from '../../../rubric-core/src/hybrid-types.ts';
-import { domainChecked, idList, optionalId, optionalText, required } from './fields.ts';
+import { domainChecked, optionalId, optionalText, required } from './fields.ts';
 
 /** 基线的修订号：页面载入时看到的修订号，保存与确认时带回比对。 */
 const revisionField = z
@@ -16,20 +16,6 @@ const revisionField = z
   .min(1, { error: '修订号必须为正整数' });
 
 export const reviewRequests = {
-  /**
-   * 新建评审：阶段取自种类；每个项目生成一个评审项。派生自往次评审（复制其已冻结的评审基线）
-   * 与选用一份基线（初始基线或已冻结的评审基线）二选一，都不传即不带评分模型（稍后导入）。
-   */
-  createReview: z.object({
-    title: required('评审标题'),
-    kindCode: required('评审种类'),
-    derivedFromReviewId: optionalId('派生来源评审'),
-    baselineId: optionalId('评分模型基线'),
-    materials: z
-      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
-      .optional(),
-    projectIds: idList('项目').optional(),
-  }),
   /** 修改评审：改选基线仅在评审尚未开评时可做（再评规则在评分模型里改）。 */
   updateReview: z.object({
     title: optionalText('评审标题'),
@@ -37,14 +23,6 @@ export const reviewRequests = {
     materials: z
       .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
       .optional(),
-  }),
-  /** 设置评审包含的项目（整表）：新增的项目生成评审项，移出的项目删除尚未开评的评审项。 */
-  setReviewProjects: z.object({
-    projectIds: idList('项目'),
-  }),
-  /** 废弃筹备中的评审（删除），须填原因。 */
-  discardReview: z.object({
-    reason: required('废弃原因'),
   }),
   /**
    * 修改评审的临时基线：revision 须等于当前修订号（否则 409 VERSION_CONFLICT）；
@@ -64,6 +42,10 @@ export const reviewRequests = {
     name: required('评分模型名称').max(128, { error: '评分模型名称不能超过 128 字' }),
     schemaJson: domainChecked<HybridRubricSchemaDTO>('schemaJson').optional(),
     sopMarkdown: optionalText('SOP'),
+  }),
+  /** 把已开评评审的基线存为评分模型；名称默认取评审标题。 */
+  saveBaselineAsRubric: z.object({
+    name: optionalText('评分模型名称'),
   }),
   /** 修改初始基线；name 给出时同时改评分模型名称。 */
   updateInitialBaseline: z.object({

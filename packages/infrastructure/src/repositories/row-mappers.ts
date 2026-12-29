@@ -165,6 +165,7 @@ export function createRowMappers(c: RowCodec) {
       title: r.title,
       kindCode: r.kind_code,
       stageCode: r.stage_code,
+      taskId: r.task_id ?? null,
       derivedFromReviewId: r.derived_from_review_id ?? null,
       materials: c.json<MaterialRef[]>('materials_json', r.materials_json, []),
       status: r.status as ReviewStatus,

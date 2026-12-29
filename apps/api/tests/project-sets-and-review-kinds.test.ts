@@ -29,7 +29,6 @@ describe('project projectSets and review kinds', () => {
       ['PRE_ACCEPT_REVIEW', 'INITIAL_ACCEPTANCE'],
       ['FINAL_ACCEPT_REVIEW', 'FINAL_ACCEPTANCE'],
     ]);
-    expect(kinds.filter((k) => k.allowLateJoin).map((k) => k.kindCode)).toEqual(['INIT_REVIEW']);
     // 技术、商务评审默认用建议性评审模型，系统设计评审用文档评审模型，其余用验收评审模型
     expect(kinds.map((k) => k.defaultReviewModelId.slice(-2))).toEqual([
       '03',

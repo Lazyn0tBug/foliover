@@ -346,14 +346,6 @@ export function TaskTemplateEditModal({
                 ))}
               </select>
             </div>
-            <label className="col-span-2 flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={draft.allowLateJoin}
-                onChange={(e) => set({ allowLateJoin: e.target.checked })}
-              />
-              评审进行中可以加入项目（一般只给立项评审）
-            </label>
           </div>
         )}
 

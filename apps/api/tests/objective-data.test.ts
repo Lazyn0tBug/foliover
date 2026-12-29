@@ -8,6 +8,7 @@ import {
   SEED_USERNAME_BY_ID,
   SEED_USER_IDS,
 } from './support/seed.ts';
+import { createReview } from './support/review-tasks.ts';
 
 describe('objective data entry', () => {
   let api: ApiHarness;
@@ -33,7 +34,7 @@ describe('objective data entry', () => {
       expect(res.status).toBe(200);
       projectIds.push(res.json.data.id);
     }
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: `客观数据评审 ${prefix}`,
       kindCode: 'PRE_ACCEPT_REVIEW',
       baselineId: SEED_BASELINE_GATE_ID,

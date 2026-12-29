@@ -9,6 +9,7 @@ import {
   SEED_PROJECT_SET1_ID,
   SEED_REVIEW_DESIGN_ID,
 } from './support/seed.ts';
+import { createReview } from './support/review-tasks.ts';
 
 const LOW_SCORES = [
   { itemId: 'init_val_01', score: 10, comment: '论证不足' },
@@ -41,14 +42,15 @@ describe('results dashboard', () => {
     const res = await api.call(pmo, 'GET', '/dashboard/overview');
     expect(res.status).toBe(200);
     const data = res.json.data;
-    expect(data.totals.itemCount).toBe(4);
+    // 筹备中的评审照常计入：初验评审，以及随评审任务建立的立项技术、立项业务与终验评审（各 2 个项目）
+    expect(data.totals.itemCount).toBe(10);
     expect(data.totals.projectCount).toBe(2);
     expect(data.totals.distribution).toEqual({
       PASSED: 1,
       FAILED_RETRYABLE: 0,
       FAILED_FINAL: 0,
       IN_PROGRESS: 1,
-      PENDING: 2,
+      PENDING: 8,
       CLOSED: 0,
     });
     // 设计评审正在打分：2 位专家，1 人已提交（只含人数）
@@ -60,8 +62,9 @@ describe('results dashboard', () => {
       'INITIATION',
       'DAILY',
       'INITIAL_ACCEPTANCE',
+      'FINAL_ACCEPTANCE',
     ]);
-    expect(data.byReview).toHaveLength(3);
+    expect(data.byReview).toHaveLength(6);
     expect(data.items).toBeNull();
 
     // 按阶段、按评审筛选
@@ -135,7 +138,7 @@ describe('results dashboard', () => {
     const pA = await createProject('PRJ-DASH-A');
     const pB = await createProject('PRJ-DASH-B');
 
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: '看板测试立项评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -213,7 +216,12 @@ describe('results dashboard', () => {
     );
     expect(submit2.status).toBe(200);
 
-    const overview = await api.call(pmo, 'GET', `/dashboard/overview?projectSetId=${projectSetId}`);
+    // 项目集里随评审任务建立的评审还在筹备中，这里只看本测试的评审
+    const overview = await api.call(
+      pmo,
+      'GET',
+      `/dashboard/overview?projectSetId=${projectSetId}&reviewId=${reviewId}`,
+    );
     expect(overview.status).toBe(200);
     const totals = overview.json.data.totals;
     expect(totals.itemCount).toBe(2);
@@ -228,9 +236,13 @@ describe('results dashboard', () => {
     // 单项目视图：项目成员可看；意见按轮次汇总；打分中的轮次可看已提交专家的明细（不署名）
     const view = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
     expect(view.status).toBe(200);
-    const stages = view.json.data.stages as any[];
-    expect(stages.map((s) => s.stageCode)).toEqual(['INITIATION']);
-    const rounds = stages[0].items[0].rounds as any[];
+    // 各环节的评审任务都随项目集建立了评审，这里看本测试的评审
+    const itemOf = (data: any) =>
+      (data.stages as any[])
+        .flatMap((s) => s.items as any[])
+        .find((i) => i.review?.id === reviewId);
+    const mine = itemOf(view.json.data);
+    const rounds = mine.rounds as any[];
     expect(rounds).toHaveLength(2);
     expect(rounds[0].outcome).toBe('FAILED_RETRYABLE');
     expect(typeof rounds[0].finalScore).toBe('number');
@@ -272,7 +284,7 @@ describe('results dashboard', () => {
     expect(members.status).toBe(200);
     const peerView = await api.call(tokenOf(experts[1]!), 'GET', `/dashboard/projects/${pA}`);
     expect(peerView.status).toBe(200);
-    const peerRounds = peerView.json.data.stages[0].items[0].rounds as any[];
+    const peerRounds = itemOf(peerView.json.data).rounds as any[];
     expect(peerRounds[1].lifecycleStatus).toBe('SCORING');
     expect(peerRounds[1].details).toEqual([]);
     expect(peerRounds[1].opinions).toEqual([]);
@@ -281,6 +293,6 @@ describe('results dashboard', () => {
     expect(JSON.stringify(peerView.json.data)).not.toContain('再评意见');
     // 非同组的项目成员仍可看本轮已提交的明细
     const ownerView = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
-    expect(ownerView.json.data.stages[0].items[0].rounds[1].details).toHaveLength(1);
+    expect(itemOf(ownerView.json.data).rounds[1].details).toHaveLength(1);
   });
 });

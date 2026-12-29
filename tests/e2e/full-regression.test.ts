@@ -12,6 +12,7 @@ import { pollJobUntilDone, settleJobResponse } from '../../apps/api/tests/suppor
 import {
   confirmReviewRubric,
   createReviewItem,
+  createReviewViaTask,
   dispatchReviewTasks,
   openReviewRubric,
   setReviewRetryPolicy,
@@ -95,12 +96,10 @@ describe('full-chain regression and security', () => {
       },
     });
     expect(calProject.status).toBe(200);
-    const calReview = await pmoClient.json<any>('/api/v1/reviews', {
-      jsonBody: {
-        title: 'E2E 评分模型校准评审',
-        kindCode: 'INIT_REVIEW',
-        projectIds: [calProject.body.data.id],
-      },
+    const calReview = await createReviewViaTask(pmoClient, {
+      title: 'E2E 评分模型校准评审',
+      kindCode: 'INIT_REVIEW',
+      projectIds: [calProject.body.data.id],
     });
     expect(calReview.status).toBe(200);
     const calReviewId = calReview.body.data.review.id as string;
@@ -294,13 +293,11 @@ describe('full-chain regression and security', () => {
       },
     });
     expect(nextProject.status).toBe(200);
-    const derived = await pmoClient.json<any>('/api/v1/reviews', {
-      jsonBody: {
-        title: 'E2E 派生的下一次评审',
-        kindCode: 'INIT_REVIEW',
-        derivedFromReviewId: calReviewId,
-        projectIds: [nextProject.body.data.id],
-      },
+    const derived = await createReviewViaTask(pmoClient, {
+      title: 'E2E 派生的下一次评审',
+      kindCode: 'INIT_REVIEW',
+      derivedFromReviewId: calReviewId,
+      projectIds: [nextProject.body.data.id],
     });
     expect(derived.status).toBe(200);
     const derivedId = derived.body.data.review.id as string;
@@ -491,10 +488,15 @@ describe('full-chain regression and security', () => {
 
     // SYS_ADMIN isolation on Project B activity/execution/result/export & audit masking
     const adminProjB = await adminClient.json<{
-      activities: Array<{ currentExecutionSummary: { finalScore: number | null } | null }>;
+      activities: Array<{
+        id: string;
+        currentExecutionSummary: { finalScore: number | null } | null;
+      }>;
     }>(`/api/v1/projects/${projBId}`);
     expect(adminProjB.status).toBe(200);
-    expect(adminProjB.body.data.activities[0].currentExecutionSummary?.finalScore).toBeNull();
+    // 项目也加入了项目集里其他评审任务的评审，这里看 B1 那一项
+    const b1 = adminProjB.body.data.activities.find((a) => a.id === actB1Id)!;
+    expect(b1.currentExecutionSummary?.finalScore).toBeNull();
 
     expect((await adminClient.json(`/api/v1/executions/${execB1Id}`)).status).toBe(403);
     expect((await adminClient.json(`/api/v1/executions/${execB1Id}/result`)).status).toBe(403);

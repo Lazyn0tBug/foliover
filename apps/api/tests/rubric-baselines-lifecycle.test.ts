@@ -5,6 +5,7 @@ import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harne
 import { jobFetcher, pollJobUntilDone, settleJobResponse, type PolledJob } from './support/jobs.ts';
 import { importReviewExcel } from './support/review-steps.ts';
 import { SEED_BASELINE_INIT_ID } from './support/seed.ts';
+import { createReview } from './support/review-tasks.ts';
 
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
 
@@ -199,7 +200,7 @@ describe('rubric model initial baseline, binding sync and unapplied review impor
   });
 
   test('bound rubric is read-only on rubrics page, syncs on every review confirm, and unbinds on reselect', async () => {
-    const rev = await api.call<any>(pmo, 'POST', '/reviews', {
+    const rev = await createReview(api, pmo, {
       title: '绑定同步测试评审',
       kindCode: 'INIT_REVIEW',
     });
@@ -290,7 +291,7 @@ describe('rubric model initial baseline, binding sync and unapplied review impor
   });
 
   test('review Excel import returns applied=false if baseline changed during import, and new model is immediately selectable', async () => {
-    const rev = await api.call<any>(pmo, 'POST', '/reviews', {
+    const rev = await createReview(api, pmo, {
       title: '并发导入未应用测试评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,

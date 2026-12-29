@@ -16,6 +16,7 @@ import { uploadFileMaxBytes } from './body-limits.ts';
 import {
   confirmInitialBaseline,
   createRubric,
+  saveBaselineAsRubric,
   deleteRubric,
   getRubric,
   getRubricBaseline,
@@ -108,6 +109,27 @@ export function registerStagesAndRubricsRoutes(app: Hono<AppEnv>, repos: Reposit
         return sendOk(
           c,
           await simulateRubric(useCaseContext(c, repos), {
+            baselineId: pathId(c, 'baselineId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  /** 把已开评评审的基线（已冻结）存为新的评分模型，记为已确认。 */
+  app.post(
+    '/rubric-baselines/:baselineId/save-as-rubric',
+    requireAuth,
+    requireCapability('RUBRIC_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.saveBaselineAsRubric);
+        return sendOk(
+          c,
+          await saveBaselineAsRubric(useCaseContext(c, repos), {
             baselineId: pathId(c, 'baselineId'),
             body,
           }),

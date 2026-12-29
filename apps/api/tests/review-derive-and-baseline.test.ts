@@ -11,6 +11,7 @@ import {
   SEED_RUBRIC_INIT_ID,
   SEED_USER_IDS,
 } from './support/seed.ts';
+import { createReview as createReviewViaTask, discardReview } from './support/review-tasks.ts';
 
 /**
  * 评审派生与选用基线、多人修改评审基线（修订号冲突）、多次确认、再评规则跟随基线、
@@ -23,7 +24,7 @@ describe('review derive, review baseline edits and discard', () => {
   let expert: string;
 
   const createReview = async (token: string, body: Record<string, unknown>) => {
-    const res = await api.call(token, 'POST', '/reviews', body);
+    const res = await createReviewViaTask(api, token, body as any);
     expect(res.status).toBe(200);
     return res.json.data;
   };
@@ -168,24 +169,15 @@ describe('review derive, review baseline edits and discard', () => {
       SEED_BASELINE_INIT_ID,
     );
 
-    // 两种只能选一种
-    const both = await api.call(pmo, 'POST', '/reviews', {
-      title: 'x',
-      kindCode: 'INIT_REVIEW',
-      derivedFromReviewId: SEED_REVIEW_INIT_ID,
-      baselineId: SEED_BASELINE_INIT_ID,
-    });
-    expect(both.status).toBe(400);
-
     // 来源评审还没开评，基线未冻结，不能派生；它的临时基线也不能直接选用
-    const notStarted = await api.call(pmo, 'POST', '/reviews', {
+    const notStarted = await createReviewViaTask(api, pmo, {
       title: 'x',
       kindCode: 'PRE_ACCEPT_REVIEW',
       derivedFromReviewId: SEED_REVIEW_PRE_ACCEPT_ID,
     });
     expect(notStarted.status).toBe(422);
     expect(notStarted.json.code).toBe('RUBRIC_NOT_COMPLETED');
-    const temporary = await api.call(pmo, 'POST', '/reviews', {
+    const temporary = await createReviewViaTask(api, pmo, {
       title: 'x',
       kindCode: 'PRE_ACCEPT_REVIEW',
       baselineId: SEED_REVIEW_BASELINE_GATE_ID,
@@ -193,7 +185,7 @@ describe('review derive, review baseline edits and discard', () => {
     expect(temporary.status).toBe(422);
     expect(temporary.json.code).toBe('RUBRIC_NOT_COMPLETED');
 
-    // 都不选：没有评分模型，种类不再带默认值
+    // 都不选：评分模型取评审任务上的，模板没有默认评分模型时就没有
     const bare = await createReview(pmo, { title: '稍后导入', kindCode: 'INIT_REVIEW' });
     expect(bare.rubricMeta).toBeNull();
     expect(bare.review.derivedFromReviewId).toBeNull();
@@ -359,14 +351,11 @@ describe('review derive, review baseline edits and discard', () => {
     const draftId = draft.json.data.baselineId as string;
     expect(draftId).not.toBe(SEED_BASELINE_INIT_ID);
 
-    expect(
-      (await api.call(expert, 'POST', `/reviews/${reviewId}/discard`, { reason: 'x' })).status,
-    ).toBe(403);
-    expect((await api.call(pmo, 'POST', `/reviews/${reviewId}/discard`, {})).status).toBe(400);
-    expect(
-      (await api.call(pmo, 'POST', `/reviews/${reviewId}/discard`, { reason: '立项计划取消' }))
-        .status,
-    ).toBe(204);
+    // 评审随评审任务废弃：须填原因
+    const taskId = created.task.id as string;
+    expect((await discardReview(api, expert, reviewId, 'x')).status).toBe(403);
+    expect((await discardReview(api, pmo, reviewId, '')).status).toBe(400);
+    expect((await discardReview(api, pmo, reviewId, '立项计划取消')).status).toBe(200);
 
     expect((await api.call(pmo, 'GET', `/reviews/${reviewId}`)).status).toBe(404);
     expect((await api.call(pmo, 'GET', `/activities/${activityId}`)).status).toBe(404);
@@ -379,18 +368,16 @@ describe('review derive, review baseline edits and discard', () => {
     expect(
       await api.repos.reviewAssignments.listTasks({ sourceType: 'REVIEW', sourceId: reviewId }),
     ).toEqual([]);
-    expect(await auditCount('REVIEW_DISCARDED', reviewId)).toBe(1);
+    expect(await auditCount('PROJECT_SET_TASK_DISCARDED', taskId)).toBe(1);
 
     // 编号不复用
     const next = await createReview(pmo, { title: '下一个评审', kindCode: 'INIT_REVIEW' });
     const seqOf = (c: string) => Number(c.split('-')[2]);
     expect(seqOf(next.review.reviewCode)).toBe(seqOf(code) + 1);
 
-    // 已开评的评审不能废弃
-    const started = await api.call(pmo, 'POST', `/reviews/${SEED_REVIEW_INIT_ID}/discard`, {
-      reason: '误操作',
-    });
-    expect(started.status).toBe(409);
-    expect(started.json.code).toBe('INVALID_STATE_TRANSITION');
+    // 已开评的评审，评审任务已经开始，不能废弃
+    const started = await discardReview(api, pmo, SEED_REVIEW_INIT_ID, '误操作');
+    expect(started.status).toBe(400);
+    expect(started.json.message).toContain('任务已经开始');
   });
 });

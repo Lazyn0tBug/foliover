@@ -4,7 +4,8 @@ import { formatDateTime } from '../../../lib/api.ts';
 import { startInitialBaselineCopilot, type RubricModel } from '../../../api/rubrics.ts';
 import { BaselineWorkbench } from '../baseline/BaselineWorkbench.tsx';
 import { TEMPORARY_BADGE_CLASS } from '../baseline/baseline.ts';
-import { FeedbackNotice } from '../../../components/Notice.tsx';
+import { FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
+import { SaveAsRubricButton } from '../baseline/SaveAsRubricButton.tsx';
 import { useConfirm } from '../../../components/ConfirmDialog.tsx';
 import { initialBaselineCopilotTarget, modelAccess } from './rubric-model.ts';
 import { useRubricModel } from './useRubricModel.ts';
@@ -33,6 +34,7 @@ export function RubricModelDetail({
   const { confirm: ask, confirmDialog } = useConfirm();
   const access = modelAccess(model, canManage);
   const [reviewExpanded, setReviewExpanded] = useState<Set<string>>(() => new Set());
+  const [saved, setSaved] = useState<Feedback | null>(null);
 
   const doDelete = async () => {
     if (
@@ -67,6 +69,7 @@ export function RubricModelDetail({
       />
 
       <FeedbackNotice feedback={banner} />
+      <FeedbackNotice feedback={saved} />
 
       {/* 模型摘要条：视口永远知道有多少项 */}
       {detail && (
@@ -211,7 +214,17 @@ export function RubricModelDetail({
                       )}
                     </button>
                     {expanded && (
-                      <div className="px-4 pb-3 flex justify-end">
+                      <div className="px-4 pb-3 flex justify-end gap-2">
+                        {canManage && b.frozen && (
+                          <SaveAsRubricButton
+                            baselineId={b.baselineId}
+                            reviewTitle={b.title ?? b.reviewCode ?? '评审基线'}
+                            onDone={(feedback) => {
+                              setSaved(feedback);
+                              if (feedback.type === 'ok') onChanged();
+                            }}
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() => onViewBaseline(b.baselineId)}

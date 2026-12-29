@@ -63,7 +63,7 @@ describe('task templates', () => {
       defaultReviewModelId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02',
     });
     expect(created.status).toBe(200);
-    expect(created.json.data).toMatchObject({ code: 'SECURITY_REVIEW', allowLateJoin: false });
+    expect(created.json.data).toMatchObject({ code: 'SECURITY_REVIEW' });
 
     const kinds = (await api.call(chen, 'GET', '/review-kinds')).json.data.kinds as any[];
     expect(kinds.find((k) => k.kindCode === 'SECURITY_REVIEW')).toMatchObject({

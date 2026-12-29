@@ -28,7 +28,6 @@ function tpl(code: string, over: Partial<TaskTemplate> = {}): TaskTemplate {
     defaultReviewModelId: null,
     defaultRubricId: null,
     defaultMaterialSetCode: null,
-    allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],
     isActive: true,
@@ -110,7 +109,6 @@ const catalog: TaskCatalog = {
       predecessorCodes: ['INIT_PREP'],
       usesCommonFlow: true,
       defaultReviewModelId: 'model-1',
-      allowLateJoin: true,
     }),
     tpl('INIT_CONFIRM', {
       taskKind: 'CONFIRM',
@@ -172,7 +170,6 @@ describe('创建项目集时复制任务树', () => {
     ]);
     expect(tasks.find((t) => t.templateCode === 'INIT_REVIEW')).toMatchObject({
       reviewModelId: 'model-1',
-      allowLateJoin: true,
       isRequired: false,
     });
     expect(tasks.find((t) => t.templateCode === 'INIT_CONFIRM')!.confirmOptions).toEqual([

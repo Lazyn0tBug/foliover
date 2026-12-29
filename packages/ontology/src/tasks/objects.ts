@@ -75,13 +75,6 @@ export const TaskTemplate: ObjectDef = {
       'BIZ_ADMIN',
       '创建项目集时按它复制出任务的材料清单；研发管理与环节没有',
     ),
-    allowLateJoin: p(
-      '进行中可加入项目',
-      bool,
-      true,
-      'BIZ_ADMIN',
-      '评审用；评审进行中能否再加入项目，一般只给立项评审',
-    ),
     usesCommonFlow: p(
       '沿用通用流程',
       bool,

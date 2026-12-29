@@ -88,7 +88,6 @@ export function createTemplateRowMappers(c: RowCodec) {
       defaultReviewModelId: r.default_review_model_id ?? null,
       defaultRubricId: r.default_rubric_id ?? null,
       defaultMaterialSetCode: r.default_material_set_code ?? null,
-      allowLateJoin: Boolean(r.allow_late_join),
       usesCommonFlow: Boolean(r.uses_common_flow),
       presetMetaTasks: presetsOf('task_template.preset_meta_tasks_json', r.preset_meta_tasks_json),
       isActive: Boolean(r.is_active),

@@ -10,7 +10,8 @@ export const Review: ObjectDef = {
   description: '细化任务：一次评审，例如「25 年第一批 · 初验评审」',
   docRef: 'DOC-02 §4.3',
   implStatus: 'PARTIAL',
-  implNote: '现行的评审落在评审会这一级；上移到评审、改用评审模型与专家组待实施。',
+  implNote:
+    '一个评审任务对应一个评审：评审任务建立时评审同时建立，评审记下所属的评审任务，范围随任务项；评审规则改由评审模型、专家组待实施。',
   specializes: 'Task',
   properties: {
     reviewModelId: p('评审模型', ref('ReviewModel'), true, 'BIZ_ADMIN', '默认取任务模板的'),

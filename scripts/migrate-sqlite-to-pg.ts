@@ -246,16 +246,16 @@ async function main(): Promise<void> {
         allRows('task_template') as Array<Record<string, any> & { code: string }>,
       )) {
         await tx`
-          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required, predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${tx.json(parseJsonSafe(r.predecessor_codes_json, []) as any)}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${r.default_material_set_code ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.uses_common_flow)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required, predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${tx.json(parseJsonSafe(r.predecessor_codes_json, []) as any)}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${r.default_material_set_code ?? null}, ${sqliteIntToBoolean(r.uses_common_flow)}, ${tx.json(parseJsonSafe(r.preset_meta_tasks_json, []) as any)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
-      // 跨项目评审，评审写入后再补上评审项的 review_id
+      // 评审，评审写入后再补上评审项的 review_id；所属的评审任务不设外键，照搬
       for (const r of allRows('review')) {
         await tx`
-          INSERT INTO review (id, review_code, title, kind_code, stage_code, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_code}, ${r.title}, ${r.kind_code}, ${r.stage_code}, ${r.task_id ?? null}, ${tx.json(parseJsonSafe(r.materials_json, []) as any)}, ${r.status}, ${r.dispatch_params_json ? tx.json(parseJsonSafe(r.dispatch_params_json, null) as any) : null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       // 派生来源指向评审自身，全部写入后再补上；评审编号计数照搬
@@ -363,8 +363,8 @@ async function main(): Promise<void> {
         (x) => (x.parent_id ? String(x.parent_id) : null),
       )) {
         await tx`
-          INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind, sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json, review_model_id, rubric_id, allow_late_join, started_at, created_by, updated_by, created_at, updated_at)
-          VALUES (${r.id}, ${r.project_set_id}, ${r.template_code}, ${r.parent_id ?? null}, ${r.name}, ${r.task_kind}, ${r.check_kind ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_task_ids_json, []) as any)}, ${tx.json(parseJsonSafe(r.predecessor_ids_json, []) as any)}, ${r.review_model_id ?? null}, ${r.rubric_id ?? null}, ${sqliteIntToBoolean(r.allow_late_join ?? 0)}, ${r.started_at ? sqliteTextToPgTimestamp(r.started_at) : null}, ${r.created_by ?? null}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind, sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json, review_model_id, rubric_id, started_at, created_by, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.project_set_id}, ${r.template_code}, ${r.parent_id ?? null}, ${r.name}, ${r.task_kind}, ${r.check_kind ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_task_ids_json, []) as any)}, ${tx.json(parseJsonSafe(r.predecessor_ids_json, []) as any)}, ${r.review_model_id ?? null}, ${r.rubric_id ?? null}, ${r.started_at ? sqliteTextToPgTimestamp(r.started_at) : null}, ${r.created_by ?? null}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of allRows('meta_task')) {

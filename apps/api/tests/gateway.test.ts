@@ -9,6 +9,7 @@ import {
 } from './support/api-harness.ts';
 import { SEED_PASSWORD, SEED_BASELINE_INIT_ID } from './support/seed.ts';
 import { pollJobUntilDone, type PolledJob } from './support/jobs.ts';
+import { createReview } from './support/review-tasks.ts';
 
 describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => {
   let api: ApiHarness;
@@ -99,18 +100,13 @@ describe('Hono gateway: health, CSRF, login, auth, logout and long jobs', () => 
     const authHeader = { Authorization: `Bearer ${authData.sessionToken}` };
 
     // 建评审时选用一份基线（种子立项评分模型的初始基线），复制为本评审的临时基线
-    const createReviewRes = await app.request(`${API_BASE}/reviews`, {
-      method: 'POST',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: '评分模型助手任务测试',
-        kindCode: 'INIT_REVIEW',
-        baselineId: SEED_BASELINE_INIT_ID,
-      }),
+    const createReviewRes = await createReview(api, authData.sessionToken, {
+      title: '评分模型助手任务测试',
+      kindCode: 'INIT_REVIEW',
+      baselineId: SEED_BASELINE_INIT_ID,
     });
     expect(createReviewRes.status).toBe(200);
-    const reviewJson = (await createReviewRes.json()) as { data: { review: { id: string } } };
-    const reviewId = reviewJson.data.review.id;
+    const reviewId = createReviewRes.json.data.review.id as string;
     const rubricUrl = `${API_BASE}/reviews/${reviewId}/rubric`;
     const before = (await (await app.request(rubricUrl, { headers: authHeader })).json()) as {
       data: { baseline: { baselineId: string; revision: number; schemaJson: unknown } };

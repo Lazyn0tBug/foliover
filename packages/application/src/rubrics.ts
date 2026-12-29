@@ -192,6 +192,62 @@ export async function createRubric(ctx: UseCaseContext, input: { body: ReqBody<'
   return getRubric(ctx, { rubricId });
 }
 
+/**
+ * 把已开评评审的基线（已冻结）存为一个新的评分模型：内容复制为它的初始基线，记为由操作人确认；
+ * 名称默认取评审标题。之后任何评审都能直接选用。
+ */
+export async function saveBaselineAsRubric(
+  ctx: UseCaseContext,
+  input: { baselineId: string; body: ReqBody<'saveBaselineAsRubric'> },
+) {
+  assertCanManage(ctx);
+  const { repos, actor, traceId, clientIp } = ctx;
+  const source = await loadBaseline(repos, String(input.baselineId));
+  if (source.kind !== 'REVIEW' || !source.frozenAt || !source.reviewId) {
+    throw new DomainError('VALIDATION_ERROR', '只有已开评评审的基线可以存为评分模型');
+  }
+  const review = await repos.reviews.findReviewById(source.reviewId);
+  const name = input.body.name?.trim() || review?.title || '评审基线';
+  const rubricId = crypto.randomUUID();
+  const baselineId = crypto.randomUUID();
+  const code = newRubricCode('RUBRIC');
+  await repos.runInTx(async (tx) => {
+    await tx.rubrics.createRubricModel({ id: rubricId, code, name, createdBy: actor.id });
+    await tx.rubrics.createBaseline({
+      id: baselineId,
+      rubricId,
+      kind: 'INITIAL',
+      reviewId: null,
+      copiedFromBaselineId: source.id,
+      sourceType: 'CLONE',
+      sourceMetaJson: { fromReviewId: source.reviewId, fromReviewCode: review?.reviewCode ?? null },
+      schemaJson: source.schemaJson,
+      sopMarkdown: source.sopMarkdown,
+      createdBy: actor.id,
+    });
+    const created = await loadBaseline(tx, baselineId);
+    await tx.rubrics.confirmBaseline(baselineId, created.revision, actor.id);
+    await tx.audit.recordAuditLog({
+      traceId,
+      actorId: actor.id,
+      actorRole: actorRoleOf(actor),
+      action: 'RUBRIC_CREATED',
+      targetType: 'RUBRIC',
+      targetId: rubricId,
+      diffSnapshot: {
+        code,
+        name,
+        baselineId,
+        sourceType: 'CLONE',
+        fromBaselineId: source.id,
+        fromReviewCode: review?.reviewCode ?? null,
+      },
+      clientIp,
+    });
+  });
+  return getRubric(ctx, { rubricId });
+}
+
 /** 修改初始基线：修订号须为当前修订号；评分模型绑定在评审上时只读。 */
 export async function updateInitialBaseline(
   ctx: UseCaseContext,

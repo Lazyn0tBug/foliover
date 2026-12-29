@@ -58,11 +58,11 @@ export function createTaskRepository(q: Sql): TaskRepository {
         await q`
           INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind,
             sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json,
-            review_model_id, rubric_id, allow_late_join, created_by, updated_by)
+            review_model_id, rubric_id, created_by, updated_by)
           VALUES (${t.id}, ${t.projectSetId}, ${t.templateCode}, ${t.parentId}, ${t.name}, ${t.taskKind},
             ${t.checkKind}, ${t.sortOrder}, ${t.isRequired}, ${json(t.confirmOptions)}::text::jsonb,
             ${json(t.exitTaskIds)}::text::jsonb, ${json(t.predecessorIds)}::text::jsonb,
-            ${t.reviewModelId}, ${t.rubricId}, ${t.allowLateJoin}, ${actorId}, ${actorId})`;
+            ${t.reviewModelId}, ${t.rubricId}, ${actorId}, ${actorId})`;
       }
       for (const m of plan.metaTasks) await insertMeta(m);
       for (const l of plan.materialLists) {

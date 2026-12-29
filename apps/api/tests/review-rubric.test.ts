@@ -13,6 +13,7 @@ import {
   SEED_RUBRIC_INIT_ID,
   SEED_USER_IDS,
 } from './support/seed.ts';
+import { createReview as createReviewViaTask } from './support/review-tasks.ts';
 
 /**
  * 评分模型以基线管理：每个评分模型一份初始基线，每个评审一份评审基线（选用或派生时复制而来）。
@@ -38,7 +39,7 @@ describe('review rubric baselines', () => {
   };
 
   const createReview = async (body: Record<string, unknown>) => {
-    const res = await api.call(pmo, 'POST', '/reviews', body);
+    const res = await createReviewViaTask(api, pmo, body as any);
     expect(res.status).toBe(200);
     return res.json.data.review.id as string;
   };
@@ -240,7 +241,7 @@ describe('review rubric baselines', () => {
       memberIds: [],
     });
     expect(project.status).toBe(200);
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReviewViaTask(api, pmo, {
       title: '开评冻结测试评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -276,7 +277,7 @@ describe('review rubric baselines', () => {
     );
     expect(saved.status).toBe(200);
     const ownId = saved.json.data.baselineId as string;
-    const notSelectable = await api.call(pmo, 'POST', '/reviews', {
+    const notSelectable = await createReviewViaTask(api, pmo, {
       title: '选用临时基线',
       kindCode: 'INIT_REVIEW',
       baselineId: ownId,

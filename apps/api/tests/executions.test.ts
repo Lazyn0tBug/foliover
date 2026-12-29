@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { dispatchReview } from './support/review-steps.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
+import { createReview } from './support/review-tasks.ts';
 
 // 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
@@ -70,7 +71,7 @@ describe('review stages, branching executions, export and blindness', () => {
 
     // 再评规则来自所选基线（种子混合模型：最多 3 次，封顶 100/90/85）
     // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
-    const reviewARes = await api.call<any>(pmoToken, 'POST', '/reviews', {
+    const reviewARes = await createReview(api, pmoToken, {
       title: 'A 阶段架构设计评审',
       kindCode: 'INIT_REVIEW',
       baselineId: hybridBaselineId,
@@ -92,7 +93,7 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(matsA.status).toBe(200);
 
     // Review B (DESIGN); its item depends on review item A (soft dependency)
-    const reviewBRes = await api.call<any>(pmoToken, 'POST', '/reviews', {
+    const reviewBRes = await createReview(api, pmoToken, {
       title: 'B 阶段研发准出评审',
       kindCode: 'DESIGN_REVIEW',
       baselineId: hybridBaselineId,

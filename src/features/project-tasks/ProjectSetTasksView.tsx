@@ -34,8 +34,15 @@ import { TASK_KIND_LABELS, metaTasksOf, taskRows, taskSummary } from './task-tre
  * 项目集的任务树：建立项目集时按当时的模板复制，之后增加、修改、废弃；复制后与模板无关。
  * 每个任务在每个项目上各有一份，进度一栏显示完成数，例如「进行中 10/13」。
  * 点开一行看元任务（调整与办理）与各项目的任务项（标记完成、撤回、移出、放回）。
+ * 评审任务对应一个评审，评审任务建立时评审同时建立；名称旁「评审」打开它。
  */
-export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) {
+export function ProjectSetTasksView({
+  projectSetId,
+  onNavigate,
+}: {
+  projectSetId: string;
+  onNavigate: (path: string) => void;
+}) {
   const [tree, setTree] = useState<ProjectSetTaskTree | null>(null);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   const [kinds, setKinds] = useState<MaterialKind[]>([]);
@@ -168,19 +175,32 @@ export function ProjectSetTasksView({ projectSetId }: { projectSetId: string }) 
                   <Fragment key={task.id}>
                     <tr>
                       <td className="px-4 py-2">
-                        <button
-                          type="button"
-                          onClick={() => toggle(task.id)}
-                          className="flex items-center gap-1 text-left font-medium text-slate-900"
+                        <div
+                          className="flex flex-wrap items-center gap-x-2"
                           style={{ paddingLeft: `${depth * 1.25}rem` }}
                         >
-                          {expanded ? (
-                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                          ) : (
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                          <button
+                            type="button"
+                            onClick={() => toggle(task.id)}
+                            className="inline-flex items-center gap-1 text-left font-medium text-slate-900"
+                          >
+                            {expanded ? (
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                            )}
+                            {task.name}
+                          </button>
+                          {tree.reviews[task.id] && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/reviews/${tree.reviews[task.id]!.id}`)}
+                              className="text-xs font-medium text-blue-600 hover:text-blue-700"
+                            >
+                              评审 {tree.reviews[task.id]!.reviewCode}
+                            </button>
                           )}
-                          {task.name}
-                        </button>
+                        </div>
                       </td>
                       <td className="px-3 py-2 text-slate-600">
                         {TASK_KIND_LABELS[task.taskKind]}

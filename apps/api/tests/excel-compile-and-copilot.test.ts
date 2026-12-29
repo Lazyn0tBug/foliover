@@ -8,6 +8,7 @@ import {
 } from './support/api-harness.ts';
 import { importReviewExcel } from './support/review-steps.ts';
 import { jobFetcher, settleJobResponse } from './support/jobs.ts';
+import { createReview } from './support/review-tasks.ts';
 
 describe('multi-sheet Excel compile and copilot rule edits', () => {
   let api: ApiHarness;
@@ -167,7 +168,7 @@ describe('multi-sheet Excel compile and copilot rule edits', () => {
     wsInst.mergeCells('A4:I4');
 
     const wbBuf = Buffer.from(await wb.xlsx.writeBuffer());
-    const entReview = await api.call<any>(pmoToken, 'POST', '/reviews', {
+    const entReview = await createReview(api, pmoToken, {
       title: '企业多表终验评审',
       kindCode: 'INIT_REVIEW',
     });

@@ -422,8 +422,8 @@ async function main(): Promise<void> {
       // Domain C（评分模型与基线引用评审，评审写入后再写）
       // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
       const insTemplate = sqliteDb.prepare(
-        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required, predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required, predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, default_material_set_code, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirst(
         rowsOf('task_template') as Array<Record<string, any> & { code: string }>,
@@ -441,7 +441,6 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.exit_codes_json, '[]'),
           r.default_review_model_id ?? null,
           r.default_material_set_code ?? null,
-          booleanToSqliteInt(r.allow_late_join),
           booleanToSqliteInt(r.uses_common_flow),
           jsonValueToSqliteText(r.preset_meta_tasks_json, '[]'),
           booleanToSqliteInt(r.is_active),
@@ -451,10 +450,10 @@ async function main(): Promise<void> {
         );
       }
 
-      // 跨项目评审，评审写入后再补上评审项的 review_id
+      // 评审，评审写入后再补上评审项的 review_id；所属的评审任务不设外键，照搬
       const insReview = sqliteDb.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, derived_from_review_id, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, materials_json, status, dispatch_params_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review')) {
         insReview.run(
@@ -463,6 +462,7 @@ async function main(): Promise<void> {
           r.title,
           r.kind_code,
           r.stage_code,
+          r.task_id ?? null,
           null,
           jsonValueToSqliteText(r.materials_json, '[]'),
           r.status,
@@ -716,8 +716,8 @@ async function main(): Promise<void> {
 
       // 项目集的任务（上级在前）、元任务与材料清单
       const insProjectTask = sqliteDb.prepare(
-        `INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind, sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json, review_model_id, rubric_id, allow_late_join, started_at, created_by, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind, sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json, review_model_id, rubric_id, started_at, created_by, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirstBy(
         rowsOf('task'),
@@ -739,7 +739,6 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.predecessor_ids_json, '[]'),
           r.review_model_id ?? null,
           r.rubric_id ?? null,
-          booleanToSqliteInt(r.allow_late_join),
           r.started_at ? pgTimestampToSqliteUtc(r.started_at) : null,
           r.created_by ?? null,
           r.updated_by ?? null,

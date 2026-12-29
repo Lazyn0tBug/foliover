@@ -24,7 +24,6 @@ function task(id: string, over: Partial<ProjectSetTask> = {}): ProjectSetTask {
     predecessorIds: [],
     reviewModelId: null,
     rubricId: null,
-    allowLateJoin: false,
     startedAt: null,
     createdAt: '',
     updatedAt: '',

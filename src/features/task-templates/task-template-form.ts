@@ -48,7 +48,6 @@ export interface TaskTemplateDraft {
   defaultReviewModelId: string;
   defaultRubricId: string;
   defaultMaterialSetCode: string;
-  allowLateJoin: boolean;
   usesCommonFlow: boolean;
   presetMetaTasks: PresetDraft[];
   isActive: boolean;
@@ -76,7 +75,6 @@ export function emptyDraft(parentCode = ''): TaskTemplateDraft {
     defaultReviewModelId: '',
     defaultRubricId: '',
     defaultMaterialSetCode: '',
-    allowLateJoin: false,
     // 新的评审默认沿用评审通用流程
     usesCommonFlow: true,
     presetMetaTasks: [],
@@ -99,7 +97,6 @@ export function draftOf(t: TaskTemplate): TaskTemplateDraft {
     defaultReviewModelId: t.defaultReviewModelId ?? '',
     defaultRubricId: t.defaultRubricId ?? '',
     defaultMaterialSetCode: t.defaultMaterialSetCode ?? '',
-    allowLateJoin: t.allowLateJoin,
     usesCommonFlow: t.usesCommonFlow,
     presetMetaTasks: presetDraftsOf(t.presetMetaTasks),
     isActive: t.isActive,
@@ -131,7 +128,6 @@ export function draftToBody(d: TaskTemplateDraft): Omit<Body<'createTaskTemplate
       !isFixedTemplate({ taskKind: d.taskKind }) && d.defaultMaterialSetCode
         ? d.defaultMaterialSetCode
         : null,
-    allowLateJoin: review ? d.allowLateJoin : false,
     usesCommonFlow: review && d.usesCommonFlow,
     presetMetaTasks:
       carriesMetaTasks(d.taskKind) && !(review && d.usesCommonFlow)
@@ -290,7 +286,6 @@ export function templateSummary(
       `材料集：${names.materialSets?.get(t.defaultMaterialSetCode) ?? t.defaultMaterialSetCode}`,
     );
   }
-  if (t.allowLateJoin) parts.push('进行中可加入项目');
   if (t.usesCommonFlow) parts.push('沿用评审通用流程');
   else if (t.presetMetaTasks.length > 0) parts.push(`预设元任务 ${t.presetMetaTasks.length} 项`);
   return parts.join('；');

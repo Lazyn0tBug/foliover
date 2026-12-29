@@ -1,4 +1,4 @@
-// 评分模型与基线：评分模型列表与详情、基线、可选用的基线、新建、初始基线的修改与确认、导入、AI 调整、试算与删除。
+// 评分模型与基线：评分模型列表与详情、基线、可选用的基线、新建、评审基线存为评分模型、初始基线的修改与确认、导入、AI 调整、试算与删除。
 import type * as uc from '../../packages/application/src/rubrics.ts';
 import {
   type Body,
@@ -37,6 +37,19 @@ export const listSelectableBaselines = (
 
 export const createRubric = (body: Body<'createRubric'>, opts?: CallOptions) =>
   sendJson<UseCaseResult<typeof uc.createRubric>>('POST', '/rubrics', body, opts);
+
+/** 把已开评评审的基线存为新的评分模型（记为已确认）。 */
+export const saveBaselineAsRubric = (
+  baselineId: string,
+  body: Body<'saveBaselineAsRubric'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof uc.saveBaselineAsRubric>>(
+    'POST',
+    `/rubric-baselines/${seg(baselineId)}/save-as-rubric`,
+    body,
+    opts,
+  );
 
 export const updateInitialBaseline = (
   rubricId: string,

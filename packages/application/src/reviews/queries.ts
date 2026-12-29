@@ -1,5 +1,5 @@
 /**
- * 跨项目评审的查看：评审列表与评审详情（含评审项、执行与任务概况）。
+ * 评审的查看：评审列表与评审详情（含所属的评审任务、评审项、执行与分派概况）。
  */
 import { hasReviewItemStarted } from '../../../domain/src/review/reviews.ts';
 import type { ReviewStatus } from '../../../domain/src/review/types.ts';
@@ -33,7 +33,7 @@ export async function listReviews(
 export async function getReview(ctx: UseCaseContext, input: { reviewId: string }) {
   const { repos } = ctx;
   const review = await loadReview(repos, String(input.reviewId));
-  const [kind, baseline, items, stages, projectSets, derivedFrom] = await Promise.all([
+  const [kind, baseline, items, stages, projectSets, derivedFrom, task] = await Promise.all([
     repos.reviewKinds.findReviewKind(review.kindCode),
     repos.rubrics.findReviewBaseline(review.id),
     repos.activities.listActivitiesByReview(review.id),
@@ -42,6 +42,7 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
     review.derivedFromReviewId
       ? repos.reviews.findReviewById(review.derivedFromReviewId)
       : undefined,
+    review.taskId ? repos.tasks.findTask(review.taskId) : undefined,
   ]);
   const projectSetNames = new Map(projectSets.map((b) => [b.id, b.name]));
   const tasks = await listActiveReviewTasks(repos, review.id);
@@ -105,9 +106,16 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
 
   return {
     review,
-    kind: kind
-      ? { kindCode: kind.kindCode, name: kind.name, allowLateJoin: kind.allowLateJoin }
+    // 所属的评审任务：范围在任务上调整
+    task: task
+      ? {
+          id: task.id,
+          name: task.name,
+          projectSetId: task.projectSetId,
+          projectSetName: projectSetNames.get(task.projectSetId) ?? null,
+        }
       : null,
+    kind: kind ? { kindCode: kind.kindCode, name: kind.name } : null,
     stageName: stages.find((s) => s.stageCode === review.stageCode)?.name ?? null,
     rubricMeta: baseline
       ? {

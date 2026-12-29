@@ -3,6 +3,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import { normalizeProjectSetInput } from '../../domain/src/research/actions.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { copyTaskTree } from './tasks.ts';
+import { deleteReviewsOfTasks } from './task-reviews.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 
 /**
@@ -58,7 +59,12 @@ export async function createProjectSet(
       action: 'PROJECT_SET_CREATED',
       targetType: 'PROJECT_SET',
       targetId: projectSetId,
-      diffSnapshot: { code, name: normalized.name, taskCount: plan.tasks.length },
+      diffSnapshot: {
+        code,
+        name: normalized.name,
+        taskCount: plan.tasks.length,
+        reviewCount: plan.reviews.length,
+      },
       clientIp,
     });
   });
@@ -117,6 +123,8 @@ export async function deleteProjectSet(ctx: UseCaseContext, input: { projectSetI
   }
 
   await repos.runInTx(async (tx) => {
+    // 任务随项目集删除；评审任务的评审（没有项目，都在筹备中）先删
+    await deleteReviewsOfTasks(tx, await tx.tasks.listTasks(projectSetId));
     await tx.projectSets.deleteProjectSet(projectSetId);
     await tx.audit.recordAuditLog({
       traceId,

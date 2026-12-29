@@ -22,7 +22,6 @@ function tpl(code: string, over: Partial<TaskTemplate> = {}): TaskTemplate {
     defaultMaterialSetCode: null,
     isRequired: false,
     predecessorCodes: [],
-    allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],
     isActive: true,
@@ -41,7 +40,6 @@ const tree: TaskTemplate[] = [
     taskKind: 'REVIEW',
     parentCode: 'INITIATION',
     sortOrder: 4,
-    allowLateJoin: true,
   }),
   tpl('INIT_TECH_REVIEW', { taskKind: 'REVIEW', parentCode: 'INITIATION', sortOrder: 2 }),
   tpl('INIT_CONFIRM', {
@@ -83,7 +81,6 @@ describe('任务模板的层次', () => {
       ['INIT_REVIEW', 'INITIATION', 2],
       ['DESIGN_REVIEW', 'DAILY', 3],
     ]);
-    expect(kinds[1]!.allowLateJoin).toBe(true);
   });
 });
 
@@ -95,7 +92,6 @@ describe('任务模板的校验', () => {
         name: ' 技术方案检查 ',
         taskKind: 'GENERAL',
         parentCode: 'daily',
-        allowLateJoin: true,
         confirmOptions: ['x'],
       },
       tree,
@@ -105,7 +101,6 @@ describe('任务模板的校验', () => {
       name: '技术方案检查',
       parentCode: 'DAILY',
       sortOrder: 1,
-      allowLateJoin: false,
       confirmOptions: [],
       isActive: true,
     });

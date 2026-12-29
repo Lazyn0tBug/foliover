@@ -39,9 +39,9 @@ export function createTemplateRepositories(db: DbClient): {
       db.prepare(
         `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required,
            predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id,
-           default_rubric_id, default_material_set_code, allow_late_join, uses_common_flow, preset_meta_tasks_json,
+           default_rubric_id, default_material_set_code, uses_common_flow, preset_meta_tasks_json,
            is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.code,
         t.name,
@@ -56,7 +56,6 @@ export function createTemplateRepositories(db: DbClient): {
         t.defaultReviewModelId,
         t.defaultRubricId,
         t.defaultMaterialSetCode,
-        t.allowLateJoin ? 1 : 0,
         t.usesCommonFlow ? 1 : 0,
         JSON.stringify(t.presetMetaTasks),
         t.isActive ? 1 : 0,
@@ -78,7 +77,6 @@ export function createTemplateRepositories(db: DbClient): {
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)
         .set('default_material_set_code', f.defaultMaterialSetCode)
-        .setBoolean('allow_late_join', f.allowLateJoin)
         .setBoolean('uses_common_flow', f.usesCommonFlow)
         .setJson('preset_meta_tasks_json', f.presetMetaTasks)
         .setBoolean('is_active', f.isActive)

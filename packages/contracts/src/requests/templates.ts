@@ -62,7 +62,6 @@ const taskTemplateFields = {
   defaultReviewModelId: optionalUuid('默认评审模型'),
   defaultRubricId: optionalUuid('默认评分模型'),
   defaultMaterialSetCode: z.string({ error: '默认材料集必须为编码' }).nullish(),
-  allowLateJoin: z.boolean({ error: '允许后加入项目必须为是或否' }).optional(),
   usesCommonFlow: z.boolean({ error: '沿用通用流程必须为是或否' }).optional(),
   presetMetaTasks: presetList.optional(),
   isActive: z.boolean({ error: '启用必须为是或否' }).optional(),

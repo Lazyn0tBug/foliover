@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { createApiHarness, type ApiEnvelope, type ApiHarness } from './support/api-harness.ts';
 import { importReviewExcel } from './support/review-steps.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
+import { createReview } from './support/review-tasks.ts';
 
 // 本文件的用例多次登录、改密，Argon2id 每次约 0.2 秒，单独放宽超时
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
@@ -74,7 +75,7 @@ describe('AI model routes and Excel rubric import into a review', () => {
 
     // Upload real Excel workbook with merged cells, cell note (veto), threshold %, weight & text item
     const excelBuffer = await buildHybridRubricWorkbook();
-    const xlReview = await api.call<any>(pmoToken, 'POST', '/reviews', {
+    const xlReview = await createReview(api, pmoToken, {
       title: 'Excel 导入评分模型测试',
       kindCode: 'INIT_REVIEW',
     });
@@ -148,7 +149,7 @@ describe('AI model routes and Excel rubric import into a review', () => {
     await api.confirmReviewRubric(pmoToken, xlReviewId);
     const syncedInitial = await api.call<any>(pmoToken, 'GET', `/rubrics/${compiledRubricId}`);
     expect(syncedInitial.json.data.confirmation.current).toBe(true);
-    const notYet = await api.call<any>(pmoToken, 'POST', '/reviews', {
+    const notYet = await createReview(api, pmoToken, {
       title: '选用临时基线',
       kindCode: 'INIT_REVIEW',
       baselineId: compiledRubric.baselineId,

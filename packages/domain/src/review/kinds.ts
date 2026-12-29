@@ -18,7 +18,6 @@ export function reviewKindsFromTemplates(templates: readonly TaskTemplate[]): Re
       kindCode: t.code,
       name: t.name,
       stageCode,
-      allowLateJoin: t.allowLateJoin,
       sortOrder: out.length + 1,
       isActive: t.isActive,
       defaultReviewModelId: t.defaultReviewModelId,

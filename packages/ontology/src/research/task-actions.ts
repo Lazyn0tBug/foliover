@@ -73,9 +73,15 @@ export const taskExecutionActions: ActionDef<Facts>[] = [
     effects: [
       '元任务已完成（项目人员的按项目记），按元任务的通知发站内通知',
       '任务尚未开始的，随之开始；新变得可以办理的元任务按「开始时」发通知',
+      '评审任务里选择评审模型、选择专家、确认评分模型、录入客观数据、评审打分（按项目）、出分与意见汇总由评审的事实推出，不另外记，不能撤回',
+      '通知专家时发给评审分派的专家；评审开评，评审任务随之开始',
     ],
     audit: '记录完成人、时间、项目与说明',
-    implementedBy: [at(`${APP}/task-progress.ts`, 'completeMetaTask')],
+    implementedBy: [
+      at(`${APP}/task-progress.ts`, 'completeMetaTask'),
+      at(`${APP}/task-reviews.ts`, 'loadReviewFacts'),
+      at(`${APP}/task-reviews.ts`, 'markReviewTaskStarted'),
+    ],
   },
   {
     name: 'undoMetaTask',

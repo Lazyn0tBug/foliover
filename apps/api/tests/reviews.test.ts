@@ -11,6 +11,7 @@ import {
   SEED_REVIEW_INIT_ID,
   SEED_REVIEW_DESIGN_ID,
 } from './support/seed.ts';
+import { createReview, setReviewProjects } from './support/review-tasks.ts';
 
 describe('cross-project reviews', () => {
   let api: ApiHarness;
@@ -27,15 +28,20 @@ describe('cross-project reviews', () => {
     await api.close();
   });
 
-  test('seed has three reviews with item counts, and the projectSet filter finds them', async () => {
+  test('seed has a review for each review task, with item counts, and the projectSet filter finds them', async () => {
     const list = await api.call(pmo, 'GET', '/reviews');
     expect(list.status).toBe(200);
     const reviews = list.json.data.reviews as any[];
+    // 三个种子评审接在同种的评审任务上，其余三个评审任务建立时同时建了评审
     expect(reviews.map((r) => r.reviewCode).sort()).toEqual([
       'RV-2026-001',
       'RV-2026-002',
       'RV-2026-003',
+      'RV-2026-004',
+      'RV-2026-005',
+      'RV-2026-006',
     ]);
+    expect(reviews.every((r) => r.taskId)).toBe(true);
     const init = reviews.find((r) => r.id === SEED_REVIEW_INIT_ID);
     expect(init.itemCount).toBe(2);
     expect(init.passedCount).toBe(1);
@@ -45,16 +51,21 @@ describe('cross-project reviews', () => {
       'GET',
       `/reviews?projectSetId=${SEED_PROJECT_SET1_ID}`,
     );
-    expect((byProjectSet.json.data.reviews as any[]).length).toBe(3);
+    expect((byProjectSet.json.data.reviews as any[]).length).toBe(6);
     const byStatus = await api.call(pmo, 'GET', '/reviews?status=PLANNING');
-    expect((byStatus.json.data.reviews as any[]).map((r) => r.reviewCode)).toEqual(['RV-2026-003']);
+    expect((byStatus.json.data.reviews as any[]).map((r) => r.reviewCode).sort()).toEqual([
+      'RV-2026-003',
+      'RV-2026-004',
+      'RV-2026-005',
+      'RV-2026-006',
+    ]);
   });
 
   test('only business admins work with reviews', async () => {
     expect((await api.call(chen, 'GET', '/reviews')).status).toBe(403);
-    expect(
-      (await api.call(chen, 'POST', '/reviews', { title: 'x', kindCode: 'INIT_REVIEW' })).status,
-    ).toBe(403);
+    expect((await createReview(api, chen, { title: 'x', kindCode: 'INIT_REVIEW' })).status).toBe(
+      403,
+    );
   });
 
   test('the project page no longer creates review items', async () => {
@@ -67,7 +78,7 @@ describe('cross-project reviews', () => {
   });
 
   test('a new review copies the chosen baseline and plans freely until it starts', async () => {
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: '第二批立项评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -117,7 +128,7 @@ describe('cross-project reviews', () => {
     expect(manualExperts.status).toBe(400);
 
     // 未开评的评审项可以移出，移出后活动随之删除
-    const removed = await api.call(pmo, 'PUT', `/reviews/${reviewId}/projects`, { projectIds: [] });
+    const removed = await setReviewProjects(api, pmo, reviewId, []);
     expect(removed.status).toBe(200);
     expect(removed.json.data.removed).toBe(1);
     expect(removed.json.data.items).toHaveLength(0);
@@ -128,10 +139,10 @@ describe('cross-project reviews', () => {
     expect((await api.call(pmo, 'PATCH', `/reviews/${reviewId}`, { title: '再改' })).status).toBe(
       409,
     );
-    expect(
-      (await api.call(pmo, 'PUT', `/reviews/${reviewId}/projects`, { projectIds: [SEED_PROJ2_ID] }))
-        .status,
-    ).toBe(409);
+    // 放回项目时，已关闭的评审回到进行中
+    expect((await setReviewProjects(api, pmo, reviewId, [SEED_PROJ2_ID])).status).toBe(200);
+    const back = await api.call(pmo, 'GET', `/reviews/${reviewId}`);
+    expect(back.json.data.review.status).toBe('IN_PROGRESS');
   });
 
   test('a started review locks its rules and its started items', async () => {
@@ -145,16 +156,20 @@ describe('cross-project reviews', () => {
     expect(rules.status).toBe(409);
     expect(rules.json.code).toBe('REVIEW_RUBRIC_LOCKED');
 
-    // 设计评审不允许中途加入项目
-    const lateJoin = await api.call(pmo, 'PUT', `/reviews/${SEED_REVIEW_DESIGN_ID}/projects`, {
-      projectIds: [SEED_PROJ1_ID, SEED_PROJ2_ID],
-    });
-    expect(lateJoin.status).toBe(409);
+    // 评审开评后放回的项目照常加入，待分派
+    const lateJoin = await setReviewProjects(api, pmo, SEED_REVIEW_DESIGN_ID, [
+      SEED_PROJ1_ID,
+      SEED_PROJ2_ID,
+    ]);
+    expect(lateJoin.status).toBe(200);
+    const joinedDesign = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_DESIGN_ID}`);
+    const p2Item = (joinedDesign.json.data.items as any[]).find(
+      (i) => i.project.id === SEED_PROJ2_ID,
+    );
+    expect(p2Item.needsDispatch).toBe(true);
 
     // 已开评的评审项不能移出
-    const remove = await api.call(pmo, 'PUT', `/reviews/${SEED_REVIEW_DESIGN_ID}/projects`, {
-      projectIds: [],
-    });
+    const remove = await setReviewProjects(api, pmo, SEED_REVIEW_DESIGN_ID, []);
     expect(remove.status).toBe(409);
 
     // 标题仍可改
@@ -178,14 +193,17 @@ describe('cross-project reviews', () => {
     expect(proj.status).toBe(200);
     const lateProjectId = proj.json.data.id as string;
 
-    const before = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_INIT_ID}`);
-    const currentIds = (before.json.data.items as any[]).map((i) => i.project.id);
-    const join = await api.call(pmo, 'PUT', `/reviews/${SEED_REVIEW_INIT_ID}/projects`, {
-      projectIds: [...currentIds, lateProjectId],
-    });
-    expect(join.status).toBe(200);
-    expect(join.json.data.added).toBe(1);
-    expect(join.json.data.items).toHaveLength(3);
+    // 新项目加入项目集里还没有完成的任务，评审任务也一样，评审随之加评审项（开评后也照加）
+    const joined = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_INIT_ID}`);
+    expect(joined.json.data.items).toHaveLength(3);
+    expect((joined.json.data.items as any[]).map((i) => i.project.id)).toContain(lateProjectId);
+    const design = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_DESIGN_ID}`);
+    expect((design.json.data.items as any[]).map((i) => i.project.id)).toContain(lateProjectId);
+    const tree = await api.call(pmo, 'GET', `/project-sets/${SEED_PROJECT_SET1_ID}/tasks`);
+    const designRow = (tree.json.data.taskItems as any[]).find(
+      (r) => r.taskId === design.json.data.task.id && r.projectId === lateProjectId,
+    );
+    expect(designRow.removedAt).toBeNull();
 
     const close = await api.call(pmo, 'POST', `/reviews/${SEED_REVIEW_INIT_ID}/close`);
     expect(close.status).toBe(409);
@@ -193,15 +211,31 @@ describe('cross-project reviews', () => {
 
   test('a closed review stays closed unless an item result is voided', async () => {
     // 只留已通过的立项项目，移出尚未开评的项目后关闭
-    const keep = await api.call(pmo, 'PUT', `/reviews/${SEED_REVIEW_INIT_ID}/projects`, {
-      projectIds: [SEED_PROJ1_ID],
-    });
+    const keep = await setReviewProjects(api, pmo, SEED_REVIEW_INIT_ID, [SEED_PROJ1_ID]);
     expect(keep.status).toBe(200);
     expect((await api.call(pmo, 'POST', `/reviews/${SEED_REVIEW_INIT_ID}/close`)).status).toBe(200);
 
     const closed = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_INIT_ID}`);
     expect(closed.json.data.review.status).toBe('CLOSED');
     const passedExecId = closed.json.data.items[0].currentExecution.id as string;
+
+    // 项目集加入新项目：已关闭的评审回到进行中，新项目待分派
+    const late = await api.call(pmo, 'POST', '/projects', {
+      projectCode: 'PRJ-V6-AFTER-CLOSE',
+      projectSetId: SEED_PROJECT_SET1_ID,
+      name: '关闭后加入的项目',
+      deptCode: 'DEPT_BIZ',
+      industryCode: 'IND_MFG',
+      ownerId: SEED_USER_IDS.chen_dev,
+      visibilityScope: 'RESTRICTED',
+      memberIds: [],
+    });
+    expect(late.status).toBe(200);
+    const reopened = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_INIT_ID}`);
+    expect(reopened.json.data.review.status).toBe('IN_PROGRESS');
+    expect((reopened.json.data.items as any[]).map((i) => i.project.id)).toContain(
+      late.json.data.id,
+    );
 
     // 废止该项结果后，评审回到进行中，该项可继续评审
     const revoke = await api.call(pmo, 'POST', `/executions/${passedExecId}/revoke`, {
@@ -210,6 +244,7 @@ describe('cross-project reviews', () => {
     expect(revoke.status).toBe(200);
     const resumed = await api.call(pmo, 'GET', `/reviews/${SEED_REVIEW_INIT_ID}`);
     expect(resumed.json.data.review.status).toBe('IN_PROGRESS');
-    expect(resumed.json.data.items[0].activity.status).not.toBe('PASSED');
+    const voided = (resumed.json.data.items as any[]).find((i) => i.project.id === SEED_PROJ1_ID);
+    expect(voided.activity.status).not.toBe('PASSED');
   });
 });

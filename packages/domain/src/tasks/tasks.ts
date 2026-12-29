@@ -48,7 +48,6 @@ export interface Task {
   predecessorIds: string[];
   reviewModelId: string | null;
   rubricId: string | null;
-  allowLateJoin: boolean;
   /** 开始时间：第一项元任务完成或第一个项目标记完成时；开始后前置任务不能再改，任务不能废弃 */
   startedAt: string | null;
   createdAt: string;
@@ -163,7 +162,6 @@ function copyOne(
     predecessorIds: [],
     reviewModelId: isReview ? t.defaultReviewModelId : null,
     rubricId: isReview ? t.defaultRubricId : null,
-    allowLateJoin: isReview && t.allowLateJoin,
   };
   const metaByCode = new Map(catalog.metaTemplates.map((m) => [m.code, m]));
   const metaTasks: MetaTask[] = [];

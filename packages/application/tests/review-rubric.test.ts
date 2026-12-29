@@ -58,6 +58,7 @@ function makeReview(patch: Partial<Review> = {}): Review {
     title: '立项评审',
     kindCode: 'INIT_REVIEW',
     stageCode: 'INITIATION',
+    taskId: null,
     derivedFromReviewId: null,
     materials: [],
     status: 'PLANNING',

@@ -47,8 +47,11 @@ describe('tasks split by project: meta tasks, project tasks and my todos', () =>
   const metaOf = (b: any, code: string, metaCode: string) =>
     b.metaTasks.find((m: any) => m.taskId === task(b, code).id && m.templateCode === metaCode);
   const url = (b: any, code: string) => `/project-sets/${setId}/tasks/${task(b, code).id}`;
+  // 只看本测试的项目集（种子项目集里已开评的评审任务也有待办）
   const todos = async (token: string) =>
-    (await api.call(token, 'GET', '/todos/tasks')).json.data as any[];
+    ((await api.call(token, 'GET', '/todos/tasks')).json.data as any[]).filter(
+      (g) => g.projectSetId === setId,
+    );
   const titles = async (token: string) =>
     ((await api.call(token, 'GET', '/notifications?pageSize=50')).json.data.items as any[]).map(
       (n) => n.title as string,

@@ -21,9 +21,15 @@ import {
   tasksToJoin,
   type TaskBoardInput,
 } from '../../domain/src/tasks/progress.ts';
+import { deriveReviewProgress } from '../../domain/src/tasks/review-progress.ts';
 import type { MetaTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { notify } from './task-notify.ts';
+import {
+  addProjectsToTaskReview,
+  loadReviewFacts,
+  removeProjectFromTaskReview,
+} from './task-reviews.ts';
 
 /**
  * 任务按项目拆分后的执行（DOC-02 §8.2）：元任务的调整、完成与撤回，任务项的完成、撤回、
@@ -31,20 +37,62 @@ import { notify } from './task-notify.ts';
  * 我的待办见 task-todos.ts。
  */
 
-/** 读出一个项目集的任务、元任务、任务项与完成记录 */
+export type BoardInput = TaskBoardInput & {
+  projects: SkeletonProject[];
+  /** 评审任务的评审事实与分派的专家 */
+  reviewFacts: Awaited<ReturnType<typeof loadReviewFacts>>;
+};
+
+/**
+ * 读出一个项目集的任务、元任务、任务项与完成记录；评审任务里专家与系统的元任务，
+ * 完成情况由评审推出，并进完成记录（标为推出）。
+ */
 export async function loadBoardInput(
   repos: RepositoryBundle,
   projectSetId: string,
-): Promise<TaskBoardInput & { projects: SkeletonProject[] }> {
-  const [tasks, metaTasks, taskItems, progress, projectItems] = await Promise.all([
+): Promise<BoardInput> {
+  const [tasks, metaTasks, taskItems, stored, projectItems, reviewFacts] = await Promise.all([
     repos.tasks.listTasks(projectSetId),
     repos.tasks.listMetaTasks(projectSetId),
     repos.tasks.listTaskItems(projectSetId),
     repos.tasks.listMetaTaskProgress(projectSetId),
     repos.projects.listProjects({ projectSetId }),
+    loadReviewFacts(repos, projectSetId),
   ]);
   const projects = projectItems.map((p) => p.project);
-  return { tasks, metaTasks, taskItems, progress, projectIds: projects.map((p) => p.id), projects };
+  const factsByTask = new Map(reviewFacts.map((f) => [f.taskId, f]));
+  const derived = tasks
+    .filter((t) => t.taskKind === 'REVIEW')
+    .flatMap((task) =>
+      deriveReviewProgress({
+        task,
+        metaTasks,
+        facts: factsByTask.get(task.id),
+        activeProjectIds: taskItems
+          .filter((r) => r.taskId === task.id && !r.removedAt)
+          .map((r) => r.projectId),
+      }),
+    );
+  return {
+    tasks,
+    metaTasks,
+    taskItems,
+    progress: [...stored, ...derived],
+    projectIds: projects.map((p) => p.id),
+    projects,
+    reviewFacts,
+  };
+}
+
+/** 项目加入任务后，评审任务的评审随之加评审项 */
+async function joinReviews(
+  tx: RepositoryBundle,
+  pairs: ReadonlyArray<{ task: Pick<Task, 'id' | 'taskKind'>; projectIds: string[] }>,
+  actorId: string,
+) {
+  for (const { task, projectIds } of pairs) {
+    await addProjectsToTaskReview(tx, task, projectIds, actorId);
+  }
 }
 
 /** 新建任务后，把项目集里的项目加进去（研发管理与环节除外） */
@@ -52,12 +100,17 @@ export async function joinProjectsToNewTasks(
   tx: RepositoryBundle,
   projectSetId: string,
   tasks: readonly Pick<Task, 'id' | 'taskKind'>[],
+  actorId: string,
 ) {
   const projects = await tx.projects.listProjects({ projectSetId });
+  const leaves = tasks.filter((t) => !isContainerTask(t));
   await tx.tasks.addTaskItems(
-    tasks
-      .filter((t) => !isContainerTask(t))
-      .flatMap((t) => projects.map((p) => ({ taskId: t.id, projectId: p.project.id }))),
+    leaves.flatMap((t) => projects.map((p) => ({ taskId: t.id, projectId: p.project.id }))),
+  );
+  await joinReviews(
+    tx,
+    leaves.map((task) => ({ task, projectIds: projects.map((p) => p.project.id) })),
+    actorId,
   );
 }
 
@@ -66,6 +119,7 @@ export async function joinNewProjectToTasks(
   tx: RepositoryBundle,
   projectSetId: string,
   projectId: string,
+  actorId: string,
 ) {
   const input = await loadBoardInput(tx, projectSetId);
   const join = tasksToJoin({
@@ -73,6 +127,11 @@ export async function joinNewProjectToTasks(
     projectIds: input.projectIds.filter((id) => id !== projectId),
   });
   await tx.tasks.addTaskItems(join.map((t) => ({ taskId: t.id, projectId })));
+  await joinReviews(
+    tx,
+    join.map((task) => ({ task, projectIds: [projectId] })),
+    actorId,
+  );
 }
 
 function forbidden(message: string): never {
@@ -380,6 +439,7 @@ export async function removeProjectFromTask(
   assertCanRemoveProject(board, task, project.id);
   const reason = input.body.reason.trim();
   await ctx.repos.runInTx(async (tx) => {
+    await removeProjectFromTaskReview(tx, task, project.id);
     await tx.tasks.updateTaskItem(task.id, project.id, {
       removedAt: nowIso(),
       removedBy: ctx.actor.id,
@@ -407,6 +467,7 @@ export async function restoreProjectToTask(
   const { task, board, project } = await taskItemContext(ctx, input);
   assertCanRestoreProject(board, task, project.id);
   await ctx.repos.runInTx(async (tx) => {
+    await addProjectsToTaskReview(tx, task, [project.id], ctx.actor.id);
     await tx.tasks.updateTaskItem(task.id, project.id, {
       removedAt: null,
       removedBy: null,

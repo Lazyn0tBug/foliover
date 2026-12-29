@@ -147,7 +147,7 @@ export async function createProject(
       projectSetId,
     });
     // 新项目加入项目集里还没有完成的任务
-    await joinNewProjectToTasks(tx, projectSetId, projectId);
+    await joinNewProjectToTasks(tx, projectSetId, projectId, actor.id);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,

@@ -11,7 +11,6 @@ describe('review kinds', () => {
       kindCode: 'A_REVIEW',
       name: '甲评审',
       stageCode: 'INITIATION' as const,
-      allowLateJoin: false,
       sortOrder: 1,
       isActive: true,
       defaultReviewModelId: null,

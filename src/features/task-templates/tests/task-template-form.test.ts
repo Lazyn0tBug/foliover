@@ -30,7 +30,6 @@ function tpl(
     defaultMaterialSetCode: null,
     isRequired: false,
     predecessorCodes: [],
-    allowLateJoin: false,
     usesCommonFlow: false,
     presetMetaTasks: [],
     isActive: true,
@@ -69,24 +68,21 @@ describe('任务模板表单', () => {
       taskKind: 'CONFIRM' as const,
       confirmOptionsText: '已立项\n\n 未立项 ',
       defaultReviewModelId: 'x',
-      allowLateJoin: true,
     };
     const body = draftToBody(d);
     expect(body.name).toBe('立项确认');
     expect(body.confirmOptions).toEqual(['已立项', '未立项']);
     expect(body.defaultReviewModelId).toBeNull();
-    expect(body.allowLateJoin).toBe(false);
     expect(body.checkKind).toBeNull();
   });
 
-  test('评审的默认模型与允许后加入原样往返', () => {
+  test('评审的默认模型原样往返', () => {
     const t = tpl('R', 'A', 3, {
       taskKind: 'REVIEW',
       defaultReviewModelId: 'm1',
-      allowLateJoin: true,
     });
     const body = draftToBody(draftOf(t));
-    expect(body).toMatchObject({ defaultReviewModelId: 'm1', allowLateJoin: true, sortOrder: 3 });
+    expect(body).toMatchObject({ defaultReviewModelId: 'm1', sortOrder: 3 });
   });
 });
 

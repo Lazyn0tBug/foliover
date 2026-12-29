@@ -92,7 +92,7 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
         />
       );
     case 'projectSetTasks':
-      return <ProjectSetTasksView projectSetId={p.projectSetId!} />;
+      return <ProjectSetTasksView projectSetId={p.projectSetId!} onNavigate={navigate} />;
     case 'projectDetail':
       return (
         <ProjectDetailView

@@ -9,6 +9,7 @@ import {
   SEED_USERNAME_BY_ID,
   SEED_USER_IDS,
 } from './support/seed.ts';
+import { createReview, setReviewProjects } from './support/review-tasks.ts';
 
 describe('tasks and dispatch', () => {
   let api: ApiHarness;
@@ -100,7 +101,7 @@ describe('tasks and dispatch', () => {
     const pB = await createProject('PRJ-T4-B', 'IND_HEALTH');
     const pC = await createProject('PRJ-T4-C', 'IND_HEALTH');
 
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: '分派测试立项评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -184,13 +185,11 @@ describe('tasks and dispatch', () => {
     for (const t of tasksA) expect(t.locked).toBe(true);
     const lockedSnapshot = new Map(tasksA.map((t) => [t.task.id, [...t.task.projectIds]]));
 
-    // 立项评审中途加入项目：不自动分派，提示按上次参数重新分派
+    // 评审开评后项目集加入新项目：新项目自动加入评审任务，评审随之加评审项；不自动分派，提示按上次参数重新分派
     const pD = await createProject('PRJ-T4-D', 'IND_HEALTH');
-    const join = await api.call(pmo, 'PUT', `/reviews/${reviewId}/projects`, {
-      projectIds: [pA, pB, pC, pD],
-    });
+    const join = await api.call(pmo, 'GET', `/reviews/${reviewId}`);
     expect(join.status).toBe(200);
-    expect(join.json.data.added).toBe(1);
+    expect((join.json.data.items as any[]).map((i) => i.activity.projectId)).toContain(pD);
     expect(join.json.data.dispatch.needsDispatchCount).toBe(1);
 
     const re = await api.call(pmo, 'POST', '/tasks/dispatch/preview', {
@@ -303,9 +302,7 @@ describe('tasks and dispatch', () => {
     }
 
     // 移出未开评的项目：任务剩下的项目都已结束，任务随之完成
-    const shrink = await api.call(pmo, 'PUT', `/reviews/${reviewId}/projects`, {
-      projectIds: [pA],
-    });
+    const shrink = await setReviewProjects(api, pmo, reviewId, [pA]);
     expect(shrink.status).toBe(200);
     const left = (await reviewTasks(reviewId)).filter((t) => t.task.status !== 'CANCELLED');
     expect(left.length).toBeGreaterThan(0);
@@ -331,7 +328,7 @@ describe('tasks and dispatch', () => {
     const ids: string[] = [];
     for (const code of ['E1', 'E2', 'E3', 'E4'])
       ids.push(await createProject(`PRJ-T4-${code}`, 'IND_HEALTH'));
-    const created = await api.call(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: '上限测试立项评审',
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
@@ -362,7 +359,7 @@ describe('tasks and dispatch', () => {
     });
     expect(start.status).toBe(200);
 
-    const join = await api.call(pmo, 'PUT', `/reviews/${reviewId}/projects`, { projectIds: ids });
+    const join = await setReviewProjects(api, pmo, reviewId, ids);
     expect(join.status).toBe(200);
     const re = await api.call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },

@@ -30,6 +30,10 @@ export interface ReviewRepository {
   /** 批量按 id 取评审（列表视图用，避免逐个查询）；不存在的 id 直接略过，顺序不保证。 */
   findReviewsByIds(reviewIds: readonly string[]): Promise<Review[]>;
   findReviewByIdForUpdate(reviewId: string): Promise<Review | undefined>;
+  /** 评审任务的评审 */
+  findReviewByTaskId(taskId: string): Promise<Review | undefined>;
+  /** 一个项目集里各评审任务的评审 */
+  listReviewsByProjectSet(projectSetId: string): Promise<Review[]>;
   createReview(
     input: Omit<Review, 'status' | 'dispatchParams' | 'createdAt' | 'updatedAt'>,
   ): Promise<void>;
@@ -37,6 +41,8 @@ export interface ReviewRepository {
     reviewId: string,
     patch: {
       title?: string;
+      taskId?: string | null;
+      derivedFromReviewId?: string | null;
       materials?: Review['materials'];
       status?: ReviewStatus;
       dispatchParams?: DispatchParams | null;

@@ -29,7 +29,7 @@ const DANGER = 'text-xs font-medium text-red-600 hover:text-red-700';
 
 /**
  * 任务展开后：元任务（谁办、完成到哪里）与各项目的任务项。
- * 业务管理员的元任务在任务上办一次，项目人员的按项目办；专家与系统的在评审中完成。
+ * 业务管理员的元任务在任务上办一次，项目人员的按项目办；专家与系统的在评审中完成，完成情况由评审推出。
  */
 export function TaskProgressPanel({
   tree,
@@ -104,7 +104,18 @@ export function TaskProgressPanel({
                       )}
                     </div>
                     <div className="whitespace-nowrap text-right">
-                      {way === 'REVIEW' && <span className="text-slate-400">在评审中完成</span>}
+                      {way === 'REVIEW' &&
+                        (m.actor === 'EXPERT' ? (
+                          <span className="text-slate-600">
+                            评审中 {done.length}/{total} 个项目
+                          </span>
+                        ) : done[0] ? (
+                          <span className="text-emerald-700">
+                            已完成 {formatDateTime(done[0].completedAt)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">在评审中完成</span>
+                        ))}
                       {way === 'PROJECT' && (
                         <span className="text-slate-600">
                           {done.length}/{total} 个项目

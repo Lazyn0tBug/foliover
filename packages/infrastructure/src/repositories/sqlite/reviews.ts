@@ -28,8 +28,7 @@ export function createReviewRepositories(db: DbClient): {
       }
       if (filter.projectSetId) {
         conditions.push(
-          `EXISTS (SELECT 1 FROM activity a2 JOIN project p2 ON p2.id = a2.project_id
-                   WHERE a2.review_id = r.id AND p2.project_set_id = ?)`,
+          `EXISTS (SELECT 1 FROM task t2 WHERE t2.id = r.task_id AND t2.project_set_id = ?)`,
         );
         args.push(filter.projectSetId);
       }
@@ -95,16 +94,34 @@ export function createReviewRepositories(db: DbClient): {
       return reviews.findReviewById(reviewId);
     },
 
+    async findReviewByTaskId(taskId) {
+      const row = db.prepare(`SELECT * FROM review WHERE task_id = ?`).get(taskId) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapReviewRow(row) : undefined;
+    },
+
+    async listReviewsByProjectSet(projectSetId) {
+      const rows = db
+        .prepare(
+          `SELECT r.* FROM review r JOIN task t ON t.id = r.task_id
+           WHERE t.project_set_id = ? ORDER BY r.created_at, r.review_code`,
+        )
+        .all(projectSetId) as Array<Record<string, any>>;
+      return rows.map(mapReviewRow);
+    },
+
     async createReview(input) {
       db.prepare(
-        `INSERT INTO review (id, review_code, title, kind_code, stage_code, derived_from_review_id, materials_json, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, task_id, derived_from_review_id, materials_json, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLANNING', ?)`,
       ).run(
         input.id,
         input.reviewCode,
         input.title,
         input.kindCode,
         input.stageCode,
+        input.taskId ?? null,
         input.derivedFromReviewId ?? null,
         JSON.stringify(input.materials ?? []),
         input.createdBy,
@@ -114,6 +131,8 @@ export function createReviewRepositories(db: DbClient): {
     async updateReview(reviewId, patch) {
       const update = new UpdateBuilder('sqlite', 'review')
         .set('title', patch.title)
+        .set('task_id', patch.taskId)
+        .set('derived_from_review_id', patch.derivedFromReviewId)
         .setJson('materials_json', patch.materials);
       update.set('status', patch.status).setJson('dispatch_params_json', patch.dispatchParams);
       if (!update.hasChanges) return;

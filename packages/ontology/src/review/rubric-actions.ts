@@ -1,5 +1,5 @@
 /**
- * 评分模型的动作（DOC-02 §8.1、§9）：解析评分表、保存与确认基线。
+ * 评分模型的动作（DOC-02 §8.1、§9）：解析评分表、保存与确认基线、把评审基线存为评分模型。
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, int, p, ref, shape, str, type Facts } from '../define.ts';
@@ -67,5 +67,21 @@ export const rubricActions: ActionDef<Facts>[] = [
       at('packages/domain/src/review/rubric-model.ts', 'assertRubricConfirmable'),
       at(`${APP}/rubrics.ts`, 'confirmInitialBaseline'),
     ],
+  },
+  {
+    name: 'saveBaselineAsRubric',
+    label: '存为评分模型',
+    on: 'RubricBaseline',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'IMPLEMENTED',
+    params: {
+      baselineId: p('评审基线', ref('RubricBaseline'), true, 'BIZ_ADMIN'),
+      name: p('名称', str, false, 'BIZ_ADMIN', '默认取评审标题'),
+    },
+    preconditions: [block('frozenReviewBaseline', '是已开评评审的基线（已冻结）', 'IMPLEMENTED')],
+    effects: ['新的评分模型，内容复制为它的初始基线，记为由操作人确认', '之后任何评审都能选用'],
+    audit: '记录操作人、时间与来源评审',
+    implementedBy: [at(`${APP}/rubrics.ts`, 'saveBaselineAsRubric')],
   },
 ];

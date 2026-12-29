@@ -14,6 +14,7 @@ import {
 import { buildTaskBoard } from '../../domain/src/tasks/progress.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { joinProjectsToNewTasks, loadBoardInput } from './task-progress.ts';
+import { createReviewsForTasks, deleteReviewsOfTasks, syncTaskToReview } from './task-reviews.ts';
 
 /**
  * 项目集的任务树（DOC-02 §8.2）：创建项目集时按当时的模板复制，之后增加、修改、废弃。
@@ -32,15 +33,19 @@ export async function loadTaskCatalog(repos: RepositoryBundle): Promise<TaskCata
   return { templates, flows, metaTemplates, materialSets, materialKinds };
 }
 
-/** 按当前模板为新建的项目集复制任务树，在调用方的事务里写入；返回复制出的内容。 */
+/**
+ * 按当前模板为新建的项目集复制任务树，在调用方的事务里写入，评审任务同时建立评审；
+ * 返回复制出的内容。
+ */
 export async function copyTaskTree(
   tx: RepositoryBundle,
   projectSetId: string,
-  actorId: string | null,
-): Promise<TaskTreePlan> {
+  actorId: string,
+): Promise<TaskTreePlan & { reviews: Array<{ taskId: string; reviewCode: string }> }> {
   const plan = planTaskTree(await loadTaskCatalog(tx), projectSetId, () => crypto.randomUUID());
   await tx.tasks.createTasks(plan, actorId);
-  return plan;
+  const reviews = await createReviewsForTasks(tx, plan.tasks, actorId);
+  return { ...plan, reviews };
 }
 
 async function requireProjectSet(ctx: UseCaseContext, projectSetId: string) {
@@ -64,9 +69,10 @@ async function requireTask(ctx: UseCaseContext, projectSetId: string, taskId: st
  */
 export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectSetId: string }) {
   const projectSet = await requireProjectSet(ctx, input.projectSetId);
-  const [board, materialLists] = await Promise.all([
+  const [board, materialLists, reviews] = await Promise.all([
     loadBoardInput(ctx.repos, projectSet.id),
     ctx.repos.tasks.listMaterialLists(projectSet.id),
+    ctx.repos.reviews.listReviewsByProjectSet(projectSet.id),
   ]);
   const computed = buildTaskBoard(board);
   const seeAll = can(ctx.actor, 'PROJECT_VIEW_ALL');
@@ -86,6 +92,10 @@ export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectS
     tasks,
     metaTasks: board.metaTasks,
     materialLists,
+    // 评审任务的评审
+    reviews: Object.fromEntries(
+      reviews.map((r) => [r.taskId!, { id: r.id, reviewCode: r.reviewCode, status: r.status }]),
+    ) as Record<string, { id: string; reviewCode: string; status: string } | undefined>,
     projects: projects.map((p) => ({ id: p.id, projectCode: p.projectCode, name: p.name })),
     taskItems: board.taskItems.filter((r) => visible(r.projectId)),
     progress: board.progress.filter((p) => visible(p.projectId)),
@@ -104,7 +114,7 @@ export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectS
   };
 }
 
-/** 增加任务：按一个启用的模板复制，连同它的元任务与材料清单。 */
+/** 增加任务：按一个启用的模板复制，连同它的元任务与材料清单；评审任务同时建立评审。 */
 export async function addTask(
   ctx: UseCaseContext,
   input: { projectSetId: string; body: ReqBody<'addProjectSetTask'> },
@@ -127,7 +137,8 @@ export async function addTask(
 
   await repos.runInTx(async (tx) => {
     await tx.tasks.createTasks(plan, actor.id);
-    await joinProjectsToNewTasks(tx, projectSet.id, plan.tasks);
+    const reviews = await createReviewsForTasks(tx, plan.tasks, actor.id);
+    await joinProjectsToNewTasks(tx, projectSet.id, plan.tasks, actor.id);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -141,6 +152,7 @@ export async function addTask(
         name: task.name,
         parentId: task.parentId,
         metaTaskCount: plan.metaTasks.length,
+        ...(reviews.length > 0 ? { reviewCodes: reviews.map((r) => r.reviewCode) } : {}),
       },
       clientIp,
     });
@@ -149,7 +161,10 @@ export async function addTask(
   return (await repos.tasks.findTask(task.id))!;
 }
 
-/** 修改任务：名称、次序、必要性、前置任务；评审另有评审模型与评分模型。 */
+/**
+ * 修改任务：名称、次序、必要性、前置任务；评审另有评审模型与评分模型。
+ * 评审任务的名称与评分模型同步到它的评审（评分模型须在开评前改）。
+ */
 export async function updateTask(
   ctx: UseCaseContext,
   input: { projectSetId: string; taskId: string; body: ReqBody<'updateProjectSetTask'> },
@@ -174,6 +189,7 @@ export async function updateTask(
 
   await repos.runInTx(async (tx) => {
     await tx.tasks.updateTask(task.id, patch, actor.id);
+    await syncTaskToReview(tx, task, patch, actor.id);
     await tx.audit.recordAuditLog({
       traceId,
       actorId: actor.id,
@@ -191,7 +207,7 @@ export async function updateTask(
 
 /**
  * 废弃任务：不是必要的、还没有开始，也不是别的任务的前置任务或结束点；下级任务、元任务与材料清单
- * 一并删除，只留审计。须填写原因。
+ * 一并删除，评审任务的评审（须筹备中）连同评审项一并删除，只留审计。须填写原因。
  */
 export async function discardTask(
   ctx: UseCaseContext,
@@ -206,6 +222,7 @@ export async function discardTask(
   const doomed = sortTaskTree(all.filter((t) => ids.has(t.id)));
 
   await repos.runInTx(async (tx) => {
+    const reviews = await deleteReviewsOfTasks(tx, doomed);
     await tx.tasks.deleteTasks(doomed.map((t) => t.id));
     await tx.audit.recordAuditLog({
       traceId,
@@ -218,6 +235,7 @@ export async function discardTask(
       diffSnapshot: {
         projectSetId: task.projectSetId,
         tasks: doomed.map((t) => ({ id: t.id, name: t.name, templateCode: t.templateCode })),
+        ...(reviews.length > 0 ? { reviewCodes: reviews.map((r) => r.reviewCode) } : {}),
       },
       clientIp,
     });

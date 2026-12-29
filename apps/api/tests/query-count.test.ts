@@ -5,6 +5,7 @@ import type {
 } from '../../../packages/domain/src/ports/repository-context.ts';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { SEED_BASELINE_INIT_ID, SEED_PROJECT_SET1_ID, SEED_USER_IDS } from './support/seed.ts';
+import { createReview } from './support/review-tasks.ts';
 
 /**
  * B 组回归：列表与详情接口的数据库往返次数不随项目数增长（防止逐个查询的写法回来）。
@@ -53,13 +54,20 @@ describe('B 组：查询次数不随项目数增长', () => {
     return res.json.data;
   };
 
-  /** 建一个含 n 个项目的评审，确认评分模型、每项目分派 2 名专家，并开评一半评审项。 */
+  /**
+   * 在新的项目集里建 n 个项目与一个评审（评审任务建立时同时建立），确认评分模型、
+   * 每项目分派 2 名专家，并开评一半评审项。
+   */
   const setupReview = async (prefix: string, n: number) => {
+    const set = await call(pmo, 'POST', '/project-sets', {
+      code: prefix,
+      name: `查询计数 ${prefix}`,
+    });
     const projectIds: string[] = [];
     for (let i = 0; i < n; i++) {
       const data = await call(pmo, 'POST', '/projects', {
         projectCode: `${prefix}-${i}`,
-        projectSetId: SEED_PROJECT_SET1_ID,
+        projectSetId: set.id,
         name: `查询计数 ${prefix} ${i}`,
         deptCode: 'DEPT_RD',
         industryCode: 'IND_HEALTH',
@@ -69,12 +77,14 @@ describe('B 组：查询次数不随项目数增长', () => {
       });
       projectIds.push(data.id);
     }
-    const created = await call(pmo, 'POST', '/reviews', {
+    const res = await createReview(api, pmo, {
       title: `查询计数 ${prefix}`,
       kindCode: 'INIT_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
       projectIds,
     });
+    expect(res.status).toBe(200);
+    const created = res.json.data;
     const reviewId = created.review.id as string;
     const rubric = await call(pmo, 'GET', `/reviews/${reviewId}/rubric`);
     await call(pmo, 'POST', `/reviews/${reviewId}/rubric/confirm`, {
@@ -203,7 +213,10 @@ describe('B 组：查询次数不随项目数增长', () => {
     const projFew = await countQueries(pmo, `/projects/${pFew.projectId}`);
     const projMany = await countQueries(pmo, `/projects/${pMany.projectId}`);
     expect(projMany.count).toBe(projFew.count);
-    expect(projMany.data.activities).toHaveLength(6);
+    // 项目加入了项目集里评审任务的评审，这里只数手工建的检查点
+    expect(
+      (projMany.data.activities as any[]).filter((a) => a.activityType === 'CHECKPOINT'),
+    ).toHaveLength(6);
 
     const dashFew = await countQueries(pmo, `/dashboard/projects/${pFew.projectId}`);
     const dashMany = await countQueries(pmo, `/dashboard/projects/${pMany.projectId}`);

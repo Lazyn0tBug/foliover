@@ -67,7 +67,8 @@ export function metaTaskProgress(
   rows: readonly TaskItemRow[],
 ): { done: MetaTaskProgressRow[]; total: number } {
   const mine = progress.filter((p) => p.metaTaskId === m.id);
-  if (metaTaskWay(m) !== 'PROJECT') return { done: mine, total: 1 };
+  // 项目人员与专家的元任务按项目记
+  if (m.actor !== 'PROJECT_MEMBER' && m.actor !== 'EXPERT') return { done: mine, total: 1 };
   const active = new Set(
     rows.filter((r) => r.taskId === m.taskId && !r.removedAt).map((r) => r.projectId),
   );

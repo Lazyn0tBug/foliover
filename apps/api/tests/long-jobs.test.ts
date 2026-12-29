@@ -4,6 +4,7 @@ import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { jobFetcher, pollJobUntilDone, type PolledJob } from './support/jobs.ts';
 import { MISSING_ID, SEED_USER_IDS } from './support/seed.ts';
+import { createReview } from './support/review-tasks.ts';
 
 // 本文件的用例多次登录，Argon2id 每次约 0.2 秒，单独放宽超时
 setDefaultTimeout(ARGON2_HEAVY_TIMEOUT_MS);
@@ -21,7 +22,7 @@ describe('long jobs for rubric copilot and Excel import', () => {
   beforeAll(async () => {
     api = await createApiHarness('long-jobs');
     pmo = await api.login('pmo');
-    const created = await api.call<any>(pmo, 'POST', '/reviews', {
+    const created = await createReview(api, pmo, {
       title: '长任务评审',
       kindCode: 'INIT_REVIEW',
     });

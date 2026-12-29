@@ -3,9 +3,7 @@ import crypto from 'node:crypto';
 import path from 'pathe';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
-import { createMaterialCatalogRepositories } from '../../../infrastructure/src/repositories/pg/material-catalog.ts';
-import { createTaskRepository } from '../../../infrastructure/src/repositories/pg/tasks.ts';
-import { createTemplateRepositories } from '../../../infrastructure/src/repositories/pg/templates.ts';
+import { createPgRepositoryContext } from '../../../infrastructure/src/repositories/pg/pg-repositories.ts';
 import { seedTaskTrees } from '../seed-task-trees.ts';
 import { hashPassword } from '../../../infrastructure/src/security.ts';
 import { evaluateExecutionVerdict } from '../../../rubric-core/src/hybrid-verdict.ts';
@@ -267,11 +265,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     }
 
     await seedTaskTrees(
-      {
-        ...createTemplateRepositories(tx as unknown as Sql),
-        ...createMaterialCatalogRepositories(tx as unknown as Sql),
-        tasks: createTaskRepository(tx as unknown as Sql),
-      },
+      createPgRepositoryContext(tx as unknown as Sql, ''),
       SEED_PROJECT_SETS.map((b) => b.id),
       pmoId,
     );
