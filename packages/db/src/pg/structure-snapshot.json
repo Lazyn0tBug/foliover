@@ -230,6 +230,24 @@
     "updated_at": "NOT NULL",
     "updated_by": "NULL"
   },
+  "review_model": {
+    "allow_revoke": "NOT NULL",
+    "code": "NOT NULL",
+    "confirm_basis": "NOT NULL",
+    "created_at": "NOT NULL",
+    "description": "NULL",
+    "id": "NOT NULL",
+    "is_active": "NOT NULL",
+    "max_rounds": "NOT NULL",
+    "name": "NOT NULL",
+    "nature": "NOT NULL",
+    "required_experts": "NULL",
+    "review_mode": "NOT NULL",
+    "score_caps_json": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "updated_by": "NULL"
+  },
   "review_submission": {
     "execution_id": "NOT NULL",
     "expert_id": "NOT NULL",

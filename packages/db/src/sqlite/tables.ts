@@ -7,6 +7,12 @@ import type { DbClient } from './connection.ts';
 export const FIXED_ROW_TABLES: ReadonlySet<string> = new Set(['stage_definition']);
 
 /**
+ * 由迁移写入预设行、之后可以维护的表（评审模型）。检查目标库是否为空时跳过；
+ * 复制时先清掉目标库里的预设行，再复制源库的全部行，维护过的内容照原样过去。
+ */
+export const PRESET_ROW_TABLES: ReadonlySet<string> = new Set(['review_model']);
+
+/**
  * 库里的业务表，按外键排序：被引用的表在前（先建、先复制），表内自引用不计。
  * 没有先后关系的表按建表顺序排，结果稳定。迁移与复制脚本用它代替手写的表清单，
  * 加表只需写迁移文件；脚本若漏复制新表，会在逐表核对行数时报错。

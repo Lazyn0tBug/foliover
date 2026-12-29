@@ -6,6 +6,7 @@ import { authRequests } from './requests/auth.ts';
 import { adminRequests } from './requests/admin.ts';
 import { projectRequests } from './requests/projects.ts';
 import { catalogRequests } from './requests/catalog.ts';
+import { templateRequests } from './requests/templates.ts';
 import { reviewRequests } from './requests/reviews.ts';
 import { taskRequests } from './requests/tasks.ts';
 import { dashboardRequests } from './requests/dashboard.ts';
@@ -39,6 +40,7 @@ export const Req = {
   ...adminRequests,
   ...projectRequests,
   ...catalogRequests,
+  ...templateRequests,
   ...reviewRequests,
   ...taskRequests,
   ...dashboardRequests,
@@ -164,6 +166,7 @@ export const PathId = {
   rubricId: { label: '评分模型', schema: uuidId('评分模型') },
   baselineId: { label: '评分模型基线', schema: uuidId('评分模型基线') },
   projectSetId: { label: '项目集', schema: uuidId('项目集') },
+  reviewModelId: { label: '评审模型', schema: uuidId('评审模型') },
   taskId: { label: '任务', schema: uuidId('任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
   jobId: { label: '任务', schema: uuidId('任务') },

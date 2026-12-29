@@ -15,6 +15,7 @@ import { registerProjectsAndReviewsRoutes } from './routes-projects-reviews.ts';
 import { registerReviewsRoutes } from './routes-reviews.ts';
 import { registerStagesAndRubricsRoutes } from './routes-stages-rubrics.ts';
 import { registerTasksRoutes } from './routes-tasks.ts';
+import { registerTemplatesRoutes } from './routes-templates.ts';
 
 export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>().basePath('/api/v1');
@@ -35,6 +36,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerAuthAndAdminRoutes(app, repos);
   registerStagesAndRubricsRoutes(app, repos);
   registerProjectSetsAndKindsRoutes(app, repos);
+  registerTemplatesRoutes(app, repos);
   registerProjectsAndReviewsRoutes(app, repos);
   registerReviewsRoutes(app, repos);
   registerTasksRoutes(app, repos);

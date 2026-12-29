@@ -56,6 +56,7 @@ export type GateCapability =
   | 'EXPERT_POOL_MANAGE'
   | 'RUBRIC_MANAGE'
   | 'RUBRIC_COMPILE_EXCEL'
+  | 'TEMPLATE_MANAGE'
   | 'PROJECT_MANAGE'
   | 'TASK_MANAGE'
   | 'ACTIVITY_MANAGE'
@@ -119,7 +120,7 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     label: '业务管理员（PMO）',
     shortLabel: '业务管理员',
     description:
-      '由系统管理员授权，组织研发管理：维护人员、领导与专家角色和专家库，维护阶段、评审种类与评分模型，建立项目与评审，分派专家，录入客观数据，出分、撤回与再评，查看看板与 AI 分析。',
+      '由系统管理员授权，组织研发管理：维护人员、领导与专家角色和专家库，维护模板与目录（评审模型、评审种类）与评分模型，建立项目与评审，分派专家，录入客观数据，出分、撤回与再评，查看看板与 AI 分析。',
     scoreBlind: false,
     capabilities: [
       'PERSON_MANAGE',
@@ -127,6 +128,7 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       'EXPERT_POOL_MANAGE',
       'RUBRIC_MANAGE',
       'RUBRIC_COMPILE_EXCEL',
+      'TEMPLATE_MANAGE',
       'PROJECT_MANAGE',
       'PROJECT_VIEW_ALL',
       'TASK_MANAGE',
@@ -178,6 +180,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   EXPERT_POOL_MANAGE: '专家库维护',
   RUBRIC_MANAGE: '评审内修改与确认评分模型',
   RUBRIC_COMPILE_EXCEL: '评审内从 Excel 导入评分模型',
+  TEMPLATE_MANAGE: '模板与目录维护（评审模型等）',
   PROJECT_MANAGE: '研发项目立项与维护（含项目集）',
   TASK_MANAGE: '任务派发与维护',
   ACTIVITY_MANAGE: '评审活动与材料说明配置',

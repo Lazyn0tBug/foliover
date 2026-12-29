@@ -289,6 +289,18 @@ export interface ObjectiveEntryViewDTO {
 | :---- | :-------- | :----- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET` | `/stages` | 已登录 | 返回固定的五个环节 `{ stages: [{ stageCode, name, sortOrder }] }`：`INITIATION` 立项、`DAILY` 日常管理、`INITIAL_ACCEPTANCE` 初验、`FINAL_ACCEPTANCE` 终验、`DELIVERY` 交付。环节不能维护。 |
 
+### 3.2a 评审模型（`/api/v1/review-models`）
+
+评审模型规定评审怎样进行，与评分模型分开、可以自由组合（`DOC-02-ONTOLOGY-DESIGN` §4.3）。只停用不删除；修改只影响之后选用它的评审。
+
+| 方法    | 路径                             | 权限                             | 请求体 / 说明                                                                                                                                                                                                                                                                                                                                       |
+| :------ | :------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/review-models`                 | 已登录                           | `{ reviewModels: [{ id, code, name, nature, reviewMode, requiredExperts, maxRounds, scoreCaps, allowRevoke, confirmBasis, description, isActive, sortOrder, createdAt, updatedAt }] }`，默认只含启用的，`?includeInactive=true` 含停用的。预设 `ACCEPTANCE_REVIEW` 验收评审模型、`DOCUMENT_REVIEW` 文档评审模型、`ADVISORY_REVIEW` 建议性评审模型。 |
+| `POST`  | `/review-models`                 | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | `{ name, nature: 'DECISIVE' \| 'ADVISORY', reviewMode: 'EXPERT_GROUP' \| 'FORMAL_MEETING', requiredExperts?, maxRounds, scoreCaps?, allowRevoke, confirmBasis: 'SIGNED_MATERIAL' \| 'SCORE_RESULT', description?, isActive?, sortOrder? }`；编码由系统写入（`RM_001` 起）。`scoreCaps` 按次序给出各次的分数上限，`null` 为满分。                    |
+| `PATCH` | `/review-models/{reviewModelId}` | `BIZ_ADMIN`（`TEMPLATE_MANAGE`） | 只提交要改的项，编码不可改；合并后按整体校验。停用即 `isActive: false`。                                                                                                                                                                                                                                                                            |
+
+校验不通过返回 `400`：最多次数 1~10，建议性评审为 1；各次分数上限的个数不超过最多次数，每个为空或大于 0；专家人数为空或 1~50；名称 1~60 字。审计 `REVIEW_MODEL_CREATED`、`REVIEW_MODEL_UPDATED`（修改记前后内容）。
+
 ### 3.3 评分模型与基线（`/api/v1/rubrics`、`/api/v1/rubric-baselines`）
 
 > 本节为 2026-12-18 确定的基线设计（`DOC-02-ONTOLOGY-DESIGN` §9.2），已按 `DOC-08-IMPL-PLAN` 阶段 P6 实施（本节与 §3.6 的接口、评分模型页编辑与评审选用基线界面均已完成）。原 `POST /rubrics/{rubricId}/publish`、`/rubrics/compile-excel` 已删除。
@@ -421,6 +433,7 @@ interface DashboardGroupStats {
 
 本文正文只描述系统现状，不再标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-06-IMPL-PLAN` 与 git 记录。
 
+- **2026-12-29（评审模型）**：新增 §3.2a 评审模型的读取、新增与修改。
 - **2026-12-29（环节）**：§3.2 改为固定的五个环节，删除 `PUT /stages`；§3.4 项目去掉 `currentStageCode`，`progress` 改为当前环节与结局，进展筛选改为环节或结局编码（去掉 `NONE`）。
 - **2026-12-25（重新编号）**：本文由 DOC-03 改为 DOC-05；原 `DOC-00` 拆为业务模型 `DOC-01-BUSINESS-MODEL` 与本体设计 `DOC-02-ONTOLOGY-DESIGN`，本文的上游依据与引用随之改指，其他文档的编号同步顺延。
 - **原文档版本说明**：v7.4（在 v6 上把共享评分契约升级为评分模型 3.0，并新增客观数据录入接口；v7.2 客观数据改为开评前录入应完成/已完成个数，去掉评审录入人；v7.3 评分模型只有内容、版本号与是否完成，修改、确认移到评审接口；v7.4 评审派生、再评规则归入评分模型、评审评分模型修改锁、废弃评审、确认时跑自动样例，去掉修订号）

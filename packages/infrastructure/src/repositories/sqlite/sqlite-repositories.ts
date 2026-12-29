@@ -10,6 +10,7 @@ import { createUserRepositories } from './users.ts';
 import { createSystemConfigRepositories } from './system-config.ts';
 import { createModelConfigRepositories } from './models.ts';
 import { createCatalogRepositories } from './catalog.ts';
+import { createTemplateRepositories } from './templates.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
 import { createActivityRepositories } from './activities.ts';
@@ -85,6 +86,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   const { systemConfig } = createSystemConfigRepositories(db);
   const { models } = createModelConfigRepositories(db);
   const { projectSets, reviewKinds } = createCatalogRepositories(db);
+  const { reviewModels } = createTemplateRepositories(db);
   const { projects } = createProjectRepositories(db);
   const { reviews, tasks } = createReviewRepositories(db);
   const { activities } = createActivityRepositories(db);
@@ -125,6 +127,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     models,
     projectSets,
     reviewKinds,
+    reviewModels,
     reviews,
     tasks,
     projects,
@@ -146,6 +149,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     models: guardRepository(models),
     projectSets: guardRepository(projectSets),
     reviewKinds: guardRepository(reviewKinds),
+    reviewModels: guardRepository(reviewModels),
     reviews: guardRepository(reviews),
     tasks: guardRepository(tasks),
     projects: guardRepository(projects),

@@ -23,6 +23,7 @@ export type RouteId =
   | 'executionResult'
   | 'rubrics'
   | 'reviewKinds'
+  | 'reviewModels'
   | 'experts'
   | 'people'
   | 'admin';
@@ -73,6 +74,12 @@ export const ROUTES: readonly RouteDef[] = [
   // 评分模型页仅业务管理员与专家可进（与侧栏入口和后端 assertCanView 一致）
   { id: 'rubrics', pattern: '/rubrics', title: '评分模型', allow: canOpenRubrics },
   { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: needs('REVIEW_MANAGE') },
+  {
+    id: 'reviewModels',
+    pattern: '/review-models',
+    title: '评审模型',
+    allow: needs('TEMPLATE_MANAGE'),
+  },
   { id: 'experts', pattern: '/experts', title: '专家库维护', allow: needs('EXPERT_POOL_MANAGE') },
   { id: 'people', pattern: '/people', title: '人员与角色', allow: needs('PERSON_MANAGE') },
   {
@@ -130,6 +137,7 @@ export type NavIconKey =
   | 'reviews'
   | 'dashboard'
   | 'reviewKinds'
+  | 'reviewModels'
   | 'experts'
   | 'people'
   | 'admin';
@@ -165,6 +173,9 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   }
   if (can(user, 'REVIEW_MANAGE')) {
     items.push({ path: '/review-kinds', label: '评审种类', icon: 'reviewKinds' });
+  }
+  if (can(user, 'TEMPLATE_MANAGE')) {
+    items.push({ path: '/review-models', label: '评审模型', icon: 'reviewModels' });
   }
   if (can(user, 'PERSON_MANAGE')) {
     items.push({ path: '/people', label: '人员与角色', icon: 'people' });

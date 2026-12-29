@@ -9,7 +9,11 @@ import {
   sqliteTextToPgTimestamp,
 } from '../packages/db/src/pg/converters.ts';
 import { runPgMigrations } from '../packages/db/src/pg/migrate.ts';
-import { FIXED_ROW_TABLES, listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
+import {
+  FIXED_ROW_TABLES,
+  PRESET_ROW_TABLES,
+  listTablesInForeignKeyOrder,
+} from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
   let sqlitePath = process.env.DB_PATH ?? path.resolve(process.cwd(), 'data', 'foliover.sqlite');
@@ -87,7 +91,7 @@ async function main(): Promise<void> {
     }
 
     for (const tbl of tables) {
-      if (FIXED_ROW_TABLES.has(tbl)) continue;
+      if (FIXED_ROW_TABLES.has(tbl) || PRESET_ROW_TABLES.has(tbl)) continue;
       const rows = await sql.unsafe<{ c: number }[]>(`SELECT COUNT(*)::int AS c FROM ${tbl}`);
       if ((rows[0]?.c ?? 0) > 0) {
         throw new Error(
@@ -153,6 +157,17 @@ async function main(): Promise<void> {
         await tx`
           INSERT INTO ai_agent_route (agent_type, description, primary_model_id, fallback_model_id, updated_by, updated_at)
           VALUES (${r.agent_type}, ${r.description}, ${r.primary_model_id}, ${r.fallback_model_id}, ${r.updated_by}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+
+      // 预设行先清掉，再复制源库的全部行
+      for (const tbl of PRESET_ROW_TABLES) await tx.unsafe(`DELETE FROM ${tbl}`);
+
+      // 模板与目录
+      for (const r of allRows('review_model')) {
+        await tx`
+          INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.code}, ${r.name}, ${r.nature}, ${r.review_mode}, ${r.required_experts ?? null}, ${r.max_rounds}, ${tx.json(parseJsonSafe(r.score_caps_json, []) as any)}, ${sqliteIntToBoolean(r.allow_revoke)}, ${r.confirm_basis}, ${r.description ?? null}, ${sqliteIntToBoolean(r.is_active)}, ${r.sort_order ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 

@@ -124,6 +124,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   REVIEW_CLOSED: '关闭评审',
   REVIEW_DISCARDED: '废弃（删除）未开评的评审',
   REVIEW_KINDS_UPDATED: '更新评审种类',
+  REVIEW_MODEL_CREATED: '新增评审模型',
+  REVIEW_MODEL_UPDATED: '修改评审模型',
   PROJECT_SET_CREATED: '创建项目集',
   PROJECT_SET_UPDATED: '修改项目集',
   PROJECT_SET_DELETED: '删除项目集',

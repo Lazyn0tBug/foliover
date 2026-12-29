@@ -58,6 +58,7 @@ describe('resolveRoute', () => {
       ['/executions/e1/result', 'executionResult', { execId: 'e1' }],
       ['/rubrics', 'rubrics', {}],
       ['/review-kinds', 'reviewKinds', {}],
+      ['/review-models', 'reviewModels', {}],
       ['/experts', 'experts', {}],
       ['/people', 'people', {}],
       ['/admin', 'admin', {}],
@@ -70,11 +71,17 @@ describe('resolveRoute', () => {
   });
 
   test('路由表里的每一项都有测试覆盖到的网址', () => {
-    expect(ROUTES.length).toBe(16);
+    expect(ROUTES.length).toBe(17);
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {
-    for (const path of ['/reviews', '/reviews/r1', '/dashboard', '/review-kinds']) {
+    for (const path of [
+      '/reviews',
+      '/reviews/r1',
+      '/dashboard',
+      '/review-kinds',
+      '/review-models',
+    ]) {
       expect(resolveRoute(path, user)).toEqual({ id: 'todos', params: {}, title: FALLBACK_TITLE });
       expect(resolveRoute(path, sys).id).toBe('todos');
       expect(resolveRoute(path, biz).id).not.toBe('todos');
@@ -150,6 +157,7 @@ describe('navItemsFor', () => {
       '/reviews',
       '/dashboard',
       '/review-kinds',
+      '/review-models',
       '/people',
       '/experts',
       '/admin',

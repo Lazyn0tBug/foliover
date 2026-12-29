@@ -25,6 +25,10 @@ const ReviewKindsView = lazyPage(
   () => import('../features/review-kinds/ReviewKindsView.tsx'),
   'ReviewKindsView',
 );
+const ReviewModelsView = lazyPage(
+  () => import('../features/review-models/ReviewModelsView.tsx'),
+  'ReviewModelsView',
+);
 const ActivityBranchView = lazyPage(
   () => import('../features/executions/ActivityBranchView.tsx'),
   'ActivityBranchView',
@@ -120,6 +124,8 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       return <RubricsView />;
     case 'reviewKinds':
       return <ReviewKindsView />;
+    case 'reviewModels':
+      return <ReviewModelsView />;
     case 'experts':
       return <ExpertsPoolView />;
     case 'people':

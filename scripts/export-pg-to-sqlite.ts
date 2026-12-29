@@ -9,7 +9,10 @@ import {
 } from '../packages/db/src/pg/converters.ts';
 import { openDatabase, withTransaction } from '../packages/db/src/sqlite/connection.ts';
 import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
-import { listTablesInForeignKeyOrder } from '../packages/db/src/sqlite/tables.ts';
+import {
+  listTablesInForeignKeyOrder,
+  PRESET_ROW_TABLES,
+} from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
@@ -211,6 +214,37 @@ async function main(): Promise<void> {
           r.primary_model_id ?? null,
           r.fallback_model_id ?? null,
           r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+
+      // 预设行先清掉，再复制源库的全部行
+      for (const tbl of PRESET_ROW_TABLES) sqliteDb.prepare(`DELETE FROM ${tbl}`).run();
+
+      // 模板与目录
+      const insReviewModel = sqliteDb.prepare(
+        `INSERT INTO review_model (id, code, name, nature, review_mode, required_experts, max_rounds, score_caps_json, allow_revoke, confirm_basis, description, is_active, sort_order, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('review_model')) {
+        insReviewModel.run(
+          r.id,
+          r.code,
+          r.name,
+          r.nature,
+          r.review_mode,
+          r.required_experts === null || r.required_experts === undefined
+            ? null
+            : Number(r.required_experts),
+          Number(r.max_rounds),
+          jsonValueToSqliteText(r.score_caps_json, '[]'),
+          booleanToSqliteInt(r.allow_revoke),
+          r.confirm_basis,
+          r.description ?? null,
+          booleanToSqliteInt(r.is_active),
+          Number(r.sort_order ?? 1),
+          r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }

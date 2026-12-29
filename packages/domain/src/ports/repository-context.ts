@@ -14,6 +14,7 @@ import type { ReviewRepository } from './reviews.ts';
 import type { RubricRepository } from './rubrics.ts';
 import type { SystemConfigRepository } from './system-config.ts';
 import type { TaskRepository } from './tasks.ts';
+import type { ReviewModelRepository } from './templates.ts';
 import type { UserRepository } from './users.ts';
 
 /** 全部仓储；事务内拿到的也是这一组（运维端口除外）。 */
@@ -24,6 +25,7 @@ export interface RepositoryBundle {
   models: ModelConfigRepository;
   projectSets: ProjectSetRepository;
   reviewKinds: ReviewKindRepository;
+  reviewModels: ReviewModelRepository;
   reviews: ReviewRepository;
   tasks: TaskRepository;
   projects: SkeletonProjectRepository;

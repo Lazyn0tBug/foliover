@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+
+describe('review models', () => {
+  let api: ApiHarness;
+  let pmo: string;
+  let chen: string;
+
+  beforeAll(async () => {
+    api = await createApiHarness('reviewModels');
+    pmo = await api.login('pmo');
+    chen = await api.login('chen_dev');
+  });
+
+  afterAll(async () => {
+    await api.close();
+  });
+
+  test('three preset review models come with the migration', async () => {
+    const res = await api.call(chen, 'GET', '/review-models');
+    expect(res.status).toBe(200);
+    const models = res.json.data.reviewModels as any[];
+    expect(models.map((m) => [m.code, m.name, m.nature, m.reviewMode, m.maxRounds])).toEqual([
+      ['ACCEPTANCE_REVIEW', '验收评审模型', 'DECISIVE', 'FORMAL_MEETING', 2],
+      ['DOCUMENT_REVIEW', '文档评审模型', 'DECISIVE', 'EXPERT_GROUP', 3],
+      ['ADVISORY_REVIEW', '建议性评审模型', 'ADVISORY', 'FORMAL_MEETING', 1],
+    ]);
+    expect(models.map((m) => m.scoreCaps)).toEqual([[null, 80], [null, 85, 85], []]);
+    expect(models.map((m) => m.allowRevoke)).toEqual([false, true, true]);
+    expect(models.map((m) => m.confirmBasis)).toEqual([
+      'SIGNED_MATERIAL',
+      'SCORE_RESULT',
+      'SCORE_RESULT',
+    ]);
+    expect(models.every((m) => m.requiredExperts === null)).toBe(true);
+  });
+
+  test('a biz admin adds a model; the code is written by the system', async () => {
+    const created = await api.call(pmo, 'POST', '/review-models', {
+      name: '专项评审模型',
+      nature: 'DECISIVE',
+      reviewMode: 'EXPERT_GROUP',
+      requiredExperts: 3,
+      maxRounds: 2,
+      scoreCaps: [null, 90],
+      allowRevoke: true,
+      confirmBasis: 'SCORE_RESULT',
+    });
+    expect(created.status).toBe(200);
+    expect(created.json.data).toMatchObject({
+      code: 'RM_001',
+      name: '专项评审模型',
+      requiredExperts: 3,
+      scoreCaps: [null, 90],
+      isActive: true,
+    });
+
+    const id = created.json.data.id as string;
+    const changed = await api.call(pmo, 'PATCH', `/review-models/${id}`, {
+      maxRounds: 3,
+      scoreCaps: [null, 90, 80],
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.json.data.scoreCaps).toEqual([null, 90, 80]);
+    expect(changed.json.data.name).toBe('专项评审模型');
+    const audit = await api.call(
+      pmo,
+      'GET',
+      `/admin/audit-logs?action=REVIEW_MODEL_UPDATED&targetId=${id}&pageSize=50`,
+    );
+    expect(audit.status).toBe(200);
+    const entry = (audit.json.data.items as any[])[0];
+    expect(entry.diffSnapshot.before.maxRounds).toBe(2);
+    expect(entry.diffSnapshot.after.maxRounds).toBe(3);
+
+    // 停用后默认列表里不再出现，带 includeInactive 时仍在
+    const off = await api.call(pmo, 'PATCH', `/review-models/${id}`, { isActive: false });
+    expect(off.json.data.isActive).toBe(false);
+    const active = (await api.call(pmo, 'GET', '/review-models')).json.data.reviewModels as any[];
+    expect(active.some((m) => m.id === id)).toBe(false);
+    const all = (await api.call(pmo, 'GET', '/review-models?includeInactive=true')).json.data
+      .reviewModels as any[];
+    expect(all.find((m) => m.id === id).isActive).toBe(false);
+
+    const second = await api.call(pmo, 'POST', '/review-models', {
+      name: '第二个',
+      nature: 'ADVISORY',
+      reviewMode: 'FORMAL_MEETING',
+      maxRounds: 1,
+      allowRevoke: true,
+      confirmBasis: 'SCORE_RESULT',
+    });
+    expect(second.json.data.code).toBe('RM_002');
+  });
+
+  test('the rules of editReviewModel block bad input', async () => {
+    const base = {
+      name: '坏模型',
+      nature: 'DECISIVE',
+      reviewMode: 'FORMAL_MEETING',
+      maxRounds: 2,
+      allowRevoke: true,
+      confirmBasis: 'SCORE_RESULT',
+    };
+    const advisoryTwice = await api.call(pmo, 'POST', '/review-models', {
+      ...base,
+      nature: 'ADVISORY',
+    });
+    expect(advisoryTwice.status).toBe(400);
+    const tooManyCaps = await api.call(pmo, 'POST', '/review-models', {
+      ...base,
+      scoreCaps: [null, 80, 70],
+    });
+    expect(tooManyCaps.status).toBe(400);
+    const noRounds = await api.call(pmo, 'POST', '/review-models', { ...base, maxRounds: 0 });
+    expect(noRounds.status).toBe(400);
+
+    const models = (await api.call(pmo, 'GET', '/review-models')).json.data.reviewModels as any[];
+    const acceptance = models.find((m) => m.code === 'ACCEPTANCE_REVIEW');
+    const toAdvisory = await api.call(pmo, 'PATCH', `/review-models/${acceptance.id}`, {
+      nature: 'ADVISORY',
+    });
+    expect(toAdvisory.status).toBe(400);
+    const missing = await api.call(
+      pmo,
+      'PATCH',
+      '/review-models/00000000-0000-4000-8000-000000000000',
+      { name: 'x' },
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  test('only biz admins maintain review models', async () => {
+    const res = await api.call(chen, 'POST', '/review-models', {
+      name: 'x',
+      nature: 'DECISIVE',
+      reviewMode: 'FORMAL_MEETING',
+      maxRounds: 1,
+      allowRevoke: true,
+      confirmBasis: 'SCORE_RESULT',
+    });
+    expect(res.status).toBe(403);
+  });
+});

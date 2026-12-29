@@ -217,8 +217,9 @@ export const ReviewModel: ObjectDef = {
   label: '评审模型',
   description: '评审怎样进行：性质、组织方式、专家人数、次数与分数上限、能否撤回、确认依据',
   docRef: 'DOC-02 §4.3',
-  implStatus: 'PLANNED',
-  implNote: '现行的再评规则写在评分模型基线里；移到评审模型待实施。',
+  implStatus: 'PARTIAL',
+  implNote:
+    '评审模型的维护已实施，三个预设随迁移写入；评审选用评审模型、现行写在评分模型基线里的再评规则移过来待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'SYSTEM'),
