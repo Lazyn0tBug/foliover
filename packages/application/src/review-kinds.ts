@@ -1,58 +1,13 @@
-import { validateReviewKinds } from '../../domain/src/review/kinds.ts';
-import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
-import { STAGES } from '../../domain/src/research/stages.ts';
+import type { UseCaseContext, QueryInput } from './context.ts';
 
-/** 评审种类词表（默认只含启用的种类）。 */
+/**
+ * 评审种类：评审类的任务模板，供新建评审选用（默认只含启用的）。
+ * 种类的维护在任务模板（task-templates.ts）。
+ */
 export async function listReviewKinds(
   ctx: UseCaseContext,
   input: { query: QueryInput<'includeInactive'> },
 ) {
   const kinds = await ctx.repos.reviewKinds.listReviewKinds(input.query.includeInactive === true);
-  const all =
-    input.query.includeInactive === true
-      ? kinds
-      : await ctx.repos.reviewKinds.listReviewKinds(true);
-  const revision = all.reduce((acc, k) => Math.max(acc, k.revision ?? 1), 1);
-  return { revision, kinds };
-}
-
-/**
- * 整表保存评审种类。种类只停用不删除：提交中没有的已有种类会被置为停用，
- * 停用后不能被新评审选用，已有评审不受影响。
- */
-export async function replaceReviewKinds(
-  ctx: UseCaseContext,
-  input: { body: ReqBody<'replaceReviewKinds'> },
-) {
-  const { repos, actor, traceId, clientIp } = ctx;
-  const rawKinds = Array.isArray(input.body.kinds) ? input.body.kinds : [];
-
-  const existing = await repos.reviewKinds.listReviewKinds(true);
-  const stageCodes = new Set<string>(STAGES.map((s) => s.stageCode));
-  const validated = validateReviewKinds(rawKinds, { stageCodes, activeStageCodes: stageCodes });
-  const nextRevision = existing.reduce((acc, k) => Math.max(acc, k.revision ?? 1), 0) + 1;
-
-  await repos.runInTx(async (tx) => {
-    await tx.reviewKinds.replaceReviewKinds({
-      kinds: validated,
-      nextRevision,
-      actorId: actor.id,
-    });
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
-      action: 'REVIEW_KINDS_UPDATED',
-      targetType: 'REVIEW_KIND',
-      targetId: 'GLOBAL_REVIEW_KINDS',
-      diffSnapshot: {
-        revision: nextRevision,
-        activeCodes: validated.filter((k) => k.isActive).map((k) => k.kindCode),
-      },
-      clientIp,
-    });
-  });
-
-  return { revision: nextRevision, kinds: await repos.reviewKinds.listReviewKinds(true) };
+  return { kinds };
 }

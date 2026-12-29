@@ -8,10 +8,7 @@ import {
   setProjectsProjectSet,
   updateProjectSet,
 } from '../../../packages/application/src/project-sets.ts';
-import {
-  listReviewKinds,
-  replaceReviewKinds,
-} from '../../../packages/application/src/review-kinds.ts';
+import { listReviewKinds } from '../../../packages/application/src/review-kinds.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError, sendOk } from './http/responses.ts';
 import { parseJsonBody, parseQuery, pathId } from './http/request.ts';
@@ -19,7 +16,7 @@ import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 
 /**
- * 项目集与评审种类（业务管理员维护，所有登录用户可读）。
+ * 项目集（业务管理员维护）与评审种类（只读，即评审类的任务模板），所有登录用户可读。
  * 项目集是项目的属性：在项目列表里筛选、批量设置；没有项目的项目集可删除。
  */
 export function registerProjectSetsAndKindsRoutes(
@@ -96,15 +93,6 @@ export function registerProjectSetsAndKindsRoutes(
     try {
       const query = parseQuery(c, Query.includeInactive);
       return sendOk(c, await listReviewKinds(useCaseContext(c, repos), { query }));
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.put('/review-kinds', requireAuth, requireCapability('REVIEW_MANAGE'), async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.replaceReviewKinds);
-      return sendOk(c, await replaceReviewKinds(useCaseContext(c, repos), { body }));
     } catch (err) {
       return sendError(c, err);
     }

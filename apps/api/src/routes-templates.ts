@@ -2,19 +2,61 @@ import type { Hono } from 'hono';
 import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import {
+  createTaskTemplate,
+  listTaskTemplates,
+  updateTaskTemplate,
+} from '../../../packages/application/src/task-templates.ts';
+import {
   createReviewModel,
   listReviewModels,
   updateReviewModel,
 } from '../../../packages/application/src/review-models.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError, sendOk } from './http/responses.ts';
-import { parseJsonBody, parseQuery, pathId } from './http/request.ts';
+import { parseJsonBody, parseQuery, pathId, pathText } from './http/request.ts';
 import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 
-/** 模板与目录（业务管理员维护，所有登录用户可读）：评审模型。 */
+/** 模板与目录（业务管理员维护，所有登录用户可读）：任务模板、评审模型。 */
 export function registerTemplatesRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
+
+  app.get('/task-templates', requireAuth, async (c) => {
+    try {
+      return sendOk(c, await listTaskTemplates(useCaseContext(c, repos)));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/task-templates', requireAuth, requireCapability('TEMPLATE_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.createTaskTemplate);
+      return sendOk(c, await createTaskTemplate(useCaseContext(c, repos), { body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.patch(
+    '/task-templates/:templateCode',
+    requireAuth,
+    requireCapability('TEMPLATE_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateTaskTemplate);
+        return sendOk(
+          c,
+          await updateTaskTemplate(useCaseContext(c, repos), {
+            templateCode: pathText(c, 'templateCode'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.get('/review-models', requireAuth, async (c) => {
     try {

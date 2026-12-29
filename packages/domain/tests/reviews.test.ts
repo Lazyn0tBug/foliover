@@ -67,7 +67,8 @@ const kind = (over: Partial<ReviewKind> = {}): ReviewKind => ({
   allowLateJoin: true,
   sortOrder: 1,
   isActive: true,
-  revision: 1,
+  defaultReviewModelId: null,
+  defaultRubricId: null,
   ...over,
 });
 

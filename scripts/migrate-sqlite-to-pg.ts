@@ -13,6 +13,7 @@ import {
   FIXED_ROW_TABLES,
   PRESET_ROW_TABLES,
   listTablesInForeignKeyOrder,
+  parentsFirst,
 } from '../packages/db/src/sqlite/tables.ts';
 
 function parseArgs(argv: string[]) {
@@ -208,10 +209,13 @@ async function main(): Promise<void> {
       }
 
       // Domain C（评分模型与基线引用评审，评审写入后再写）
-      for (const r of allRows('review_kind')) {
+      // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
+      for (const r of parentsFirst(
+        allRows('task_template') as Array<Record<string, any> & { code: string }>,
+      )) {
         await tx`
-          INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
-          VALUES (${r.kind_code}, ${r.name}, ${r.stage_code}, ${sqliteIntToBoolean(r.allow_late_join)}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.revision ?? 1}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.task_kind}, ${r.parent_code ?? null}, ${r.sort_order ?? 1}, ${r.check_kind ?? null}, ${tx.json(parseJsonSafe(r.confirm_options_json, []) as any)}, ${tx.json(parseJsonSafe(r.exit_codes_json, []) as any)}, ${r.default_review_model_id ?? null}, ${sqliteIntToBoolean(r.allow_late_join)}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
 
@@ -234,6 +238,11 @@ async function main(): Promise<void> {
           INSERT INTO rubric (id, code, name, bound_review_id, created_by, created_at, updated_at)
           VALUES (${r.id}, ${r.code}, ${r.name}, ${r.bound_review_id ?? null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
+      }
+      for (const r of allRows('task_template')) {
+        if (r.default_rubric_id) {
+          await tx`UPDATE task_template SET default_rubric_id = ${r.default_rubric_id} WHERE code = ${r.code}`;
+        }
       }
       for (const r of allRows('rubric_baseline')) {
         await tx`

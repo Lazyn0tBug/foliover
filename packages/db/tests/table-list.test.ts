@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'pathe';
 import { DatabaseSync } from 'node:sqlite';
 import { runMigrations } from '../src/sqlite/migrate.ts';
-import { listTablesInForeignKeyOrder } from '../src/sqlite/tables.ts';
+import { DEFERRED_FOREIGN_KEYS, listTablesInForeignKeyOrder } from '../src/sqlite/tables.ts';
 
 function migratedDb(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
@@ -20,14 +20,18 @@ describe('复制脚本用的表清单', () => {
     for (const [position, table] of tables.entries()) {
       const refs = db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<{
         table: string;
+        from: string;
       }>;
       for (const ref of refs) {
         if (ref.table === table) continue;
+        if (DEFERRED_FOREIGN_KEYS.some((d) => d.table === table && d.column === ref.from)) continue;
         expect(tables.indexOf(ref.table)).toBeLessThan(position);
       }
     }
     // 评审项（activity）引用评审（review），所以排在评审之后
     expect(tables.indexOf('review')).toBeLessThan(tables.indexOf('activity'));
+    // 评审引用评审种类（任务模板），任务模板的默认评分模型在复制时补写
+    expect(tables.indexOf('task_template')).toBeLessThan(tables.indexOf('review'));
   });
 
   test('每张表在 PostgreSQL 迁移里都有建表语句，已删的旧表两边都没有', () => {

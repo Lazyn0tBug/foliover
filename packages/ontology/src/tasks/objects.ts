@@ -23,7 +23,8 @@ export const TaskTemplate: ObjectDef = {
   description: '一种任务的预设，例如「立项」「初验评审」；按上下级组成研发管理的任务层次',
   docRef: 'DOC-02 §4.2',
   implStatus: 'PARTIAL',
-  implNote: '现行有环节目录与评审种类；扩大为全部任务的模板待实施。',
+  implNote:
+    '任务模板已实现，评审种类即评审类的任务模板；实现以编码为标识，上级与结束点存编码。预设元任务待实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
@@ -54,6 +55,13 @@ export const TaskTemplate: ObjectDef = {
     ),
     defaultReviewModelId: p('默认评审模型', ref('ReviewModel'), false, 'BIZ_ADMIN', '评审用'),
     defaultRubricId: p('默认评分模型', ref('RubricModel'), false, 'BIZ_ADMIN', '评审用'),
+    allowLateJoin: p(
+      '进行中可加入项目',
+      bool,
+      true,
+      'BIZ_ADMIN',
+      '评审用；评审进行中能否再加入项目，一般只给立项评审',
+    ),
     presetMetaTasks: p(
       '预设元任务',
       shape('元任务模板、所在段与次序的列表'),

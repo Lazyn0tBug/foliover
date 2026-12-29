@@ -14,7 +14,6 @@ export const {
   mapModelRow,
   mapProjectRow,
   mapProjectSetRow,
-  mapReviewKindRow,
   mapActivityRow,
   mapReviewRow,
   mapTaskRow,

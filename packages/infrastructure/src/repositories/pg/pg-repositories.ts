@@ -26,8 +26,8 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     const { users } = createUserRepositories(q);
     const { systemConfig } = createSystemConfigRepositories(q);
     const { models } = createModelConfigRepositories(q);
-    const { projectSets, reviewKinds } = createCatalogRepositories(q);
-    const { reviewModels } = createTemplateRepositories(q);
+    const { projectSets } = createCatalogRepositories(q);
+    const { taskTemplates, reviewKinds, reviewModels } = createTemplateRepositories(q);
     const { projects } = createProjectRepositories(q);
     const { reviews, tasks } = createReviewRepositories(q);
     const { activities } = createActivityRepositories(q);
@@ -46,6 +46,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       projectSets,
       reviewKinds,
       reviewModels,
+      taskTemplates,
       reviews,
       tasks,
       projects,

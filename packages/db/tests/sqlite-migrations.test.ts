@@ -348,8 +348,8 @@ describe('没有版本号的旧 SQLite 库', () => {
        INSERT INTO dashboard_analysis (id, scope_type, scope_key, scope_json, data_fingerprint, output_json, model_name, created_by)
        VALUES ('d1', 'OVERVIEW', 'OVERVIEW:s1:DESIGN:-', '{"type":"OVERVIEW","projectSetId":"s1","stageCode":"design"}', 'f', '{}', 'm', 'u1');`,
     );
-    runMigrations(db);
-    expect(readSchemaVersion(db)).toBe(migrations.length);
+    runMigrations(db, migrations.slice(0, 8));
+    expect(readSchemaVersion(db)).toBe(8);
     expect(
       db
         .prepare('SELECT stage_code, name, sort_order FROM stage_definition ORDER BY sort_order')
@@ -393,6 +393,80 @@ describe('没有版本号的旧 SQLite 库', () => {
     expect(() =>
       db.exec(`INSERT INTO review_kind (kind_code, name, stage_code) VALUES ('X', 'x', 'DESIGN');`),
     ).toThrow(/FOREIGN KEY/);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  test('0010 任务模板：评审种类并入评审类的任务模板，自定义种类留在原环节下', () => {
+    const db = memoryDb();
+    runMigrations(db, migrations.slice(0, 9));
+    db.exec(
+      `INSERT INTO sys_user (id, username, password_hash, display_name, dept_code, industry_code)
+       VALUES ('u1', 'u1', 'x', '用户一', 'D', 'I');
+       INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active) VALUES
+         ('INIT_REVIEW', '立项评审', 'INITIATION', 1, 1, 1),
+         ('DESIGN_REVIEW', '系统设计评审', 'DAILY', 0, 2, 1),
+         ('SECURITY_REVIEW', '安全专项评审', 'FINAL_ACCEPTANCE', 0, 7, 0);
+       INSERT INTO review (id, review_code, title, kind_code, stage_code, created_by)
+       VALUES ('r1', 'R1', '安全评审', 'SECURITY_REVIEW', 'FINAL_ACCEPTANCE', 'u1');`,
+    );
+    runMigrations(db);
+    expect(readSchemaVersion(db)).toBe(migrations.length);
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+        name: string;
+      }>
+    ).map((t) => t.name);
+    expect(tables).toContain('task_template');
+    expect(tables).not.toContain('review_kind');
+
+    const row = (code: string) =>
+      db
+        .prepare(
+          `SELECT task_kind, parent_code, sort_order, allow_late_join, is_active, default_review_model_id
+           FROM task_template WHERE code = ?`,
+        )
+        .get(code);
+    expect(row('SECURITY_REVIEW')).toEqual({
+      task_kind: 'REVIEW',
+      parent_code: 'FINAL_ACCEPTANCE',
+      sort_order: 107,
+      allow_late_join: 0,
+      is_active: 0,
+      // 自定义种类不设默认评审模型，由业务管理员按需选
+      default_review_model_id: null,
+    });
+    expect(row('INIT_REVIEW')).toMatchObject({ sort_order: 4, allow_late_join: 1 });
+    expect(row('INIT_TECH_REVIEW')).toMatchObject({
+      parent_code: 'INITIATION',
+      default_review_model_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03',
+    });
+    expect(row('DESIGN_REVIEW')).toMatchObject({
+      default_review_model_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02',
+    });
+    expect(row('RD_MANAGEMENT')).toMatchObject({ task_kind: 'MANAGEMENT', parent_code: null });
+    expect(
+      db.prepare(`SELECT exit_codes_json FROM task_template WHERE code = 'DELIVERY'`).get(),
+    ).toEqual({ exit_codes_json: '["OUTCOME_COLLECTION","CAPABILITY_INTAKE"]' });
+
+    // 评审仍指向原种类；外键改指任务模板
+    expect(db.prepare('SELECT kind_code FROM review').get()).toEqual({
+      kind_code: 'SECURITY_REVIEW',
+    });
+    expect(() =>
+      db.exec(
+        `INSERT INTO review (id, review_code, title, kind_code, stage_code, created_by)
+         VALUES ('r2', 'R2', 'x', 'NOPE', 'DAILY', 'u1');`,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    // 检查必须写检查种类；除研发管理外都要有上级
+    expect(() =>
+      db.exec(
+        `INSERT INTO task_template (code, name, task_kind, parent_code) VALUES ('C1', 'c', 'CHECK', 'DAILY');`,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      db.exec(`INSERT INTO task_template (code, name, task_kind) VALUES ('G1', 'g', 'GENERAL');`),
+    ).toThrow(/CHECK/);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 });

@@ -1,9 +1,8 @@
 /**
- * 请求体·环节、项目集与评审种类（routes-stages-rubrics.ts / routes-project-sets-kinds.ts，前端 catalog.ts）。
+ * 请求体·项目集（routes-stages-rubrics.ts / routes-project-sets-kinds.ts，前端 catalog.ts）。
  */
 import { z } from 'zod';
-import type { ReviewKindInput } from '../../../domain/src/review/kinds.ts';
-import { domainChecked, idList, nullableText, optionalText, required, uuidId } from './fields.ts';
+import { idList, nullableText, optionalText, required, uuidId } from './fields.ts';
 
 export const catalogRequests = {
   createProjectSet: z.object({
@@ -21,8 +20,5 @@ export const catalogRequests = {
   setProjectsProjectSet: z.object({
     projectIds: idList('项目').refine((ids) => ids.length > 0, { error: '至少选择一个项目' }),
     projectSetId: uuidId('项目集'),
-  }),
-  replaceReviewKinds: z.object({
-    kinds: z.array(domainChecked<ReviewKindInput>('评审种类'), { error: 'kinds 必须为数组' }),
   }),
 } as const;

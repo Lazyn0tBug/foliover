@@ -1,9 +1,9 @@
 /**
- * 请求体·模板与目录（routes-templates.ts，前端 templates.ts）：评审模型。
- * 只检查形状；最多次数与性质、分数上限个数等规则由 domain/review/review-models.ts 校验。
+ * 请求体·模板与目录（routes-templates.ts，前端 templates.ts）：任务模板、评审模型。
+ * 只检查形状；业务规则由 domain/tasks/task-templates.ts、domain/review/review-models.ts 校验。
  */
 import { z } from 'zod';
-import { nullableText } from './fields.ts';
+import { nullableText, uuidId } from './fields.ts';
 
 const NatureSchema = z.enum(['DECISIVE', 'ADVISORY'], { error: '无效的评审性质' });
 const ReviewModeSchema = z.enum(['EXPERT_GROUP', 'FORMAL_MEETING'], { error: '无效的组织方式' });
@@ -28,7 +28,38 @@ const reviewModelFields = {
   sortOrder: intField('次序').optional(),
 };
 
+const TaskKindSchema = z.enum(
+  ['MANAGEMENT', 'STAGE', 'GENERAL', 'REVIEW', 'CHECK', 'CONFIRM', 'CAPABILITY_INTAKE'],
+  { error: '无效的任务种类' },
+);
+const CheckKindSchema = z.enum(['MONTHLY', 'ACCEPTANCE_TEST', 'OUTCOME'], {
+  error: '无效的检查种类',
+});
+const codeList = (label: string) =>
+  z.array(z.string({ error: `${label}必须为文字` }), { error: `${label}必须为数组` });
+const optionalUuid = (label: string) => z.union([z.literal(''), uuidId(label)]).nullish();
+
+const taskTemplateFields = {
+  name: z.string({ error: '任务模板名称必须为字符串' }),
+  taskKind: TaskKindSchema,
+  parentCode: z.string({ error: '上级必须为编码' }).nullable(),
+  sortOrder: intField('次序').optional(),
+  checkKind: CheckKindSchema.nullish(),
+  confirmOptions: codeList('登记项').optional(),
+  exitCodes: codeList('结束点').optional(),
+  defaultReviewModelId: optionalUuid('默认评审模型'),
+  defaultRubricId: optionalUuid('默认评分模型'),
+  allowLateJoin: z.boolean({ error: '允许后加入项目必须为是或否' }).optional(),
+  isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
+};
+
 export const templateRequests = {
+  createTaskTemplate: z.object({
+    code: z.string({ error: '任务模板编码必须为字符串' }),
+    ...taskTemplateFields,
+  }),
+  /** 修改任务模板：只提交要改的项，编码不可改 */
+  updateTaskTemplate: z.object(taskTemplateFields).partial(),
   createReviewModel: z.object(reviewModelFields),
   /** 修改评审模型：只提交要改的项，编码不可改 */
   updateReviewModel: z.object(reviewModelFields).partial(),

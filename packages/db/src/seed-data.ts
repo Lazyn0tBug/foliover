@@ -437,43 +437,6 @@ export const SEED_PROJECT_SETS: Array<{
   },
 ];
 
-export const SEED_REVIEW_KINDS: Array<{
-  kindCode: string;
-  name: string;
-  stageCode: StageCode;
-  allowLateJoin: boolean;
-  sortOrder: number;
-}> = [
-  {
-    kindCode: 'INIT_REVIEW',
-    name: '立项评审',
-    stageCode: 'INITIATION',
-    allowLateJoin: true,
-    sortOrder: 1,
-  },
-  {
-    kindCode: 'DESIGN_REVIEW',
-    name: '系统设计评审',
-    stageCode: 'DAILY',
-    allowLateJoin: false,
-    sortOrder: 2,
-  },
-  {
-    kindCode: 'PRE_ACCEPT_REVIEW',
-    name: '初验评审',
-    stageCode: 'INITIAL_ACCEPTANCE',
-    allowLateJoin: false,
-    sortOrder: 3,
-  },
-  {
-    kindCode: 'FINAL_ACCEPT_REVIEW',
-    name: '终验评审',
-    stageCode: 'FINAL_ACCEPTANCE',
-    allowLateJoin: false,
-    sortOrder: 4,
-  },
-];
-
 export const SEED_PROJ1_ID = '44444444-4444-4444-8444-444444444401';
 export const SEED_PROJ2_ID = '44444444-4444-4444-8444-444444444402';
 

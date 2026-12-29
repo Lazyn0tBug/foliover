@@ -9,7 +9,6 @@ import type {
   ReviewActivitySpec,
   ReviewExecution,
   ReviewExecutionSummary,
-  ReviewKind,
   ReviewStatus,
   RubricBaseline,
   RubricBaselineKind,
@@ -134,18 +133,6 @@ export function createRowMappers(c: RowCodec) {
       sortOrder: Number(r.sort_order ?? 1),
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),
-    };
-  }
-
-  function mapReviewKindRow(r: Record<string, any>): ReviewKind {
-    return {
-      kindCode: r.kind_code,
-      name: r.name,
-      stageCode: r.stage_code,
-      allowLateJoin: Boolean(r.allow_late_join),
-      sortOrder: Number(r.sort_order ?? 1),
-      isActive: Boolean(r.is_active),
-      revision: Number(r.revision ?? 1),
     };
   }
 
@@ -392,7 +379,6 @@ export function createRowMappers(c: RowCodec) {
     mapModelRow,
     mapProjectRow,
     mapProjectSetRow,
-    mapReviewKindRow,
     mapActivityRow,
     mapReviewRow,
     mapTaskRow,

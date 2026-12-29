@@ -1,88 +1,31 @@
 import { DomainError } from '../common/errors.ts';
+import { isStageCode } from '../research/stages.ts';
+import { sortTemplateTree, stageOfTemplate, type TaskTemplate } from '../tasks/task-templates.ts';
 import type { ReviewKind } from './types.ts';
 
-export interface ReviewKindInput {
-  kindCode: string;
-  name: string;
-  stageCode: string;
-  allowLateJoin?: boolean;
-  sortOrder?: number;
-  isActive?: boolean;
-}
-
 /**
- * 校验评审种类词表（整表提交）。种类只停用不删除：提交中缺少的已有种类由调用方置为停用。
- * - 编码 2~32 位大写字母、数字或下划线，且不重复；
- * - 启用的种类必须绑定启用中的阶段；
- * - 种类只用于分类，不再带默认评分模型与再评规则。
+ * 评审种类即评审类的任务模板：新建评审时选一个，评审的环节由模板所在的环节推出。
+ * 按任务树的顺序列出；不在任何环节之下的评审模板不能用于评审，不列出。
  */
-export function validateReviewKinds(
-  kinds: ReviewKindInput[],
-  ctx: {
-    stageCodes: ReadonlySet<string>;
-    activeStageCodes: ReadonlySet<string>;
-  },
-): Array<Omit<ReviewKind, 'revision'>> {
-  if (!Array.isArray(kinds)) {
-    throw new DomainError('VALIDATION_ERROR', 'kinds 必须为数组');
+export function reviewKindsFromTemplates(templates: readonly TaskTemplate[]): ReviewKind[] {
+  const byCode = new Map(templates.map((t) => [t.code, t]));
+  const out: ReviewKind[] = [];
+  for (const t of sortTemplateTree(templates)) {
+    if (t.taskKind !== 'REVIEW') continue;
+    const stageCode = stageOfTemplate(byCode, t.code);
+    if (!stageCode || !isStageCode(stageCode)) continue;
+    out.push({
+      kindCode: t.code,
+      name: t.name,
+      stageCode,
+      allowLateJoin: t.allowLateJoin,
+      sortOrder: out.length + 1,
+      isActive: t.isActive,
+      defaultReviewModelId: t.defaultReviewModelId,
+      defaultRubricId: t.defaultRubricId,
+    });
   }
-  const seen = new Set<string>();
-  return kinds
-    .map((k, idx) => {
-      const kindCode = String(k.kindCode ?? '')
-        .trim()
-        .toUpperCase();
-      if (!/^[A-Z0-9_]{2,32}$/.test(kindCode)) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          `评审种类编码 "${k.kindCode}" 仅支持 2~32 位大写字母、数字或下划线`,
-        );
-      }
-      if (seen.has(kindCode)) {
-        throw new DomainError('VALIDATION_ERROR', `评审种类编码重复: ${kindCode}`);
-      }
-      seen.add(kindCode);
-
-      const name = String(k.name ?? '').trim();
-      if (!name || name.length > 60) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          `评审种类 ${kindCode} 名称长度必须在 1~60 字符之间`,
-        );
-      }
-
-      const isActive = k.isActive !== false;
-      const stageCode = String(k.stageCode ?? '')
-        .trim()
-        .toUpperCase();
-      if (!ctx.stageCodes.has(stageCode)) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          `评审种类「${name}」绑定的阶段 ${stageCode} 不存在`,
-        );
-      }
-      if (isActive && !ctx.activeStageCodes.has(stageCode)) {
-        throw new DomainError(
-          'VALIDATION_ERROR',
-          `评审种类「${name}」绑定的阶段 ${stageCode} 已停用，请先停用该种类或改绑阶段`,
-        );
-      }
-
-      const sortOrder =
-        Number.isInteger(k.sortOrder) && (k.sortOrder as number) >= 1
-          ? (k.sortOrder as number)
-          : idx + 1;
-
-      return {
-        kindCode,
-        name,
-        stageCode,
-        allowLateJoin: k.allowLateJoin === true,
-        sortOrder,
-        isActive,
-      };
-    })
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  return out;
 }
 
 /** 新建评审时使用：种类必须存在且启用。停用的种类不能再用于新评审，已有评审不受影响。 */

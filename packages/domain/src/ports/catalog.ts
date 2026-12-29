@@ -29,14 +29,8 @@ export interface ProjectSetRepository {
   setProjectsProjectSet(projectIds: string[], projectSetId: string): Promise<void>;
 }
 
-/** 评审种类词表。种类只停用不删除。 */
+/** 评审种类：评审类的任务模板，只读；维护在任务模板（ports/templates.ts）。 */
 export interface ReviewKindRepository {
   listReviewKinds(includeInactive: boolean): Promise<ReviewKind[]>;
   findReviewKind(kindCode: string): Promise<ReviewKind | undefined>;
-  /** 整表替换：先全部置为停用，再按提交内容写入（新增或更新）。 */
-  replaceReviewKinds(params: {
-    kinds: Array<Omit<ReviewKind, 'revision'>>;
-    nextRevision: number;
-    actorId: string;
-  }): Promise<void>;
 }

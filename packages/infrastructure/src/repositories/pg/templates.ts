@@ -1,13 +1,74 @@
 import type { Sql } from 'postgres';
-import type { ReviewModelRepository } from '../../../../domain/src/ports/templates.ts';
+import type { ReviewKindRepository } from '../../../../domain/src/ports/catalog.ts';
+import type {
+  ReviewModelRepository,
+  TaskTemplateRepository,
+} from '../../../../domain/src/ports/templates.ts';
+import { reviewKindsFromTemplates } from '../../../../domain/src/review/kinds.ts';
 import { createTemplateRowMappers } from '../template-row-mappers.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import { pgRowCodec } from './row-mappers.ts';
 
-const { mapReviewModelRow } = createTemplateRowMappers(pgRowCodec);
+const { mapReviewModelRow, mapTaskTemplateRow } = createTemplateRowMappers(pgRowCodec);
 
 /** 模板与目录的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
-export function createTemplateRepositories(q: Sql): { reviewModels: ReviewModelRepository } {
+export function createTemplateRepositories(q: Sql): {
+  taskTemplates: TaskTemplateRepository;
+  reviewKinds: ReviewKindRepository;
+  reviewModels: ReviewModelRepository;
+} {
+  const taskTemplates: TaskTemplateRepository = {
+    async listTaskTemplates() {
+      const rows = await q<Record<string, any>[]>`SELECT * FROM task_template`;
+      return rows.map(mapTaskTemplateRow);
+    },
+
+    async findTaskTemplate(code) {
+      const rows = await q<Record<string, any>[]>`SELECT * FROM task_template WHERE code = ${code}`;
+      return rows[0] ? mapTaskTemplateRow(rows[0]) : undefined;
+    },
+
+    async createTaskTemplate(t) {
+      await q`
+        INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
+          confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id,
+          allow_late_join, is_active, updated_by)
+        VALUES (${t.code}, ${t.name}, ${t.taskKind}, ${t.parentCode}, ${t.sortOrder}, ${t.checkKind},
+          ${JSON.stringify(t.confirmOptions)}::text::jsonb, ${JSON.stringify(t.exitCodes)}::text::jsonb,
+          ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.allowLateJoin}, ${t.isActive}, ${t.actorId})
+      `;
+    },
+
+    async updateTaskTemplate(code, f, actorId) {
+      const statement = new UpdateBuilder('postgres', 'task_template')
+        .set('name', f.name)
+        .set('task_kind', f.taskKind)
+        .set('parent_code', f.parentCode)
+        .set('sort_order', f.sortOrder)
+        .set('check_kind', f.checkKind)
+        .setJson('confirm_options_json', f.confirmOptions)
+        .setJson('exit_codes_json', f.exitCodes)
+        .set('default_review_model_id', f.defaultReviewModelId)
+        .set('default_rubric_id', f.defaultRubricId)
+        .setBoolean('allow_late_join', f.allowLateJoin)
+        .setBoolean('is_active', f.isActive)
+        .set('updated_by', actorId)
+        .buildByKey('code', code);
+      await q.unsafe(statement.sql, statement.args as any[]);
+    },
+  };
+
+  const reviewKinds: ReviewKindRepository = {
+    async listReviewKinds(includeInactive) {
+      const kinds = reviewKindsFromTemplates(await taskTemplates.listTaskTemplates());
+      return includeInactive ? kinds : kinds.filter((k) => k.isActive);
+    },
+    async findReviewKind(kindCode) {
+      const kinds = reviewKindsFromTemplates(await taskTemplates.listTaskTemplates());
+      return kinds.find((k) => k.kindCode === kindCode);
+    },
+  };
+
   const reviewModels: ReviewModelRepository = {
     async listReviewModels(includeInactive) {
       const rows = includeInactive
@@ -58,5 +119,5 @@ export function createTemplateRepositories(q: Sql): { reviewModels: ReviewModelR
       await q.unsafe(statement.sql, statement.args as any[]);
     },
   };
-  return { reviewModels };
+  return { taskTemplates, reviewKinds, reviewModels };
 }

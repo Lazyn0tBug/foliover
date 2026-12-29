@@ -29,9 +29,6 @@ export const listStages = (opts?: CallOptions) => getJson<StageList>('/stages', 
 export const listReviewKinds = (query: QueryParams<'includeInactive'> = {}, opts?: CallOptions) =>
   getJson<ReviewKindList>(withQuery('/review-kinds', query), opts);
 
-export const replaceReviewKinds = (body: Body<'replaceReviewKinds'>, opts?: CallOptions) =>
-  sendJson<UseCaseResult<typeof kinds.replaceReviewKinds>>('PUT', '/review-kinds', body, opts);
-
 // ---- 项目集 ----
 export const listProjectSets = (opts?: CallOptions) =>
   getJson<ProjectSetList>('/project-sets', opts);

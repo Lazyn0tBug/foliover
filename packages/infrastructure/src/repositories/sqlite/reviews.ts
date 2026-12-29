@@ -42,7 +42,7 @@ export function createReviewRepositories(db: DbClient): {
                   SUM(CASE WHEN a.status = 'FAILED_FINAL' THEN 1 ELSE 0 END) AS failed_count,
                   SUM(CASE WHEN a.status IN ('IN_PROGRESS', 'FAILED_RETRYABLE') THEN 1 ELSE 0 END) AS in_progress_count
            FROM review r
-           LEFT JOIN review_kind k ON k.kind_code = r.kind_code
+           LEFT JOIN task_template k ON k.code = r.kind_code
            LEFT JOIN stage_definition s ON s.stage_code = r.stage_code
            LEFT JOIN activity a ON a.review_id = r.id
            ${where}

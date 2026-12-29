@@ -7,13 +7,42 @@ import type { DbClient } from './connection.ts';
 export const FIXED_ROW_TABLES: ReadonlySet<string> = new Set(['stage_definition']);
 
 /**
- * 由迁移写入预设行、之后可以维护的表（评审模型）。检查目标库是否为空时跳过；
- * 复制时先清掉目标库里的预设行，再复制源库的全部行，维护过的内容照原样过去。
+ * 由迁移写入预设行、之后可以维护的表（任务模板、评审模型）。检查目标库是否为空时跳过；
+ * 复制时先清掉目标库里的预设行（按这里的顺序，引用者在前），再复制源库的全部行，
+ * 维护过的内容照原样过去。
  */
-export const PRESET_ROW_TABLES: ReadonlySet<string> = new Set(['review_model']);
+export const PRESET_ROW_TABLES: ReadonlySet<string> = new Set(['task_template', 'review_model']);
+
+/** 任务模板按上下级排好：上级在前，复制时自引用的外键不会落空。 */
+export function parentsFirst<T extends { code: string; parent_code?: string | null }>(
+  rows: readonly T[],
+): T[] {
+  const placed = new Set<string>();
+  const out: T[] = [];
+  let rest = [...rows];
+  while (rest.length > 0) {
+    const ready = rest.filter((r) => !r.parent_code || placed.has(r.parent_code));
+    // 上级不在表里的（坏数据）也照样放进去，由外键检查报错
+    const batch = ready.length > 0 ? ready : rest;
+    for (const r of batch) {
+      placed.add(r.code);
+      out.push(r);
+    }
+    rest = rest.filter((r) => !batch.includes(r));
+  }
+  return out;
+}
 
 /**
- * 库里的业务表，按外键排序：被引用的表在前（先建、先复制），表内自引用不计。
+ * 排序时不计的外键：它们与别的外键合起来成环（任务模板 → 默认评分模型 → 绑定的评审 →
+ * 评审种类即任务模板）。复制脚本先把这些列留空写入，等被引用的表写完再补上。
+ */
+export const DEFERRED_FOREIGN_KEYS: ReadonlyArray<{ table: string; column: string }> = [
+  { table: 'task_template', column: 'default_rubric_id' },
+];
+
+/**
+ * 库里的业务表，按外键排序：被引用的表在前（先建、先复制），表内自引用与上面列出的外键不计。
  * 没有先后关系的表按建表顺序排，结果稳定。迁移与复制脚本用它代替手写的表清单，
  * 加表只需写迁移文件；脚本若漏复制新表，会在逐表核对行数时报错。
  */
@@ -30,10 +59,17 @@ export function listTablesInForeignKeyOrder(db: DbClient): string[] {
   for (const table of tables) {
     const refs = db
       .prepare(`PRAGMA foreign_key_list("${table.replace(/"/g, '""')}")`)
-      .all() as Array<{ table: string }>;
+      .all() as Array<{ table: string; from: string }>;
+    const deferred = (r: { from: string }) =>
+      DEFERRED_FOREIGN_KEYS.some((d) => d.table === table && d.column === r.from);
     dependsOn.set(
       table,
-      new Set(refs.map((r) => r.table).filter((t) => t !== table && known.has(t))),
+      new Set(
+        refs
+          .filter((r) => !deferred(r))
+          .map((r) => r.table)
+          .filter((t) => t !== table && known.has(t)),
+      ),
     );
   }
   const ordered: string[] = [];

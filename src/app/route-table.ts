@@ -22,7 +22,7 @@ export type RouteId =
   | 'executionManage'
   | 'executionResult'
   | 'rubrics'
-  | 'reviewKinds'
+  | 'taskTemplates'
   | 'reviewModels'
   | 'experts'
   | 'people'
@@ -73,7 +73,12 @@ export const ROUTES: readonly RouteDef[] = [
   { id: 'executionResult', pattern: '/executions/:execId/result', title: '评审结果明细与导出' },
   // 评分模型页仅业务管理员与专家可进（与侧栏入口和后端 assertCanView 一致）
   { id: 'rubrics', pattern: '/rubrics', title: '评分模型', allow: canOpenRubrics },
-  { id: 'reviewKinds', pattern: '/review-kinds', title: '评审种类', allow: needs('REVIEW_MANAGE') },
+  {
+    id: 'taskTemplates',
+    pattern: '/task-templates',
+    title: '任务模板',
+    allow: needs('TEMPLATE_MANAGE'),
+  },
   {
     id: 'reviewModels',
     pattern: '/review-models',
@@ -136,7 +141,7 @@ export type NavIconKey =
   | 'rubrics'
   | 'reviews'
   | 'dashboard'
-  | 'reviewKinds'
+  | 'taskTemplates'
   | 'reviewModels'
   | 'experts'
   | 'people'
@@ -171,10 +176,8 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   if (can(user, 'DASHBOARD_VIEW')) {
     items.push({ path: '/dashboard', label: '结果看板', icon: 'dashboard' });
   }
-  if (can(user, 'REVIEW_MANAGE')) {
-    items.push({ path: '/review-kinds', label: '评审种类', icon: 'reviewKinds' });
-  }
   if (can(user, 'TEMPLATE_MANAGE')) {
+    items.push({ path: '/task-templates', label: '任务模板', icon: 'taskTemplates' });
     items.push({ path: '/review-models', label: '评审模型', icon: 'reviewModels' });
   }
   if (can(user, 'PERSON_MANAGE')) {

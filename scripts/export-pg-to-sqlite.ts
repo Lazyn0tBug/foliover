@@ -11,6 +11,7 @@ import { openDatabase, withTransaction } from '../packages/db/src/sqlite/connect
 import { runMigrations } from '../packages/db/src/sqlite/migrate.ts';
 import {
   listTablesInForeignKeyOrder,
+  parentsFirst,
   PRESET_ROW_TABLES,
 } from '../packages/db/src/sqlite/tables.ts';
 
@@ -331,20 +332,28 @@ async function main(): Promise<void> {
       }
 
       // Domain C（评分模型与基线引用评审，评审写入后再写）
-      const insKind = sqliteDb.prepare(
-        `INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
+      const insTemplate = sqliteDb.prepare(
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      for (const r of rowsOf('review_kind')) {
-        insKind.run(
-          r.kind_code,
+      for (const r of parentsFirst(
+        rowsOf('task_template') as Array<Record<string, any> & { code: string }>,
+      )) {
+        insTemplate.run(
+          r.code,
           r.name,
-          r.stage_code,
-          booleanToSqliteInt(r.allow_late_join),
+          r.task_kind,
+          r.parent_code ?? null,
           Number(r.sort_order ?? 1),
+          r.check_kind ?? null,
+          jsonValueToSqliteText(r.confirm_options_json, '[]'),
+          jsonValueToSqliteText(r.exit_codes_json, '[]'),
+          r.default_review_model_id ?? null,
+          booleanToSqliteInt(r.allow_late_join),
           booleanToSqliteInt(r.is_active),
-          Number(r.revision ?? 1),
           r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
@@ -394,6 +403,12 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
+      }
+      const updTemplateRubric = sqliteDb.prepare(
+        `UPDATE task_template SET default_rubric_id = ? WHERE code = ?`,
+      );
+      for (const r of rowsOf('task_template')) {
+        if (r.default_rubric_id) updTemplateRubric.run(r.default_rubric_id, r.code);
       }
       const insBaseline = sqliteDb.prepare(
         `INSERT INTO rubric_baseline (id, rubric_id, kind, review_id, frozen_at, revision, confirmed_by, confirmed_at, confirmed_revision, copied_from_baseline_id, source_type, source_meta_json, schema_json, sop_markdown, created_by, created_at, updated_at)

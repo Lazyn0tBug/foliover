@@ -219,17 +219,6 @@
     "result_score": "NULL",
     "target_count": "NULL"
   },
-  "review_kind": {
-    "allow_late_join": "NOT NULL",
-    "is_active": "NOT NULL",
-    "kind_code": "NOT NULL",
-    "name": "NOT NULL",
-    "revision": "NOT NULL",
-    "sort_order": "NOT NULL",
-    "stage_code": "NOT NULL",
-    "updated_at": "NOT NULL",
-    "updated_by": "NULL"
-  },
   "review_model": {
     "allow_revoke": "NOT NULL",
     "code": "NOT NULL",
@@ -364,5 +353,22 @@
     "project_id": "NOT NULL",
     "sort_order": "NOT NULL",
     "task_id": "NOT NULL"
+  },
+  "task_template": {
+    "allow_late_join": "NOT NULL",
+    "check_kind": "NULL",
+    "code": "NOT NULL",
+    "confirm_options_json": "NOT NULL",
+    "created_at": "NOT NULL",
+    "default_review_model_id": "NULL",
+    "default_rubric_id": "NULL",
+    "exit_codes_json": "NOT NULL",
+    "is_active": "NOT NULL",
+    "name": "NOT NULL",
+    "parent_code": "NULL",
+    "sort_order": "NOT NULL",
+    "task_kind": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "updated_by": "NULL"
   }
 }

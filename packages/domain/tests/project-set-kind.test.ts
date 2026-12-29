@@ -3,64 +3,19 @@ import {
   assertProjectSetExists,
   assertReviewKindUsable,
   normalizeProjectSetInput,
-  validateReviewKinds,
 } from '../src/index.ts';
 
-const ctx = {
-  stageCodes: new Set(['INITIATION', 'DESIGN', 'OLD']),
-  activeStageCodes: new Set(['INITIATION', 'DESIGN']),
-};
-
 describe('review kinds', () => {
-  test('normalizes code and defaults sort order (no default rubric or retry policy)', () => {
-    const [k] = validateReviewKinds(
-      [{ kindCode: 'init_review', name: ' 立项评审 ', stageCode: 'INITIATION' }],
-      ctx,
-    );
-    expect(k.kindCode).toBe('INIT_REVIEW');
-    expect(k.name).toBe('立项评审');
-    expect('defaultRetryPolicy' in k).toBe(false);
-    expect('defaultRubricCode' in k).toBe(false);
-    expect(k.sortOrder).toBe(1);
-    expect(k.isActive).toBe(true);
-    expect(k.allowLateJoin).toBe(false);
-  });
-
-  test('rejects duplicate codes and unknown stages', () => {
-    expect(() =>
-      validateReviewKinds(
-        [
-          { kindCode: 'A_REVIEW', name: 'a', stageCode: 'INITIATION' },
-          { kindCode: 'a_review', name: 'b', stageCode: 'DESIGN' },
-        ],
-        ctx,
-      ),
-    ).toThrow('重复');
-    expect(() =>
-      validateReviewKinds([{ kindCode: 'A_REVIEW', name: 'a', stageCode: 'NOPE' }], ctx),
-    ).toThrow();
-  });
-
-  test('an active kind needs an active stage; an inactive one may keep a retired stage', () => {
-    expect(() =>
-      validateReviewKinds([{ kindCode: 'A_REVIEW', name: 'a', stageCode: 'OLD' }], ctx),
-    ).toThrow();
-    const [k] = validateReviewKinds(
-      [{ kindCode: 'A_REVIEW', name: 'a', stageCode: 'OLD', isActive: false }],
-      ctx,
-    );
-    expect(k.isActive).toBe(false);
-  });
-
   test('a deactivated kind cannot be used for a new review', () => {
     const kind = {
       kindCode: 'A_REVIEW',
       name: '甲评审',
-      stageCode: 'INITIATION',
+      stageCode: 'INITIATION' as const,
       allowLateJoin: false,
       sortOrder: 1,
       isActive: true,
-      revision: 1,
+      defaultReviewModelId: null,
+      defaultRubricId: null,
     };
     expect(assertReviewKindUsable(kind).kindCode).toBe('A_REVIEW');
     expect(() => assertReviewKindUsable({ ...kind, isActive: false })).toThrow('已停用');

@@ -1,15 +1,11 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import { UpdateBuilder } from '../update-builder.ts';
-import type {
-  ProjectSetRepository,
-  ReviewKindRepository,
-} from '../../../../domain/src/ports/catalog.ts';
-import { mapProjectSetRow, mapReviewKindRow } from './row-mappers.ts';
+import type { ProjectSetRepository } from '../../../../domain/src/ports/catalog.ts';
+import { mapProjectSetRow } from './row-mappers.ts';
 
-/** 项目集、评审种类的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+/** 项目集的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createCatalogRepositories(db: DbClient): {
   projectSets: ProjectSetRepository;
-  reviewKinds: ReviewKindRepository;
 } {
   const projectSets: ProjectSetRepository = {
     async listProjectSets() {
@@ -71,54 +67,5 @@ export function createCatalogRepositories(db: DbClient): {
     },
   };
 
-  const reviewKinds: ReviewKindRepository = {
-    async listReviewKinds(includeInactive) {
-      const rows = db
-        .prepare(
-          `SELECT * FROM review_kind
-           ${includeInactive ? '' : 'WHERE is_active = 1'}
-           ORDER BY sort_order ASC, kind_code ASC`,
-        )
-        .all() as Array<Record<string, any>>;
-      return rows.map(mapReviewKindRow);
-    },
-
-    async findReviewKind(kindCode) {
-      const row = db.prepare(`SELECT * FROM review_kind WHERE kind_code = ?`).get(kindCode) as
-        | Record<string, any>
-        | undefined;
-      return row ? mapReviewKindRow(row) : undefined;
-    },
-
-    async replaceReviewKinds(params) {
-      db.prepare(`UPDATE review_kind SET is_active = 0`).run();
-      const upsert = db.prepare(
-        `INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-         ON CONFLICT (kind_code) DO UPDATE SET
-           name = excluded.name,
-           stage_code = excluded.stage_code,
-           allow_late_join = excluded.allow_late_join,
-           sort_order = excluded.sort_order,
-           is_active = excluded.is_active,
-           revision = excluded.revision,
-           updated_by = excluded.updated_by,
-           updated_at = datetime('now')`,
-      );
-      for (const k of params.kinds) {
-        upsert.run(
-          k.kindCode,
-          k.name,
-          k.stageCode,
-          k.allowLateJoin ? 1 : 0,
-          k.sortOrder,
-          k.isActive ? 1 : 0,
-          params.nextRevision,
-          params.actorId,
-        );
-      }
-    },
-  };
-
-  return { projectSets, reviewKinds };
+  return { projectSets };
 }

@@ -85,8 +85,8 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   const { users } = createUserRepositories(db);
   const { systemConfig } = createSystemConfigRepositories(db);
   const { models } = createModelConfigRepositories(db);
-  const { projectSets, reviewKinds } = createCatalogRepositories(db);
-  const { reviewModels } = createTemplateRepositories(db);
+  const { projectSets } = createCatalogRepositories(db);
+  const { taskTemplates, reviewKinds, reviewModels } = createTemplateRepositories(db);
   const { projects } = createProjectRepositories(db);
   const { reviews, tasks } = createReviewRepositories(db);
   const { activities } = createActivityRepositories(db);
@@ -128,6 +128,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     projectSets,
     reviewKinds,
     reviewModels,
+    taskTemplates,
     reviews,
     tasks,
     projects,
@@ -150,6 +151,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     projectSets: guardRepository(projectSets),
     reviewKinds: guardRepository(reviewKinds),
     reviewModels: guardRepository(reviewModels),
+    taskTemplates: guardRepository(taskTemplates),
     reviews: guardRepository(reviews),
     tasks: guardRepository(tasks),
     projects: guardRepository(projects),

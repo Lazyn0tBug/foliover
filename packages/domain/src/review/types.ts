@@ -1,3 +1,4 @@
+import type { StageCode } from '../research/stages.ts';
 import type {
   ExecutionOutcome,
   ExpertScoreDTO,
@@ -183,18 +184,20 @@ export type ExecutionObjectiveRowInput = Omit<
 > & { enteredAt?: string };
 
 /**
- * 评审种类。长期存在、可新增修改停用的评审类别（如“初验评审”），绑定一个环节。
- * 种类只用于分类，不带出评分模型与再评规则；评审的评分模型派生自往次评审或另选基线。
+ * 评审种类：评审类的任务模板，供新建评审选用。环节由模板所在的环节推出，
+ * 默认评审模型与评分模型取自模板（评审选用二者另行实施）。
  */
 export interface ReviewKind {
   kindCode: string;
   name: string;
-  stageCode: string;
+  stageCode: StageCode;
   /** 评审进行中可否加入新项目；默认仅立项评审为是。 */
   allowLateJoin: boolean;
+  /** 在任务树中的顺序，从 1 起 */
   sortOrder: number;
   isActive: boolean;
-  revision: number;
+  defaultReviewModelId: string | null;
+  defaultRubricId: string | null;
 }
 
 /** 跨项目评审的状态。任一评审项开评后进入进行中；全部评审项进入终态后由业务管理员关闭。 */

@@ -35,6 +35,7 @@ export * from './review/ai-trace-retention.ts';
 export * from './review/rubric-model.ts';
 export * from './review/kinds.ts';
 export * from './review/review-models.ts';
+export * from './tasks/task-templates.ts';
 export * from './review/reviews.ts';
 export * from './review/assignments/avoidance.ts';
 export * from './review/assignments/types.ts';

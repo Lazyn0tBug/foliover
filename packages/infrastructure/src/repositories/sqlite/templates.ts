@@ -1,13 +1,88 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
-import type { ReviewModelRepository } from '../../../../domain/src/ports/templates.ts';
+import type { ReviewKindRepository } from '../../../../domain/src/ports/catalog.ts';
+import type {
+  ReviewModelRepository,
+  TaskTemplateRepository,
+} from '../../../../domain/src/ports/templates.ts';
+import { reviewKindsFromTemplates } from '../../../../domain/src/review/kinds.ts';
 import { createTemplateRowMappers } from '../template-row-mappers.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import { sqliteRowCodec } from './row-mappers.ts';
 
-const { mapReviewModelRow } = createTemplateRowMappers(sqliteRowCodec);
+const { mapReviewModelRow, mapTaskTemplateRow } = createTemplateRowMappers(sqliteRowCodec);
 
 /** 模板与目录的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
-export function createTemplateRepositories(db: DbClient): { reviewModels: ReviewModelRepository } {
+export function createTemplateRepositories(db: DbClient): {
+  taskTemplates: TaskTemplateRepository;
+  reviewKinds: ReviewKindRepository;
+  reviewModels: ReviewModelRepository;
+} {
+  const taskTemplates: TaskTemplateRepository = {
+    async listTaskTemplates() {
+      const rows = db.prepare(`SELECT * FROM task_template`).all() as Array<Record<string, any>>;
+      return rows.map(mapTaskTemplateRow);
+    },
+
+    async findTaskTemplate(code) {
+      const row = db.prepare(`SELECT * FROM task_template WHERE code = ?`).get(code) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapTaskTemplateRow(row) : undefined;
+    },
+
+    async createTaskTemplate(t) {
+      db.prepare(
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
+           confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id,
+           allow_late_join, is_active, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        t.code,
+        t.name,
+        t.taskKind,
+        t.parentCode,
+        t.sortOrder,
+        t.checkKind,
+        JSON.stringify(t.confirmOptions),
+        JSON.stringify(t.exitCodes),
+        t.defaultReviewModelId,
+        t.defaultRubricId,
+        t.allowLateJoin ? 1 : 0,
+        t.isActive ? 1 : 0,
+        t.actorId,
+      );
+    },
+
+    async updateTaskTemplate(code, f, actorId) {
+      const statement = new UpdateBuilder('sqlite', 'task_template')
+        .set('name', f.name)
+        .set('task_kind', f.taskKind)
+        .set('parent_code', f.parentCode)
+        .set('sort_order', f.sortOrder)
+        .set('check_kind', f.checkKind)
+        .setJson('confirm_options_json', f.confirmOptions)
+        .setJson('exit_codes_json', f.exitCodes)
+        .set('default_review_model_id', f.defaultReviewModelId)
+        .set('default_rubric_id', f.defaultRubricId)
+        .setBoolean('allow_late_join', f.allowLateJoin)
+        .setBoolean('is_active', f.isActive)
+        .set('updated_by', actorId)
+        .buildByKey('code', code);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
+    },
+  };
+
+  const reviewKinds: ReviewKindRepository = {
+    async listReviewKinds(includeInactive) {
+      const kinds = reviewKindsFromTemplates(await taskTemplates.listTaskTemplates());
+      return includeInactive ? kinds : kinds.filter((k) => k.isActive);
+    },
+    async findReviewKind(kindCode) {
+      const kinds = reviewKindsFromTemplates(await taskTemplates.listTaskTemplates());
+      return kinds.find((k) => k.kindCode === kindCode);
+    },
+  };
+
   const reviewModels: ReviewModelRepository = {
     async listReviewModels(includeInactive) {
       const rows = db
@@ -73,5 +148,5 @@ export function createTemplateRepositories(db: DbClient): { reviewModels: Review
       db.prepare(statement.sql).run(...(statement.args as any[]));
     },
   };
-  return { reviewModels };
+  return { taskTemplates, reviewKinds, reviewModels };
 }

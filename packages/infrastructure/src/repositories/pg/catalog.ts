@@ -1,15 +1,11 @@
 import type { Sql } from 'postgres';
 import { UpdateBuilder } from '../update-builder.ts';
-import type {
-  ProjectSetRepository,
-  ReviewKindRepository,
-} from '../../../../domain/src/ports/catalog.ts';
-import { mapProjectSetRow, mapReviewKindRow } from './row-mappers.ts';
+import type { ProjectSetRepository } from '../../../../domain/src/ports/catalog.ts';
+import { mapProjectSetRow } from './row-mappers.ts';
 
-/** 项目集、评审种类的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
+/** 项目集的 PostgreSQL 实现，由 pg-repositories.ts 组装。 */
 export function createCatalogRepositories(q: Sql): {
   projectSets: ProjectSetRepository;
-  reviewKinds: ReviewKindRepository;
 } {
   const projectSets: ProjectSetRepository = {
     async listProjectSets() {
@@ -64,44 +60,5 @@ export function createCatalogRepositories(q: Sql): {
     },
   };
 
-  const reviewKinds: ReviewKindRepository = {
-    async listReviewKinds(includeInactive) {
-      const rows = includeInactive
-        ? await q<Record<string, any>[]>`
-            SELECT * FROM review_kind ORDER BY sort_order ASC, kind_code ASC
-          `
-        : await q<Record<string, any>[]>`
-            SELECT * FROM review_kind WHERE is_active = true ORDER BY sort_order ASC, kind_code ASC
-          `;
-      return rows.map(mapReviewKindRow);
-    },
-
-    async findReviewKind(kindCode) {
-      const rows = await q<
-        Record<string, any>[]
-      >`SELECT * FROM review_kind WHERE kind_code = ${kindCode}`;
-      return rows[0] ? mapReviewKindRow(rows[0]) : undefined;
-    },
-
-    async replaceReviewKinds(params) {
-      await q`UPDATE review_kind SET is_active = false`;
-      for (const k of params.kinds) {
-        await q`
-          INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by, updated_at)
-          VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.allowLateJoin}, ${k.sortOrder}, ${k.isActive}, ${params.nextRevision}, ${params.actorId}, NOW())
-          ON CONFLICT (kind_code) DO UPDATE SET
-            name = EXCLUDED.name,
-            stage_code = EXCLUDED.stage_code,
-            allow_late_join = EXCLUDED.allow_late_join,
-            sort_order = EXCLUDED.sort_order,
-            is_active = EXCLUDED.is_active,
-            revision = EXCLUDED.revision,
-            updated_by = EXCLUDED.updated_by,
-            updated_at = NOW()
-        `;
-      }
-    },
-  };
-
-  return { projectSets, reviewKinds };
+  return { projectSets };
 }

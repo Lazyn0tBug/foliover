@@ -17,20 +17,31 @@ describe('project projectSets and review kinds', () => {
     await api.close();
   });
 
-  test('seed has four review kinds; only the initiation kind allows late joining', async () => {
+  test('review kinds are the review task templates, with their stage and default model', async () => {
     const res = await api.call(chen, 'GET', '/review-kinds');
     expect(res.status).toBe(200);
     const kinds = res.json.data.kinds as any[];
-    expect(kinds.map((k) => k.kindCode)).toEqual([
-      'INIT_REVIEW',
-      'DESIGN_REVIEW',
-      'PRE_ACCEPT_REVIEW',
-      'FINAL_ACCEPT_REVIEW',
+    expect(kinds.map((k) => [k.kindCode, k.stageCode])).toEqual([
+      ['INIT_TECH_REVIEW', 'INITIATION'],
+      ['INIT_BIZ_REVIEW', 'INITIATION'],
+      ['INIT_REVIEW', 'INITIATION'],
+      ['DESIGN_REVIEW', 'DAILY'],
+      ['PRE_ACCEPT_REVIEW', 'INITIAL_ACCEPTANCE'],
+      ['FINAL_ACCEPT_REVIEW', 'FINAL_ACCEPTANCE'],
     ]);
     expect(kinds.filter((k) => k.allowLateJoin).map((k) => k.kindCode)).toEqual(['INIT_REVIEW']);
-    // 种类只管阶段与能否中途加入，不再带默认评分模型与再评约定
-    expect(kinds[0].defaultRetryPolicy).toBeUndefined();
-    expect(kinds[0].defaultRubricCode).toBeUndefined();
+    // 技术、商务评审默认用建议性评审模型，系统设计评审用文档评审模型，其余用验收评审模型
+    expect(kinds.map((k) => k.defaultReviewModelId.slice(-2))).toEqual([
+      '03',
+      '03',
+      '01',
+      '02',
+      '01',
+      '01',
+    ]);
+    // 评审种类只读：维护在任务模板
+    const put = await api.call(pmo, 'PUT', '/review-kinds', { kinds: [] });
+    expect(put.status).toBe(404);
   });
 
   test('seed projectSet holds both seed projects and filters the project list', async () => {
@@ -47,11 +58,9 @@ describe('project projectSets and review kinds', () => {
     expect((projects.json.data as any[])[0].projectSetName).toBe(seedProjectSet.name);
   });
 
-  test('only business admins maintain projectSets and kinds', async () => {
+  test('only business admins maintain projectSets', async () => {
     const res = await api.call(chen, 'POST', '/project-sets', { code: 'X1', name: 'x' });
     expect(res.status).toBe(403);
-    const kinds = await api.call(chen, 'PUT', '/review-kinds', { kinds: [] });
-    expect(kinds.status).toBe(403);
   });
 
   test('project sets: create, rename, move projects, delete only when empty', async () => {
@@ -174,34 +183,5 @@ describe('project projectSets and review kinds', () => {
       projectSetId: SEED_PROJECT_SET1_ID,
     });
     expect(same.status).toBe(200);
-  });
-
-  test('review kinds: add, deactivate by omission, and reject bad references', async () => {
-    const current = (await api.call(pmo, 'GET', '/review-kinds?includeInactive=true')).json.data;
-    const keep = (current.kinds as any[]).filter((k) => k.kindCode !== 'FINAL_ACCEPT_REVIEW');
-    const saved = await api.call(pmo, 'PUT', '/review-kinds', {
-      kinds: [
-        ...keep,
-        {
-          kindCode: 'SECURITY_REVIEW',
-          name: '安全专项评审',
-          stageCode: 'DAILY',
-          allowLateJoin: false,
-        },
-      ],
-    });
-    expect(saved.status).toBe(200);
-    expect(saved.json.data.revision).toBe(current.revision + 1);
-    const all = saved.json.data.kinds as any[];
-    expect(all.find((k) => k.kindCode === 'FINAL_ACCEPT_REVIEW').isActive).toBe(false);
-    expect(all.find((k) => k.kindCode === 'SECURITY_REVIEW').stageCode).toBe('DAILY');
-
-    const activeOnly = (await api.call(chen, 'GET', '/review-kinds')).json.data.kinds as any[];
-    expect(activeOnly.some((k) => k.kindCode === 'FINAL_ACCEPT_REVIEW')).toBe(false);
-
-    const badStage = await api.call(pmo, 'PUT', '/review-kinds', {
-      kinds: [{ kindCode: 'X_REVIEW', name: 'x', stageCode: 'DESIGN' }],
-    });
-    expect(badStage.status).toBe(400);
   });
 });

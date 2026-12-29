@@ -101,12 +101,23 @@ export class UpdateBuilder {
     id: unknown,
     options: { extraWhereSql?: string; touchUpdatedAt?: boolean } = {},
   ): UpdateStatement {
+    return this.buildByKey('id', id, options);
+  }
+
+  /** 同 buildById，按另一个唯一列定位（例如以编码为主键的表）。 */
+  buildByKey(
+    column: string,
+    value: unknown,
+    options: { extraWhereSql?: string; touchUpdatedAt?: boolean } = {},
+  ): UpdateStatement {
     if (!this.hasChanges) throw new Error(`UPDATE ${this.table} 没有任何要修改的列`);
     const sets = [...this.sets];
     if (options.touchUpdatedAt !== false) sets.push(`updated_at = ${this.nowExpression()}`);
     // 不改动 this.args，同一个 builder 可以重复 build
-    const args = [...this.args, id];
-    const where = [`id = ${this.dialect === 'postgres' ? `$${args.length}` : '?'}`];
+    const args = [...this.args, value];
+    const where = [
+      `${assertIdentifier(column)} = ${this.dialect === 'postgres' ? `$${args.length}` : '?'}`,
+    ];
     if (options.extraWhereSql) where.push(options.extraWhereSql);
     return {
       sql: `UPDATE ${this.table} SET ${sets.join(', ')} WHERE ${where.join(' AND ')}`,

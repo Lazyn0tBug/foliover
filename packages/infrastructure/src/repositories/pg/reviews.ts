@@ -40,7 +40,7 @@ export function createReviewRepositories(q: Sql): {
                 COUNT(a.id) FILTER (WHERE a.status = 'FAILED_FINAL')::int AS failed_count,
                 COUNT(a.id) FILTER (WHERE a.status IN ('IN_PROGRESS', 'FAILED_RETRYABLE'))::int AS in_progress_count
          FROM review r
-         LEFT JOIN review_kind k ON k.kind_code = r.kind_code
+         LEFT JOIN task_template k ON k.code = r.kind_code
          LEFT JOIN stage_definition s ON s.stage_code = r.stage_code
          LEFT JOIN activity a ON a.review_id = r.id
          ${where}

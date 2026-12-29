@@ -123,7 +123,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   REVIEW_PROJECTS_SET: '调整评审包含的项目',
   REVIEW_CLOSED: '关闭评审',
   REVIEW_DISCARDED: '废弃（删除）未开评的评审',
+  // 旧版本整表保存评审种类时的记录，仍要能显示
   REVIEW_KINDS_UPDATED: '更新评审种类',
+  TASK_TEMPLATE_CREATED: '新增任务模板',
+  TASK_TEMPLATE_UPDATED: '修改任务模板',
   REVIEW_MODEL_CREATED: '新增评审模型',
   REVIEW_MODEL_UPDATED: '修改评审模型',
   PROJECT_SET_CREATED: '创建项目集',

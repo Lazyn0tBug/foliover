@@ -21,7 +21,6 @@ import {
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
-  SEED_REVIEW_KINDS,
   SEED_REVIEWS,
   SEED_TASKS,
   SEED_DESIGN_DISPATCH_PARAMS,
@@ -103,13 +102,7 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       `;
     }
 
-    for (const k of SEED_REVIEW_KINDS) {
-      await tx`
-        INSERT INTO review_kind (kind_code, name, stage_code, allow_late_join, sort_order, is_active, revision, updated_by)
-        VALUES (${k.kindCode}, ${k.name}, ${k.stageCode}, ${k.allowLateJoin}, ${k.sortOrder}, true, 1, ${pmoId})
-      `;
-    }
-
+    // 评审种类即评审类的任务模板，随迁移写入
     for (const r of SEED_REVIEWS) {
       await tx`
         INSERT INTO review (id, review_code, title, kind_code, stage_code, materials_json, status, created_by)

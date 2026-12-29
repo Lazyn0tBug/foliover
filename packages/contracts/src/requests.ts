@@ -176,6 +176,7 @@ export const PathId = {
 export const PathText = {
   dictType: required('字典类型').max(64, { error: '字典类型过长' }),
   configKey: required('配置键').max(128, { error: '配置键过长' }),
+  templateCode: required('任务模板编码').max(32, { error: '任务模板编码过长' }),
 } as const;
 
 // ---- 上傳表單欄位 ----

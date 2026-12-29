@@ -57,7 +57,7 @@ describe('resolveRoute', () => {
       ['/executions/e1/manage', 'executionManage', { execId: 'e1' }],
       ['/executions/e1/result', 'executionResult', { execId: 'e1' }],
       ['/rubrics', 'rubrics', {}],
-      ['/review-kinds', 'reviewKinds', {}],
+      ['/task-templates', 'taskTemplates', {}],
       ['/review-models', 'reviewModels', {}],
       ['/experts', 'experts', {}],
       ['/people', 'people', {}],
@@ -79,7 +79,7 @@ describe('resolveRoute', () => {
       '/reviews',
       '/reviews/r1',
       '/dashboard',
-      '/review-kinds',
+      '/task-templates',
       '/review-models',
     ]) {
       expect(resolveRoute(path, user)).toEqual({ id: 'todos', params: {}, title: FALLBACK_TITLE });
@@ -107,7 +107,7 @@ describe('resolveRoute', () => {
 
   test('领导：能看结果看板，不能进维护类页面', () => {
     expect(resolveRoute('/dashboard', leader).id).toBe('resultsDashboard');
-    for (const path of ['/reviews', '/review-kinds', '/experts', '/rubrics']) {
+    for (const path of ['/reviews', '/task-templates', '/experts', '/rubrics']) {
       expect(resolveRoute(path, leader).id).toBe('todos');
     }
   });
@@ -156,7 +156,7 @@ describe('navItemsFor', () => {
       '/rubrics',
       '/reviews',
       '/dashboard',
-      '/review-kinds',
+      '/task-templates',
       '/review-models',
       '/people',
       '/experts',
@@ -203,7 +203,7 @@ describe('isNavActive', () => {
 
   test('按整段判断前缀：评审入口不会在评审种类页高亮', () => {
     expect(isNavActive(reviews, '/reviews/r1')).toBe(true);
-    expect(isNavActive(reviews, '/review-kinds')).toBe(false);
+    expect(isNavActive(reviews, '/task-templates')).toBe(false);
   });
 });
 
