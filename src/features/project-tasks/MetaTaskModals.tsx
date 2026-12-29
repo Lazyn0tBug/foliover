@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   addMetaTask,
-  completeMetaTask,
   updateMetaTask,
   type ProjectSetMetaTask,
   type ProjectSetTask,
@@ -12,16 +11,19 @@ import { Modal } from '../../components/Modal.tsx';
 import { Notice } from '../../components/Notice.tsx';
 import {
   COMPLETION_MODE_LABELS,
+  MATERIAL_ROLE_LABELS,
   META_TASK_ACTOR_LABELS,
   NOTIFY_ROLES,
   NOTIFY_ROLE_LABELS,
   metaTaskBody,
+  materialRolesFor,
   metaTaskDraft,
   notifiesAdmins,
   notifiesMembers,
   toggleRole,
   type MetaTaskDraft,
 } from './progress-form.ts';
+import { Footer, INPUT, LABEL } from './TaskActionModals.tsx';
 
 /** 修改时只提交改动的项：已有完成记录的元任务只能改必要性 */
 function changedFields(meta: ProjectSetMetaTask, draft: MetaTaskDraft) {
@@ -34,49 +36,11 @@ function changedFields(meta: ProjectSetMetaTask, draft: MetaTaskDraft) {
   );
 }
 
-const LABEL = 'block text-xs font-medium text-slate-600 mb-1';
-const INPUT = 'w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-sm';
 const PHASES = [
   ['PREPARE', '准备'],
   ['EXECUTE', '实施'],
   ['CONFIRM', '确认'],
 ] as const;
-
-function Footer({
-  saving,
-  onClose,
-  label,
-  danger,
-  disabled,
-}: {
-  saving: boolean;
-  onClose: () => void;
-  label: string;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex justify-end gap-2 pt-2">
-      <button
-        type="button"
-        onClick={onClose}
-        disabled={saving}
-        className="px-3.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-700 hover:bg-slate-50"
-      >
-        取消
-      </button>
-      <button
-        type="submit"
-        disabled={saving || disabled}
-        className={`px-3.5 py-1.5 rounded-md text-xs font-medium text-white disabled:opacity-60 ${
-          danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
-        }`}
-      >
-        {saving ? '处理中...' : label}
-      </button>
-    </div>
-  );
-}
 
 /**
  * 增加或修改任务里的元任务：增加时可从元任务模板复制，也可临时写一项；
@@ -206,6 +170,28 @@ export function MetaTaskModal({
                 {Object.entries(COMPLETION_MODE_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={LABEL}>材料清单</label>
+              <select
+                value={
+                  draft.materialRole && materialRolesFor(draft.actor).includes(draft.materialRole)
+                    ? draft.materialRole
+                    : ''
+                }
+                disabled={materialRolesFor(draft.actor).length === 0}
+                onChange={(e) =>
+                  set('materialRole', e.target.value as MetaTaskDraft['materialRole'])
+                }
+                className={`${INPUT} bg-white disabled:bg-slate-50`}
+              >
+                <option value="">无关</option>
+                {materialRolesFor(draft.actor).map((r) => (
+                  <option key={r} value={r}>
+                    {MATERIAL_ROLE_LABELS[r]}
                   </option>
                 ))}
               </select>
@@ -345,148 +331,6 @@ export function MetaTaskModal({
           必要（必要的元任务不能删除，只为防止误删）
         </label>
         <Footer saving={saving} onClose={onClose} label="保存" />
-      </form>
-    </Modal>
-  );
-}
-
-/** 办理元任务：「提供资料后完成」要填说明；按项目办的要选项目 */
-export function CompleteMetaTaskModal({
-  projectSetId,
-  taskId,
-  meta,
-  projects,
-  onClose,
-  onSaved,
-}: {
-  projectSetId: string;
-  taskId: string;
-  meta: Pick<ProjectSetMetaTask, 'id' | 'name' | 'completionMode' | 'provides'>;
-  /** 按项目办时可选的项目；在任务上办一次时为空 */
-  projects: Array<{ id: string; name: string }>;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [projectId, setProjectId] = useState(projects.length === 1 ? projects[0]!.id : '');
-  const [note, setNote] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const needsNote = meta.completionMode === 'PROVIDED';
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await completeMetaTask(projectSetId, taskId, meta.id, {
-        projectId: projectId || null,
-        note: note.trim() || null,
-      });
-      onSaved();
-    } catch (err) {
-      setError(errorMessage(err, '办理失败'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal title={`办理 · ${meta.name}`} size="md" onClose={onClose} closeDisabled={saving}>
-      {error && <Notice>{error}</Notice>}
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {projects.length > 1 && (
-          <div>
-            <label className={LABEL}>项目</label>
-            <select
-              required
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className={`${INPUT} bg-white`}
-            >
-              <option value="">请选择</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {projects.length === 1 && (
-          <p className="text-sm text-slate-700">项目：{projects[0]!.name}</p>
-        )}
-        <div>
-          <label className={LABEL}>
-            {needsNote
-              ? `提供的资料说明（${meta.provides.join('、') || '资料'}）`
-              : '说明（可不填）'}
-          </label>
-          <textarea
-            required={needsNote}
-            rows={3}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            className={INPUT}
-          />
-        </div>
-        <Footer saving={saving} onClose={onClose} label="完成" />
-      </form>
-    </Modal>
-  );
-}
-
-/** 须填原因的操作：撤回完成、把项目移出任务 */
-export function ReasonModal({
-  title,
-  description,
-  label,
-  danger,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  description: string;
-  label: string;
-  danger?: boolean;
-  onSubmit: (reason: string) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [reason, setReason] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await onSubmit(reason.trim());
-    } catch (err) {
-      setError(errorMessage(err, `${label}失败`));
-      setSaving(false);
-    }
-  };
-  return (
-    <Modal title={title} size="md" onClose={onClose} closeDisabled={saving}>
-      {error && <Notice>{error}</Notice>}
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <p className="text-sm text-slate-700">{description}</p>
-        <div>
-          <label className={LABEL}>原因</label>
-          <textarea
-            required
-            rows={2}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className={INPUT}
-          />
-        </div>
-        <Footer
-          saving={saving}
-          onClose={onClose}
-          label={label}
-          danger={danger}
-          disabled={!reason.trim()}
-        />
       </form>
     </Modal>
   );

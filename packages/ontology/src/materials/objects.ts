@@ -89,14 +89,13 @@ export const MaterialList: ObjectDef = {
   label: '材料清单',
   description: '任务要求提交的材料：创建项目集时按任务模板的默认材料集复制，在项目集里调整、发布',
   docRef: 'DOC-02 §4.5',
-  implStatus: 'PARTIAL',
-  implNote: '随任务复制，编辑中；维护、发布、提交与齐缺在资料一步实现。',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     taskId: p('任务', ref('Task'), true, 'SYSTEM', '复制时写入'),
     sourceSetId: p('来源材料集', ref('MaterialSet'), false, 'SYSTEM', '记下复制来源'),
-    publishedAt: p('发布时间', time, false, 'SYSTEM'),
-    status: p('状态', oneOf('DRAFT', 'PUBLISHED'), true, 'DERIVED'),
+    publishedAt: p('发布时间', time, false, 'SYSTEM', '发布后项目人员才看到清单'),
+    status: p('状态', oneOf('EDITING', 'PUBLISHED'), true, 'DERIVED'),
   },
   states: [
     {
@@ -104,11 +103,14 @@ export const MaterialList: ObjectDef = {
       label: '材料清单状态',
       property: 'status',
       states: [
-        { code: 'DRAFT', label: '编辑中' },
+        { code: 'EDITING', label: '编辑中' },
         { code: 'PUBLISHED', label: '已发布' },
       ],
-      initial: 'DRAFT',
-      transitions: [{ from: 'DRAFT', to: 'PUBLISHED', by: '发布材料要求' }],
+      initial: 'EDITING',
+      transitions: [
+        { from: 'EDITING', to: 'PUBLISHED', by: '发布材料要求' },
+        { from: 'PUBLISHED', to: 'EDITING', by: '撤回元任务的完成（发布清单的那一项）' },
+      ],
     },
   ],
 };
@@ -118,8 +120,7 @@ export const MaterialListEntry: ObjectDef = {
   label: '清单条目',
   description: '材料清单中的一项，引用名录里的一种材料',
   docRef: 'DOC-02 §4.5',
-  implStatus: 'PARTIAL',
-  implNote: '随材料清单复制；维护在资料一步实现。',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     listId: p('材料清单', ref('MaterialList'), true, 'SYSTEM'),

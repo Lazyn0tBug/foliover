@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import {
   deleteMetaTask,
   listProjectSetTasks,
+  publishMaterialList,
   taskItemAction,
   undoMetaTask,
   type ProjectSetTaskTree,
@@ -25,7 +26,9 @@ import { can } from '../../app/permissions.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { AddTaskModal, DiscardTaskModal, EditTaskModal } from './TaskModals.tsx';
-import { CompleteMetaTaskModal, MetaTaskModal, ReasonModal } from './MetaTaskModals.tsx';
+import { MetaTaskModal } from './MetaTaskModals.tsx';
+import { CompleteMetaTaskModal, ReasonModal } from './TaskActionModals.tsx';
+import { MaterialListModal } from './MaterialListModal.tsx';
 import { TaskProgressPanel, type PanelAction } from './TaskProgressPanel.tsx';
 import { progressText } from './progress-form.ts';
 import { TASK_KIND_LABELS, metaTasksOf, taskRows, taskSummary } from './task-tree-form.ts';
@@ -120,6 +123,11 @@ export function ProjectSetTasksView({
         () => taskItemAction(projectSetId, task.id, a.projectId, 'complete'),
         '已标记完成。',
       );
+    } else if (a.kind === 'publishList') {
+      if (!window.confirm(`发布「${task.name}」的材料清单？发布后项目人员即可看到并按清单提交。`)) {
+        return;
+      }
+      void run(() => publishMaterialList(projectSetId, task.id), '材料清单已发布。');
     } else if (a.kind === 'restoreProject') {
       void run(
         () => taskItemAction(projectSetId, task.id, a.projectId, 'restore'),
@@ -239,6 +247,7 @@ export function ProjectSetTasksView({
                             task={task}
                             canManage={canManage}
                             canRun={canRun}
+                            kindNames={kindNames}
                             onAction={(a) => onPanelAction(task, a)}
                           />
                         </td>
@@ -281,6 +290,17 @@ export function ProjectSetTasksView({
           admins={tree.admins}
           onClose={() => setAction(null)}
           onSaved={() => void saved('元任务已保存。')}
+        />
+      )}
+      {action && tree && action.a.kind === 'editList' && (
+        <MaterialListModal
+          projectSetId={projectSetId}
+          taskId={action.task.id}
+          taskName={action.task.name}
+          list={tree.materialLists.find((l) => l.taskId === action.task.id)!}
+          kinds={kinds}
+          onClose={() => setAction(null)}
+          onSaved={() => void saved('材料清单已保存。')}
         />
       )}
       {action && tree && action.a.kind === 'completeMeta' && (

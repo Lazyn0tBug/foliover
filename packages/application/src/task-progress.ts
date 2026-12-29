@@ -24,6 +24,7 @@ import {
 import { deriveReviewProgress } from '../../domain/src/tasks/review-progress.ts';
 import type { MetaTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { afterUndoMaterialRole, checkMaterialRoleBeforeComplete } from './material-lists.ts';
 import { notify } from './task-notify.ts';
 import {
   addProjectsToTaskReview,
@@ -266,7 +267,7 @@ export async function deleteMetaTask(
 
 /**
  * 完成元任务：业务管理员的由能派发任务的人办；项目人员的由本项目的人员办，业务管理员也可代办。
- * 完成第一项即任务开始。
+ * 完成第一项即任务开始。办理「发布材料清单」即发布清单；完成「按材料清单提交」前检查本项目的材料。
  */
 export async function completeMetaTask(
   ctx: UseCaseContext,
@@ -292,6 +293,7 @@ export async function completeMetaTask(
     if (!mine) forbidden('只能办理本人所在项目的元任务');
   }
   assertCanCompleteMetaTask(before, task, meta, projectId, note);
+  const afterMaterial = await checkMaterialRoleBeforeComplete(repos, task, meta, projectId);
 
   const startedAt = task.startedAt ?? nowIso();
   const row = {
@@ -305,6 +307,7 @@ export async function completeMetaTask(
   await repos.runInTx(async (tx) => {
     await tx.tasks.insertMetaTaskProgress(row);
     if (!task.startedAt) await tx.tasks.setTaskStartedAt(task.id, startedAt);
+    if (afterMaterial) await afterMaterial(tx, row.completedAt);
     await audit(tx, ctx, 'META_TASK_COMPLETED', 'META_TASK', meta.id, {
       taskId: task.id,
       name: meta.name,
@@ -318,7 +321,7 @@ export async function completeMetaTask(
   return row;
 }
 
-/** 撤回元任务的完成：业务管理员办，须填原因。 */
+/** 撤回元任务的完成：业务管理员办，须填原因；撤回「发布材料清单」的，清单回到编辑中。 */
 export async function undoMetaTask(
   ctx: UseCaseContext,
   input: {
@@ -337,6 +340,7 @@ export async function undoMetaTask(
   const reason = input.body.reason.trim();
   await repos.runInTx(async (tx) => {
     await tx.tasks.deleteMetaTaskProgress(progress.id);
+    await afterUndoMaterialRole(tx, task, meta);
     const after = await loadBoardInput(tx, task.projectSetId);
     const cleared = shouldClearStart(after, task);
     if (cleared) await tx.tasks.setTaskStartedAt(task.id, null);

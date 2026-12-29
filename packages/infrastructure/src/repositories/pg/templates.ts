@@ -88,10 +88,12 @@ export function createTemplateRepositories(q: Sql): {
     async createMetaTaskTemplate(m) {
       await q`
         INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition,
-          completion_mode, notify_roles_json, notify_at, note, sort_order, is_active, updated_by)
+          completion_mode, notify_roles_json, notify_at, note, material_role, sort_order, is_active,
+          updated_by)
         VALUES (${m.code}, ${m.name}, ${m.actor}, ${JSON.stringify(m.provides)}::text::jsonb,
           ${JSON.stringify(m.cites)}::text::jsonb, ${m.condition}, ${m.completionMode},
-          ${JSON.stringify(m.notifyRoles)}::text::jsonb, ${m.notifyAt}, ${m.note}, ${m.sortOrder},
+          ${JSON.stringify(m.notifyRoles)}::text::jsonb, ${m.notifyAt}, ${m.note}, ${m.materialRole},
+          ${m.sortOrder},
           ${m.isActive}, ${m.actorId})
       `;
     },
@@ -107,6 +109,7 @@ export function createTemplateRepositories(q: Sql): {
         .setJson('notify_roles_json', f.notifyRoles)
         .set('notify_at', f.notifyAt)
         .set('note', f.note)
+        .set('material_role', f.materialRole)
         .set('sort_order', f.sortOrder)
         .setBoolean('is_active', f.isActive)
         .set('updated_by', actorId)

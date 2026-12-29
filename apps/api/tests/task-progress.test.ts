@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { SEED_USER_IDS } from './support/seed.ts';
 
 describe('tasks split by project: meta tasks, project tasks and my todos', () => {
@@ -133,9 +133,25 @@ describe('tasks split by project: meta tasks, project tasks and my todos', () =>
     const blocked = await api.call(li, 'POST', path, { projectId: p2, note: 'x' });
     expect(blocked.status).toBe(400);
     expect(blocked.json.message).toContain('本项目的前置任务「立项准备」还没有完成');
-    expect(
-      (await api.call(chen, 'POST', path, { projectId: p1, note: '已上传申报书' })).status,
-    ).toBe(200);
+    // 按材料清单提交：本项目还没有立项申报书，不能完成；提交后即可（不必另填说明）
+    const missing = await api.call(chen, 'POST', path, { projectId: p1 });
+    expect(missing.status).toBe(400);
+    expect(missing.json.message).toContain('本项目还缺 1 项必需的材料：「立项申报书」');
+    const form = new FormData();
+    for (const [k, v] of Object.entries({
+      materialKindCode: 'APPLICATION',
+      form: 'LINK',
+      url: 'https://docs.example/apply',
+    })) {
+      form.set(k, v);
+    }
+    const provided = await api.app.request(`${API_BASE}/projects/${p1}/materials`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${chen}` },
+      body: form,
+    });
+    expect(provided.status).toBe(200);
+    expect((await api.call(chen, 'POST', path, { projectId: p1 })).status).toBe(200);
     expect(await titles(pmo)).toContain(
       '已完成：立项技术评审 · 提交评审材料（执行测试 PRJ-RUN-1）',
     );

@@ -35,7 +35,7 @@ export { confirmReview, startNextRound } from './review/actions.ts';
 export type { RoundDecisionContext } from './review/actions.ts';
 export { acceptanceTestResult, duplicateMonths } from './check/model.ts';
 export type { TestRoundRecord } from './check/model.ts';
-export { checkVersionsAppendOnly, missingMaterials } from './materials/model.ts';
+export { checkVersionsAppendOnly } from './materials/model.ts';
 export type { VersionRef } from './materials/model.ts';
 export { checkPeopleInvariants } from './people/model.ts';
 export type { PeopleSnapshot } from './people/model.ts';

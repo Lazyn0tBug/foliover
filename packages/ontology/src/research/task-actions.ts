@@ -42,7 +42,7 @@ export const taskExecutionActions: ActionDef<Facts>[] = [
     on: 'MetaTask',
     actor: ['BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT'],
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       metaTaskId: p('元任务', ref('MetaTask'), true, 'SYSTEM'),
       projectId: p(
@@ -66,12 +66,22 @@ export const taskExecutionActions: ActionDef<Facts>[] = [
         '项目人员的：任务已经开始，项目没有移出、没有完成，本项目的前置任务都已完成',
         'IMPLEMENTED',
       ),
-      block('noteGiven', '「提供资料后完成」须填写说明', 'IMPLEMENTED'),
-      block('providedAll', '要提供的资料都已提供', 'PLANNED'),
+      block(
+        'noteGiven',
+        '「提供资料后完成」须填写说明（发布清单与按清单提交的除外）',
+        'IMPLEMENTED',
+      ),
+      block('listPublishable', '发布材料清单的：清单至少有一个条目，没有停用的材料', 'IMPLEMENTED'),
+      block(
+        'submittedByList',
+        '按材料清单提交的：清单已发布，提交方为项目人员的必需材料本项目都已提交',
+        'IMPLEMENTED',
+      ),
       block('notByReview', '专家与系统的元任务在评审中完成', 'IMPLEMENTED'),
     ],
     effects: [
       '元任务已完成（项目人员的按项目记），按元任务的通知发站内通知',
+      '发布材料清单的，任务的材料清单随之发布',
       '任务尚未开始的，随之开始；新变得可以办理的元任务按「开始时」发通知',
       '评审任务里选择评审模型、选择专家、确认评分模型、录入客观数据、评审打分（按项目）、出分与意见汇总由评审的事实推出，不另外记，不能撤回',
       '通知专家时发给评审分派的专家；评审开评，评审任务随之开始',
@@ -79,6 +89,7 @@ export const taskExecutionActions: ActionDef<Facts>[] = [
     audit: '记录完成人、时间、项目与说明',
     implementedBy: [
       at(`${APP}/task-progress.ts`, 'completeMetaTask'),
+      at('packages/domain/src/materials/material-lists.ts', 'assertSubmittedByList'),
       at(`${APP}/task-reviews.ts`, 'loadReviewFacts'),
       at(`${APP}/task-reviews.ts`, 'markReviewTaskStarted'),
     ],
@@ -99,7 +110,10 @@ export const taskExecutionActions: ActionDef<Facts>[] = [
       block('hasCompletion', '有这项完成记录', 'IMPLEMENTED'),
       block('itemNotCompleted', '项目人员的：本项目的任务项没有标记完成', 'IMPLEMENTED'),
     ],
-    effects: ['完成记录删除；任务没有任何记录、后续任务也没开始的，回到未开始'],
+    effects: [
+      '完成记录删除；任务没有任何记录、后续任务也没开始的，回到未开始',
+      '撤回的是发布材料清单的，清单回到编辑中',
+    ],
     audit: '记录操作人、时间、原因与撤回的记录',
     implementedBy: [at(`${APP}/task-progress.ts`, 'undoMetaTask')],
   },

@@ -19,6 +19,7 @@ const meta: MetaTaskTemplate = {
   notifyRoles: ['BIZ_ADMIN'],
   notifyAt: 'DONE',
   note: '按材料清单提交评审材料',
+  materialRole: null,
   sortOrder: 7,
   isActive: true,
   createdAt: '',

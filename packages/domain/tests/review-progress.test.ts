@@ -44,6 +44,7 @@ const meta = (code: string, actor: MetaTask['actor'] = 'BIZ_ADMIN'): MetaTask =>
   notifyMemberScope: 'ALL',
   notifyAdminIds: [],
   note: null,
+  materialRole: null,
   isRequired: false,
 });
 

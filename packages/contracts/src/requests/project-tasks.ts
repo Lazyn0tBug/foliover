@@ -2,7 +2,14 @@
  * 请求体·项目集的任务树与完成情况（routes-project-tasks.ts，前端 project-tasks.ts）。
  */
 import { z } from 'zod';
-import { idList, nullableText, optionalId, optionalText, required } from './fields.ts';
+import {
+  MaterialRoleSchema,
+  idList,
+  nullableText,
+  optionalId,
+  optionalText,
+  required,
+} from './fields.ts';
 
 const metaTaskFields = {
   name: optionalText('元任务名称'),
@@ -22,8 +29,17 @@ const metaTaskFields = {
   notifyMemberScope: z.enum(['OWNER', 'ALL'], { error: '通知范围取值不正确' }).optional(),
   notifyAdminIds: idList('通知的业务管理员').optional(),
   note: nullableText('说明'),
+  materialRole: MaterialRoleSchema,
   isRequired: z.boolean({ error: '必要性必须为是或否' }).optional(),
 };
+
+/** 材料清单的一项 */
+const materialListEntry = z.object({
+  materialKindCode: required('材料'),
+  submitter: z.enum(['BIZ_ADMIN', 'PROJECT_MEMBER'], { error: '提交方须为业务管理员或项目人员' }),
+  required: z.boolean({ error: '必需必须为是或否' }),
+  note: nullableText('说明'),
+});
 
 export const projectTaskRequests = {
   addProjectSetTask: z.object({
@@ -63,5 +79,9 @@ export const projectTaskRequests = {
   }),
   removeProjectFromTask: z.object({
     reason: required('移出原因'),
+  }),
+  /** 整体保存材料清单的条目，按给出的次序 */
+  updateMaterialList: z.object({
+    entries: z.array(materialListEntry, { error: '清单条目必须为数组' }),
   }),
 } as const;

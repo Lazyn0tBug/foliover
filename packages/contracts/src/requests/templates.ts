@@ -4,7 +4,7 @@
  * domain/review/review-models.ts 校验。
  */
 import { z } from 'zod';
-import { nullableText, uuidId } from './fields.ts';
+import { MaterialRoleSchema, nullableText, uuidId } from './fields.ts';
 
 const NatureSchema = z.enum(['DECISIVE', 'ADVISORY'], { error: '无效的评审性质' });
 const ReviewModeSchema = z.enum(['EXPERT_GROUP', 'FORMAL_MEETING'], { error: '无效的组织方式' });
@@ -89,6 +89,7 @@ const metaTaskTemplateFields = {
     .optional(),
   notifyAt: z.enum(['START', 'DONE'], { error: '无效的通知时机' }).nullish(),
   note: nullableText('说明').optional(),
+  materialRole: MaterialRoleSchema,
   sortOrder: intField('次序').optional(),
   isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
 };

@@ -1,9 +1,11 @@
 import { can } from '../../domain/src/common/permissions.ts';
+import { metaTaskApplies } from '../../domain/src/tasks/meta-task-templates.ts';
 import { buildTaskBoard } from '../../domain/src/tasks/progress.ts';
 import { sortTaskTree } from '../../domain/src/tasks/tasks.ts';
-import type { MetaTask } from '../../domain/src/tasks/tasks.ts';
+import type { MetaTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { UseCaseContext } from './context.ts';
 import { ACTIVE_TASK_STATUSES } from './assignments/review-tasks.ts';
+import { taskFacts } from './material-lists.ts';
 import { loadBoardInput } from './task-progress.ts';
 
 const PHASE_ORDER = { PREPARE: 1, EXECUTE: 2, CONFIRM: 3 } as const;
@@ -22,7 +24,24 @@ export interface TaskTodoGroup {
     phase: MetaTask['phase'];
     projectId: string | null;
     projectName: string | null;
+    materialRole: MetaTask['materialRole'];
+    /**
+     * 按材料清单提交的元任务：已发布清单的各条目，以及本项目是否已有这种材料；
+     * 清单还没有发布时为空。
+     */
+    requirements: MaterialRequirement[] | null;
   }>;
+}
+
+export interface MaterialRequirement {
+  materialKindCode: string;
+  name: string;
+  required: boolean;
+  submitter: 'BIZ_ADMIN' | 'PROJECT_MEMBER';
+  note: string | null;
+  submitted: boolean;
+  /** 材料的适用条件确定不成立 */
+  notApplicable: boolean;
 }
 
 /**
@@ -97,9 +116,12 @@ export async function listMyTaskTodos(ctx: UseCaseContext): Promise<TaskTodoGrou
         phase: d.metaTask.phase,
         projectId: d.projectId,
         projectName: d.projectId ? (names.get(d.projectId) ?? null) : null,
+        materialRole: d.metaTask.materialRole,
+        requirements: null,
       });
       groups.set(d.task.id, g);
     }
+    await fillRequirements(ctx, set.id, input.tasks, groups);
     const order = new Map(sortTaskTree(input.tasks).map((t, i) => [t.id, i]));
     const metaOrder = new Map(input.metaTasks.map((m) => [m.id, m.sortOrder]));
     const phase = (p: MetaTask['phase']) => (p ? PHASE_ORDER[p] : 0);
@@ -119,4 +141,47 @@ export async function listMyTaskTodos(ctx: UseCaseContext): Promise<TaskTodoGrou
     );
   }
   return out;
+}
+
+/** 为「按材料清单提交」的待办填上已发布清单的条目与本项目的提交情况 */
+async function fillRequirements(
+  ctx: UseCaseContext,
+  projectSetId: string,
+  tasks: readonly Task[],
+  groups: ReadonlyMap<string, TaskTodoGroup>,
+) {
+  const items = [...groups.values()].flatMap((g) =>
+    g.items.filter((i) => i.materialRole === 'SUBMIT_BY_LIST' && i.projectId),
+  );
+  if (items.length === 0) return;
+  const { repos } = ctx;
+  const [lists, kinds, models, have] = await Promise.all([
+    repos.tasks.listMaterialLists(projectSetId),
+    repos.materialKinds.listMaterialKinds(),
+    repos.reviewModels.listReviewModels(true),
+    repos.materials.listKindCodesByProjects([...new Set(items.map((i) => i.projectId!))]),
+  ]);
+  const kindsByCode = new Map(kinds.map((k) => [k.code, k]));
+  const submitted = new Set(have.map((h) => `${h.projectId}:${h.materialKindCode}`));
+  for (const g of groups.values()) {
+    const list = lists.find((l) => l.taskId === g.taskId && l.status === 'PUBLISHED');
+    const task = tasks.find((t) => t.id === g.taskId);
+    if (!list || !task) continue;
+    const facts = taskFacts(task, models);
+    for (const item of g.items) {
+      if (item.materialRole !== 'SUBMIT_BY_LIST' || !item.projectId) continue;
+      item.requirements = list.entries.map((e) => {
+        const kind = kindsByCode.get(e.materialKindCode);
+        return {
+          materialKindCode: e.materialKindCode,
+          name: kind?.name ?? e.materialKindCode,
+          required: e.required,
+          submitter: e.submitter,
+          note: e.note,
+          submitted: submitted.has(`${item.projectId}:${e.materialKindCode}`),
+          notApplicable: kind ? metaTaskApplies(kind.condition, facts) === false : false,
+        };
+      });
+    }
+  }
 }

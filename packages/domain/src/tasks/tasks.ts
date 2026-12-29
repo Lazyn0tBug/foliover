@@ -6,6 +6,7 @@ import {
   type CommonFlow,
   type CompletionMode,
   type MetaTaskActor,
+  type MaterialRole,
   type MetaTaskCondition,
   type MetaTaskPhase,
   type MetaTaskTemplate,
@@ -75,6 +76,8 @@ export interface MetaTask {
   /** 通知业务管理员时：指定的人；为空即全部业务管理员 */
   notifyAdminIds: string[];
   note: string | null;
+  /** 与任务的材料清单的关系：发布清单、按清单提交 */
+  materialRole: MaterialRole | null;
   /** 必要的元任务不能删除，要先改为不必要；只为防止误删，不影响完成 */
   isRequired: boolean;
 }
@@ -96,6 +99,8 @@ export interface MaterialList {
   /** 复制来源的材料集 */
   sourceSetCode: string | null;
   status: MaterialListStatus;
+  /** 发布的时间；编辑中为空 */
+  publishedAt: string | null;
   entries: MaterialListEntry[];
 }
 
@@ -185,6 +190,7 @@ function copyOne(
       notifyMemberScope: 'ALL',
       notifyAdminIds: [],
       note: m.note,
+      materialRole: m.materialRole,
       isRequired: false,
     });
   }
@@ -198,6 +204,7 @@ function copyOne(
         taskId: id,
         sourceSetCode: set.code,
         status: 'EDITING',
+        publishedAt: null,
         entries: set.entries
           .filter((e) => kinds.has(e.materialKindCode))
           .map((e) => ({

@@ -49,6 +49,7 @@ function meta(code: string, over: Partial<MetaTaskTemplate> = {}): MetaTaskTempl
     notifyRoles: [],
     notifyAt: null,
     note: null,
+    materialRole: null,
     sortOrder: 1,
     isActive: true,
     createdAt: '',
@@ -197,6 +198,7 @@ describe('创建项目集时复制任务树', () => {
         taskId: prep.id,
         sourceSetCode: 'INITIATION_SET',
         status: 'EDITING',
+        publishedAt: null,
         entries: [
           {
             materialKindCode: 'APPLICATION',

@@ -16,7 +16,7 @@ const SEED_PROJECTS_BY_SET: Record<string, readonly string[]> = {
 /**
  * 种子里的项目集与正常建立的一样，按当前模板复制任务树；项目集里已有的种子项目
  * 加入每个任务（研发管理与环节除外）。种子评审按评审种类接到同种的评审任务上，
- * 没有参加的项目在任务里记为移出，已开评的任务记为已开始，任务的评分模型取评审所用的；
+ * 没有参加的项目在任务里记为移出，已开评的任务记为已开始、材料清单记为已发布，任务的评分模型取评审所用的；
  * 其余评审任务与正常建立时一样同时建立评审，种子项目加入评审。在调用方的事务里写入。
  */
 export async function seedTaskTrees(
@@ -51,7 +51,12 @@ export async function seedTaskTrees(
       await tx.reviews.updateReview(review.id, { taskId: task.id });
       const baseline = await tx.rubrics.findReviewBaseline(review.id);
       if (baseline) await tx.tasks.updateTask(task.id, { rubricId: baseline.rubricId }, actorId);
-      if (review.status !== 'PLANNING') await tx.tasks.setTaskStartedAt(task.id, now);
+      if (review.status !== 'PLANNING') {
+        await tx.tasks.setTaskStartedAt(task.id, now);
+        // 已开评的评审，材料要求早已发布
+        const list = plan.materialLists.find((l) => l.taskId === task.id);
+        if (list) await tx.tasks.setMaterialListPublished(list.id, now);
+      }
       for (const projectId of projectIds) {
         if (items.some((i) => i.projectId === projectId)) continue;
         await tx.tasks.updateTaskItem(task.id, projectId, {

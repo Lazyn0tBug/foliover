@@ -1,12 +1,15 @@
 import {
   COMPLETION_MODE_LABELS,
+  MATERIAL_ROLE_LABELS,
   META_TASK_ACTORS,
   META_TASK_ACTOR_LABELS,
   META_TASK_CONDITION_LABELS,
   META_TASK_PHASE_LABELS,
   NOTIFY_AT_LABELS,
   NOTIFY_ROLES,
+  materialRolesFor,
   type CompletionMode,
+  type MaterialRole,
   type MetaTaskActor,
   type MetaTaskCondition,
   type MetaTaskTemplate as MetaTaskShape,
@@ -18,6 +21,8 @@ import type { Body } from '../../api/http.ts';
 
 export {
   COMPLETION_MODE_LABELS,
+  MATERIAL_ROLE_LABELS,
+  materialRolesFor,
   META_TASK_ACTOR_LABELS,
   META_TASK_CONDITION_LABELS,
   META_TASK_PHASE_LABELS,
@@ -37,6 +42,7 @@ export interface MetaTaskDraft {
   notifyRoles: NotifyRole[];
   notifyAt: NotifyAt;
   note: string;
+  materialRole: MaterialRole | '';
   sortOrder: string;
   isActive: boolean;
 }
@@ -54,6 +60,7 @@ export function emptyDraft(nextSort: number): MetaTaskDraft {
     notifyRoles: [],
     notifyAt: 'DONE',
     note: '',
+    materialRole: '',
     sortOrder: String(nextSort),
     isActive: true,
   };
@@ -71,6 +78,7 @@ export function draftOf(m: MetaTaskTemplate): MetaTaskDraft {
     notifyRoles: [...m.notifyRoles],
     notifyAt: m.notifyAt ?? 'DONE',
     note: m.note ?? '',
+    materialRole: m.materialRole ?? '',
     sortOrder: String(m.sortOrder),
     isActive: m.isActive,
   };
@@ -94,16 +102,21 @@ export function draftToBody(d: MetaTaskDraft): Omit<Body<'createMetaTaskTemplate
     notifyRoles: d.notifyRoles,
     notifyAt: d.notifyRoles.length > 0 ? d.notifyAt : null,
     note: d.note.trim() || null,
+    // 与执行人员不配的关系不提交（改了执行人员时）
+    materialRole:
+      d.materialRole && materialRolesFor(d.actor).includes(d.materialRole) ? d.materialRole : null,
     sortOrder: Number(d.sortOrder),
     isActive: d.isActive,
   };
 }
 
-/** 完成方式与通知合成一句说明，列表里显示。 */
+/** 完成方式（连同材料清单的关系）与通知合成一句说明，列表里显示。 */
 export function completionSummary(
-  m: Pick<MetaTaskShape, 'completionMode' | 'notifyRoles' | 'notifyAt'>,
+  m: Pick<MetaTaskShape, 'completionMode' | 'notifyRoles' | 'notifyAt'> &
+    Partial<Pick<MetaTaskShape, 'materialRole'>>,
 ): string {
-  const done = COMPLETION_MODE_LABELS[m.completionMode];
+  const mode = COMPLETION_MODE_LABELS[m.completionMode];
+  const done = m.materialRole ? `${mode}（${MATERIAL_ROLE_LABELS[m.materialRole]}）` : mode;
   if (m.notifyRoles.length === 0 || !m.notifyAt) return done;
   const who = m.notifyRoles.map((r) => META_TASK_ACTOR_LABELS[r]).join('、');
   return `${done}；${NOTIFY_AT_LABELS[m.notifyAt]}通知${who}`;

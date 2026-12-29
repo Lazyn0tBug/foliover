@@ -67,5 +67,16 @@ export function createMaterialRepository(db: DbClient): MaterialRepository {
         .get(storagePath) as { n: number };
       return Number(row.n);
     },
+
+    async listKindCodesByProjects(projectIds) {
+      if (projectIds.length === 0) return [];
+      const marks = projectIds.map(() => '?').join(', ');
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT project_id, material_kind_code FROM material WHERE project_id IN (${marks})`,
+        )
+        .all(...projectIds) as Array<{ project_id: string; material_kind_code: string }>;
+      return rows.map((r) => ({ projectId: r.project_id, materialKindCode: r.material_kind_code }));
+    },
   };
 }

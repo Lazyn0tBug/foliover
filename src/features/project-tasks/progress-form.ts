@@ -1,8 +1,11 @@
 import {
   COMPLETION_MODE_LABELS,
+  MATERIAL_ROLE_LABELS,
   META_TASK_ACTORS,
   META_TASK_ACTOR_LABELS,
   NOTIFY_ROLES,
+  materialRolesFor,
+  type MaterialRole,
   type MetaTaskActor,
   type MetaTaskPhase,
   type NotifyRole,
@@ -23,6 +26,8 @@ import type { Body } from '../../api/http.ts';
 
 export {
   COMPLETION_MODE_LABELS,
+  MATERIAL_ROLE_LABELS,
+  materialRolesFor,
   META_TASK_ACTOR_LABELS,
   NOTIFY_ROLES,
   TASK_PROGRESS_LABELS,
@@ -88,6 +93,7 @@ export interface MetaTaskDraft {
   notifyMemberScope: 'OWNER' | 'ALL';
   notifyAdminIds: string[];
   note: string;
+  materialRole: MaterialRole | '';
   isRequired: boolean;
 }
 
@@ -105,6 +111,7 @@ export function metaTaskDraft(m?: ProjectSetMetaTask): MetaTaskDraft {
     notifyMemberScope: m?.notifyMemberScope ?? 'ALL',
     notifyAdminIds: m?.notifyAdminIds ?? [],
     note: m?.note ?? '',
+    materialRole: m?.materialRole ?? '',
     isRequired: m?.isRequired ?? false,
   };
 }
@@ -129,6 +136,9 @@ export function metaTaskBody(d: MetaTaskDraft, fromTemplate: boolean): Body<'add
     notifyMemberScope: d.notifyMemberScope,
     notifyAdminIds: notifiesAdmins(roles) ? d.notifyAdminIds : [],
     note: d.note.trim() || null,
+    // 与执行人员不配的关系不提交（改了执行人员时）
+    materialRole:
+      d.materialRole && materialRolesFor(d.actor).includes(d.materialRole) ? d.materialRole : null,
     isRequired: d.isRequired,
   };
 }

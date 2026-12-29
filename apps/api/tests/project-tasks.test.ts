@@ -45,8 +45,17 @@ describe('task trees of project sets', () => {
     expect(byCode(tasks, 'INITIATION').exitTaskIds).toEqual([byCode(tasks, 'INIT_CONFIRM').id]);
     const review = byCode(tasks, 'DESIGN_REVIEW');
     expect(metaTasks.filter((m: any) => m.taskId === review.id).length).toBeGreaterThan(5);
+    // 种子里已开评的系统设计评审，材料清单已发布，项目人员看得到；
+    // 还在编辑中的清单（如终验评审）只有业务管理员看得到
     const list = materialLists.find((l: any) => l.taskId === review.id);
-    expect(list).toMatchObject({ sourceSetCode: 'DESIGN_REVIEW_SET', status: 'EDITING' });
+    expect(list).toMatchObject({ sourceSetCode: 'DESIGN_REVIEW_SET', status: 'PUBLISHED' });
+    const finalReview = byCode(tasks, 'FINAL_ACCEPT_REVIEW');
+    expect(materialLists.find((l: any) => l.taskId === finalReview.id)).toBeUndefined();
+    const adminView = await treeOf(SEED_PROJECT_SET1_ID);
+    expect(adminView.materialLists.find((l: any) => l.taskId === finalReview.id)).toMatchObject({
+      sourceSetCode: 'FINAL_ACCEPT_SET',
+      status: 'EDITING',
+    });
     expect(list.entries.map((e: any) => e.materialKindCode)).toEqual([
       'REQUIREMENTS',
       'SYSTEM_DESIGN',

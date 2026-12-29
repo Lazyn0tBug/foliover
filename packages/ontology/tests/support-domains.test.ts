@@ -8,7 +8,6 @@ import {
   checkVersionsAppendOnly,
   duplicateMonths,
   findDerivationCycle,
-  missingMaterials,
   nextRoundCap,
   reviewItemStatus,
   roundsExhausted,
@@ -191,15 +190,6 @@ describe('材料', () => {
     { key: 'P1/设计', versionNo: 2, uploadedAt: '2026-11-01' },
     { key: 'P1/月报', versionNo: 1, uploadedAt: '2026-11-15' },
   ];
-
-  test('齐缺只列必需而未提交的条目', () => {
-    const entries = [
-      { id: 'E1', name: '系统设计文档', required: true },
-      { id: 'E2', name: '补充说明', required: false },
-      { id: 'E3', name: '签字材料', required: true },
-    ];
-    expect(missingMaterials(entries, new Set(['E1']))).toEqual(['签字材料']);
-  });
 
   test('版本只增：版本号没有随上传递增即报出', () => {
     expect(checkVersionsAppendOnly(versions)).toEqual([]);

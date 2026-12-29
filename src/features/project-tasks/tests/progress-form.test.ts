@@ -27,6 +27,7 @@ function meta(over: Partial<ProjectSetMetaTask> = {}): ProjectSetMetaTask {
     notifyMemberScope: 'ALL',
     notifyAdminIds: [],
     note: null,
+    materialRole: null,
     isRequired: false,
     ...over,
   };

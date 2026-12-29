@@ -1,4 +1,5 @@
 import {
+  MATERIAL_ROLE_LABELS,
   META_TASK_ACTOR_LABELS,
   META_TASK_PHASE_LABELS,
   type MetaTaskPhase,
@@ -105,6 +106,7 @@ export function metaTasksOf(
 export function metaTaskLabel(m: ProjectSetMetaTask): string {
   const parts = [META_TASK_ACTOR_LABELS[m.actor]];
   if (m.phase) parts.unshift(META_TASK_PHASE_LABELS[m.phase]);
+  if (m.materialRole) parts.push(MATERIAL_ROLE_LABELS[m.materialRole]);
   return parts.join(' · ');
 }
 

@@ -17,11 +17,12 @@ export function createTaskRepository(q: Sql): TaskRepository {
     await q`
       INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor,
         provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at,
-        notify_member_scope, notify_admin_ids_json, note, is_required)
+        notify_member_scope, notify_admin_ids_json, note, material_role, is_required)
       VALUES (${m.id}, ${m.taskId}, ${m.templateCode}, ${m.phase}, ${m.sortOrder}, ${m.name}, ${m.actor},
         ${json(m.provides)}::text::jsonb, ${json(m.cites)}::text::jsonb, ${m.condition},
         ${m.completionMode}, ${json(m.notifyRoles)}::text::jsonb, ${m.notifyAt},
-        ${m.notifyMemberScope}, ${json(m.notifyAdminIds)}::text::jsonb, ${m.note}, ${m.isRequired})`;
+        ${m.notifyMemberScope}, ${json(m.notifyAdminIds)}::text::jsonb, ${m.note}, ${m.materialRole},
+        ${m.isRequired})`;
   };
 
   return {
@@ -51,6 +52,23 @@ export function createTaskRepository(q: Sql): TaskRepository {
         JOIN material_list l ON l.id = e.list_id JOIN task t ON t.id = l.task_id
         WHERE t.project_set_id = ${projectSetId} ORDER BY e.list_id, e.seq`;
       return mapMaterialListRows(lists, entries);
+    },
+
+    async replaceMaterialListEntries(listId, entries) {
+      await q`DELETE FROM material_list_entry WHERE list_id = ${listId}`;
+      for (const [i, e] of entries.entries()) {
+        await q`
+          INSERT INTO material_list_entry (list_id, seq, material_kind_code, submitter, required, note)
+          VALUES (${listId}, ${i + 1}, ${e.materialKindCode}, ${e.submitter}, ${e.required}, ${e.note})`;
+      }
+      await q`UPDATE material_list SET updated_at = now() WHERE id = ${listId}`;
+    },
+
+    async setMaterialListPublished(listId, publishedAt) {
+      await q`
+        UPDATE material_list SET status = ${publishedAt ? 'PUBLISHED' : 'EDITING'},
+          published_at = ${publishedAt}, updated_at = now()
+        WHERE id = ${listId}`;
     },
 
     async createTasks(plan, actorId) {
@@ -116,6 +134,7 @@ export function createTaskRepository(q: Sql): TaskRepository {
         .set('notify_member_scope', patch.notifyMemberScope)
         .setJson('notify_admin_ids_json', patch.notifyAdminIds)
         .set('note', patch.note)
+        .set('material_role', patch.materialRole)
         .setBoolean('is_required', patch.isRequired)
         .buildById(metaTaskId);
       await q.unsafe(statement.sql, statement.args as any[]);

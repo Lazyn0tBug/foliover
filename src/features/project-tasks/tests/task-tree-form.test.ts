@@ -63,6 +63,7 @@ describe('任务树页面的整理', () => {
           taskId: 'review',
           sourceSetCode: 'S',
           status: 'EDITING',
+          publishedAt: null,
           entries: [
             {
               materialKindCode: 'APPLICATION',

@@ -33,7 +33,7 @@ export const MATERIAL_TASK_KINDS: readonly TaskKind[] = [
 export interface MaterialKind {
   code: string;
   name: string;
-  /** 标签，提交的资料按标签归类与取用 */
+  /** 标签，用于归类与查找 */
   tags: string[];
   defaultSubmitter: MaterialSubmitter;
   /** 适用建议：环节；空为不限 */

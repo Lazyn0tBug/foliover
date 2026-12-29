@@ -81,14 +81,6 @@ export const tasksRelations: RelationDef[] = [
     'metaTaskTemplateId',
     false,
   ),
-  rel(
-    'metaTaskMaterialList',
-    '元任务的材料清单',
-    'MetaTask',
-    'MaterialList',
-    'materialListId',
-    false,
-  ),
   rel('metaTaskCompletedBy', '元任务的完成人', 'MetaTask', 'Person', 'completedBy', false),
   rel('arrangementTask', '组织安排的任务', 'Arrangement', 'Task', 'taskId', true),
   rel(

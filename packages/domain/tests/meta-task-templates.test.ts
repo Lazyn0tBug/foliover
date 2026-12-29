@@ -21,6 +21,7 @@ function meta(code: string, over: Partial<MetaTaskTemplate> = {}): MetaTaskTempl
     notifyRoles: [],
     notifyAt: null,
     note: null,
+    materialRole: null,
     sortOrder: 1,
     isActive: true,
     createdAt: '',

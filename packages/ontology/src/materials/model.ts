@@ -14,14 +14,6 @@ export interface VersionRef {
   uploadedAt: string;
 }
 
-/** 清单中必需、尚无材料的条目 */
-export function missingMaterials(
-  entries: readonly { id: string; name: string; required: boolean }[],
-  submittedEntryIds: ReadonlySet<string>,
-): string[] {
-  return entries.filter((e) => e.required && !submittedEntryIds.has(e.id)).map((e) => e.name);
-}
-
 /** 版本只增：同一个键内按上传时间排列，版本号严格递增；返回违反的键 */
 export function checkVersionsAppendOnly(versions: readonly VersionRef[]): string[] {
   const byKey = new Map<string, VersionRef[]>();
@@ -41,9 +33,9 @@ export const materialLogic: LogicDef[] = [
     kind: 'DERIVED',
     on: ['MaterialListEntry', 'Material'],
     docRef: 'DOC-02 §7.1',
-    implStatus: 'PLANNED',
-    rule: '清单中必需的条目，尚无材料的列出；只提示，不拦截。',
-    implementedBy: at(FILE, 'missingMaterials'),
+    implStatus: 'IMPLEMENTED',
+    rule: '已发布清单中必需的条目，项目里还没有这种材料的任何一份即列出；材料的适用条件确定不成立的不算；只在任务树上按项目提示，不拦截评审。',
+    implementedBy: at('packages/domain/src/materials/material-lists.ts', 'missingEntries'),
   },
   {
     name: 'documentBaseline',

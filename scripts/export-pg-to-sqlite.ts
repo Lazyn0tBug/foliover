@@ -225,8 +225,8 @@ async function main(): Promise<void> {
 
       // 模板与目录
       const insMetaTask = sqliteDb.prepare(
-        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, sort_order, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, material_role, sort_order, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('meta_task_template')) {
         insMetaTask.run(
@@ -240,6 +240,7 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.notify_roles_json, '[]'),
           r.notify_at ?? null,
           r.note ?? null,
+          r.material_role ?? null,
           Number(r.sort_order ?? 1),
           booleanToSqliteInt(r.is_active),
           r.updated_by ?? null,
@@ -747,8 +748,8 @@ async function main(): Promise<void> {
         );
       }
       const insMetaTaskRow = sqliteDb.prepare(
-        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, is_required, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, material_role, is_required, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('meta_task')) {
         insMetaTaskRow.run(
@@ -768,6 +769,7 @@ async function main(): Promise<void> {
           r.notify_member_scope ?? 'ALL',
           jsonValueToSqliteText(r.notify_admin_ids_json, '[]'),
           r.note ?? null,
+          r.material_role ?? null,
           booleanToSqliteInt(r.is_required),
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),

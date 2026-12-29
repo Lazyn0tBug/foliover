@@ -39,6 +39,13 @@ export const MetaTaskTemplate: ObjectDef = {
     ),
     notifyAt: p('通知时机', oneOf('START', 'DONE'), false, 'BIZ_ADMIN', '有通知对象时必填'),
     note: p('说明', str, false, 'BIZ_ADMIN', '完成条件与通知的补充'),
+    materialRole: p(
+      '材料清单',
+      oneOf('PUBLISH_LIST', 'SUBMIT_BY_LIST'),
+      false,
+      'BIZ_ADMIN',
+      '发布清单只给业务管理员的元任务，按清单提交只给项目人员的；为空即无关',
+    ),
     isActive: p('启用', bool, true, 'BIZ_ADMIN', '修改与停用只影响之后新建的任务'),
   },
 };
@@ -137,12 +144,12 @@ export const MetaTask: ObjectDef = {
       'BIZ_ADMIN',
       '默认不必要；只防误删，必要的要先改为不必要才能删除',
     ),
-    materialListId: p(
+    materialRole: p(
       '材料清单',
-      ref('MaterialList'),
+      oneOf('PUBLISH_LIST', 'SUBMIT_BY_LIST'),
       false,
       'BIZ_ADMIN',
-      '要求项目人员提交材料时',
+      '复制自模板，可改；办理发布清单即发布任务的清单，按清单提交的完成前检查本项目的材料',
     ),
     status: p(
       '状态',

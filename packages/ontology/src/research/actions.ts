@@ -157,14 +157,23 @@ export const conventionActions: ActionDef<Facts>[] = [
     on: 'MaterialList',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       listId: p('材料清单', ref('MaterialList'), true, 'BIZ_ADMIN'),
       entries: p('清单条目的增、改、删', listOf(ref('MaterialListEntry')), true, 'BIZ_ADMIN'),
     },
-    preconditions: [block('kindsExist', '条目指向名录里的材料', 'PLANNED')],
-    effects: ['这个任务的清单条目更新，只影响这个项目集'],
+    preconditions: [
+      block('kindsExist', '条目指向名录里的材料；新加入的材料须已启用', 'IMPLEMENTED'),
+    ],
+    effects: [
+      '这个任务的清单条目更新，只影响这个项目集',
+      '已发布的立即生效，通知任务里各项目的人员材料要求有变更',
+    ],
     audit: '记录维护人、时间与前后内容',
+    implementedBy: [
+      at(`${APP}/material-lists.ts`, 'updateMaterialList'),
+      at('packages/domain/src/materials/material-lists.ts', 'normalizeMaterialListEntries'),
+    ],
   },
   {
     name: 'editEvaluationItems',
@@ -389,11 +398,23 @@ export const projectSetActions: ActionDef<Facts>[] = [
     on: 'MaterialList',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: { taskId: p('任务', ref('Task'), true, 'BIZ_ADMIN') },
-    preconditions: [block('hasEntries', '清单至少有一个条目', 'PLANNED')],
-    effects: ['范围内的项目看到清单', '相关人员收到通知'],
+    preconditions: [
+      block('hasEntries', '清单至少有一个条目，没有停用的材料', 'IMPLEMENTED'),
+      block(
+        'viaMetaTask',
+        '任务有「发布材料清单」的元任务时，办理那一项即发布，不另外发布',
+        'IMPLEMENTED',
+      ),
+    ],
+    effects: ['清单已发布，任务里各项目的人员看到清单', '相关人员收到通知'],
     audit: '记录发布人与时间',
+    implementedBy: [
+      at(`${APP}/material-lists.ts`, 'publishMaterialList'),
+      at(`${APP}/material-lists.ts`, 'checkMaterialRoleBeforeComplete'),
+      at('packages/domain/src/materials/material-lists.ts', 'assertPublishable'),
+    ],
   },
   ...taskExecutionActions,
   {

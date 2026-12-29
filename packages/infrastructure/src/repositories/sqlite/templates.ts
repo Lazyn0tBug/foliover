@@ -104,8 +104,9 @@ export function createTemplateRepositories(db: DbClient): {
     async createMetaTaskTemplate(m) {
       db.prepare(
         `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition,
-           completion_mode, notify_roles_json, notify_at, note, sort_order, is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           completion_mode, notify_roles_json, notify_at, note, material_role, sort_order, is_active,
+           updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         m.code,
         m.name,
@@ -117,6 +118,7 @@ export function createTemplateRepositories(db: DbClient): {
         JSON.stringify(m.notifyRoles),
         m.notifyAt,
         m.note,
+        m.materialRole,
         m.sortOrder,
         m.isActive ? 1 : 0,
         m.actorId,
@@ -134,6 +136,7 @@ export function createTemplateRepositories(db: DbClient): {
         .setJson('notify_roles_json', f.notifyRoles)
         .set('notify_at', f.notifyAt)
         .set('note', f.note)
+        .set('material_role', f.materialRole)
         .set('sort_order', f.sortOrder)
         .setBoolean('is_active', f.isActive)
         .set('updated_by', actorId)

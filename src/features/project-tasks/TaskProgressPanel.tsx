@@ -4,6 +4,7 @@ import type {
   ProjectSetTask,
   ProjectSetTaskTree,
 } from '../../api/project-tasks.ts';
+import { MaterialListBlock } from './MaterialListBlock.tsx';
 import { metaTaskLabel, metaTasksOf, isStructural } from './task-tree-form.ts';
 import {
   TASK_PROGRESS_LABELS,
@@ -22,13 +23,16 @@ export type PanelAction =
   | { kind: 'completeProject'; projectId: string }
   | { kind: 'undoProject'; projectId: string }
   | { kind: 'removeProject'; projectId: string }
-  | { kind: 'restoreProject'; projectId: string };
+  | { kind: 'restoreProject'; projectId: string }
+  | { kind: 'editList' }
+  | { kind: 'publishList' };
 
 const LINK = 'text-xs font-medium text-blue-600 hover:text-blue-700';
 const DANGER = 'text-xs font-medium text-red-600 hover:text-red-700';
 
 /**
- * 任务展开后：元任务（谁办、完成到哪里）与各项目的任务项。
+ * 任务展开后：元任务（谁办、完成到哪里）、材料清单与各项目的任务项；清单发布后，
+ * 各项目标出缺几项必需的材料（按项目的最新基线推出，只提示不拦截）。
  * 业务管理员的元任务在任务上办一次，项目人员的按项目办；专家与系统的在评审中完成，完成情况由评审推出。
  */
 export function TaskProgressPanel({
@@ -36,10 +40,12 @@ export function TaskProgressPanel({
   task,
   canManage,
   canRun,
+  kindNames,
   onAction,
 }: {
   tree: ProjectSetTaskTree;
   task: ProjectSetTask;
+  kindNames: ReadonlyMap<string, string>;
   /** 调整元任务、移出与放回项目 */
   canManage: boolean;
   /** 办理业务管理员的元任务、标记与撤回完成 */
@@ -51,6 +57,8 @@ export function TaskProgressPanel({
   const names = new Map(tree.projects.map((p) => [p.id, p.name]));
   const statuses = tree.projectStatuses[task.id] ?? {};
   const structural = isStructural(task);
+  const list = tree.materialLists.find((l) => l.taskId === task.id);
+  const gaps = tree.materialGaps[task.id] ?? {};
 
   return (
     <div className="space-y-3">
@@ -193,6 +201,18 @@ export function TaskProgressPanel({
         </div>
       )}
 
+      {list && (
+        <MaterialListBlock
+          list={list}
+          metas={metas}
+          kindNames={kindNames}
+          canManage={canManage}
+          canRun={canRun}
+          onEdit={() => onAction({ kind: 'editList' })}
+          onPublish={() => onAction({ kind: 'publishList' })}
+        />
+      )}
+
       <div>
         <div className="mb-1 font-medium text-slate-600">
           {structural ? '各项目（由下级任务推出）' : '各项目'}
@@ -205,6 +225,7 @@ export function TaskProgressPanel({
               const st = statuses[p.id];
               if (!st) return null;
               const row = rows.find((r) => r.projectId === p.id);
+              const missing = gaps[p.id] ?? [];
               return (
                 <li key={p.id} className="flex items-center gap-3 px-3 py-1.5">
                   <span className="min-w-0 flex-1 text-slate-800">
@@ -224,6 +245,14 @@ export function TaskProgressPanel({
                   >
                     {TASK_PROGRESS_LABELS[st]}
                   </span>
+                  {missing.length > 0 && (
+                    <span
+                      className="whitespace-nowrap text-red-600"
+                      title={`缺：${missing.map((m) => m.name).join('、')}`}
+                    >
+                      缺 {missing.length} 项
+                    </span>
+                  )}
                   {!structural && (
                     <span className="whitespace-nowrap">
                       {canRun && (st === 'READY' || st === 'IN_PROGRESS') && (

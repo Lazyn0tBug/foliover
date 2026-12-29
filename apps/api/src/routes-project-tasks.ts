@@ -19,6 +19,10 @@ import {
   updateMetaTask,
 } from '../../../packages/application/src/task-progress.ts';
 import { listMyTaskTodos } from '../../../packages/application/src/task-todos.ts';
+import {
+  publishMaterialList,
+  updateMaterialList,
+} from '../../../packages/application/src/material-lists.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError, sendOk } from './http/responses.ts';
 import { parseJsonBody, pathId } from './http/request.ts';
@@ -28,6 +32,7 @@ import { useCaseContext } from './http/use-case.ts';
 /**
  * 项目集的任务树与执行：登录即可读；业务管理员增加、修改、废弃任务，调整元任务，移出与放回项目；
  * 能派发任务的人完成与撤回元任务、标记与撤回任务项的完成；项目人员完成本项目的元任务。
+ * 业务管理员维护材料清单，能派发任务的人直接发布（没有「发布材料清单」元任务的任务）。
  */
 export function registerProjectTaskRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
@@ -206,6 +211,28 @@ export function registerProjectTaskRoutes(app: Hono<AppEnv>, repos: RepositoryCo
       return sendError(c, err);
     }
   });
+
+  app.put(`${T}/material-list`, requireAuth, requireCapability('PROJECT_MANAGE'), async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.updateMaterialList);
+      return sendOk(c, await updateMaterialList(useCaseContext(c, repos), { ...ids(c), body }));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post(
+    `${T}/material-list/publish`,
+    requireAuth,
+    requireCapability('TASK_MANAGE'),
+    async (c) => {
+      try {
+        return sendOk(c, await publishMaterialList(useCaseContext(c, repos), ids(c)));
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   app.get('/todos/tasks', requireAuth, async (c) => {
     try {

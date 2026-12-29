@@ -13,6 +13,7 @@ import {
 } from '../../domain/src/tasks/tasks.ts';
 import { buildTaskBoard } from '../../domain/src/tasks/progress.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { materialGaps } from './material-lists.ts';
 import { joinProjectsToNewTasks, loadBoardInput } from './task-progress.ts';
 import { createReviewsForTasks, deleteReviewsOfTasks, syncTaskToReview } from './task-reviews.ts';
 
@@ -66,6 +67,7 @@ async function requireTask(ctx: UseCaseContext, projectSetId: string, taskId: st
  * 项目集的任务树：任务按上下级与次序排好，连同元任务、材料清单、各项目的任务项与完成记录，
  * 以及推出的状态与完成数。看不到全部项目的人只拿到本人所在项目的那部分。
  * 能调整元任务的人另外拿到启用的业务管理员，供设定通知范围。
+ * 材料清单发布后其他人才看得到；已发布清单的齐缺按项目给出（缺的必需材料）。
  */
 export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectSetId: string }) {
   const projectSet = await requireProjectSet(ctx, input.projectSetId);
@@ -80,8 +82,16 @@ export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectS
   const visible = (projectId: string | null) => projectId === null || !mine || mine.has(projectId);
   const projects = board.projects.filter((p) => visible(p.id));
   const tasks = sortTaskTree(board.tasks);
+  const canManage = can(ctx.actor, 'PROJECT_MANAGE');
+  const lists = canManage ? materialLists : materialLists.filter((l) => l.status === 'PUBLISHED');
+  const gaps = await materialGaps(ctx.repos, {
+    tasks,
+    lists,
+    taskItems: board.taskItems,
+    projectIds: projects.map((p) => p.id),
+  });
   // 设定通知范围时可选的业务管理员，只给能调整元任务的人
-  const admins = can(ctx.actor, 'PROJECT_MANAGE')
+  const admins = canManage
     ? (await ctx.repos.users.findUsersByIds(await ctx.repos.projects.listActiveBizAdminIds())).map(
         (u) => ({ id: u.id, displayName: u.displayName }),
       )
@@ -91,7 +101,9 @@ export async function listProjectSetTasks(ctx: UseCaseContext, input: { projectS
     admins,
     tasks,
     metaTasks: board.metaTasks,
-    materialLists,
+    materialLists: lists,
+    // 已发布清单的齐缺：任务 → 项目 → 缺的必需材料
+    materialGaps: gaps,
     // 评审任务的评审
     reviews: Object.fromEntries(
       reviews.map((r) => [r.taskId!, { id: r.id, reviewCode: r.reviewCode, status: r.status }]),

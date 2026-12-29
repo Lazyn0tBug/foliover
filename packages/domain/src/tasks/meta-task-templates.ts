@@ -42,6 +42,45 @@ export type NotifyRole = Exclude<MetaTaskActor, 'SYSTEM'>;
 /** 通知的时机 */
 export type NotifyAt = 'START' | 'DONE';
 
+/**
+ * 与任务的材料清单的关系：发布清单（办理即发布这个任务的材料清单，只能是业务管理员的元任务）、
+ * 按清单提交（完成时检查本项目必需的材料都已提交，只能是项目人员的元任务）；为空即无关。
+ */
+export type MaterialRole = 'PUBLISH_LIST' | 'SUBMIT_BY_LIST';
+export const MATERIAL_ROLES: readonly MaterialRole[] = ['PUBLISH_LIST', 'SUBMIT_BY_LIST'];
+export const MATERIAL_ROLE_LABELS: Record<MaterialRole, string> = {
+  PUBLISH_LIST: '发布材料清单',
+  SUBMIT_BY_LIST: '按材料清单提交',
+};
+
+/** 这种执行人员可选的材料清单关系（发布清单只给业务管理员，按清单提交只给项目人员） */
+export function materialRolesFor(actor: MetaTaskActor): MaterialRole[] {
+  if (actor === 'BIZ_ADMIN') return ['PUBLISH_LIST'];
+  if (actor === 'PROJECT_MEMBER') return ['SUBMIT_BY_LIST'];
+  return [];
+}
+
+/**
+ * 校验材料清单的关系：取值已知；发布清单的执行人员是业务管理员，按清单提交的是项目人员。
+ * 有这项关系的元任务，完成时不必另填资料说明（清单与项目材料就是提供的资料）。
+ */
+export function normalizeMaterialRole(value: unknown, actor: MetaTaskActor): MaterialRole | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (!(MATERIAL_ROLES as readonly unknown[]).includes(value)) {
+    throw new DomainError('VALIDATION_ERROR', '材料清单的取值不正确');
+  }
+  const role = value as MaterialRole;
+  if (!materialRolesFor(actor).includes(role)) {
+    throw new DomainError(
+      'VALIDATION_ERROR',
+      role === 'PUBLISH_LIST'
+        ? '「发布材料清单」的执行人员须为业务管理员'
+        : '「按材料清单提交」的执行人员须为项目人员',
+    );
+  }
+  return role;
+}
+
 export const META_TASK_CONDITIONS: readonly MetaTaskCondition[] = [
   'FORMAL_MEETING',
   'SIGNED_MATERIAL',
@@ -85,6 +124,8 @@ export interface MetaTaskTemplate {
   notifyAt: NotifyAt | null;
   /** 说明：完成条件与通知的补充 */
   note: string | null;
+  /** 与任务的材料清单的关系 */
+  materialRole: MaterialRole | null;
   /** 元任务列表中的次序 */
   sortOrder: number;
   isActive: boolean;
@@ -123,7 +164,8 @@ const optionalText = (value: unknown, label: string, maxLen: number): string | n
  * - 执行人员取业务管理员、项目人员、专家或系统；
  * - 提供与引用的资料各最多 10 项，每项 40 字以内；说明 200 字以内；
  * - 适用条件、完成方式、通知对象与时机取已有的值；系统执行的只能由系统完成；
- *   「提供资料后完成」须列出提供的资料；有通知对象才有通知时机，不写时机默认完成时。
+ *   「提供资料后完成」须列出提供的资料；有通知对象才有通知时机，不写时机默认完成时；
+ * - 材料清单：发布清单的执行人员是业务管理员，按清单提交的是项目人员。
  */
 export function normalizeMetaTaskTemplate(
   input: MetaTaskTemplateInput,
@@ -224,6 +266,7 @@ export function normalizeMetaTaskTemplate(
     notifyRoles: sortRoles(notifyRoles),
     notifyAt,
     note: optionalText(take('note'), '说明', 200),
+    materialRole: normalizeMaterialRole(take('materialRole'), actor as MetaTaskActor),
     sortOrder,
     isActive: rawActive === undefined ? true : rawActive === true,
   };

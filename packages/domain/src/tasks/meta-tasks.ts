@@ -6,6 +6,7 @@ import {
   META_TASK_PHASES,
   NOTIFY_ATS,
   NOTIFY_ROLES,
+  normalizeMaterialRole,
   type CompletionMode,
   type MetaTaskActor,
   type MetaTaskPhase,
@@ -36,6 +37,7 @@ export interface MetaTaskInput {
   notifyMemberScope?: unknown;
   notifyAdminIds?: unknown;
   note?: unknown;
+  materialRole?: unknown;
   isRequired?: unknown;
 }
 
@@ -53,6 +55,7 @@ export type MetaTaskPatch = Partial<
     | 'notifyMemberScope'
     | 'notifyAdminIds'
     | 'note'
+    | 'materialRole'
     | 'isRequired'
   >
 >;
@@ -110,6 +113,16 @@ function normalize(task: Task, input: MetaTaskInput, base: MetaTask): MetaTask {
   }
   if (out.completionMode === 'PROVIDED' && out.provides.length === 0) {
     invalid('「提供资料后完成」须列出提供的资料');
+  }
+
+  // 材料清单：改了执行人员而没有一起改的，与新的执行人员不配时去掉
+  if (has('materialRole')) out.materialRole = normalizeMaterialRole(input.materialRole, out.actor);
+  else if (out.materialRole) {
+    try {
+      out.materialRole = normalizeMaterialRole(out.materialRole, out.actor);
+    } catch {
+      out.materialRole = null;
+    }
   }
 
   if (has('notifyRoles')) {
@@ -194,6 +207,7 @@ export function planMetaTask(
     notifyMemberScope: 'ALL',
     notifyAdminIds: [],
     note: null,
+    materialRole: null,
     isRequired: false,
   };
   if (
@@ -217,6 +231,7 @@ export function planMetaTask(
       notifyRoles: [...t.notifyRoles],
       notifyAt: t.notifyAt,
       note: t.note,
+      materialRole: t.materialRole,
     };
   }
   const { templateCode: _ignored, ...rest } = input;
@@ -248,6 +263,7 @@ export function normalizeMetaTaskEdit(
     'notifyMemberScope',
     'notifyAdminIds',
     'note',
+    'materialRole',
     'isRequired',
   ];
   for (const k of keys) {

@@ -168,8 +168,8 @@ async function main(): Promise<void> {
       // 模板与目录
       for (const r of allRows('meta_task_template')) {
         await tx`
-          INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, sort_order, is_active, updated_by, created_at, updated_at)
-          VALUES (${r.code}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.note ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, material_role, sort_order, is_active, updated_by, created_at, updated_at)
+          VALUES (${r.code}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.note ?? null}, ${r.material_role ?? null}, ${r.sort_order ?? 1}, ${sqliteIntToBoolean(r.is_active)}, ${r.updated_by ?? null}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of allRows('common_flow')) {
@@ -369,8 +369,8 @@ async function main(): Promise<void> {
       }
       for (const r of allRows('meta_task')) {
         await tx`
-          INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, is_required, created_at, updated_at)
-          VALUES (${r.id}, ${r.task_id}, ${r.template_code ?? null}, ${r.phase ?? null}, ${r.sort_order ?? 1}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.notify_member_scope ?? 'ALL'}, ${tx.json(parseJsonSafe(r.notify_admin_ids_json, []) as any)}, ${r.note ?? null}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+          INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, material_role, is_required, created_at, updated_at)
+          VALUES (${r.id}, ${r.task_id}, ${r.template_code ?? null}, ${r.phase ?? null}, ${r.sort_order ?? 1}, ${r.name}, ${r.actor}, ${tx.json(parseJsonSafe(r.provides_json, []) as any)}, ${tx.json(parseJsonSafe(r.cites_json, []) as any)}, ${r.condition ?? null}, ${r.completion_mode}, ${tx.json(parseJsonSafe(r.notify_roles_json, []) as any)}, ${r.notify_at ?? null}, ${r.notify_member_scope ?? 'ALL'}, ${tx.json(parseJsonSafe(r.notify_admin_ids_json, []) as any)}, ${r.note ?? null}, ${r.material_role ?? null}, ${sqliteIntToBoolean(r.is_required ?? 0)}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
         `;
       }
       for (const r of allRows('material_list')) {

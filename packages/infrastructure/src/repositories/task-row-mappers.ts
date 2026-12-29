@@ -1,6 +1,7 @@
 import type { MaterialSubmitter } from '../../../domain/src/materials/material-kinds.ts';
 import type {
   CompletionMode,
+  MaterialRole,
   MetaTaskActor,
   MetaTaskCondition,
   MetaTaskPhase,
@@ -67,6 +68,7 @@ export function createTaskRowMappers(c: RowCodec) {
       notifyMemberScope: (r.notify_member_scope ?? 'ALL') as NotifyMemberScope,
       notifyAdminIds: strings('meta_task.notify_admin_ids_json', r.notify_admin_ids_json),
       note: r.note ?? null,
+      materialRole: (r.material_role ?? null) as MaterialRole | null,
       isRequired: Boolean(r.is_required),
     };
   }
@@ -107,6 +109,7 @@ export function createTaskRowMappers(c: RowCodec) {
       taskId: String(l.task_id),
       sourceSetCode: l.source_set_code ?? null,
       status: l.status as MaterialListStatus,
+      publishedAt: c.time(l.published_at),
       entries: (byList.get(String(l.id)) ?? [])
         .sort((a, b) => Number(a.seq) - Number(b.seq))
         .map((e) => ({

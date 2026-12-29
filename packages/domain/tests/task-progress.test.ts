@@ -59,6 +59,7 @@ function meta(id: string, taskId: string, over: Partial<MetaTask> = {}): MetaTas
     notifyMemberScope: 'ALL',
     notifyAdminIds: [],
     note: null,
+    materialRole: null,
     isRequired: false,
     ...over,
   };
@@ -253,6 +254,7 @@ describe('元任务的调整', () => {
     notifyRoles: ['PROJECT_MEMBER'],
     notifyAt: 'DONE',
     note: null,
+    materialRole: null,
     sortOrder: 5,
     isActive: true,
     createdAt: '',

@@ -1,6 +1,7 @@
 import type * as projectTasks from '../../packages/application/src/tasks.ts';
 import type * as progress from '../../packages/application/src/task-progress.ts';
 import type * as todos from '../../packages/application/src/task-todos.ts';
+import type * as lists from '../../packages/application/src/material-lists.ts';
 import { getJson, seg, sendJson, type Body, type CallOptions, type UseCaseResult } from './http.ts';
 
 // 项目集的任务树：任务、元任务与材料清单。
@@ -55,6 +56,9 @@ export type TaskSummary = ProjectSetTaskTree['summaries'][string];
 export type TaskItemRow = ProjectSetTaskTree['taskItems'][number];
 export type MetaTaskProgressRow = ProjectSetTaskTree['progress'][number];
 export type TaskTodoGroup = UseCaseResult<typeof todos.listMyTaskTodos>[number];
+/** 已发布清单的齐缺：任务 → 项目 → 缺的必需材料 */
+export type MaterialGaps = ProjectSetTaskTree['materialGaps'];
+export type MissingMaterial = MaterialGaps[string][string][number];
 
 const taskPath = (projectSetId: string, taskId: string) =>
   `/project-sets/${seg(projectSetId)}/tasks/${seg(taskId)}`;
@@ -145,3 +149,26 @@ export const taskItemAction = (
 
 export const listMyTaskTodos = (opts?: CallOptions) =>
   getJson<TaskTodoGroup[]>('/todos/tasks', opts);
+
+/** 整体保存材料清单的条目（业务管理员）；已发布的立即生效 */
+export const updateMaterialList = (
+  projectSetId: string,
+  taskId: string,
+  body: Body<'updateMaterialList'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof lists.updateMaterialList>>(
+    'PUT',
+    `${taskPath(projectSetId, taskId)}/material-list`,
+    body,
+    opts,
+  );
+
+/** 直接发布材料清单：只用于没有「发布材料清单」元任务的任务 */
+export const publishMaterialList = (projectSetId: string, taskId: string, opts?: CallOptions) =>
+  sendJson<UseCaseResult<typeof lists.publishMaterialList>>(
+    'POST',
+    `${taskPath(projectSetId, taskId)}/material-list/publish`,
+    {},
+    opts,
+  );

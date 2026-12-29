@@ -1,6 +1,13 @@
 import type { MetaTaskPatch } from '../tasks/meta-tasks.ts';
 import type { MetaTaskProgress, TaskItem } from '../tasks/progress.ts';
-import type { MaterialList, MetaTask, Task, TaskPatch, TaskTreePlan } from '../tasks/tasks.ts';
+import type {
+  MaterialList,
+  MaterialListEntry,
+  MetaTask,
+  Task,
+  TaskPatch,
+  TaskTreePlan,
+} from '../tasks/tasks.ts';
 
 // 项目集里的任务、元任务、材料清单与完成情况的仓储接口。
 
@@ -12,6 +19,10 @@ export interface TaskRepository {
   listMetaTasks(projectSetId: string): Promise<MetaTask[]>;
   /** 项目集里全部任务的材料清单 */
   listMaterialLists(projectSetId: string): Promise<MaterialList[]>;
+  /** 整体替换一个材料清单的条目，按给出的次序编号 */
+  replaceMaterialListEntries(listId: string, entries: readonly MaterialListEntry[]): Promise<void>;
+  /** 发布（写入发布时间）或回到编辑中（publishedAt 为空） */
+  setMaterialListPublished(listId: string, publishedAt: string | null): Promise<void>;
   /** 写入复制出的任务（上级在前）、元任务与材料清单 */
   createTasks(plan: TaskTreePlan, actorId: string | null): Promise<void>;
   updateTask(taskId: string, patch: TaskPatch, actorId: string): Promise<void>;

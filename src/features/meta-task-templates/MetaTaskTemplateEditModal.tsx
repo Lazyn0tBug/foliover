@@ -9,10 +9,12 @@ import { Modal } from '../../components/Modal.tsx';
 import { Notice } from '../../components/Notice.tsx';
 import {
   COMPLETION_MODE_LABELS,
+  MATERIAL_ROLE_LABELS,
   META_TASK_ACTOR_LABELS,
   META_TASK_CONDITION_LABELS,
   NOTIFY_AT_LABELS,
   NOTIFY_ROLES,
+  materialRolesFor,
   draftOf,
   draftToBody,
   emptyDraft,
@@ -169,6 +171,31 @@ export function MetaTaskTemplateEditModal({
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className={LABEL}>材料清单</label>
+            <select
+              value={
+                draft.materialRole && materialRolesFor(draft.actor).includes(draft.materialRole)
+                  ? draft.materialRole
+                  : ''
+              }
+              disabled={materialRolesFor(draft.actor).length === 0}
+              onChange={(e) =>
+                set({ materialRole: e.target.value as MetaTaskDraft['materialRole'] })
+              }
+              className={`${INPUT} bg-white disabled:bg-slate-50`}
+            >
+              <option value="">无关</option>
+              {materialRolesFor(draft.actor).map((r) => (
+                <option key={r} value={r}>
+                  {MATERIAL_ROLE_LABELS[r]}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400">
+              发布材料清单：办理即发布任务的清单；按材料清单提交：完成时检查本项目必需的材料
+            </p>
           </div>
           <div>
             <label className={LABEL}>通知谁</label>

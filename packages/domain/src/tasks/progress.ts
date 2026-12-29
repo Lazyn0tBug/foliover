@@ -246,7 +246,8 @@ function requireRow(input: TaskBoardInput, task: Task, projectId: string): TaskI
  * - 专家与系统的元任务在评审中完成，这里不能办；
  * - 业务管理员的元任务在任务上办一次，前置任务都已有项目开始；
  * - 项目人员的元任务按项目办：任务已经开始，项目没有移出、没有完成，本项目的前置任务都已完成；
- * - 「提供资料后完成」须填写说明。
+ * - 「提供资料后完成」须填写说明（发布清单与按清单提交的除外）。
+ * 材料清单的发布与提交检查在用例里做（要读清单与项目材料）。
  */
 export function assertCanCompleteMetaTask(
   input: TaskBoardInput,
@@ -260,7 +261,10 @@ export function assertCanCompleteMetaTask(
   if (meta.actor === 'SYSTEM' || meta.completionMode === 'SYSTEM') {
     invalid('系统完成的元任务由系统在评审中完成');
   }
-  if (meta.completionMode === 'PROVIDED' && !note) invalid('请填写提供的资料说明');
+  // 与材料清单有关的元任务，清单与项目材料就是提供的资料，不必另填说明
+  if (meta.completionMode === 'PROVIDED' && !meta.materialRole && !note) {
+    invalid('请填写提供的资料说明');
+  }
   if (meta.actor === 'BIZ_ADMIN') {
     if (projectId) invalid('业务管理员的元任务在任务上完成，不按项目');
     if (isContainerTask(task)) invalid('研发管理与环节没有元任务');

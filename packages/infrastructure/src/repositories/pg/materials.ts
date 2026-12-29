@@ -47,5 +47,13 @@ export function createMaterialRepository(q: Sql): MaterialRepository {
         SELECT COUNT(*) AS n FROM material WHERE storage_path = ${storagePath}`;
       return Number(row?.n ?? 0);
     },
+
+    async listKindCodesByProjects(projectIds) {
+      if (projectIds.length === 0) return [];
+      const rows = await q<Array<{ project_id: string; material_kind_code: string }>>`
+        SELECT DISTINCT project_id::text AS project_id, material_kind_code FROM material
+        WHERE project_id = ANY(${projectIds as string[]}::uuid[])`;
+      return rows.map((r) => ({ projectId: r.project_id, materialKindCode: r.material_kind_code }));
+    },
   };
 }

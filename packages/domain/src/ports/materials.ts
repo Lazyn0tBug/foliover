@@ -11,4 +11,8 @@ export interface MaterialRepository {
   deleteMaterials(ids: readonly string[]): Promise<void>;
   /** 仍引用这个存储位置的资料数（同一文件可能被几份资料共用） */
   countByStoragePath(storagePath: string): Promise<number>;
+  /** 这些项目各有哪些材料的资料（每个项目、每种材料一行），推出齐缺用 */
+  listKindCodesByProjects(
+    projectIds: readonly string[],
+  ): Promise<Array<{ projectId: string; materialKindCode: string }>>;
 }

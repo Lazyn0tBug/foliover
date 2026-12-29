@@ -17,8 +17,8 @@ export function createTaskRepository(db: DbClient): TaskRepository {
       .prepare(
         `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor,
            provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at,
-           notify_member_scope, notify_admin_ids_json, note, is_required)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           notify_member_scope, notify_admin_ids_json, note, material_role, is_required)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         m.id,
@@ -37,6 +37,7 @@ export function createTaskRepository(db: DbClient): TaskRepository {
         m.notifyMemberScope,
         JSON.stringify(m.notifyAdminIds),
         m.note,
+        m.materialRole,
         m.isRequired ? 1 : 0,
       );
 
@@ -77,6 +78,24 @@ export function createTaskRepository(db: DbClient): TaskRepository {
         )
         .all(projectSetId) as Row[];
       return mapMaterialListRows(lists, entries);
+    },
+
+    async replaceMaterialListEntries(listId, entries) {
+      db.prepare(`DELETE FROM material_list_entry WHERE list_id = ?`).run(listId);
+      const ins = db.prepare(
+        `INSERT INTO material_list_entry (list_id, seq, material_kind_code, submitter, required, note)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      entries.forEach((e, i) =>
+        ins.run(listId, i + 1, e.materialKindCode, e.submitter, e.required ? 1 : 0, e.note),
+      );
+      db.prepare(`UPDATE material_list SET updated_at = datetime('now') WHERE id = ?`).run(listId);
+    },
+
+    async setMaterialListPublished(listId, publishedAt) {
+      db.prepare(
+        `UPDATE material_list SET status = ?, published_at = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(publishedAt ? 'PUBLISHED' : 'EDITING', publishedAt, listId);
     },
 
     async createTasks(plan, actorId) {
@@ -162,6 +181,7 @@ export function createTaskRepository(db: DbClient): TaskRepository {
         .set('notify_member_scope', patch.notifyMemberScope)
         .setJson('notify_admin_ids_json', patch.notifyAdminIds)
         .set('note', patch.note)
+        .set('material_role', patch.materialRole)
         .setBoolean('is_required', patch.isRequired)
         .buildById(metaTaskId);
       db.prepare(statement.sql).run(...(statement.args as any[]));
