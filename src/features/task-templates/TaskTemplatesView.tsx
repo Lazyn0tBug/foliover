@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
+  listCommonFlows,
   listMetaTaskTemplates,
   listReviewModels,
   listTaskTemplates,
+  type CommonFlow,
   type MetaTaskTemplate,
   type ReviewModel,
   type TaskTemplate,
@@ -14,10 +16,13 @@ import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
+import { CommonFlowEditModal } from './CommonFlowEditModal.tsx';
+import { PresetMetaTasksEditor } from './PresetMetaTasksEditor.tsx';
 import { TaskTemplateEditModal } from './TaskTemplateEditModal.tsx';
 import {
   TASK_KIND_LABELS,
   isFixedTemplate,
+  presetDraftsOf,
   templateSummary,
   treeRows,
 } from './task-template-form.ts';
@@ -34,6 +39,8 @@ export function TaskTemplatesView() {
   const [reviewModels, setReviewModels] = useState<ReviewModel[]>([]);
   const [rubrics, setRubrics] = useState<RubricModel[]>([]);
   const [metaTasks, setMetaTasks] = useState<MetaTaskTemplate[]>([]);
+  const [flows, setFlows] = useState<CommonFlow[]>([]);
+  const [editingFlow, setEditingFlow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<Feedback | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -42,13 +49,15 @@ export function TaskTemplatesView() {
   const load = async () => {
     setLoading(true);
     try {
-      const [t, m, r, mt] = await Promise.all([
+      const [t, m, r, mt, f] = await Promise.all([
         listTaskTemplates(),
         listReviewModels({ includeInactive: true }),
         listRubrics({ pageSize: 100 }),
         listMetaTaskTemplates(),
+        listCommonFlows(),
       ]);
       setMetaTasks(mt.metaTaskTemplates);
+      setFlows(f.commonFlows);
       setTemplates(t.taskTemplates);
       setReviewModels(m.reviewModels);
       setRubrics(r.items);
@@ -64,6 +73,7 @@ export function TaskTemplatesView() {
   }, []);
 
   const rows = useMemo(() => treeRows(templates), [templates]);
+  const reviewFlow = flows.find((f) => f.taskKind === 'REVIEW')?.presetMetaTasks ?? [];
   const names = useMemo(
     () => ({
       templates: new Map(templates.map((t) => [t.code, t.name])),
@@ -89,6 +99,32 @@ export function TaskTemplatesView() {
       </div>
 
       <FeedbackNotice feedback={banner} />
+
+      <section className="card p-4">
+        <div className="flex items-center justify-between mb-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">评审通用流程</h2>
+            <p className="text-xs text-slate-500">
+              各评审共用的元任务，分准备、实施、确认三段；评审模板默认沿用。会议室准备、评审签字、录入客观数据按评审所选的评审模型与评分模型决定是否适用。
+            </p>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setEditingFlow(true)}
+              className="shrink-0 text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              修改
+            </button>
+          )}
+        </div>
+        <PresetMetaTasksEditor
+          presets={presetDraftsOf(reviewFlow)}
+          phased
+          metaTasks={metaTasks}
+          readOnly
+        />
+      </section>
 
       <section className="card overflow-x-auto">
         {loading ? (
@@ -151,6 +187,19 @@ export function TaskTemplatesView() {
         )}
       </section>
 
+      {editingFlow && (
+        <CommonFlowEditModal
+          presets={reviewFlow}
+          metaTasks={metaTasks}
+          onClose={() => setEditingFlow(false)}
+          onSaved={async () => {
+            setBanner({ type: 'ok', text: '评审通用流程已修改，沿用它的评审随之改变。' });
+            setEditingFlow(false);
+            await load();
+          }}
+        />
+      )}
+
       {editing && (
         <TaskTemplateEditModal
           template={'template' in editing ? editing.template : null}
@@ -159,6 +208,7 @@ export function TaskTemplatesView() {
           reviewModels={reviewModels}
           rubrics={rubrics}
           metaTasks={metaTasks}
+          commonFlow={reviewFlow}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setBanner({

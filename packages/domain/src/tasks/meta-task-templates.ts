@@ -5,8 +5,9 @@ import type { TaskKind } from './task-templates.ts';
 /**
  * 元任务模板：定义好的一项工作，例如立项通知、会议室准备、选择专家、评审签字（DOC-02 §4.2）。
  * 元任务模板是约定，以编码为标识，编码建立后不改；只停用、不删除。任务模板按准备、实施、
- * 确认三段（评审与检查）或不分段（其他任务）列出预设的元任务；创建任务时照预设复制，
- * 之后的修改只影响新建的任务。
+ * 确认三段（评审与检查）或不分段（其他任务）列出预设的元任务；评审共用一套通用流程，
+ * 评审模板默认沿用。创建任务时照预设复制，之后模板的修改与停用只影响新建的任务，
+ * 已建任务保存的是复制下来的元任务，不受影响。
  */
 
 export type MetaTaskActor = 'BIZ_ADMIN' | 'PROJECT_MEMBER' | 'EXPERT' | 'SYSTEM';
@@ -32,6 +33,39 @@ export const META_TASK_PHASE_LABELS: Record<MetaTaskPhase, string> = {
   CONFIRM: '确认',
 };
 
+/** 适用条件：评审时按所选的评审模型与评分模型判断，不满足的元任务在任务里不适用 */
+export type MetaTaskCondition = 'FORMAL_MEETING' | 'SIGNED_MATERIAL' | 'RUBRIC_HAS_OBJECTIVE';
+/** 完成方式 */
+export type CompletionMode = 'PROVIDED' | 'CONFIRMED' | 'SYSTEM';
+/** 通知的对象：执行人员中的人 */
+export type NotifyRole = Exclude<MetaTaskActor, 'SYSTEM'>;
+/** 通知的时机 */
+export type NotifyAt = 'START' | 'DONE';
+
+export const META_TASK_CONDITIONS: readonly MetaTaskCondition[] = [
+  'FORMAL_MEETING',
+  'SIGNED_MATERIAL',
+  'RUBRIC_HAS_OBJECTIVE',
+];
+export const COMPLETION_MODES: readonly CompletionMode[] = ['PROVIDED', 'CONFIRMED', 'SYSTEM'];
+export const NOTIFY_ROLES: readonly NotifyRole[] = ['BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT'];
+export const NOTIFY_ATS: readonly NotifyAt[] = ['START', 'DONE'];
+
+export const META_TASK_CONDITION_LABELS: Record<MetaTaskCondition, string> = {
+  FORMAL_MEETING: '评审模型为正式评审会',
+  SIGNED_MATERIAL: '确认依据为签字材料',
+  RUBRIC_HAS_OBJECTIVE: '评分模型含客观项',
+};
+export const COMPLETION_MODE_LABELS: Record<CompletionMode, string> = {
+  PROVIDED: '提供资料后完成',
+  CONFIRMED: '执行人确认完成',
+  SYSTEM: '系统完成',
+};
+export const NOTIFY_AT_LABELS: Record<NotifyAt, string> = {
+  START: '开始时',
+  DONE: '完成时',
+};
+
 export interface MetaTaskTemplate {
   code: string;
   name: string;
@@ -41,10 +75,16 @@ export interface MetaTaskTemplate {
   provides: string[];
   /** 前面已经提供、直接使用的资料 */
   cites: string[];
+  /** 适用条件；为空即总是适用 */
+  condition: MetaTaskCondition | null;
   /** 怎样算完成 */
-  completion: string | null;
-  /** 完成或开始时通知谁 */
-  notifies: string | null;
+  completionMode: CompletionMode;
+  /** 通知谁；执行人员自己总能看到待办，不必列入 */
+  notifyRoles: NotifyRole[];
+  /** 何时通知；没有通知对象时为空 */
+  notifyAt: NotifyAt | null;
+  /** 说明：完成条件与通知的补充 */
+  note: string | null;
   /** 元任务列表中的次序 */
   sortOrder: number;
   isActive: boolean;
@@ -81,7 +121,9 @@ const optionalText = (value: unknown, label: string, maxLen: number): string | n
  * 只覆盖提交了的项，再按整体校验。
  * - 编码 2~40 位大写字母、数字或下划线，不重复，建立后不改；
  * - 执行人员取业务管理员、项目人员、专家或系统；
- * - 提供与引用的资料各最多 10 项，每项 40 字以内；完成条件 200 字、通知 100 字以内。
+ * - 提供与引用的资料各最多 10 项，每项 40 字以内；说明 200 字以内；
+ * - 适用条件、完成方式、通知对象与时机取已有的值；系统执行的只能由系统完成；
+ *   「提供资料后完成」须列出提供的资料；有通知对象才有通知时机，不写时机默认完成时。
  */
 export function normalizeMetaTaskTemplate(
   input: MetaTaskTemplateInput,
@@ -123,18 +165,118 @@ export function normalizeMetaTaskTemplate(
     invalid('次序须为 1~999 的整数');
   }
 
+  const provides = textList(take('provides'), '提供的资料', 10, 40);
+
+  const rawCondition = take('condition');
+  let condition: MetaTaskCondition | null = null;
+  if (rawCondition !== undefined && rawCondition !== null && rawCondition !== '') {
+    if (!(META_TASK_CONDITIONS as readonly unknown[]).includes(rawCondition)) {
+      invalid('适用条件取值不正确');
+    }
+    condition = rawCondition as MetaTaskCondition;
+  }
+
+  const rawMode = take('completionMode');
+  const completionMode = (
+    rawMode === undefined || rawMode === null
+      ? actor === 'SYSTEM'
+        ? 'SYSTEM'
+        : provides.length > 0
+          ? 'PROVIDED'
+          : 'CONFIRMED'
+      : rawMode
+  ) as CompletionMode;
+  if (!(COMPLETION_MODES as readonly unknown[]).includes(completionMode)) {
+    invalid('完成方式取值不正确');
+  }
+  if (actor === 'SYSTEM' && completionMode !== 'SYSTEM') invalid('系统执行的元任务只能由系统完成');
+  if (completionMode === 'PROVIDED' && provides.length === 0) {
+    invalid('「提供资料后完成」须列出提供的资料');
+  }
+
+  const rawRoles = take('notifyRoles');
+  const notifyRoles: NotifyRole[] = [];
+  if (rawRoles !== undefined && rawRoles !== null) {
+    if (!Array.isArray(rawRoles)) invalid('通知对象必须为列表');
+    for (const r of rawRoles) {
+      if (!(NOTIFY_ROLES as readonly unknown[]).includes(r)) {
+        invalid('通知对象只能是业务管理员、项目人员或专家');
+      }
+      if (!notifyRoles.includes(r as NotifyRole)) notifyRoles.push(r as NotifyRole);
+    }
+  }
+  const rawAt = take('notifyAt');
+  let notifyAt: NotifyAt | null = null;
+  if (notifyRoles.length > 0) {
+    notifyAt = (rawAt === undefined || rawAt === null || rawAt === '' ? 'DONE' : rawAt) as NotifyAt;
+    if (!(NOTIFY_ATS as readonly unknown[]).includes(notifyAt)) invalid('通知时机取值不正确');
+  }
+
   const rawActive = take('isActive');
   return {
     code,
     name,
     actor: actor as MetaTaskActor,
-    provides: textList(take('provides'), '提供的资料', 10, 40),
+    provides,
     cites: textList(take('cites'), '引用的资料', 10, 40),
-    completion: optionalText(take('completion'), '完成条件', 200),
-    notifies: optionalText(take('notifies'), '通知', 100),
+    condition,
+    completionMode,
+    notifyRoles: sortRoles(notifyRoles),
+    notifyAt,
+    note: optionalText(take('note'), '说明', 200),
     sortOrder,
     isActive: rawActive === undefined ? true : rawActive === true,
   };
+}
+
+const sortRoles = (roles: NotifyRole[]) =>
+  [...roles].sort((a, b) => NOTIFY_ROLES.indexOf(a) - NOTIFY_ROLES.indexOf(b));
+
+/** 评审的事实：判断适用条件用；未定的项为 undefined */
+export interface ReviewFacts {
+  reviewMode?: 'EXPERT_GROUP' | 'FORMAL_MEETING';
+  confirmBasis?: 'SIGNED_MATERIAL' | 'SCORE_RESULT';
+  rubricHasObjective?: boolean;
+}
+
+/**
+ * 元任务在某个评审中是否适用：没有条件即适用；条件所依据的评审模型或评分模型
+ * 还没有选定时为 null（待定），选定后按事实判断。
+ */
+export function metaTaskApplies(
+  condition: MetaTaskCondition | null,
+  facts: ReviewFacts,
+): boolean | null {
+  switch (condition) {
+    case null:
+      return true;
+    case 'FORMAL_MEETING':
+      return facts.reviewMode === undefined ? null : facts.reviewMode === 'FORMAL_MEETING';
+    case 'SIGNED_MATERIAL':
+      return facts.confirmBasis === undefined ? null : facts.confirmBasis === 'SIGNED_MATERIAL';
+    case 'RUBRIC_HAS_OBJECTIVE':
+      return facts.rubricHasObjective === undefined ? null : facts.rubricHasObjective;
+  }
+}
+
+/** 有通用流程的任务种类：评审 */
+export type CommonFlowKind = 'REVIEW';
+export const COMMON_FLOW_KINDS: readonly CommonFlowKind[] = ['REVIEW'];
+
+/** 一类任务共用的预设元任务；评审模板默认沿用 */
+export interface CommonFlow {
+  taskKind: CommonFlowKind;
+  presetMetaTasks: PresetMetaTask[];
+  updatedAt: string;
+}
+
+/** 模板实际的预设元任务：沿用通用流程的取通用流程，否则取自身。 */
+export function effectivePresetMetaTasks(
+  template: { taskKind: TaskKind; usesCommonFlow: boolean; presetMetaTasks: PresetMetaTask[] },
+  flows: readonly CommonFlow[],
+): PresetMetaTask[] {
+  if (!template.usesCommonFlow) return template.presetMetaTasks;
+  return flows.find((f) => f.taskKind === template.taskKind)?.presetMetaTasks ?? [];
 }
 
 /** 是否按准备、实施、确认三段组织：评审与检查 */

@@ -11,6 +11,7 @@ import {
   isPhasedKind,
   sortPresetMetaTasks,
   type MetaTaskPhase,
+  type PresetMetaTask,
 } from '../../../packages/domain/src/tasks/meta-task-templates.ts';
 import type { MetaTaskTemplate, TaskTemplate } from '../../api/templates.ts';
 import type { Body } from '../../api/http.ts';
@@ -45,6 +46,7 @@ export interface TaskTemplateDraft {
   defaultReviewModelId: string;
   defaultRubricId: string;
   allowLateJoin: boolean;
+  usesCommonFlow: boolean;
   presetMetaTasks: PresetDraft[];
   isActive: boolean;
 }
@@ -69,6 +71,8 @@ export function emptyDraft(parentCode = ''): TaskTemplateDraft {
     defaultReviewModelId: '',
     defaultRubricId: '',
     allowLateJoin: false,
+    // 新的评审默认沿用评审通用流程
+    usesCommonFlow: true,
     presetMetaTasks: [],
     isActive: true,
   };
@@ -87,17 +91,14 @@ export function draftOf(t: TaskTemplate): TaskTemplateDraft {
     defaultReviewModelId: t.defaultReviewModelId ?? '',
     defaultRubricId: t.defaultRubricId ?? '',
     allowLateJoin: t.allowLateJoin,
-    presetMetaTasks: t.presetMetaTasks.map((p) => ({
-      metaTaskCode: p.metaTaskCode,
-      phase: p.phase ?? 'PREPARE',
-      sortOrder: String(p.sortOrder),
-    })),
+    usesCommonFlow: t.usesCommonFlow,
+    presetMetaTasks: presetDraftsOf(t.presetMetaTasks),
     isActive: t.isActive,
   };
 }
 
 /** 只提交与种类有关的项；其余由后端按种类清空。 */
-export function draftToBody(d: TaskTemplateDraft): Body<'updateTaskTemplate'> {
+export function draftToBody(d: TaskTemplateDraft): Omit<Body<'createTaskTemplate'>, 'code'> {
   const review = d.taskKind === 'REVIEW';
   return {
     name: d.name.trim(),
@@ -116,15 +117,26 @@ export function draftToBody(d: TaskTemplateDraft): Body<'updateTaskTemplate'> {
     defaultReviewModelId: review && d.defaultReviewModelId ? d.defaultReviewModelId : null,
     defaultRubricId: review && d.defaultRubricId ? d.defaultRubricId : null,
     allowLateJoin: review ? d.allowLateJoin : false,
-    presetMetaTasks: carriesMetaTasks(d.taskKind)
-      ? d.presetMetaTasks.map((p) => ({
-          metaTaskCode: p.metaTaskCode,
-          phase: isPhasedKind(d.taskKind) ? p.phase : null,
-          sortOrder: Number(p.sortOrder),
-        }))
-      : [],
+    usesCommonFlow: review && d.usesCommonFlow,
+    presetMetaTasks:
+      carriesMetaTasks(d.taskKind) && !(review && d.usesCommonFlow)
+        ? d.presetMetaTasks.map((p) => ({
+            metaTaskCode: p.metaTaskCode,
+            phase: isPhasedKind(d.taskKind) ? p.phase : null,
+            sortOrder: Number(p.sortOrder),
+          }))
+        : [],
     isActive: d.isActive,
   };
+}
+
+/** 预设元任务转成表单里的一行行（次序为文字，不分段的先记为准备，提交时清掉） */
+export function presetDraftsOf(presets: readonly PresetMetaTask[]): PresetDraft[] {
+  return presets.map((p) => ({
+    metaTaskCode: p.metaTaskCode,
+    phase: p.phase ?? 'PREPARE',
+    sortOrder: String(p.sortOrder),
+  }));
 }
 
 /** 研发管理与环节不直接带元任务 */
@@ -218,6 +230,7 @@ export function templateSummary(
     parts.push(`评审模型：${names.reviewModels.get(t.defaultReviewModelId) ?? '已停用或不存在'}`);
   }
   if (t.allowLateJoin) parts.push('进行中可加入项目');
-  if (t.presetMetaTasks.length > 0) parts.push(`预设元任务 ${t.presetMetaTasks.length} 项`);
+  if (t.usesCommonFlow) parts.push('沿用评审通用流程');
+  else if (t.presetMetaTasks.length > 0) parts.push(`预设元任务 ${t.presetMetaTasks.length} 项`);
   return parts.join('；');
 }

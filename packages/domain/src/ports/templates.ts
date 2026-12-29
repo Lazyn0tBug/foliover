@@ -1,5 +1,11 @@
 import type { ReviewModel, ReviewModelFields } from '../review/review-models.ts';
-import type { MetaTaskTemplate, MetaTaskTemplateFields } from '../tasks/meta-task-templates.ts';
+import type {
+  CommonFlow,
+  CommonFlowKind,
+  MetaTaskTemplate,
+  MetaTaskTemplateFields,
+  PresetMetaTask,
+} from '../tasks/meta-task-templates.ts';
 import type { TaskTemplate, TaskTemplateFields } from '../tasks/task-templates.ts';
 
 // 模板与目录的仓储接口（DOC-02 §8.1）：任务模板、元任务模板、评审模型。
@@ -25,6 +31,16 @@ export interface MetaTaskTemplateRepository {
   updateMetaTaskTemplate(
     code: string,
     fields: MetaTaskTemplateFields,
+    actorId: string,
+  ): Promise<void>;
+}
+
+/** 通用流程：一类任务共用的预设元任务（目前为评审），随迁移写入，只能修改。 */
+export interface CommonFlowRepository {
+  listCommonFlows(): Promise<CommonFlow[]>;
+  saveCommonFlow(
+    taskKind: CommonFlowKind,
+    presetMetaTasks: PresetMetaTask[],
     actorId: string,
   ): Promise<void>;
 }

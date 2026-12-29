@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { TaskTemplate } from '../../api/templates.ts';
+import type { TaskTemplate } from '../../../api/templates.ts';
 import {
   addPreset,
   draftOf,
@@ -8,7 +8,7 @@ import {
   parentOptions,
   presetRows,
   treeRows,
-} from './task-template-form.ts';
+} from '../task-template-form.ts';
 
 function tpl(
   code: string,
@@ -28,6 +28,7 @@ function tpl(
     defaultReviewModelId: null,
     defaultRubricId: null,
     allowLateJoin: false,
+    usesCommonFlow: false,
     presetMetaTasks: [],
     isActive: true,
     createdAt: '',
@@ -111,7 +112,15 @@ describe('任务模板表单·预设元任务', () => {
       { metaTaskCode: 'INIT_NOTICE', phase: null, sortOrder: 1 },
     ]);
     expect(draftToBody({ ...d, taskKind: 'STAGE' }).presetMetaTasks).toEqual([]);
-    expect(draftToBody({ ...d, taskKind: 'REVIEW' }).presetMetaTasks?.[0]?.phase).toBe('PREPARE');
+    expect(
+      draftToBody({ ...d, taskKind: 'REVIEW', usesCommonFlow: false }).presetMetaTasks?.[0]?.phase,
+    ).toBe('PREPARE');
+    // 沿用评审通用流程时不提交自己的预设；不是评审的不沿用
+    expect(draftToBody({ ...d, taskKind: 'REVIEW' })).toMatchObject({
+      usesCommonFlow: true,
+      presetMetaTasks: [],
+    });
+    expect(draftToBody(d).usesCommonFlow).toBe(false);
   });
 
   test('预设按段与次序排好，带上元任务', () => {

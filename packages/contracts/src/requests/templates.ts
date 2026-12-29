@@ -39,6 +39,15 @@ const codeList = (label: string) =>
   z.array(z.string({ error: `${label}必须为文字` }), { error: `${label}必须为数组` });
 const optionalUuid = (label: string) => z.union([z.literal(''), uuidId(label)]).nullish();
 
+const presetList = z.array(
+  z.object({
+    metaTaskCode: z.string({ error: '元任务编码必须为字符串' }),
+    phase: z.enum(['PREPARE', 'EXECUTE', 'CONFIRM'], { error: '无效的段' }).nullish(),
+    sortOrder: intField('元任务次序').optional(),
+  }),
+  { error: '预设元任务必须为数组' },
+);
+
 const taskTemplateFields = {
   name: z.string({ error: '任务模板名称必须为字符串' }),
   taskKind: TaskKindSchema,
@@ -50,16 +59,8 @@ const taskTemplateFields = {
   defaultReviewModelId: optionalUuid('默认评审模型'),
   defaultRubricId: optionalUuid('默认评分模型'),
   allowLateJoin: z.boolean({ error: '允许后加入项目必须为是或否' }).optional(),
-  presetMetaTasks: z
-    .array(
-      z.object({
-        metaTaskCode: z.string({ error: '元任务编码必须为字符串' }),
-        phase: z.enum(['PREPARE', 'EXECUTE', 'CONFIRM'], { error: '无效的段' }).nullish(),
-        sortOrder: intField('元任务次序').optional(),
-      }),
-      { error: '预设元任务必须为数组' },
-    )
-    .optional(),
+  usesCommonFlow: z.boolean({ error: '沿用通用流程必须为是或否' }).optional(),
+  presetMetaTasks: presetList.optional(),
   isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
 };
 
@@ -70,8 +71,21 @@ const metaTaskTemplateFields = {
   }),
   provides: codeList('提供的资料').optional(),
   cites: codeList('引用的资料').optional(),
-  completion: nullableText('完成条件').optional(),
-  notifies: nullableText('通知').optional(),
+  condition: z
+    .enum(['FORMAL_MEETING', 'SIGNED_MATERIAL', 'RUBRIC_HAS_OBJECTIVE'], {
+      error: '无效的适用条件',
+    })
+    .nullish(),
+  completionMode: z
+    .enum(['PROVIDED', 'CONFIRMED', 'SYSTEM'], { error: '无效的完成方式' })
+    .optional(),
+  notifyRoles: z
+    .array(z.enum(['BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT'], { error: '无效的通知对象' }), {
+      error: '通知对象必须为数组',
+    })
+    .optional(),
+  notifyAt: z.enum(['START', 'DONE'], { error: '无效的通知时机' }).nullish(),
+  note: nullableText('说明').optional(),
   sortOrder: intField('次序').optional(),
   isActive: z.boolean({ error: '启用必须为是或否' }).optional(),
 };
@@ -89,6 +103,8 @@ export const templateRequests = {
   }),
   /** 修改元任务模板：只提交要改的项，编码不可改 */
   updateMetaTaskTemplate: z.object(metaTaskTemplateFields).partial(),
+  /** 修改通用流程：整个列表一起保存 */
+  updateCommonFlow: z.object({ presetMetaTasks: presetList }),
   createReviewModel: z.object(reviewModelFields),
   /** 修改评审模型：只提交要改的项，编码不可改 */
   updateReviewModel: z.object(reviewModelFields).partial(),

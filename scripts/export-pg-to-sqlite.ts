@@ -224,8 +224,8 @@ async function main(): Promise<void> {
 
       // 模板与目录
       const insMetaTask = sqliteDb.prepare(
-        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, completion, notifies, sort_order, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, note, sort_order, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('meta_task_template')) {
         insMetaTask.run(
@@ -234,10 +234,26 @@ async function main(): Promise<void> {
           r.actor,
           jsonValueToSqliteText(r.provides_json, '[]'),
           jsonValueToSqliteText(r.cites_json, '[]'),
-          r.completion ?? null,
-          r.notifies ?? null,
+          r.condition ?? null,
+          r.completion_mode,
+          jsonValueToSqliteText(r.notify_roles_json, '[]'),
+          r.notify_at ?? null,
+          r.note ?? null,
           Number(r.sort_order ?? 1),
           booleanToSqliteInt(r.is_active),
+          r.updated_by ?? null,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insCommonFlow = sqliteDb.prepare(
+        `INSERT INTO common_flow (task_kind, preset_meta_tasks_json, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('common_flow')) {
+        insCommonFlow.run(
+          r.task_kind,
+          jsonValueToSqliteText(r.preset_meta_tasks_json, '[]'),
           r.updated_by ?? null,
           pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
@@ -354,8 +370,8 @@ async function main(): Promise<void> {
       // Domain C（评分模型与基线引用评审，评审写入后再写）
       // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
       const insTemplate = sqliteDb.prepare(
-        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind, confirm_options_json, exit_codes_json, default_review_model_id, allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirst(
         rowsOf('task_template') as Array<Record<string, any> & { code: string }>,
@@ -371,6 +387,7 @@ async function main(): Promise<void> {
           jsonValueToSqliteText(r.exit_codes_json, '[]'),
           r.default_review_model_id ?? null,
           booleanToSqliteInt(r.allow_late_join),
+          booleanToSqliteInt(r.uses_common_flow),
           jsonValueToSqliteText(r.preset_meta_tasks_json, '[]'),
           booleanToSqliteInt(r.is_active),
           r.updated_by ?? null,

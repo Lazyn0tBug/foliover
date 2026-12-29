@@ -1,6 +1,7 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { ReviewKindRepository } from '../../../../domain/src/ports/catalog.ts';
 import type {
+  CommonFlowRepository,
   MetaTaskTemplateRepository,
   ReviewModelRepository,
   TaskTemplateRepository,
@@ -10,13 +11,14 @@ import { createTemplateRowMappers } from '../template-row-mappers.ts';
 import { UpdateBuilder } from '../update-builder.ts';
 import { sqliteRowCodec } from './row-mappers.ts';
 
-const { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow } =
+const { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow, mapCommonFlowRow } =
   createTemplateRowMappers(sqliteRowCodec);
 
 /** 模板与目录的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createTemplateRepositories(db: DbClient): {
   taskTemplates: TaskTemplateRepository;
   metaTaskTemplates: MetaTaskTemplateRepository;
+  commonFlows: CommonFlowRepository;
   reviewKinds: ReviewKindRepository;
   reviewModels: ReviewModelRepository;
 } {
@@ -37,8 +39,8 @@ export function createTemplateRepositories(db: DbClient): {
       db.prepare(
         `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, check_kind,
            confirm_options_json, exit_codes_json, default_review_model_id, default_rubric_id,
-           allow_late_join, preset_meta_tasks_json, is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           allow_late_join, uses_common_flow, preset_meta_tasks_json, is_active, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.code,
         t.name,
@@ -51,6 +53,7 @@ export function createTemplateRepositories(db: DbClient): {
         t.defaultReviewModelId,
         t.defaultRubricId,
         t.allowLateJoin ? 1 : 0,
+        t.usesCommonFlow ? 1 : 0,
         JSON.stringify(t.presetMetaTasks),
         t.isActive ? 1 : 0,
         t.actorId,
@@ -69,6 +72,7 @@ export function createTemplateRepositories(db: DbClient): {
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)
         .setBoolean('allow_late_join', f.allowLateJoin)
+        .setBoolean('uses_common_flow', f.usesCommonFlow)
         .setJson('preset_meta_tasks_json', f.presetMetaTasks)
         .setBoolean('is_active', f.isActive)
         .set('updated_by', actorId)
@@ -94,17 +98,20 @@ export function createTemplateRepositories(db: DbClient): {
 
     async createMetaTaskTemplate(m) {
       db.prepare(
-        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, completion,
-           notifies, sort_order, is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO meta_task_template (code, name, actor, provides_json, cites_json, condition,
+           completion_mode, notify_roles_json, notify_at, note, sort_order, is_active, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         m.code,
         m.name,
         m.actor,
         JSON.stringify(m.provides),
         JSON.stringify(m.cites),
-        m.completion,
-        m.notifies,
+        m.condition,
+        m.completionMode,
+        JSON.stringify(m.notifyRoles),
+        m.notifyAt,
+        m.note,
         m.sortOrder,
         m.isActive ? 1 : 0,
         m.actorId,
@@ -117,12 +124,32 @@ export function createTemplateRepositories(db: DbClient): {
         .set('actor', f.actor)
         .setJson('provides_json', f.provides)
         .setJson('cites_json', f.cites)
-        .set('completion', f.completion)
-        .set('notifies', f.notifies)
+        .set('condition', f.condition)
+        .set('completion_mode', f.completionMode)
+        .setJson('notify_roles_json', f.notifyRoles)
+        .set('notify_at', f.notifyAt)
+        .set('note', f.note)
         .set('sort_order', f.sortOrder)
         .setBoolean('is_active', f.isActive)
         .set('updated_by', actorId)
         .buildByKey('code', code);
+      db.prepare(statement.sql).run(...(statement.args as any[]));
+    },
+  };
+
+  const commonFlows: CommonFlowRepository = {
+    async listCommonFlows() {
+      const rows = db.prepare(`SELECT * FROM common_flow ORDER BY task_kind`).all() as Array<
+        Record<string, any>
+      >;
+      return rows.map(mapCommonFlowRow);
+    },
+
+    async saveCommonFlow(taskKind, presets, actorId) {
+      const statement = new UpdateBuilder('sqlite', 'common_flow')
+        .setJson('preset_meta_tasks_json', presets)
+        .set('updated_by', actorId)
+        .buildByKey('task_kind', taskKind);
       db.prepare(statement.sql).run(...(statement.args as any[]));
     },
   };
@@ -203,5 +230,5 @@ export function createTemplateRepositories(db: DbClient): {
       db.prepare(statement.sql).run(...(statement.args as any[]));
     },
   };
-  return { taskTemplates, metaTaskTemplates, reviewKinds, reviewModels };
+  return { taskTemplates, metaTaskTemplates, commonFlows, reviewKinds, reviewModels };
 }

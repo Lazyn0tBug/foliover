@@ -178,6 +178,7 @@ export const PathText = {
   configKey: required('配置键').max(128, { error: '配置键过长' }),
   templateCode: required('任务模板编码').max(32, { error: '任务模板编码过长' }),
   metaTaskCode: required('元任务编码').max(40, { error: '元任务编码过长' }),
+  taskKind: required('任务种类').max(24, { error: '任务种类过长' }),
 } as const;
 
 // ---- 上傳表單欄位 ----

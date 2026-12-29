@@ -3,7 +3,9 @@ import { Query, Req } from '../../../packages/contracts/src/requests.ts';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
 import {
   createMetaTaskTemplate,
+  listCommonFlows,
   listMetaTaskTemplates,
+  updateCommonFlow,
   updateMetaTaskTemplate,
 } from '../../../packages/application/src/meta-task-templates.ts';
 import {
@@ -54,6 +56,34 @@ export function registerTemplatesRoutes(app: Hono<AppEnv>, repos: RepositoryCont
           c,
           await updateMetaTaskTemplate(useCaseContext(c, repos), {
             metaTaskCode: pathText(c, 'metaTaskCode'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
+
+  app.get('/common-flows', requireAuth, async (c) => {
+    try {
+      return sendOk(c, await listCommonFlows(useCaseContext(c, repos)));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.put(
+    '/common-flows/:taskKind',
+    requireAuth,
+    requireCapability('TEMPLATE_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.updateCommonFlow);
+        return sendOk(
+          c,
+          await updateCommonFlow(useCaseContext(c, repos), {
+            taskKind: pathText(c, 'taskKind'),
             body,
           }),
         );

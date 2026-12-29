@@ -8,7 +8,11 @@ import { errorMessage } from '../../lib/errors.ts';
 import { Modal } from '../../components/Modal.tsx';
 import { Notice } from '../../components/Notice.tsx';
 import {
+  COMPLETION_MODE_LABELS,
   META_TASK_ACTOR_LABELS,
+  META_TASK_CONDITION_LABELS,
+  NOTIFY_AT_LABELS,
+  NOTIFY_ROLES,
   draftOf,
   draftToBody,
   emptyDraft,
@@ -133,19 +137,82 @@ export function MetaTaskTemplateEditModal({
             />
             <p className="mt-1 text-[11px] text-slate-400">前面已经提供的资料，直接使用</p>
           </div>
-          <div className="col-span-2">
-            <label className={LABEL}>完成条件</label>
-            <input
-              value={draft.completion}
-              onChange={(e) => set({ completion: e.target.value })}
-              className={INPUT}
-            />
+          <div>
+            <label className={LABEL}>适用条件</label>
+            <select
+              value={draft.condition}
+              onChange={(e) => set({ condition: e.target.value as MetaTaskDraft['condition'] })}
+              className={`${INPUT} bg-white`}
+            >
+              <option value="">总是适用</option>
+              {Object.entries(META_TASK_CONDITION_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}时
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400">按评审所选的评审模型与评分模型判断</p>
+          </div>
+          <div>
+            <label className={LABEL}>完成方式</label>
+            <select
+              value={draft.actor === 'SYSTEM' ? 'SYSTEM' : draft.completionMode}
+              disabled={draft.actor === 'SYSTEM'}
+              onChange={(e) =>
+                set({ completionMode: e.target.value as MetaTaskDraft['completionMode'] })
+              }
+              className={`${INPUT} bg-white disabled:bg-slate-50`}
+            >
+              {Object.entries(COMPLETION_MODE_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={LABEL}>通知谁</label>
+            <div className="flex flex-wrap gap-3 py-1.5">
+              {NOTIFY_ROLES.map((r) => (
+                <label key={r} className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.notifyRoles.includes(r)}
+                    onChange={(e) =>
+                      set({
+                        notifyRoles: e.target.checked
+                          ? [...draft.notifyRoles, r]
+                          : draft.notifyRoles.filter((x) => x !== r),
+                      })
+                    }
+                  />
+                  {META_TASK_ACTOR_LABELS[r]}
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-400">执行人员自己总能看到待办，不必勾选</p>
+          </div>
+          <div>
+            <label className={LABEL}>何时通知</label>
+            <select
+              value={draft.notifyAt}
+              disabled={draft.notifyRoles.length === 0}
+              onChange={(e) => set({ notifyAt: e.target.value as MetaTaskDraft['notifyAt'] })}
+              className={`${INPUT} bg-white disabled:bg-slate-50`}
+            >
+              {Object.entries(NOTIFY_AT_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="col-span-2">
-            <label className={LABEL}>通知（完成或开始时通知谁）</label>
+            <label className={LABEL}>说明</label>
             <input
-              value={draft.notifies}
-              onChange={(e) => set({ notifies: e.target.value })}
+              value={draft.note}
+              onChange={(e) => set({ note: e.target.value })}
+              placeholder="完成条件与通知的补充"
               className={INPUT}
             />
           </div>

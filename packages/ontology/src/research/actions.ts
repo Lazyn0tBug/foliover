@@ -28,6 +28,7 @@ export const conventionActions: ActionDef<Facts>[] = [
         '预设元任务存在且不重复；评审与检查的每项写明准备、实施或确认',
         'IMPLEMENTED',
       ),
+      block('commonFlowOnly', '沿用通用流程的评审不另设预设元任务', 'IMPLEMENTED'),
     ],
     effects: ['任务模板更新，不影响已创建的项目集'],
     audit: '记录维护人、时间与前后内容',
@@ -49,6 +50,8 @@ export const conventionActions: ActionDef<Facts>[] = [
     preconditions: [
       block('codeUnique', '编码不重复', 'IMPLEMENTED'),
       block('knownActor', '执行人员取已有的值', 'IMPLEMENTED'),
+      block('systemDoneBySystem', '系统执行的只能由系统完成', 'IMPLEMENTED'),
+      block('providedNeedsFiles', '「提供资料后完成」须列出提供的资料', 'IMPLEMENTED'),
     ],
     effects: ['元任务模板更新或新增，只影响之后新建的任务'],
     audit: '记录维护人、时间与前后内容',
@@ -56,6 +59,24 @@ export const conventionActions: ActionDef<Facts>[] = [
       at(`${APP}/meta-task-templates.ts`, 'createMetaTaskTemplate'),
       at(`${APP}/meta-task-templates.ts`, 'updateMetaTaskTemplate'),
       at('packages/domain/src/tasks/meta-task-templates.ts', 'normalizeMetaTaskTemplate'),
+    ],
+  },
+  {
+    name: 'editCommonFlow',
+    label: '维护通用流程',
+    on: 'CommonFlow',
+    actor: 'BIZ_ADMIN',
+    docRef: 'DOC-02 §8.1',
+    implStatus: 'IMPLEMENTED',
+    params: { flow: p('通用流程的预设元任务', ref('CommonFlow'), true, 'BIZ_ADMIN') },
+    preconditions: [
+      block('presetsPhased', '元任务存在且不重复；每项写明准备、实施或确认', 'IMPLEMENTED'),
+    ],
+    effects: ['通用流程更新，沿用它的模板随之改变；已建任务不受影响'],
+    audit: '记录维护人、时间与前后内容',
+    implementedBy: [
+      at(`${APP}/meta-task-templates.ts`, 'updateCommonFlow'),
+      at('packages/domain/src/tasks/meta-task-templates.ts', 'normalizePresetMetaTasks'),
     ],
   },
   {

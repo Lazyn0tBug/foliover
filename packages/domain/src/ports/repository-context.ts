@@ -16,6 +16,7 @@ import type { SystemConfigRepository } from './system-config.ts';
 import type { TaskRepository } from './tasks.ts';
 import type {
   ReviewModelRepository,
+  CommonFlowRepository,
   MetaTaskTemplateRepository,
   TaskTemplateRepository,
 } from './templates.ts';
@@ -32,6 +33,7 @@ export interface RepositoryBundle {
   reviewModels: ReviewModelRepository;
   taskTemplates: TaskTemplateRepository;
   metaTaskTemplates: MetaTaskTemplateRepository;
+  commonFlows: CommonFlowRepository;
   reviews: ReviewRepository;
   tasks: TaskRepository;
   projects: SkeletonProjectRepository;

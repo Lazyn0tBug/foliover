@@ -61,12 +61,19 @@ export const TaskTemplate: ObjectDef = {
       'BIZ_ADMIN',
       '评审用；评审进行中能否再加入项目，一般只给立项评审',
     ),
+    usesCommonFlow: p(
+      '沿用通用流程',
+      bool,
+      true,
+      'BIZ_ADMIN',
+      '评审用；默认沿用评审通用流程，通用流程改了随之改变',
+    ),
     presetMetaTasks: p(
       '预设元任务',
       shape('元任务模板、所在段与次序的列表'),
       false,
       'BIZ_ADMIN',
-      '评审与检查分准备、实施、确认三段',
+      '不沿用通用流程时；评审与检查分准备、实施、确认三段',
     ),
     isActive: p('启用', bool, true, 'BIZ_ADMIN', '停用的模板不再复制给新的项目集'),
   },
@@ -167,7 +174,7 @@ export const MetaTaskTemplate: ObjectDef = {
   docRef: 'DOC-02 §4.2',
   implStatus: 'PARTIAL',
   implNote:
-    '维护与预设（业务模型附录 B）已实现，以编码为标识；完成条件与通知先作记录，按元任务发通知随任务实施。',
+    '维护与预设（业务模型附录 B）已实现，以编码为标识；适用条件、完成方式与通知先作记录，按此判断与发通知随任务实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     code: p('编码', str, true, 'BIZ_ADMIN', '唯一'),
@@ -175,9 +182,43 @@ export const MetaTaskTemplate: ObjectDef = {
     actor: p('执行人员', oneOf(...ACTORS), true, 'BIZ_ADMIN'),
     provides: p('提供的资料', listOf(str), false, 'BIZ_ADMIN', '业务管理员可以代为提供'),
     cites: p('引用的资料', listOf(str), false, 'BIZ_ADMIN', '前面已经提供的资料'),
-    completion: p('完成条件', str, false, 'BIZ_ADMIN'),
-    notifies: p('通知', str, false, 'BIZ_ADMIN', '完成或开始时通知谁'),
-    isActive: p('启用', bool, true, 'BIZ_ADMIN', '修改只影响之后新建的任务'),
+    condition: p(
+      '适用条件',
+      oneOf('FORMAL_MEETING', 'SIGNED_MATERIAL', 'RUBRIC_HAS_OBJECTIVE'),
+      false,
+      'BIZ_ADMIN',
+      '评审时按所选的评审模型与评分模型判断；为空即总是适用',
+    ),
+    completionMode: p('完成方式', oneOf('PROVIDED', 'CONFIRMED', 'SYSTEM'), true, 'BIZ_ADMIN'),
+    notifyRoles: p(
+      '通知对象',
+      listOf(oneOf('BIZ_ADMIN', 'PROJECT_MEMBER', 'EXPERT')),
+      false,
+      'BIZ_ADMIN',
+      '执行人员自己总能看到待办',
+    ),
+    notifyAt: p('通知时机', oneOf('START', 'DONE'), false, 'BIZ_ADMIN', '有通知对象时必填'),
+    note: p('说明', str, false, 'BIZ_ADMIN', '完成条件与通知的补充'),
+    isActive: p('启用', bool, true, 'BIZ_ADMIN', '修改与停用只影响之后新建的任务'),
+  },
+};
+
+export const CommonFlow: ObjectDef = {
+  name: 'CommonFlow',
+  label: '通用流程',
+  description: '一类任务共用的预设元任务；目前为评审通用流程，评审模板默认沿用',
+  docRef: 'DOC-02 §4.2',
+  implStatus: 'IMPLEMENTED',
+  implNote: '以任务种类为标识，随迁移写入，只能修改。',
+  properties: {
+    taskKind: p('任务种类', oneOf('REVIEW'), true, 'SYSTEM'),
+    presetMetaTasks: p(
+      '预设元任务',
+      shape('元任务模板、所在段与次序的列表'),
+      true,
+      'BIZ_ADMIN',
+      '分准备、实施、确认三段',
+    ),
   },
 };
 
@@ -307,6 +348,7 @@ export const tasksObjects: ObjectDef[] = [
   ConfirmTask,
   ConfirmItem,
   MetaTaskTemplate,
+  CommonFlow,
   MetaTask,
   Arrangement,
   Confirmation,

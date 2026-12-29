@@ -44,6 +44,8 @@ export const updateTaskTemplate = (
   );
 
 export type MetaTaskTemplateList = UseCaseResult<typeof metaTaskTemplates.listMetaTaskTemplates>;
+export type CommonFlowList = UseCaseResult<typeof metaTaskTemplates.listCommonFlows>;
+export type CommonFlow = CommonFlowList['commonFlows'][number];
 export type MetaTaskTemplate = MetaTaskTemplateList['metaTaskTemplates'][number];
 
 // ---- 元任务模板 ----
@@ -66,6 +68,22 @@ export const updateMetaTaskTemplate = (
   sendJson<UseCaseResult<typeof metaTaskTemplates.updateMetaTaskTemplate>>(
     'PATCH',
     `/meta-task-templates/${seg(metaTaskCode)}`,
+    body,
+    opts,
+  );
+
+// ---- 通用流程（评审） ----
+export const listCommonFlows = (opts?: CallOptions) =>
+  getJson<CommonFlowList>('/common-flows', opts);
+
+export const updateCommonFlow = (
+  taskKind: string,
+  body: Body<'updateCommonFlow'>,
+  opts?: CallOptions,
+) =>
+  sendJson<UseCaseResult<typeof metaTaskTemplates.updateCommonFlow>>(
+    'PUT',
+    `/common-flows/${seg(taskKind)}`,
     body,
     opts,
   );

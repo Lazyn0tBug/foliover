@@ -72,7 +72,9 @@ export interface TaskTemplate {
   defaultRubricId: string | null;
   /** 评审进行中可否加入项目（一般只给立项评审） */
   allowLateJoin: boolean;
-  /** 预设的元任务：评审与检查分准备、实施、确认三段 */
+  /** 评审是否沿用评审通用流程；沿用时 presetMetaTasks 为空 */
+  usesCommonFlow: boolean;
+  /** 预设的元任务（不沿用通用流程时）：评审与检查分准备、实施、确认三段 */
   presetMetaTasks: PresetMetaTask[];
   isActive: boolean;
   createdAt: string;
@@ -93,6 +95,7 @@ export type TaskTemplateInput = Partial<{
   defaultReviewModelId: unknown;
   defaultRubricId: unknown;
   allowLateJoin: unknown;
+  usesCommonFlow: unknown;
   presetMetaTasks: unknown;
   isActive: unknown;
 }>;
@@ -161,7 +164,8 @@ const optionalId = (value: unknown): string | null =>
  * - 上级必须存在，且不成环；评审、确认、初验测试与成果检查必须在某个环节之下；
  * - 检查必须写检查种类，其他种类不写；确认必须有登记项；
  * - 结束点只给环节，且只能是该环节的下级；默认评审模型、评分模型与「允许后加入项目」只给评审；
- * - 预设元任务按 normalizePresetMetaTasks 校验，metaTasks 是现有的全部元任务模板。
+ * - 评审默认沿用评审通用流程，沿用时不另设预设元任务；其余按 normalizePresetMetaTasks 校验，
+ *   metaTasks 是现有的全部元任务模板。
  * 评审模型、评分模型是否存在由用例层检查。
  */
 export function normalizeTaskTemplate(
@@ -274,12 +278,21 @@ export function normalizeTaskTemplate(
     }
   }
 
-  const presetMetaTasks = normalizePresetMetaTasks(
-    take('presetMetaTasks'),
-    taskKind,
-    metaTasks,
-    current?.presetMetaTasks,
-  );
+  // 评审默认沿用通用流程；沿用时不另设预设元任务
+  const rawCommon = take('usesCommonFlow');
+  const usesCommonFlow =
+    taskKind === 'REVIEW' && (rawCommon === undefined ? !current : rawCommon === true);
+  if (usesCommonFlow && Array.isArray(input.presetMetaTasks) && input.presetMetaTasks.length > 0) {
+    invalid('沿用评审通用流程时不另设预设元任务');
+  }
+  const presetMetaTasks = usesCommonFlow
+    ? []
+    : normalizePresetMetaTasks(
+        take('presetMetaTasks'),
+        taskKind,
+        metaTasks,
+        current?.presetMetaTasks,
+      );
 
   const rawSort = take('sortOrder');
   const sortOrder = rawSort === undefined ? 1 : Number(rawSort);
@@ -299,6 +312,7 @@ export function normalizeTaskTemplate(
     defaultReviewModelId,
     defaultRubricId,
     allowLateJoin,
+    usesCommonFlow,
     presetMetaTasks,
     isActive,
   };

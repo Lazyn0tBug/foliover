@@ -5,8 +5,14 @@ import type {
   ReviewNature,
 } from '../../../domain/src/review/review-models.ts';
 import type {
+  CommonFlow,
+  CommonFlowKind,
+  CompletionMode,
   MetaTaskActor,
+  MetaTaskCondition,
   MetaTaskTemplate,
+  NotifyAt,
+  NotifyRole,
   PresetMetaTask,
 } from '../../../domain/src/tasks/meta-task-templates.ts';
 import type {
@@ -47,12 +53,21 @@ export function createTemplateRowMappers(c: RowCodec) {
     return Array.isArray(v) ? v.map((x) => String(x)) : [];
   };
 
+  const presetsOf = (column: string, raw: unknown): PresetMetaTask[] => {
+    const presets = c.json<unknown[]>(column, raw, []);
+    return Array.isArray(presets)
+      ? presets.map((x) => {
+          const item = (x ?? {}) as Record<string, unknown>;
+          return {
+            metaTaskCode: String(item.metaTaskCode ?? ''),
+            phase: (item.phase ?? null) as PresetMetaTask['phase'],
+            sortOrder: Number(item.sortOrder ?? 1),
+          };
+        })
+      : [];
+  };
+
   function mapTaskTemplateRow(r: Record<string, any>): TaskTemplate {
-    const presets = c.json<unknown[]>(
-      'task_template.preset_meta_tasks_json',
-      r.preset_meta_tasks_json,
-      [],
-    );
     return {
       code: r.code,
       name: r.name,
@@ -65,16 +80,8 @@ export function createTemplateRowMappers(c: RowCodec) {
       defaultReviewModelId: r.default_review_model_id ?? null,
       defaultRubricId: r.default_rubric_id ?? null,
       allowLateJoin: Boolean(r.allow_late_join),
-      presetMetaTasks: Array.isArray(presets)
-        ? presets.map((x) => {
-            const item = (x ?? {}) as Record<string, unknown>;
-            return {
-              metaTaskCode: String(item.metaTaskCode ?? ''),
-              phase: (item.phase ?? null) as PresetMetaTask['phase'],
-              sortOrder: Number(item.sortOrder ?? 1),
-            };
-          })
-        : [],
+      usesCommonFlow: Boolean(r.uses_common_flow),
+      presetMetaTasks: presetsOf('task_template.preset_meta_tasks_json', r.preset_meta_tasks_json),
       isActive: Boolean(r.is_active),
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),
@@ -88,8 +95,14 @@ export function createTemplateRowMappers(c: RowCodec) {
       actor: r.actor as MetaTaskActor,
       provides: strings('meta_task_template.provides_json', r.provides_json),
       cites: strings('meta_task_template.cites_json', r.cites_json),
-      completion: r.completion ?? null,
-      notifies: r.notifies ?? null,
+      condition: (r.condition ?? null) as MetaTaskCondition | null,
+      completionMode: r.completion_mode as CompletionMode,
+      notifyRoles: strings(
+        'meta_task_template.notify_roles_json',
+        r.notify_roles_json,
+      ) as NotifyRole[],
+      notifyAt: (r.notify_at ?? null) as NotifyAt | null,
+      note: r.note ?? null,
       sortOrder: Number(r.sort_order ?? 1),
       isActive: Boolean(r.is_active),
       createdAt: c.timeRequired(r.created_at),
@@ -97,5 +110,13 @@ export function createTemplateRowMappers(c: RowCodec) {
     };
   }
 
-  return { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow };
+  function mapCommonFlowRow(r: Record<string, any>): CommonFlow {
+    return {
+      taskKind: r.task_kind as CommonFlowKind,
+      presetMetaTasks: presetsOf('common_flow.preset_meta_tasks_json', r.preset_meta_tasks_json),
+      updatedAt: c.timeRequired(r.updated_at),
+    };
+  }
+
+  return { mapReviewModelRow, mapTaskTemplateRow, mapMetaTaskTemplateRow, mapCommonFlowRow };
 }

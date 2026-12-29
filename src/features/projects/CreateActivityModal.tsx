@@ -18,7 +18,7 @@ export function CreateActivityModal({
 }: {
   projectId: string;
   defaultStageCode: string;
-  stages: StageOption[];
+  stages: readonly StageOption[];
   existingActivities: ProjectActivity[];
   onClose: () => void;
   onCreated: (activityId: string) => void;

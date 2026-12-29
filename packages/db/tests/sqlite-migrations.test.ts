@@ -396,7 +396,7 @@ describe('没有版本号的旧 SQLite 库', () => {
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
-  test('0010、0011 任务模板与元任务：评审种类并入评审类的任务模板，自定义种类留在原环节下', () => {
+  test('0010~0012 任务模板与元任务：评审种类并入评审类的任务模板，自定义种类留在原环节下', () => {
     const db = memoryDb();
     runMigrations(db, migrations.slice(0, 9));
     db.exec(
@@ -458,8 +458,39 @@ describe('没有版本号的旧 SQLite 库', () => {
             .get(code) as { p: string }
         ).p,
       ) as Array<{ metaTaskCode: string; phase: string | null }>;
+    // 0012：评审沿用评审通用流程（自定义种类也一样），元任务带适用条件
+    const usesCommon = (code: string) =>
+      (
+        db.prepare('SELECT uses_common_flow AS u FROM task_template WHERE code = ?').get(code) as {
+          u: number;
+        }
+      ).u;
     expect(presetsOf('SECURITY_REVIEW')).toEqual([]);
-    expect(presetsOf('INIT_REVIEW').map((p) => p.phase)).toContain('EXECUTE');
+    expect(usesCommon('SECURITY_REVIEW')).toBe(1);
+    expect(presetsOf('INIT_REVIEW')).toEqual([]);
+    expect(usesCommon('INIT_REVIEW')).toBe(1);
+    const flow = JSON.parse(
+      (
+        db
+          .prepare(`SELECT preset_meta_tasks_json AS p FROM common_flow WHERE task_kind = 'REVIEW'`)
+          .get() as {
+          p: string;
+        }
+      ).p,
+    ) as Array<{ metaTaskCode: string }>;
+    expect(flow).toHaveLength(13);
+    expect(
+      db
+        .prepare(
+          `SELECT condition, completion_mode FROM meta_task_template WHERE code = 'ROOM_PREP'`,
+        )
+        .get(),
+    ).toEqual({ condition: 'FORMAL_MEETING', completion_mode: 'CONFIRMED' });
+    const metaColumns = (
+      db.prepare('PRAGMA table_info(meta_task_template)').all() as Array<{ name: string }>
+    ).map((c) => c.name);
+    expect(metaColumns).not.toContain('completion');
+    expect(metaColumns).toContain('note');
     expect(presetsOf('CAPABILITY_INTAKE').map((p) => p.metaTaskCode)).toEqual([
       'UPLOAD_CAPABILITY_LIST',
       'MATCH_CAPABILITY_CATALOG',
