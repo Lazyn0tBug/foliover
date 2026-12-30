@@ -35,17 +35,21 @@ export async function listReviews(
 export async function getReview(ctx: UseCaseContext, input: { reviewId: string }) {
   const { repos } = ctx;
   const review = await loadReview(repos, String(input.reviewId));
-  const [kind, baseline, items, stages, projectSets, derivedFrom, task] = await Promise.all([
-    repos.reviewKinds.findReviewKind(review.kindCode),
-    repos.rubrics.findReviewBaseline(review.id),
-    repos.activities.listActivitiesByReview(review.id),
-    Promise.resolve(STAGES),
-    repos.projectSets.listProjectSets(),
-    review.derivedFromReviewId
-      ? repos.reviews.findReviewById(review.derivedFromReviewId)
-      : undefined,
-    review.taskId ? repos.tasks.findTask(review.taskId) : undefined,
-  ]);
+  const [kind, baseline, items, stages, projectSets, derivedFrom, task, expertGroup] =
+    await Promise.all([
+      repos.reviewKinds.findReviewKind(review.kindCode),
+      repos.rubrics.findReviewBaseline(review.id),
+      repos.activities.listActivitiesByReview(review.id),
+      Promise.resolve(STAGES),
+      repos.projectSets.listProjectSets(),
+      review.derivedFromReviewId
+        ? repos.reviews.findReviewById(review.derivedFromReviewId)
+        : undefined,
+      review.taskId ? repos.tasks.findTask(review.taskId) : undefined,
+      review.expertGroupId
+        ? repos.expertGroups.findExpertGroupById(review.expertGroupId)
+        : undefined,
+    ]);
   const projectSetNames = new Map(projectSets.map((b) => [b.id, b.name]));
   const tasks = await listActiveReviewTasks(repos, review.id);
   const assigneesByProject = new Map<string, string[]>();
@@ -148,6 +152,14 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
       : null,
     /** 评审现在适用的评审规则（开评前按所选评审模型的当前内容，开评后为记下的那一份） */
     reviewRule: rule ? { ...rule, frozen: !!review.reviewRule } : null,
+    expertGroup: expertGroup
+      ? {
+          id: expertGroup.id,
+          name: expertGroup.name,
+          isActive: expertGroup.isActive,
+          memberCount: expertGroup.memberIds.length,
+        }
+      : null,
     items: itemViews,
     dispatch: {
       params: review.dispatchParams,

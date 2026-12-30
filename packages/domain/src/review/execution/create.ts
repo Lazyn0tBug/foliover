@@ -8,6 +8,7 @@ import {
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { UserRecord } from '../../common/types.ts';
+import { reasonsForReviewMode } from '../assignments/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
 import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../research/actions.ts';
 import type { Activity, MaterialRef, SkeletonProject } from '../../research/types.ts';
@@ -30,8 +31,10 @@ export function prepareNewExecution(params: {
   rubricSnapshot: HybridRubricSchemaDTO;
   materialsSnapshot?: MaterialRef[];
   experts: UserRecord[];
-  /** 项目成员（含负责人）的人员 id，用于“项目成员”回避规则。 */
+  /** 项目成员（含负责人）的人员 id，用于“项目成员”兼任冲突与回避规则。 */
   projectMemberIds: ReadonlySet<string>;
+  /** 组织评审的业务管理员 id（兼任冲突检查用） */
+  organizerId?: string | null;
   startImmediately?: boolean;
 }): {
   parentExecutionId: string | null;
@@ -52,6 +55,7 @@ export function prepareNewExecution(params: {
     materialsSnapshot,
     experts,
     projectMemberIds,
+    organizerId,
     startImmediately = false,
   } = params;
 
@@ -111,7 +115,12 @@ export function prepareNewExecution(params: {
     if (uniqueIds.size !== experts.length) {
       throw new DomainError('VALIDATION_ERROR', '专家名单中存在重复人员');
     }
-    assertExpertsSatisfyAvoidance(experts, project, { projectMemberIds });
+    assertExpertsSatisfyAvoidance(
+      experts,
+      project,
+      { projectMemberIds, organizerId },
+      reasonsForReviewMode(rule.reviewMode),
+    );
   } else if (startImmediately) {
     throw new DomainError('EXECUTION_NOT_READY', '直接发起专家评审至少需要分配 1 位合规专家');
   }

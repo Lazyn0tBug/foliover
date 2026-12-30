@@ -16,6 +16,7 @@ import { createReviewSessionRepository } from './review-sessions.ts';
 import { createTemplateRepositories } from './templates.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
+import { createExpertGroupRepository } from './expert-groups.ts';
 import { createActivityRepositories } from './activities.ts';
 import { createRubricRepositories } from './rubrics.ts';
 import { createExecutionRepositories } from './executions.ts';
@@ -40,6 +41,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     const reviewSessions = createReviewSessionRepository(q);
     const { projects } = createProjectRepositories(q);
     const { reviews, reviewAssignments } = createReviewRepositories(q);
+    const expertGroups = createExpertGroupRepository(q);
     const tasks = createTaskRepository(q);
     const { activities } = createActivityRepositories(q);
     const { rubrics } = createRubricRepositories(q);
@@ -67,6 +69,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       reviewSessions,
       reviews,
       reviewAssignments,
+      expertGroups,
       tasks,
       projects,
       activities,

@@ -6,6 +6,7 @@ import {
   listReplacementCandidates,
   previewDispatch,
 } from '../../../packages/application/src/assignments/dispatch.ts';
+import { selectFormalExperts } from '../../../packages/application/src/assignments/select-experts.ts';
 import {
   getTask,
   listTasks,
@@ -44,6 +45,26 @@ export function registerTasksRoutes(app: Hono<AppEnv>, repos: RepositoryContext)
       return sendError(c, err);
     }
   });
+
+  app.post(
+    '/reviews/:reviewId/select-experts',
+    requireAuth,
+    requireCapability('TASK_MANAGE'),
+    async (c) => {
+      try {
+        const body = await parseJsonBody(c, Req.selectExperts);
+        return sendOk(
+          c,
+          await selectFormalExperts(useCaseContext(c, repos), {
+            reviewId: pathId(c, 'reviewId'),
+            body,
+          }),
+        );
+      } catch (err) {
+        return sendError(c, err);
+      }
+    },
+  );
 
   // 执行中更换专家的候选人（回避已过滤，按进行中任务的项目数从少到多）。
   app.get(

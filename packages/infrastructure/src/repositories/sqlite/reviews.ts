@@ -139,7 +139,8 @@ export function createReviewRepositories(db: DbClient): {
         .set('status', patch.status)
         .setJson('dispatch_params_json', patch.dispatchParams)
         .set('review_model_id', patch.reviewModelId)
-        .setJson('review_rule_json', patch.reviewRule);
+        .setJson('review_rule_json', patch.reviewRule)
+        .set('expert_group_id', patch.expertGroupId);
       if (!update.hasChanges) return;
       const statement = update.buildById(reviewId);
       db.prepare(statement.sql).run(...(statement.args as any[]));

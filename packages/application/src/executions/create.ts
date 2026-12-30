@@ -24,6 +24,7 @@ import {
   assertReviewRubricReady,
 } from '../../../domain/src/review/rubric-model.ts';
 import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
+import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function createExecution(
@@ -55,6 +56,7 @@ export async function createExecution(
     const reviewBaseline = review ? await tx.rubrics.findReviewBaseline(review.id) : undefined;
     if (review) {
       assertReviewNotClosed(review);
+      await assertReviewBizAdminNoConflict(tx, actor, review);
       assertExecutionKeepsReviewRubric(reviewBaseline?.id ?? null, {
         baselineId: body.baselineId,
         rubricSnapshot: body.rubricSnapshot,
@@ -116,6 +118,7 @@ export async function createExecution(
           : undefined,
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
+      organizerId: review?.createdBy ?? null,
       startImmediately,
     });
 

@@ -8,6 +8,7 @@ import * as testSeed from '../../../apps/api/tests/support/seed.ts';
 import {
   SEED_PROJECT_SET1_ID,
   SEED_DEMO_PASSWORD,
+  SEED_EXPERT_GROUP_ID,
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
@@ -54,6 +55,7 @@ describe('接口测试用的种子编号与种子数据一致', () => {
     expect(testSeed.SEED_REVIEW_INIT_ID).toBe(SEED_REVIEW_INIT_ID);
     expect(testSeed.SEED_REVIEW_DESIGN_ID).toBe(SEED_REVIEW_DESIGN_ID);
     expect(testSeed.SEED_REVIEW_PRE_ACCEPT_ID).toBe(SEED_REVIEW_PRE_ACCEPT_ID);
+    expect(testSeed.SEED_EXPERT_GROUP_ID).toBe(SEED_EXPERT_GROUP_ID);
   });
 
   test('「不存在的编号」确实不是任何种子编号', () => {

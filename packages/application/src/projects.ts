@@ -21,7 +21,11 @@ import {
 } from './review-shared.ts';
 import { confirmedExecutionIds } from './review-confirmations.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
+import {
+  actorRoleOf,
+  assertLeaderNotProjectMember,
+  can,
+} from '../../domain/src/common/permissions.ts';
 import { STAGES } from '../../domain/src/research/stages.ts';
 import { joinNewProjectToTasks } from './task-progress.ts';
 
@@ -138,6 +142,11 @@ export async function createProject(
   const owner = await repos.users.findUserById(ownerId);
   if (!owner || owner.status !== 'ACTIVE') {
     throw new DomainError('VALIDATION_ERROR', '项目负责人不存在或已停用');
+  }
+  assertLeaderNotProjectMember(owner);
+  if (memberIds.length > 0) {
+    const memberUsers = await repos.users.findUsersByIds(memberIds);
+    for (const u of memberUsers) assertLeaderNotProjectMember(u);
   }
 
   // 每个项目必属一个项目集（DOC-02 §7.2）
@@ -341,6 +350,7 @@ export async function setProjectMembers(
     if (!u) {
       throw new DomainError('VALIDATION_ERROR', `成员 ${uid} 不存在`);
     }
+    assertLeaderNotProjectMember(u);
     normalized.push({ userId: uid, role: m.role === 'OWNER' ? 'OWNER' : 'MEMBER' });
   }
 

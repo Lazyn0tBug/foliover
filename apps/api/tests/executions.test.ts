@@ -1,4 +1,4 @@
-import { SEED_PROJECT_SET1_ID } from './support/seed.ts';
+import { SEED_EXPERT_GROUP_ID, SEED_PROJECT_SET1_ID, SEED_USER_IDS } from './support/seed.ts';
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
@@ -46,6 +46,7 @@ describe('review stages, branching executions, export and blindness', () => {
       name: '全链路分支评审验证项目',
       deptCode: 'DEPT_RD',
       industryCode: 'IND_MFG',
+      ownerId: SEED_USER_IDS.chen_dev,
       visibilityScope: 'PUBLIC_INTERNAL',
     });
     expect(projRes.status).toBe(200);
@@ -74,6 +75,7 @@ describe('review stages, branching executions, export and blindness', () => {
       name: '三次评审模型',
       maxRounds: 3,
       scoreCaps: [100, 90, 85],
+      reviewMode: 'EXPERT_GROUP',
     });
     // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
     const reviewARes = await createReview(api, pmoToken, {
@@ -150,6 +152,7 @@ describe('review stages, branching executions, export and blindness', () => {
     const avoidanceErr = await api.call(pmoToken, 'POST', '/tasks/dispatch/confirm', {
       plan: {
         sourceRef: { type: 'REVIEW', id: reviewAId },
+        expertGroupId: SEED_EXPERT_GROUP_ID,
         params: { expertsPerProject: 2, maxProjectsPerExpert: null },
         projectIds: [projectId],
         tasks: [

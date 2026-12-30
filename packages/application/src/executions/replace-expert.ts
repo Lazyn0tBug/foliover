@@ -10,6 +10,8 @@ import {
   refreshReviewTaskStatuses,
 } from '../assignments/review-tasks.ts';
 import { lockExecutionChain } from '../reviews/locks.ts';
+import { loadItemRule } from '../review-rule.ts';
+import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function replaceExecutionExpert(
@@ -32,12 +34,25 @@ export async function replaceExecutionExpert(
     const { exec, activity, review } = await lockExecutionChain(tx, execId);
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
+    if (review) await assertReviewBizAdminNoConflict(tx, actor, review);
 
-    const [assignments, oldSubmission, newExpert] = await Promise.all([
+    const [assignments, oldSubmission, newExpert, rule] = await Promise.all([
       tx.executions.listExecutionAssignments(execId),
       tx.executions.findExecutionSubmission(execId, oldUserId),
       tx.users.findUserById(newUserId),
+      loadItemRule(tx, review),
     ]);
+
+    if (rule.reviewMode === 'EXPERT_GROUP' && review?.expertGroupId && newExpert) {
+      const group = await tx.expertGroups.findExpertGroupById(review.expertGroupId);
+      if (group && !group.memberIds.includes(newExpert.id)) {
+        throw new DomainError(
+          'EXPERT_AVOIDANCE_CONFLICT',
+          `人员「${newExpert.displayName}」不在专家组「${group.name}」中`,
+          422,
+        );
+      }
+    }
 
     const oldAssignment = assignments.find(
       (a) => a.userId === oldUserId && a.status === 'ASSIGNED',
@@ -55,6 +70,8 @@ export async function replaceExecutionExpert(
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
       activeExpertIds,
       reason,
+      reviewMode: rule.reviewMode,
+      organizerId: review?.createdBy ?? null,
     });
 
     await tx.executions.replaceExecutionExpert({

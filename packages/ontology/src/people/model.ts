@@ -65,9 +65,9 @@ export const peopleLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['Person', 'ProjectMember'],
     docRef: 'DOC-02 §7.2 第 9 条',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     rule: '有领导角色的人员没有其他角色，也不是项目人员。',
-    implementedBy: at(PERMISSIONS, 'roleConflictOf'),
+    implementedBy: at(PERMISSIONS, 'assertLeaderNotProjectMember'),
   },
   {
     name: 'roleConflictsByScope',
@@ -75,9 +75,9 @@ export const peopleLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['Person', 'ProjectMember', 'Review', 'ReviewAssignment'],
     docRef: 'DOC-02 §7.2 第 10 条',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     rule: '同一评审中组织评审的业务管理员不担任专家；项目人员不担任本项目的专家；同一项目集中项目人员不担任业务管理员。',
-    implementedBy: at(FILE, 'checkPeopleInvariants'),
+    implementedBy: at(`${APP}/role-conflicts.ts`, 'assertActorNotProjectSetMember'),
   },
   {
     name: 'sysAdminSeparate',
@@ -129,12 +129,14 @@ export const peopleActions: ActionDef<Facts>[] = [
     on: 'Person',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.6',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       personId: p('人员', ref('Person'), true, 'BIZ_ADMIN'),
       roles: p('角色', listOf(oneOf('LEADER', 'EXPERT')), true, 'BIZ_ADMIN'),
     },
-    preconditions: [block('leaderExclusive', '领导不兼任其他业务角色，也不是项目人员', 'PARTIAL')],
+    preconditions: [
+      block('leaderExclusive', '领导不兼任其他业务角色，也不是项目人员', 'IMPLEMENTED'),
+    ],
     effects: [
       '人员的领导、专家角色更新；专家库是有专家角色的人员',
       '业务管理员角色由系统管理员授权',

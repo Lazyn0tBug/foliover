@@ -558,7 +558,7 @@ describe('full-chain regression and security', () => {
       kindCode: 'DESIGN_REVIEW',
       projectId: projAId,
       baselineId: calBaselineId,
-      rule: { maxRounds: 2, scoreCaps: [100, 85] },
+      rule: { maxRounds: 2, scoreCaps: [100, 85], reviewMode: 'EXPERT_GROUP' },
       materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
     });
 
@@ -579,6 +579,7 @@ describe('full-chain regression and security', () => {
     const previewRes = await pmoClient.json<any>('/api/v1/tasks/dispatch/preview', {
       jsonBody: {
         sourceRef: { type: 'REVIEW', id: avoidReviewId },
+        expertGroupId: '88888888-8888-4888-8888-888888888801',
         candidateUserIds: [USER_IDS.zhang_arch, USER_IDS.zhao_mfg, USER_IDS.wang_qa],
         params: { expertsPerProject: 2, maxProjectsPerExpert: null },
       },
@@ -599,6 +600,7 @@ describe('full-chain regression and security', () => {
       jsonBody: {
         plan: {
           sourceRef: { type: 'REVIEW', id: avoidReviewId },
+          expertGroupId: '88888888-8888-4888-8888-888888888801',
           params: { expertsPerProject: 2, maxProjectsPerExpert: null },
           projectIds: [projAId],
           tasks: [

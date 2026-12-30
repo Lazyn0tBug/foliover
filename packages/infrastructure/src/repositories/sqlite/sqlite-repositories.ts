@@ -18,6 +18,7 @@ import { createReviewSessionRepository } from './review-sessions.ts';
 import { createTemplateRepositories } from './templates.ts';
 import { createProjectRepositories } from './projects.ts';
 import { createReviewRepositories } from './reviews.ts';
+import { createExpertGroupRepository } from './expert-groups.ts';
 import { createActivityRepositories } from './activities.ts';
 import { createRubricRepositories } from './rubrics.ts';
 import { createExecutionRepositories } from './executions.ts';
@@ -99,6 +100,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   const reviewSessions = createReviewSessionRepository(db);
   const { projects } = createProjectRepositories(db);
   const { reviews, reviewAssignments } = createReviewRepositories(db);
+  const expertGroups = createExpertGroupRepository(db);
   const tasks = createTaskRepository(db);
   const { activities } = createActivityRepositories(db);
   const { rubrics } = createRubricRepositories(db);
@@ -149,6 +151,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     reviewSessions,
     reviews,
     reviewAssignments,
+    expertGroups,
     tasks,
     projects,
     activities,
@@ -180,6 +183,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     reviewSessions: guardRepository(reviewSessions),
     reviews: guardRepository(reviews),
     reviewAssignments: guardRepository(reviewAssignments),
+    expertGroups: guardRepository(expertGroups),
     tasks: guardRepository(tasks),
     projects: guardRepository(projects),
     activities: guardRepository(activities),

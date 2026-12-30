@@ -9,9 +9,9 @@ export const Person: ObjectDef = {
   label: '人员',
   description: '全机构一个人员库',
   docRef: 'DOC-02 §4.6',
-  implStatus: 'PARTIAL',
+  implStatus: 'IMPLEMENTED',
   implNote:
-    '人员与账号同表存储，一行一人；业务管理员维护人员与领导、专家角色，系统管理员授权业务管理员；按范围的兼任冲突待实施。',
+    '人员与账号同表存储，一行一人；业务管理员维护人员与领导、专家角色，系统管理员授权业务管理员；不依赖范围与按范围的兼任冲突均已实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     name: p('姓名', str, true, 'BIZ_ADMIN'),

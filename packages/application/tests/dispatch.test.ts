@@ -45,6 +45,7 @@ function setup(
     derivedFromReviewId: null,
     reviewModelId: null,
     reviewRule: null,
+    expertGroupId: null,
     materials: [],
     status: 'PLANNING',
     dispatchParams: null,

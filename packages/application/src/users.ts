@@ -162,6 +162,15 @@ export async function updateUser(
     isExpert: typeof isExpert === 'boolean' ? isExpert : target.isExpert,
   };
   assertNoRoleConflict({ accountKind: 'PERSON', ...next });
+  if (next.isLeader && !target.isLeader) {
+    const projectIds = await repos.projects.listMemberProjectIds(targetId);
+    if (projectIds.length > 0) {
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        `人员「${target.displayName}」已是项目人员，领导不兼任项目人员`,
+      );
+    }
+  }
 
   await repos.runInTx(async (tx) => {
     await tx.users.updateUser(targetId, {

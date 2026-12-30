@@ -168,6 +168,7 @@ export const PathId = {
   baselineId: { label: '评分模型基线', schema: uuidId('评分模型基线') },
   projectSetId: { label: '项目集', schema: uuidId('项目集') },
   reviewModelId: { label: '评审模型', schema: uuidId('评审模型') },
+  groupId: { label: '专家组', schema: uuidId('专家组') },
   taskId: { label: '任务', schema: uuidId('任务') },
   metaTaskId: { label: '元任务', schema: uuidId('元任务') },
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },

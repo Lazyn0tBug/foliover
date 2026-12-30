@@ -127,7 +127,8 @@ export function createReviewRepositories(q: Sql): {
         .set('status', patch.status)
         .setJson('dispatch_params_json', patch.dispatchParams)
         .set('review_model_id', patch.reviewModelId)
-        .setJson('review_rule_json', patch.reviewRule);
+        .setJson('review_rule_json', patch.reviewRule)
+        .set('expert_group_id', patch.expertGroupId);
       if (!update.hasChanges) return;
       const statement = update.buildById(reviewId);
       await q.unsafe(statement.sql, statement.args as any[]);

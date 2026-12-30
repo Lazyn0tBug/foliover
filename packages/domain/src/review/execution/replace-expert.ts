@@ -3,8 +3,9 @@
  */
 import { DomainError } from '../../common/errors.ts';
 import type { UserRecord } from '../../common/types.ts';
-import type { AvoidanceProject } from '../assignments/avoidance.ts';
+import { reasonsForReviewMode, type AvoidanceProject } from '../assignments/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
+import type { ReviewMode } from '../review-models.ts';
 import type { ExecutionExpertAssignment, ExecutionSubmission, ReviewExecution } from '../types.ts';
 
 export function assertCanReplaceExecutionExpert(params: {
@@ -16,6 +17,8 @@ export function assertCanReplaceExecutionExpert(params: {
   projectMemberIds: ReadonlySet<string>;
   activeExpertIds: Set<string>;
   reason: string;
+  reviewMode?: ReviewMode;
+  organizerId?: string | null;
 }): void {
   const {
     execution,
@@ -26,6 +29,8 @@ export function assertCanReplaceExecutionExpert(params: {
     projectMemberIds,
     activeExpertIds,
     reason,
+    reviewMode,
+    organizerId,
   } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'SCORING') {
     throw new DomainError('INVALID_STATE_TRANSITION', '只有打分中的评审才能更换专家');
@@ -48,5 +53,10 @@ export function assertCanReplaceExecutionExpert(params: {
   if (activeExpertIds.has(newExpert.id)) {
     throw new DomainError('VALIDATION_ERROR', '新专家已在本次评审名单中');
   }
-  assertExpertsSatisfyAvoidance([newExpert], project, { projectMemberIds });
+  assertExpertsSatisfyAvoidance(
+    [newExpert],
+    project,
+    { projectMemberIds, organizerId },
+    reasonsForReviewMode(reviewMode),
+  );
 }

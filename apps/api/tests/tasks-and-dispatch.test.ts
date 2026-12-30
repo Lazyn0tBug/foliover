@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
   SEED_BASELINE_INIT_ID,
+  SEED_EXPERT_GROUP_ID,
   SEED_EXPERT_IDS,
   SEED_PROJ1_ID,
   SEED_PROJECT_SET1_ID,
@@ -42,6 +43,7 @@ describe('tasks and dispatch', () => {
 
   const toPlan = (preview: any) => ({
     sourceRef: preview.sourceRef,
+    ...(preview.expertGroupId ? { expertGroupId: preview.expertGroupId } : {}),
     params: preview.params,
     projectIds: preview.projectIds,
     tasks: preview.tasks.map((t: any) => ({
@@ -104,7 +106,7 @@ describe('tasks and dispatch', () => {
 
     const created = await createReview(api, pmo, {
       title: '分派测试立项评审',
-      kindCode: 'INIT_REVIEW',
+      kindCode: 'DESIGN_REVIEW',
       baselineId: SEED_BASELINE_INIT_ID,
       projectIds: [pA, pB, pC],
     });
@@ -126,6 +128,7 @@ describe('tasks and dispatch', () => {
     const params = { expertsPerProject: 2, maxProjectsPerExpert: 2 };
     const preview = await api.call(pmo, 'POST', '/tasks/dispatch/preview', {
       sourceRef: { type: 'REVIEW', id: reviewId },
+      expertGroupId: SEED_EXPERT_GROUP_ID,
       params,
     });
     expect(preview.status).toBe(200);

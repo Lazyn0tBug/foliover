@@ -72,6 +72,8 @@ export function planDispatch(input: {
   /** 已锁定任务带来的项目数（按承办人），计入每人上限。 */
   lockedLoads?: ReadonlyMap<string, number>;
   reasons?: readonly AvoidanceReason[];
+  /** 组织评审的业务管理员 id（兼任冲突检查用） */
+  organizerId?: string | null;
 }): DispatchDraft {
   const { projects, params } = input;
   const reasons = input.reasons ?? ALL_AVOIDANCE_REASONS;
@@ -90,7 +92,7 @@ export function planDispatch(input: {
       const hits = evaluateAvoidance(
         c,
         project.avoidance,
-        { projectMemberIds: project.memberIds },
+        { projectMemberIds: project.memberIds, organizerId: input.organizerId },
         reasons,
       );
       if (hits.length > 0) conflicts.push({ projectId: project.id, userId: c.id, reasons: hits });
@@ -155,6 +157,7 @@ export function validateDispatchTasks<
   projects: ReadonlyMap<string, DispatchProject>;
   people: ReadonlyMap<string, AvoidancePerson & { displayName?: string }>;
   reasons?: readonly AvoidanceReason[];
+  organizerId?: string | null;
   limits?: DispatchLimits;
 }): Array<T & { projectIds: string[] }> {
   const reasons = input.reasons ?? ALL_AVOIDANCE_REASONS;
@@ -189,7 +192,7 @@ export function validateDispatchTasks<
       const hits = evaluateAvoidance(
         person,
         project.avoidance,
-        { projectMemberIds: project.memberIds },
+        { projectMemberIds: project.memberIds, organizerId: input.organizerId },
         reasons,
       );
       if (hits.length > 0) conflicts.push({ projectId, userId: person.id, reasons: hits });

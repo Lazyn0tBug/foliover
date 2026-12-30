@@ -10,9 +10,9 @@ export const Review: ObjectDef = {
   label: '评审',
   description: '细化任务：一次评审，例如「25 年第一批 · 初验评审」',
   docRef: 'DOC-02 §4.3',
-  implStatus: 'PARTIAL',
+  implStatus: 'IMPLEMENTED',
   implNote:
-    '一个评审任务对应一个评审：评审任务建立时评审同时建立，评审记下所属的评审任务，范围随任务项；评审选用评审模型，第一次开评时记下评审规则；专家组待实施。',
+    '一个评审任务对应一个评审：评审任务建立时评审同时建立，评审记下所属的评审任务，范围随任务项；评审选用评审模型，第一次开评时记下评审规则；专家组评审可选用专家组。',
   specializes: 'Task',
   properties: {
     reviewModelId: p(
@@ -152,7 +152,7 @@ export const ExpertGroup: ObjectDef = {
   label: '专家组',
   description: '从人员库中组成的一组专家，用于专家组评审',
   docRef: 'DOC-02 §4.3',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     name: p('名称', str, true, 'BIZ_ADMIN'),

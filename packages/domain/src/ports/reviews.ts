@@ -35,7 +35,10 @@ export interface ReviewRepository {
   /** 一个项目集里各评审任务的评审 */
   listReviewsByProjectSet(projectSetId: string): Promise<Review[]>;
   createReview(
-    input: Omit<Review, 'status' | 'dispatchParams' | 'reviewRule' | 'createdAt' | 'updatedAt'>,
+    input: Omit<
+      Review,
+      'status' | 'dispatchParams' | 'reviewRule' | 'expertGroupId' | 'createdAt' | 'updatedAt'
+    >,
   ): Promise<void>;
   updateReview(
     reviewId: string,
@@ -49,6 +52,8 @@ export interface ReviewRepository {
       reviewModelId?: string | null;
       /** 第一次开评时记下评审规则 */
       reviewRule?: Review['reviewRule'];
+      /** 专家组评审选用的专家组 */
+      expertGroupId?: string | null;
     },
   ): Promise<void>;
   /** 删除评审行（废弃评审时，调用方已先删除评审项与任务）。 */

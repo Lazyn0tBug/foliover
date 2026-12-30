@@ -61,6 +61,7 @@ function makeReview(patch: Partial<Review> = {}): Review {
     derivedFromReviewId: null,
     reviewModelId: null,
     reviewRule: null,
+    expertGroupId: null,
     materials: [],
     status: 'PLANNING',
     dispatchParams: null,

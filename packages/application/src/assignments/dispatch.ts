@@ -19,12 +19,15 @@ import {
   planDispatch,
   validateDispatchTasks,
 } from '../../../domain/src/review/assignments/dispatch.ts';
+import { reasonsForReviewMode } from '../../../domain/src/review/assignments/avoidance.ts';
 import type {
   DispatchParams,
   DispatchPlan,
   ReviewAssignment,
 } from '../../../domain/src/review/assignments/types.ts';
 import type { ReqBody, UseCaseContext } from '../context.ts';
+import { loadItemRule } from '../review-rule.ts';
+import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import {
   listActiveReviewTasks,
   loadReviewItemStates,
@@ -41,7 +44,7 @@ import { loadReview, uniqueIds } from '../review-shared.ts';
  * 保留不动的（已锁定，或不涉及本次范围内项目的未锁定任务）计入人数与负荷；
  * 其余未锁定任务在确认时拿掉范围内的项目（空了就取消），由新预案重新安排。
  */
-async function loadDispatchBaseline(
+export async function loadDispatchBaseline(
   repos: RepositoryBundle,
   review: Review,
   scope: readonly string[] | undefined,
@@ -71,16 +74,29 @@ async function loadDispatchBaseline(
 async function loadCandidates(
   repos: RepositoryBundle,
   candidateUserIds: ReadonlyArray<string | number> | undefined,
+  expertGroupMemberIds?: ReadonlySet<string> | null,
 ): Promise<UserRecord[]> {
   if (candidateUserIds && candidateUserIds.length > 0) {
     const users: UserRecord[] = [];
     for (const id of uniqueIds(candidateUserIds)) {
+      if (expertGroupMemberIds && !expertGroupMemberIds.has(id)) {
+        throw new DomainError('VALIDATION_ERROR', `候选专家不在所选专家组中：${id}`);
+      }
       const u = await repos.users.findUserById(id);
       if (!u) throw new DomainError('VALIDATION_ERROR', `候选专家不存在：${id}`);
       assertDispatchableExpert(u);
       users.push(u);
     }
     return users;
+  }
+  if (expertGroupMemberIds) {
+    const users = await repos.users.findUsersByIds([...expertGroupMemberIds]);
+    return users
+      .filter((u) => u.isExpert && u.status === 'ACTIVE' && !isScoreBlind(u))
+      .sort(
+        (a, b) =>
+          a.displayName.localeCompare(b.displayName, 'zh-Hans-CN') || a.id.localeCompare(b.id),
+      );
   }
   // 分派预案只取在职专家，通常不超过几百人；500 足够覆盖大多数组织，1 万是过度防御
   const { items } = await repos.users.listUsers({
@@ -124,12 +140,29 @@ export async function previewDispatch(
   ctx: UseCaseContext,
   input: { body: ReqBody<'dispatchPreview'> },
 ) {
-  const { repos } = ctx;
+  const { repos, actor } = ctx;
   const body = input.body;
   const reviewId = assertReviewSource(body.sourceRef, body.taskType);
   const review = await loadReview(repos, reviewId);
   assertReviewNotClosed(review);
-  const params = normalizeDispatchParams(body.params);
+  await assertReviewBizAdminNoConflict(repos, actor, review);
+
+  const rule = await loadItemRule(repos, review);
+  const reasons = reasonsForReviewMode(rule.reviewMode);
+  const effectiveGroupId =
+    body.expertGroupId !== undefined ? body.expertGroupId || null : review.expertGroupId;
+  let groupMemberIds: ReadonlySet<string> | null = null;
+  if (rule.reviewMode === 'EXPERT_GROUP') {
+    if (!effectiveGroupId) {
+      throw new DomainError('VALIDATION_ERROR', '专家组评审须先选定一个专家组');
+    }
+    const group = await repos.expertGroups.findExpertGroupById(effectiveGroupId);
+    if (!group) throw new DomainError('NOT_FOUND', '指定的专家组不存在');
+    if (body.expertGroupId && !group.isActive) {
+      throw new DomainError('VALIDATION_ERROR', `专家组「${group.name}」已停用`);
+    }
+    groupMemberIds = new Set(group.memberIds);
+  }
 
   const base = await loadDispatchBaseline(repos, review, body.projectIds?.map(String));
   const keptTasks = [
@@ -139,12 +172,17 @@ export async function previewDispatch(
   const projects = await buildDispatchProjects(repos, base.states, keptTasks, base.scopeIds, {
     allowStarted: false,
   });
-  const candidates = await loadCandidates(repos, body.candidateUserIds);
+  const candidates = await loadCandidates(repos, body.candidateUserIds, groupMemberIds);
+  const params = body.allExpertsAllProjects
+    ? { expertsPerProject: Math.max(1, candidates.length), maxProjectsPerExpert: null }
+    : normalizeDispatchParams(body.params);
   const draft = planDispatch({
     projects,
     candidates,
     params,
     lockedLoads: base.keptLoads,
+    reasons,
+    organizerId: review.createdBy,
   });
   const title = reviewTaskTitle(review);
 
@@ -160,6 +198,8 @@ export async function previewDispatch(
 
   return {
     ...plan,
+    reviewMode: rule.reviewMode,
+    expertGroupId: effectiveGroupId,
     /** 预览用的名册：候选人、范围内项目与已锁定任务，前端据此展示与调整预案。 */
     candidates: candidates.map((u) => ({
       userId: u.id,
@@ -201,6 +241,27 @@ export async function confirmDispatch(
   const result = await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
+    await assertReviewBizAdminNoConflict(tx, actor, review);
+
+    const rule = await loadItemRule(tx, review);
+    const reasons = reasonsForReviewMode(rule.reviewMode);
+    const effectiveGroupId =
+      plan.expertGroupId !== undefined ? plan.expertGroupId || null : review.expertGroupId;
+    let groupName: string | null = null;
+    let groupMemberIds: ReadonlySet<string> | null = null;
+    if (rule.reviewMode === 'EXPERT_GROUP') {
+      if (!effectiveGroupId) {
+        throw new DomainError('VALIDATION_ERROR', '专家组评审须先选定一个专家组');
+      }
+      const group = await tx.expertGroups.findExpertGroupById(effectiveGroupId);
+      if (!group) throw new DomainError('NOT_FOUND', '指定的专家组不存在');
+      if (plan.expertGroupId && !group.isActive) {
+        throw new DomainError('VALIDATION_ERROR', `专家组「${group.name}」已停用`);
+      }
+      groupName = group.name;
+      groupMemberIds = new Set(group.memberIds);
+    }
+
     const base = await loadDispatchBaseline(tx, review, scope);
     const projects = await buildDispatchProjects(tx, base.states, base.lockedTasks, scope, {
       allowStarted: false,
@@ -213,6 +274,12 @@ export async function confirmDispatch(
       const u = await tx.users.findUserById(id);
       if (!u) throw new DomainError('VALIDATION_ERROR', `承办人不存在：${id}`);
       assertDispatchableExpert(u);
+      if (groupMemberIds && !groupMemberIds.has(id)) {
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          `人员「${u.displayName}」不在专家组「${groupName}」中`,
+        );
+      }
       people.set(id, u);
     }
     const tasks = validateDispatchTasks({
@@ -223,6 +290,8 @@ export async function confirmDispatch(
       })),
       projects: new Map(projects.map((p) => [p.id, p])),
       people,
+      reasons,
+      organizerId: review.createdBy,
       // 人工调整也不能突破人数与上限：锁定任务与范围外项目的占用计入每人上限。
       limits: { params, keptLoads: base.keptLoads },
     });
@@ -283,7 +352,10 @@ export async function confirmDispatch(
       });
     }
 
-    await tx.reviews.updateReview(review.id, { dispatchParams: params });
+    await tx.reviews.updateReview(review.id, {
+      dispatchParams: params,
+      ...(plan.expertGroupId !== undefined ? { expertGroupId: effectiveGroupId } : {}),
+    });
     await refreshReviewTaskStatuses(tx, review.id);
     await tx.audit.recordAuditLog({
       traceId,
@@ -326,8 +398,18 @@ export async function listReplacementCandidates(
   if (!activity) throw new DomainError('NOT_FOUND', '评审项不存在');
   const project = await repos.projects.findProjectById(activity.projectId);
   if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
+  const review = activity.reviewId
+    ? await repos.reviews.findReviewById(activity.reviewId)
+    : undefined;
+  const rule = await loadItemRule(repos, review);
+  const reasons = reasonsForReviewMode(rule.reviewMode);
+  let groupMemberIds: ReadonlySet<string> | null = null;
+  if (rule.reviewMode === 'EXPERT_GROUP' && review?.expertGroupId) {
+    const group = await repos.expertGroups.findExpertGroupById(review.expertGroupId);
+    if (group) groupMemberIds = new Set(group.memberIds);
+  }
   const [experts, openTasks, memberIds] = await Promise.all([
-    loadCandidates(repos, undefined),
+    loadCandidates(repos, undefined, groupMemberIds),
     repos.reviewAssignments.listTasks({ statuses: ['OPEN'] }),
     repos.projects.getProjectMemberIds(project.id),
   ]);
@@ -349,9 +431,15 @@ export async function listReplacementCandidates(
     industryCode: u.industryCode,
     pendingCount: load.get(u.id) ?? 0,
   }));
-  return excludeConflictingCandidates(pool, project, {
-    projectMemberIds: new Set(memberIds),
-  }).sort(
+  return excludeConflictingCandidates(
+    pool,
+    project,
+    {
+      projectMemberIds: new Set(memberIds),
+      organizerId: review?.createdBy ?? null,
+    },
+    reasons,
+  ).sort(
     (a, b) =>
       a.pendingCount - b.pendingCount ||
       a.displayName.localeCompare(b.displayName, 'zh-Hans-CN') ||

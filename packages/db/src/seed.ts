@@ -16,6 +16,7 @@ import {
   SEED_DICTS,
   SEED_EXEC1_INIT_ID,
   SEED_EXEC2_DESIGN_ID,
+  SEED_EXPERT_GROUP_ID,
   SEED_INIT_EXPERT_SCORES,
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
@@ -94,6 +95,17 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         credentialPolicy.mustChangePwd ? 1 : 0,
       );
     }
+
+    db.prepare(
+      `INSERT INTO expert_group (id, name, description, is_active, created_by)
+       VALUES (?, '默认评审专家组', '系统预置的默认专家组，包含全部预置专家。', 1, ?)`,
+    ).run(SEED_EXPERT_GROUP_ID, pmoId);
+    const insGroupMember = db.prepare(
+      `INSERT INTO expert_group_member (group_id, user_id, sort_order) VALUES (?, ?, ?)`,
+    );
+    SEED_USERS.filter((u) => u.isExpert).forEach((u, idx) =>
+      insGroupMember.run(SEED_EXPERT_GROUP_ID, u.id, idx + 1),
+    );
 
     db.prepare(
       `INSERT INTO ai_model_config

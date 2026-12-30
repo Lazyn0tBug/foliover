@@ -5,6 +5,7 @@
 import { expect } from 'bun:test';
 import { API_BASE, type ApiHarness } from './api-harness.ts';
 import { jobFetcher, settleJobResponse } from './jobs.ts';
+import { SEED_EXPERT_GROUP_ID } from './seed.ts';
 
 /**
  * 把 Excel 评分表导入评审：生成新的评分模型（绑定本评审），内容复制为本评审的临时基线。
@@ -39,11 +40,13 @@ export async function dispatchReview(
   reviewId: string,
   candidateUserIds: string[],
   expertsPerProject: number,
-  options: { schedule?: boolean } = {},
+  options: { schedule?: boolean; expertGroupId?: string } = {},
 ) {
+  const expertGroupId = options.expertGroupId ?? SEED_EXPERT_GROUP_ID;
   const preview = await api.call(token, 'POST', '/tasks/dispatch/preview', {
     sourceRef: { type: 'REVIEW', id: reviewId },
     candidateUserIds,
+    expertGroupId,
     params: { expertsPerProject, maxProjectsPerExpert: null },
   });
   expect(preview.status).toBe(200);
@@ -52,6 +55,7 @@ export async function dispatchReview(
   const confirm = await api.call(token, 'POST', '/tasks/dispatch/confirm', {
     plan: {
       sourceRef: plan.sourceRef,
+      expertGroupId,
       params: plan.params,
       projectIds: plan.projectIds,
       tasks: plan.tasks.map((t: { assigneeUserId: string; projectIds: string[] }) => ({

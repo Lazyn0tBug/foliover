@@ -268,3 +268,25 @@ export function assertNoRoleConflict(who: RoleFacts): void {
   const conflict = roleConflictOf(who);
   if (conflict) throw new DomainError('VALIDATION_ERROR', conflict);
 }
+
+/** 领导不兼任项目人员（DOC-02 §7.2 第 9 条）。 */
+export function assertLeaderNotProjectMember(
+  user: Pick<UserRecord, 'displayName' | 'isLeader'>,
+): void {
+  if (user.isLeader) {
+    throw new DomainError('VALIDATION_ERROR', `领导「${user.displayName}」不兼任项目人员`);
+  }
+}
+
+/** 同一项目集中，项目人员不担任业务管理员（DOC-02 §7.2 第 10 条）。 */
+export function assertNotProjectSetMemberForBizAdmin(
+  isMemberInProjectSet: boolean,
+  displayName: string,
+): void {
+  if (isMemberInProjectSet) {
+    throw new DomainError(
+      'FORBIDDEN_ROLE',
+      `「${displayName}」是本项目集的项目人员，同一项目集中项目人员不担任业务管理员`,
+    );
+  }
+}

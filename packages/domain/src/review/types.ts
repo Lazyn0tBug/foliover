@@ -219,6 +219,8 @@ export interface Review {
   reviewModelId: string | null;
   /** 第一次开评时记下的评审规则；开评前为 null，按所选评审模型的当前内容 */
   reviewRule: ReviewRule | null;
+  /** 专家组评审选用的专家组；为空时从全部在库专家中选择 */
+  expertGroupId: string | null;
   /** 各项目通用的材料说明；项目自己的材料仍记在评审项上。 */
   materials: MaterialRef[];
   status: ReviewStatus;

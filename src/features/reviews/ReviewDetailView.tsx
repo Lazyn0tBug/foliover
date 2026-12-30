@@ -418,6 +418,8 @@ export function ReviewDetailView({
       <DispatchDesk
         reviewId={reviewId}
         closed={closed}
+        reviewMode={detail.reviewRule?.reviewMode ?? null}
+        expertGroupId={detail.review.expertGroupId ?? null}
         savedParams={detail.dispatch.params}
         needsDispatchCount={detail.dispatch.needsDispatchCount}
         onChanged={() => void load()}

@@ -19,6 +19,7 @@ import {
   SEED_DICTS,
   SEED_EXEC1_INIT_ID,
   SEED_EXEC2_DESIGN_ID,
+  SEED_EXPERT_GROUP_ID,
   SEED_INIT_EXPERT_SCORES,
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
@@ -83,6 +84,17 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       await tx`
         INSERT INTO sys_user (id, username, password_hash, display_name, emp_no, dept_code, industry_code, job_grade, account_kind, is_leader, is_biz_admin, is_expert, status, must_change_pwd)
         VALUES (${u.id}, ${u.username}, ${defaultPwdHash}, ${u.displayName}, ${u.empNo}, ${u.deptCode}, ${u.industryCode}, ${u.jobGrade}, ${u.accountKind}, ${u.isLeader}, ${u.isBizAdmin}, ${u.isExpert}, 'ACTIVE', ${credentialPolicy.mustChangePwd})
+      `;
+    }
+
+    await tx`
+      INSERT INTO expert_group (id, name, description, is_active, created_by)
+      VALUES (${SEED_EXPERT_GROUP_ID}, '默认评审专家组', '系统预置的默认专家组，包含全部预置专家。', TRUE, ${pmoId})
+    `;
+    for (const [idx, u] of SEED_USERS.filter((u) => u.isExpert).entries()) {
+      await tx`
+        INSERT INTO expert_group_member (group_id, user_id, sort_order)
+        VALUES (${SEED_EXPERT_GROUP_ID}, ${u.id}, ${idx + 1})
       `;
     }
 

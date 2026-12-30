@@ -21,6 +21,9 @@ import {
   type ReviewItemState,
 } from './review-tasks.ts';
 import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
+import { reasonsForReviewMode } from '../../../domain/src/review/assignments/avoidance.ts';
+import { loadItemRule } from '../review-rule.ts';
+import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { uniqueIds } from '../review-shared.ts';
 
 /**
@@ -262,6 +265,8 @@ export async function setTaskProjects(
     if (!task) throw new DomainError('NOT_FOUND', '任务不存在');
     const review = (await tx.reviews.findReviewByIdForUpdate(task.sourceId))!;
     assertReviewNotClosed(review);
+    await assertReviewBizAdminNoConflict(tx, actor, review);
+    const rule = await loadItemRule(tx, review);
     const states = await loadReviewItemStates(tx, review.id);
     assertTaskAdjustable(task, isTaskLocked(task, startedProjectIds(states)));
     if (projectIds.length === 0) {
@@ -305,6 +310,8 @@ export async function setTaskProjects(
       tasks: [{ assigneeUserId: task.assigneeId, projectIds }],
       projects: new Map(scope.map((p) => [p.id, { ...p, lockedAssigneeIds: [] }])),
       people: new Map([[assignee.id, assignee]]),
+      reasons: reasonsForReviewMode(rule.reviewMode),
+      organizerId: review.createdBy,
       limits,
     });
 

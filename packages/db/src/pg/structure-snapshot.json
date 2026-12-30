@@ -118,6 +118,20 @@
     "scope_type": "NOT NULL",
     "trace_record_id": "NULL"
   },
+  "expert_group": {
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "description": "NULL",
+    "id": "NOT NULL",
+    "is_active": "NOT NULL",
+    "name": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
+  "expert_group_member": {
+    "group_id": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "user_id": "NOT NULL"
+  },
   "long_job": {
     "created_at": "NOT NULL",
     "created_by": "NOT NULL",
@@ -282,6 +296,7 @@
     "created_by": "NOT NULL",
     "derived_from_review_id": "NULL",
     "dispatch_params_json": "NULL",
+    "expert_group_id": "NULL",
     "id": "NOT NULL",
     "kind_code": "NOT NULL",
     "materials_json": "NOT NULL",

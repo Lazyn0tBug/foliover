@@ -21,6 +21,7 @@ import { attachExecutionToSchedule } from '../review-sessions.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { requireReviewRuleForStart } from '../review-rule.ts';
+import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { scoreCapOfRound } from '../../../domain/src/review/review-rules.ts';
 import { recomputeExecutionObjective } from '../objective.ts';
 import {
@@ -142,6 +143,7 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     const review = await findItemReview(tx, activity);
     if (review) {
       assertReviewNotClosed(review);
+      await assertReviewBizAdminNoConflict(tx, actor, review);
       await syncPreparingExpertsFromTasks(tx, {
         execution: exec,
         reviewId: review.id,
@@ -168,6 +170,8 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       assertReviewRubricReady(review, await tx.rubrics.findReviewBaseline(review.id));
     }
 
+    // 本次的分数上限与组织方式按评审规则确定（第一次开评即按此刻的评审模型记下规则）。
+    const rule = await requireReviewRuleForStart(tx, review);
     const validSchema = assertCanStartExecution({
       project,
       activity,
@@ -175,6 +179,8 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       execution: exec,
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
+      reviewMode: rule.reviewMode,
+      organizerId: review?.createdBy ?? null,
     });
     // 客观数据是专家评审的依据，开评前须全部录完；开评后冻结。
     assertObjectiveDataComplete(
@@ -182,8 +188,6 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       await tx.executions.listExecutionObjectiveValues(execId),
     );
 
-    // 本次的分数上限按评审规则写入（第一次开评即按此刻的评审模型记下规则）。
-    const rule = await requireReviewRuleForStart(tx, review);
     await tx.executions.updatePreparingExecution(execId, {
       scoreCap: scoreCapOfRound(rule, exec.depth),
     });

@@ -122,13 +122,13 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     on: 'ReviewAssignment',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       plan: p('每个项目的专家', shape('项目与专家的对应'), true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('inGroup', '专家属于专家组', 'PLANNED'),
+      block('inGroup', '专家属于专家组', 'IMPLEMENTED'),
       block('avoidanceClear', '不命中回避', 'IMPLEMENTED'),
       block('withinLimit', '不超过每位专家的项目上限', 'IMPLEMENTED'),
       warn('enoughPerProject', '每个项目都分到了所需人数', 'IMPLEMENTED'),
@@ -147,17 +147,18 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     on: 'ReviewAssignment',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       expertIds: p('专家', listOf(ref('Person')), true, 'BIZ_ADMIN'),
     },
     preconditions: [
       block('expertsTagged', '人员有专家角色', 'IMPLEMENTED'),
-      block('noRoleConflict', '不是组织评审的业务管理员，也不是参评项目的项目人员', 'PLANNED'),
+      block('noRoleConflict', '不是组织评审的业务管理员，也不是参评项目的项目人员', 'IMPLEMENTED'),
     ],
     effects: ['每位专家一个评审分派，包含全部参评项目'],
     audit: '记录挑选人、时间与专家',
+    implementedBy: [at(`${APP}/assignments/select-experts.ts`, 'selectFormalExperts')],
   },
   {
     name: 'replaceExpert',
@@ -165,7 +166,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     on: 'ReviewAssignment',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
-    implStatus: 'PARTIAL',
+    implStatus: 'IMPLEMENTED',
     params: {
       reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       fromExpertId: p('原专家', ref('Person'), true, 'BIZ_ADMIN'),
@@ -174,7 +175,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     },
     preconditions: [
       block('notSubmitted', '原专家在该轮未提交', 'IMPLEMENTED'),
-      block('replacementQualified', '替换的专家满足同样的前提条件', 'PARTIAL'),
+      block('replacementQualified', '替换的专家满足同样的前提条件', 'IMPLEMENTED'),
     ],
     effects: ['原评审分派取消', '新专家得到评审分派'],
     audit: '记录操作人、时间、前后专家与原因',
@@ -315,13 +316,17 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     on: 'ExpertGroup',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       name: p('名称', str, true, 'BIZ_ADMIN'),
       memberIds: p('成员', listOf(ref('Person')), true, 'BIZ_ADMIN'),
     },
-    preconditions: [block('membersAreExperts', '成员有专家角色', 'PLANNED')],
+    preconditions: [block('membersAreExperts', '成员有专家角色', 'IMPLEMENTED')],
     effects: ['专家组更新'],
     audit: '记录维护人、时间与前后成员',
+    implementedBy: [
+      at(`${APP}/expert-groups.ts`, 'createExpertGroup'),
+      at(`${APP}/expert-groups.ts`, 'updateExpertGroup'),
+    ],
   },
 ];

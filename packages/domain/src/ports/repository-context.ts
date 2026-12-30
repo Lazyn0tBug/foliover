@@ -7,6 +7,7 @@ import type { ConfirmationRepository } from './confirmations.ts';
 import type { ReviewSessionRepository } from './review-sessions.ts';
 import type { DashboardAnalysisRepository, DashboardRepository } from './dashboard.ts';
 import type { ReviewExecutionRepository } from './executions.ts';
+import type { ExpertGroupRepository } from './expert-groups.ts';
 import type { LongJobRepository } from './long-jobs.ts';
 import type { MaterialRepository } from './materials.ts';
 import type { DatabaseMaintenancePort } from './maintenance.ts';
@@ -47,6 +48,7 @@ export interface RepositoryBundle {
   reviewSessions: ReviewSessionRepository;
   reviews: ReviewRepository;
   reviewAssignments: ReviewAssignmentRepository;
+  expertGroups: ExpertGroupRepository;
   tasks: TaskRepository;
   projects: SkeletonProjectRepository;
   activities: ActivityRepository;

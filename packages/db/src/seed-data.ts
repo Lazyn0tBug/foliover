@@ -673,6 +673,9 @@ export const SEED_ZHANG_DESIGN_SCORE: ExpertScoreDTO = {
   overallComment: '整体架构扎实，同意进入下一阶段，需落实连接池告警。',
 };
 
+/** 预置的默认专家组（包含种子里全部四位专家），供专家组评审开箱选用。 */
+export const SEED_EXPERT_GROUP_ID = '88888888-8888-4888-8888-888888888801';
+
 /** Well-known password of the demo accounts. Only acceptable outside production. */
 export const SEED_DEMO_PASSWORD = 'Foliover@2026';
 

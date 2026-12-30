@@ -132,10 +132,12 @@ export async function dispatchReviewTasks(
   client: CookieHttpClient,
   reviewId: string,
   experts: string[],
+  expertGroupId = '88888888-8888-4888-8888-888888888801',
 ): Promise<void> {
   const preview = await client.json<any>('/api/v1/tasks/dispatch/preview', {
     jsonBody: {
       sourceRef: { type: 'REVIEW', id: reviewId },
+      expertGroupId,
       candidateUserIds: experts,
       params: { expertsPerProject: experts.length, maxProjectsPerExpert: null },
     },
@@ -147,6 +149,7 @@ export async function dispatchReviewTasks(
     jsonBody: {
       plan: {
         sourceRef: plan.sourceRef,
+        expertGroupId,
         params: plan.params,
         projectIds: plan.projectIds,
         tasks: plan.tasks.map((t: any) => ({
@@ -189,14 +192,18 @@ let ruleSeq = 0;
 export async function useReviewRule(
   client: CookieHttpClient,
   reviewId: string,
-  rule: { maxRounds: number; scoreCaps: Array<number | null> },
+  rule: {
+    maxRounds: number;
+    scoreCaps: Array<number | null>;
+    reviewMode?: 'EXPERT_GROUP' | 'FORMAL_MEETING';
+  },
 ): Promise<string> {
   ruleSeq += 1;
   const model = await client.json<any>('/api/v1/review-models', {
     jsonBody: {
       name: `E2E 评审模型 ${ruleSeq}`,
       nature: 'DECISIVE',
-      reviewMode: 'FORMAL_MEETING',
+      reviewMode: rule.reviewMode ?? 'FORMAL_MEETING',
       maxRounds: rule.maxRounds,
       scoreCaps: rule.scoreCaps,
       confirmBasis: 'SCORE_RESULT',
@@ -277,7 +284,11 @@ export async function createReviewItem(
     /** 选用的基线：初始基线或已冻结的评审基线 */
     baselineId: string;
     /** 评审规则：次数与各次分数上限（为评审新增一个评审模型） */
-    rule: { maxRounds: number; scoreCaps: Array<number | null> };
+    rule: {
+      maxRounds: number;
+      scoreCaps: Array<number | null>;
+      reviewMode?: 'EXPERT_GROUP' | 'FORMAL_MEETING';
+    };
     materials?: unknown[];
     dependsOnActivityId?: string;
     /** 评审项的专家来自任务；给出时按这些专家分派（每个项目全部入选）。 */

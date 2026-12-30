@@ -7,6 +7,7 @@ import { useCurrentUser } from '../../app/session.tsx';
 import { PageHeader } from '../../components/ui/page-header.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
 import { TablePagination } from '../../components/ui/table-pagination.tsx';
+import { ExpertGroupsPanel } from './ExpertGroupsPanel.tsx';
 
 export function ExpertsPoolView() {
   const currentUser = useCurrentUser();
@@ -52,9 +53,11 @@ export function ExpertsPoolView() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="专家库资格维护"
-        description={`业务管理员（${currentUser.displayName}）可从人员库勾选具备独立评审资格的专家；领导不兼任专家；发起评审时系统按项目所属行业自动回避。`}
+        title="专家库与专家组维护"
+        description={`业务管理员（${currentUser.displayName}）可维护具备独立评审资格的专家及专家组；领导不兼任专家；专家组评审按回避规则分派，正式评审会由全体所选专家评全部参评项目。`}
       />
+
+      <ExpertGroupsPanel activeExperts={experts.filter((u) => u.isExpert)} />
 
       <FilterBar
         search={{ value: keyword, onChange: setKeyword, placeholder: '搜索姓名或账号...' }}

@@ -7,9 +7,11 @@ import {
 } from '../../../../rubric-core/src/index.ts';
 import { DomainError } from '../../common/errors.ts';
 import type { UserRecord } from '../../common/types.ts';
+import { reasonsForReviewMode } from '../assignments/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
 import { assertActivityDependencySatisfied } from '../../research/actions.ts';
 import type { Activity, SkeletonProject } from '../../research/types.ts';
+import type { ReviewMode } from '../review-models.ts';
 import type { ReviewExecution } from '../types.ts';
 
 export function assertCanStartExecution(params: {
@@ -19,8 +21,19 @@ export function assertCanStartExecution(params: {
   execution: ReviewExecution;
   experts: UserRecord[];
   projectMemberIds: ReadonlySet<string>;
+  reviewMode?: ReviewMode;
+  organizerId?: string | null;
 }): HybridRubricSchemaDTO {
-  const { project, activity, dependencyActivity, execution, experts, projectMemberIds } = params;
+  const {
+    project,
+    activity,
+    dependencyActivity,
+    execution,
+    experts,
+    projectMemberIds,
+    reviewMode,
+    organizerId,
+  } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
@@ -46,7 +59,12 @@ export function assertCanStartExecution(params: {
   if (uniqueIds.size !== experts.length) {
     throw new DomainError('VALIDATION_ERROR', '专家名单中存在重复人员');
   }
-  assertExpertsSatisfyAvoidance(experts, project, { projectMemberIds });
+  assertExpertsSatisfyAvoidance(
+    experts,
+    project,
+    { projectMemberIds, organizerId },
+    reasonsForReviewMode(reviewMode),
+  );
 
   return schemaCheck.data;
 }

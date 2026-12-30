@@ -57,12 +57,18 @@ export function useDispatch(reviewId: string, onChanged: () => void) {
   };
 
   /** 生成预案；不限定候选时顺带记下全部在库专家 */
-  const runPreview = (params: DispatchParams, candidateUserIds: string[] | undefined) =>
+  const runPreview = (
+    params: DispatchParams,
+    candidateUserIds: string[] | undefined,
+    opts?: { expertGroupId?: string | null; allExpertsAllProjects?: boolean },
+  ) =>
     run(async () => {
       const res = await tasksApi.previewDispatch({
         sourceRef: { type: 'REVIEW', id: reviewId },
         params,
         candidateUserIds,
+        ...(opts?.expertGroupId !== undefined ? { expertGroupId: opts.expertGroupId } : {}),
+        ...(opts?.allExpertsAllProjects ? { allExpertsAllProjects: true } : {}),
       });
       setPreview(res);
       if (!candidateUserIds) setRoster(res.candidates);
@@ -73,7 +79,10 @@ export function useDispatch(reviewId: string, onChanged: () => void) {
     if (!preview) return;
     await run(async () => {
       const res = await tasksApi.confirmDispatch({
-        plan: planFromDraft(reviewId, preview, draft),
+        plan: {
+          ...planFromDraft(reviewId, preview, draft),
+          ...(preview.expertGroupId !== undefined ? { expertGroupId: preview.expertGroupId } : {}),
+        },
       });
       setPreview(null);
       setDraft(new Map());
@@ -83,12 +92,22 @@ export function useDispatch(reviewId: string, onChanged: () => void) {
     }, '确认分派失败');
   };
 
+  const selectAllToAll = (expertIds: string[]) =>
+    run(async () => {
+      const res = await tasksApi.selectFormalExperts(reviewId, { expertIds });
+      setPreview(null);
+      setDraft(new Map());
+      setMessage({ type: 'ok', text: confirmedMessage(res) });
+      await loadTasks();
+      onChanged();
+    }, '挑选专家失败');
+
   const cancelTask = (row: TaskViewRow) =>
     run(async () => {
       await tasksApi.updateTask(row.task.id, { status: 'CANCELLED' });
       await loadTasks();
       onChanged();
-    }, '取消任务失败');
+    }, '取消评审分派失败');
 
   return {
     tasks,
@@ -99,6 +118,7 @@ export function useDispatch(reviewId: string, onChanged: () => void) {
     message,
     runPreview,
     confirmPlan,
+    selectAllToAll,
     cancelTask,
     discardPreview: () => setPreview(null),
     removeProject: (userId: string, projectId: string) =>

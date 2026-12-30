@@ -170,6 +170,7 @@ export function createRowMappers(c: RowCodec) {
       derivedFromReviewId: r.derived_from_review_id ?? null,
       reviewModelId: r.review_model_id ? String(r.review_model_id) : null,
       reviewRule: parseReviewRule(c.json<unknown>('review_rule_json', r.review_rule_json, null)),
+      expertGroupId: r.expert_group_id ? String(r.expert_group_id) : null,
       materials: c.json<MaterialRef[]>('materials_json', r.materials_json, []),
       status: r.status as ReviewStatus,
       dispatchParams: c.json<DispatchParams | null>(

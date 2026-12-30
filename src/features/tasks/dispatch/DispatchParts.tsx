@@ -23,7 +23,7 @@ export function DispatchTaskList({
   return (
     <>
       {tasks.length === 0 ? (
-        <div className="p-4 text-xs text-slate-400">还没有任务，先生成分派预案。</div>
+        <div className="p-4 text-xs text-slate-400">还没有评审分派，先选择或分派专家。</div>
       ) : (
         <ul className="divide-y divide-slate-100">
           {tasks.map((row) => {
@@ -55,7 +55,7 @@ export function DispatchTaskList({
                     onClick={() => onCancel(row)}
                     className="text-[11px] text-slate-500 hover:text-red-600"
                   >
-                    取消任务
+                    取消分派
                   </button>
                 )}
               </li>
@@ -107,7 +107,7 @@ export function DispatchPreviewPanel({
         <span className="font-medium text-slate-800">
           预案：{preview.projectIds.length} 个项目，{draft.size} 位专家承办
           {preview.replacedTaskIds.length > 0 &&
-            `，将调整 ${preview.replacedTaskIds.length} 个未锁定的旧任务`}
+            `，将调整 ${preview.replacedTaskIds.length} 份未锁定的旧分派`}
         </span>
         <div className="flex gap-2">
           <button

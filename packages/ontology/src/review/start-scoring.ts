@@ -89,14 +89,14 @@ export const startScoring: ActionDef<StartScoringContext> = {
       id: 'expertsTagged',
       level: 'BLOCK',
       label: '每位专家都有专家角色',
-      implStatus: 'PLANNED',
+      implStatus: 'IMPLEMENTED',
       holds: (c) => c.experts.every((e) => e.isExpert),
     },
     {
       id: 'noRoleConflict',
       level: 'BLOCK',
       label: '组织评审的业务管理员与参评项目的项目人员不担任专家',
-      implStatus: 'PLANNED',
+      implStatus: 'IMPLEMENTED',
       holds: (c) => c.experts.every((e) => !e.isOrganizer && !e.isProjectMember),
     },
     {

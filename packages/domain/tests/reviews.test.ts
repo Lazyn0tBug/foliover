@@ -29,6 +29,7 @@ const review = (over: Partial<Review> = {}): Review => ({
   derivedFromReviewId: null,
   reviewModelId: null,
   reviewRule: null,
+  expertGroupId: null,
   materials: [],
   dispatchParams: null,
   status: 'PLANNING',

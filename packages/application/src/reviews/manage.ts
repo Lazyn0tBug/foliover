@@ -17,6 +17,7 @@ import { renameReview, reselectReviewRubric } from '../task-reviews.ts';
 import { loadReview } from '../review-shared.ts';
 import { getReview } from './queries.ts';
 import { requireSelectableReviewModel } from '../review-rule.ts';
+import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { assertReviewModelChangeable } from '../../../domain/src/review/review-rules.ts';
 import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
@@ -45,6 +46,8 @@ export async function updateReview(
     body.baselineId !== undefined ? body.baselineId?.trim() || null : undefined;
   const requestedModelId =
     body.reviewModelId !== undefined ? body.reviewModelId?.trim() || null : undefined;
+  const requestedExpertGroupId =
+    body.expertGroupId !== undefined ? body.expertGroupId?.trim() || null : undefined;
 
   let clearedObjectiveItemIds: Array<{ executionId: string; itemIds: string[] }> = [];
   let unboundRubricIds: string[] = [];
@@ -52,6 +55,7 @@ export async function updateReview(
   await repos.runInTx(async (tx) => {
     const review = (await tx.reviews.findReviewByIdForUpdate(reviewId))!;
     assertReviewNotClosed(review);
+    await assertReviewBizAdminNoConflict(tx, actor, review);
     reviewBaseline = await tx.rubrics.findReviewBaseline(reviewId);
     // 改选：把所选基线的内容复制进本评审的临时基线（修订号加一、确认失效），须筹备中。
     // 传 null 不清除已有的评审基线（评审基线一经建立就保留，只能被覆盖）。
@@ -73,6 +77,19 @@ export async function updateReview(
       assertReviewModelChangeable(review);
       if (requestedModelId) await requireSelectableReviewModel(tx, requestedModelId);
       await tx.reviews.updateReview(reviewId, { reviewModelId: requestedModelId });
+    }
+
+    const groupChanged =
+      requestedExpertGroupId !== undefined && requestedExpertGroupId !== review.expertGroupId;
+    if (groupChanged) {
+      if (requestedExpertGroupId) {
+        const group = await tx.expertGroups.findExpertGroupById(requestedExpertGroupId);
+        if (!group) throw new DomainError('NOT_FOUND', '指定的专家组不存在');
+        if (!group.isActive) {
+          throw new DomainError('VALIDATION_ERROR', `专家组「${group.name}」已停用`);
+        }
+      }
+      await tx.reviews.updateReview(reviewId, { expertGroupId: requestedExpertGroupId });
     }
 
     if (materials !== undefined) await tx.reviews.updateReview(reviewId, { materials });
@@ -109,6 +126,7 @@ export async function updateReview(
         baselineId: reviewBaseline?.id ?? null,
         rubricChanged: reselect,
         ...(modelChanged ? { reviewModelId: requestedModelId } : {}),
+        ...(groupChanged ? { expertGroupId: requestedExpertGroupId } : {}),
         ...(reselect ? { sourceBaselineId: requestedBaselineId } : {}),
         ...(unboundRubricIds.length > 0 ? { unboundRubricIds } : {}),
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),

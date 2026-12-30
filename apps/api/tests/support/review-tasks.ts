@@ -97,12 +97,13 @@ export async function createDecisiveReviewModel(
     name: string;
     maxRounds: number;
     scoreCaps?: Array<number | null>;
+    reviewMode?: 'EXPERT_GROUP' | 'FORMAL_MEETING';
   },
 ): Promise<string> {
   const res = await api.call(token, 'POST', '/review-models', {
     name: rule.name,
     nature: 'DECISIVE',
-    reviewMode: 'FORMAL_MEETING',
+    reviewMode: rule.reviewMode ?? 'FORMAL_MEETING',
     maxRounds: rule.maxRounds,
     scoreCaps: rule.scoreCaps ?? [],
     confirmBasis: 'SCORE_RESULT',
