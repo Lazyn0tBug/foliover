@@ -9,7 +9,8 @@ import type { MetaTask, Task } from './tasks.ts';
  * - 确认评分模型：评审基线已确认，且确认的是当前修订；
  * - 录入客观数据：评审已开评（开评前客观数据须录齐）；
  * - 评审打分：本项目这一轮的专家都已提交，或这一轮已出分（按项目）；
- * - 出分与意见汇总：参加评审的项目这一轮都已出分。
+ * - 出分与意见汇总：参加评审的项目这一轮都已出分；
+ * - 登记评审结果：本项目这一轮的结果已评审确认（按项目）。
  * 推出的完成记录不能撤回，也不让任务回到未开始。
  */
 
@@ -20,6 +21,8 @@ export interface ReviewItemFact {
   scoringDoneAt: string | null;
   /** 本轮出分的时间 */
   scoredAt: string | null;
+  /** 本轮评审确认的时间 */
+  confirmedAt: string | null;
 }
 
 /** 一个评审任务的评审事实 */
@@ -43,6 +46,7 @@ export const REVIEW_DERIVED_META_CODES = [
   'ENTER_OBJECTIVE_DATA',
   'EXPERT_SCORING',
   'SCORE_SUMMARY',
+  'RECORD_REVIEW_RESULT',
 ] as const;
 
 const DERIVED = new Set<string>(REVIEW_DERIVED_META_CODES);
@@ -108,6 +112,9 @@ export function deriveReviewProgress(params: {
           null,
           active.length > 0 ? latest(active.map((p) => items.get(p)!.scoredAt)) : null,
         );
+        break;
+      case 'RECORD_REVIEW_RESULT':
+        for (const pid of active) add(meta, pid, items.get(pid)!.confirmedAt);
         break;
     }
   }

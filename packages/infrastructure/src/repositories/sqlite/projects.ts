@@ -56,7 +56,10 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
            FROM activity a
            LEFT JOIN review r ON r.id = a.review_id
            LEFT JOIN review_model m ON m.id = r.review_model_id
-           WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED' ${inSql}`,
+           WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED'
+             AND EXISTS (SELECT 1 FROM confirmation c
+                         WHERE c.target_type = 'REVIEW_ROUND' AND c.target_id = a.current_execution_id)
+             ${inSql}`,
         )
         .all(...ids) as Array<{
         project_id: string;
@@ -95,6 +98,14 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
     },
 
     async findProjectById(projectId) {
+      const row = db.prepare(`SELECT * FROM project WHERE id = ?`).get(projectId) as
+        | Record<string, any>
+        | undefined;
+      return row ? mapProjectRow(row) : undefined;
+    },
+
+    // SQLite 只有一个写者，事务内读即可
+    async findProjectByIdForUpdate(projectId) {
       const row = db.prepare(`SELECT * FROM project WHERE id = ?`).get(projectId) as
         | Record<string, any>
         | undefined;

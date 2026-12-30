@@ -3,6 +3,7 @@ import type { AgentTraceRepository } from './agent-traces.ts';
 import type { AuditRepository } from './audit.ts';
 import type { AuthRepository } from './auth.ts';
 import type { ProjectSetRepository, ReviewKindRepository } from './catalog.ts';
+import type { ConfirmationRepository } from './confirmations.ts';
 import type { DashboardAnalysisRepository, DashboardRepository } from './dashboard.ts';
 import type { ReviewExecutionRepository } from './executions.ts';
 import type { LongJobRepository } from './long-jobs.ts';
@@ -41,6 +42,7 @@ export interface RepositoryBundle {
   materialKinds: MaterialKindRepository;
   materialSets: MaterialSetRepository;
   materials: MaterialRepository;
+  confirmations: ConfirmationRepository;
   reviews: ReviewRepository;
   reviewAssignments: ReviewAssignmentRepository;
   tasks: TaskRepository;

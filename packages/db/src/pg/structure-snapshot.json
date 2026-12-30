@@ -91,6 +91,20 @@
     "updated_at": "NOT NULL",
     "updated_by": "NULL"
   },
+  "confirmation": {
+    "basis": "NULL",
+    "id": "NOT NULL",
+    "kind": "NOT NULL",
+    "material_refs_json": "NOT NULL",
+    "note": "NULL",
+    "project_id": "NOT NULL",
+    "registered_at": "NOT NULL",
+    "registered_by": "NOT NULL",
+    "result": "NOT NULL",
+    "supersedes_id": "NULL",
+    "target_id": "NOT NULL",
+    "target_type": "NOT NULL"
+  },
   "dashboard_analysis": {
     "created_at": "NOT NULL",
     "created_by": "NOT NULL",

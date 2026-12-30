@@ -4,6 +4,7 @@ export type ErrorCode =
   | 'MUST_CHANGE_PASSWORD'
   | 'FORBIDDEN_ROLE'
   | 'SCORING_IN_PROGRESS'
+  | 'RESULT_NOT_CONFIRMED'
   | 'NOT_FOUND'
   | 'INVALID_STATE_TRANSITION'
   | 'NODE_NOT_READY'
@@ -54,6 +55,7 @@ function defaultStatusForCode(code: ErrorCode): number {
     case 'MUST_CHANGE_PASSWORD':
     case 'FORBIDDEN_ROLE':
     case 'SCORING_IN_PROGRESS':
+    case 'RESULT_NOT_CONFIRMED':
       return 403;
     case 'NOT_FOUND':
       return 404;

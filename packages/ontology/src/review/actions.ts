@@ -4,25 +4,21 @@
  */
 import type { ActionDef } from '../kernel.ts';
 import { at, block, int, listOf, p, ref, shape, str, warn, type Facts } from '../define.ts';
-import { reviewItemStatus, roundsExhausted, type ReviewRule, type RoundFact } from './logic.ts';
+import { roundsExhausted, type ReviewRule, type RoundFact } from './logic.ts';
 
 const APP = 'packages/application/src';
 const DOMAIN = 'packages/domain/src';
 
-/** 再评与评审确认所需的事实：评审规则与该评审项的轮次 */
+/** 再评所需的事实：评审规则与该评审项的轮次 */
 export interface RoundDecisionContext {
   rule: ReviewRule;
   rounds: readonly RoundFact[];
-  /** 评审规则的确认依据为签字材料时，签字材料是否已提供 */
-  signedMaterialProvided: boolean;
 }
 
 const lastFailed = (c: RoundDecisionContext) => {
   const live = c.rounds.filter((r) => !r.isRevoked && r.lifecycle === 'COMPLETED');
   return live.length > 0 && live.at(-1)?.outcome === 'FAILED';
 };
-
-const CONCLUDED = new Set(['PASSED', 'ROUNDS_EXHAUSTED']);
 
 export const startNextRound: ActionDef<RoundDecisionContext> = {
   name: 'startNextRound',
@@ -59,38 +55,56 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
   implementedBy: [at(`${APP}/executions/create.ts`, 'createExecution')],
 };
 
-export const confirmReview: ActionDef<RoundDecisionContext> = {
+/** 评审确认所需的事实：评审规则、要确认的那一轮，签字材料是否已选 */
+export interface RoundConfirmContext {
+  rule: ReviewRule;
+  round: RoundFact;
+  /** 评审规则的确认依据为签字材料时，是否选了本项目的签字材料 */
+  signedMaterialProvided: boolean;
+}
+
+export const confirmReview: ActionDef<RoundConfirmContext> = {
   name: 'confirmReview',
   label: '评审确认',
   on: 'Confirmation',
   actor: 'BIZ_ADMIN',
   docRef: 'DOC-02 §8.3',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   params: {
-    reviewItemId: p('评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
-    materialIds: p('签字材料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
+    reviewRoundId: p('评审轮次', ref('ReviewRound'), true, 'BIZ_ADMIN'),
+    materialIds: p('依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
+    note: p('说明', str, false, 'BIZ_ADMIN'),
+    supersedesId: p('更正的上一条', ref('Confirmation'), false, 'BIZ_ADMIN'),
   },
   preconditions: [
     {
-      id: 'itemConcluded',
+      id: 'roundScored',
       level: 'BLOCK',
-      label: '评审项已有结论：通过或次数用尽',
-      implStatus: 'PLANNED',
-      holds: (c) => CONCLUDED.has(reviewItemStatus(c.rule, c.rounds)),
+      label: '这一轮已出分、未作废',
+      implStatus: 'IMPLEMENTED',
+      holds: (c) =>
+        c.round.lifecycle === 'COMPLETED' && !c.round.isRevoked && c.round.outcome !== null,
     },
     {
       id: 'signedMaterial',
       level: 'BLOCK',
-      label: '确认依据为签字材料时，签字材料已提供',
-      implStatus: 'PLANNED',
+      label: '确认依据为签字材料时，选了本项目的签字材料',
+      implStatus: 'IMPLEMENTED',
       holds: (c) => c.rule.confirmBasis !== 'SIGNED_MATERIAL' || c.signedMaterialProvided,
     },
   ],
   effects: [
-    '评审项的确认登记，项目人员看到结论与意见',
+    '这一轮的确认登记，项目人员收到通知、看到这一轮的结论与意见',
     '决定性评审确认通过后，按环节推出项目的环节；次数用尽不改变结局，研发中止另行登记',
+    '评审项有结论时，评审任务上本项目随之完成',
+    '按评分结果确认的评审可以一次确认各项目最后一次已出分的结果',
   ],
-  audit: '记录确认人、时间、评审项与依据',
+  audit: '记录确认人、时间、轮次、结果与依据',
+  implementedBy: [
+    at(`${APP}/review-confirmations.ts`, 'confirmReviewRound'),
+    at(`${APP}/review-confirmations.ts`, 'confirmReviewAll'),
+    at(`${DOMAIN}/review/confirm.ts`, 'planReviewConfirmation'),
+  ],
 };
 
 export const reviewFactActions: ActionDef<Facts>[] = [

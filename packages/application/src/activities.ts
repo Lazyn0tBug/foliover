@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { validateMaterialRefs } from '../../domain/src/research/actions.ts';
-import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
+import {
+  assertCanViewProject,
+  itemStatusForRole,
+  sanitizeExecutionForRole,
+} from './review-shared.ts';
+import { confirmedExecutionIds } from './review-confirmations.ts';
 import { loadItemRule } from './review-rule.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
 import { assertBaselineSelectable } from '../../domain/src/review/rubric-model.ts';
@@ -117,11 +122,15 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
   const review = activity.reviewId
     ? await repos.reviews.findReviewById(activity.reviewId)
     : undefined;
+  const confirmed = await confirmedExecutionIds(
+    repos,
+    rawExecutions.map((e) => e.id),
+  );
   const sanitizedExecutions = await Promise.all(
     rawExecutions.map(async (e) => {
       const experts = await repos.executions.listExecutionAssignmentsWithUsers(e.id);
       return {
-        ...sanitizeExecutionForRole(e, actor),
+        ...sanitizeExecutionForRole(e, actor, { confirmed: confirmed.has(e.id) }),
         experts: experts.map((ex) => ({
           id: ex.id,
           userId: ex.userId,
@@ -136,8 +145,14 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
     }),
   );
 
+  const current = sanitizedExecutions.find((e) => e.id === activity.currentExecutionId);
+  const shownActivity = {
+    ...activity,
+    status: itemStatusForRole(activity.status, current?.awaitingConfirmation ?? false, actor),
+  };
+
   return {
-    activity,
+    activity: shownActivity,
     project,
     dependencyActivity: dependencyActivity
       ? {

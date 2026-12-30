@@ -13,6 +13,7 @@ import {
   roundsExhausted,
   startNextRound,
   type ReviewRule,
+  type RoundConfirmContext,
   type RoundDecisionContext,
   type RoundFact,
 } from '../src/index.ts';
@@ -95,31 +96,52 @@ describe('评审项的状态与评审规则', () => {
     ).toBe(false);
   });
 
-  test('再评按次数拦截（建议性评审不限）；评审确认要有结论，签字材料按确认依据要求', () => {
-    const ctx = (
-      rule: ReviewRule,
-      rounds: RoundFact[],
-      signedMaterialProvided = true,
-    ): RoundDecisionContext => ({ rule, rounds, signedMaterialProvided });
-    const one = [done('R1', null, 'FAILED')];
+  test('再评按次数拦截（建议性评审不限）；评审确认按轮次，签字材料按确认依据要求', () => {
+    const ctx = (rule: ReviewRule, rounds: RoundFact[]): RoundDecisionContext => ({
+      rule,
+      rounds,
+    });
     const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
     expect(checkAction(startNextRound, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual([
       'notExhausted',
     ]);
     expect(checkAction(startNextRound, ctx(DESIGN, two)).allowed).toBe(true);
-    expect(checkAction(startNextRound, ctx(ADVISORY, one)).blocked.map((b) => b.id)).toEqual([]);
-    expect(checkAction(confirmReview, ctx(ACCEPTANCE, one)).blocked.map((b) => b.id)).toEqual([
-      'itemConcluded',
-    ]);
-    expect(checkAction(confirmReview, ctx(ACCEPTANCE, two)).allowed).toBe(true);
     expect(
-      checkAction(confirmReview, ctx(ACCEPTANCE, two, false)).blocked.map((b) => b.id),
+      checkAction(startNextRound, ctx(ADVISORY, [done('R1', null, 'FAILED')])).blocked.map(
+        (b) => b.id,
+      ),
+    ).toEqual([]);
+    const confirm = (
+      rule: ReviewRule,
+      round: RoundFact,
+      signedMaterialProvided = true,
+    ): RoundConfirmContext => ({ rule, round, signedMaterialProvided });
+    // 每一轮出分后都确认，未通过的也确认
+    expect(
+      checkAction(confirmReview, confirm(ACCEPTANCE, done('R1', null, 'FAILED'))).allowed,
+    ).toBe(true);
+    expect(
+      checkAction(
+        confirmReview,
+        confirm(ACCEPTANCE, done('R1', null, 'PASSED'), false),
+      ).blocked.map((b) => b.id),
     ).toEqual(['signedMaterial']);
-    expect(checkAction(confirmReview, ctx(ADVISORY, one, false)).blocked.map((b) => b.id)).toEqual([
-      'itemConcluded',
-    ]);
-    const advisoryPassed = [done('R1', null, 'PASSED')];
-    expect(checkAction(confirmReview, ctx(ADVISORY, advisoryPassed)).allowed).toBe(true);
+    expect(
+      checkAction(confirmReview, confirm(ACCEPTANCE, done('R1', null, 'PASSED', true))).blocked.map(
+        (b) => b.id,
+      ),
+    ).toEqual(['roundScored']);
+    const scoring: RoundFact = {
+      ...done('R1', null, 'PASSED'),
+      lifecycle: 'SCORING',
+      outcome: null,
+    };
+    expect(checkAction(confirmReview, confirm(ADVISORY, scoring)).blocked.map((b) => b.id)).toEqual(
+      ['roundScored'],
+    );
+    expect(
+      checkAction(confirmReview, confirm(ADVISORY, done('R1', null, 'PASSED'), false)).allowed,
+    ).toBe(true);
   });
 
   test('评审的不变量：每轮一份打分、一条有效链、次数与上限符合评审规则', () => {

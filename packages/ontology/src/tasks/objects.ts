@@ -296,14 +296,27 @@ export const Arrangement: ObjectDef = {
 export const Confirmation: ObjectDef = {
   name: 'Confirmation',
   label: '确认登记',
-  description: '确认登记的结果，例如已立项、稽核结论、评审确认、月报通报',
+  description:
+    '确认登记的结果，例如已立项、稽核结论、评审确认、研发中止、月报通报；只增不改，更正时新增一条',
   docRef: 'DOC-02 §4.2',
-  implStatus: 'PLANNED',
+  implStatus: 'PARTIAL',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    targetType: p('登记对象类型', oneOf('TASK_ITEM', 'CHECK_ROUND'), true, 'SYSTEM'),
+    targetType: p(
+      '登记对象类型',
+      oneOf('TASK_ITEM', 'CHECK_ROUND', 'REVIEW_ROUND', 'PROJECT'),
+      true,
+      'SYSTEM',
+    ),
     targetId: p('登记对象', str, true, 'SYSTEM'),
     result: p('结果', str, true, 'BIZ_ADMIN', '取登记项的值'),
+    basis: p(
+      '确认依据',
+      oneOf('SIGNED_MATERIAL', 'SCORE_RESULT', 'MIGRATED'),
+      false,
+      'SYSTEM',
+      '评审确认按评审规则的确认依据记下',
+    ),
     materialIds: p('依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
     note: p('说明', str, false, 'BIZ_ADMIN'),
     supersedesId: p('更正的上一条', ref('Confirmation'), false, 'BIZ_ADMIN', '更正时填写'),

@@ -1,5 +1,5 @@
 /**
- * 结束评审执行：完成（汇总出分、推进评审状态），以及撤回或中止。
+ * 结束评审执行：完成（汇总出分、推进评审状态），以及作废。
  */
 import crypto from 'node:crypto';
 import {
@@ -63,20 +63,7 @@ export async function completeExecution(
     );
     if (activity.reviewId) await refreshReviewTaskStatuses(tx, activity.reviewId);
 
-    for (const uid of await tx.projects.getProjectMemberIds(project.id)) {
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId: uid,
-        category: 'EXECUTION_COMPLETED',
-        title: `评审结果已出：${project.name} · ${activity.title}（${overall.outcome === 'PASSED' ? '通过' : '未通过'}）`,
-        content:
-          overall.finalScore !== null
-            ? `最终得分 ${overall.finalScore}，结论：${overall.outcome}`
-            : `通过项结论：${overall.outcome}`,
-        targetUrl: `/executions/${execId}/result`,
-        refEntityId: execId,
-      });
-    }
+    // 项目人员在评审确认后才收到通知、看到结果（review-confirmations.ts）
 
     await tx.audit.recordAuditLog({
       traceId,
@@ -145,14 +132,14 @@ export async function revokeExecution(
       overallScore: plan.mode === 'VOID_PREPARING' ? plan.overallScore : undefined,
     });
 
+    // 项目登记研发中止后关闭的评审项，作废其中一次仍保持关闭
+    const itemStatus = activity.status === 'CLOSED' ? 'CLOSED' : plan.projectedActivityState.status;
     await tx.activities.updateActivityProjection(
       activity.id,
-      plan.projectedActivityState.status,
+      itemStatus,
       plan.projectedActivityState.currentExecutionId,
     );
-    const reviewResumed = review
-      ? await resumeReviewAfterRevoke(tx, review, plan.projectedActivityState.status)
-      : false;
+    const reviewResumed = review ? await resumeReviewAfterRevoke(tx, review, itemStatus) : false;
     if (review) await refreshReviewTaskStatuses(tx, review.id);
 
     const recipientSet = new Set<string>([

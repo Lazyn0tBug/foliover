@@ -828,6 +828,32 @@ async function main(): Promise<void> {
         );
       }
 
+      // 确认登记（更正指向上一条，上一条先写）
+      const insConfirmation = sqliteDb.prepare(
+        `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, material_refs_json, note, supersedes_id, registered_by, registered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of parentsFirstBy(
+        rowsOf('confirmation'),
+        (r) => String(r.id),
+        (r) => (r.supersedes_id ? String(r.supersedes_id) : null),
+      )) {
+        insConfirmation.run(
+          r.id,
+          r.kind,
+          r.target_type,
+          r.target_id,
+          r.project_id,
+          r.result,
+          r.basis ?? null,
+          jsonValueToSqliteText(r.material_refs_json, '[]'),
+          r.note ?? null,
+          r.supersedes_id ?? null,
+          r.registered_by,
+          pgTimestampToSqliteUtc(r.registered_at),
+        );
+      }
+
       // 任务项与元任务的完成记录
       const insTaskItem = sqliteDb.prepare(
         `INSERT INTO task_item (task_id, project_id, completed_at, completed_by, removed_at, removed_by, removed_reason, created_at)

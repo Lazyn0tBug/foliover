@@ -119,6 +119,9 @@ function ExecutionNodeRow({
               <span className={`font-medium ${outMeta.tone}`}>{outMeta.label}</span>
             </>
           )}
+          {exec.awaitingConfirmation && (
+            <span className="font-medium text-amber-700">· 待确认</span>
+          )}
           {exec.isRevoked && (
             <span className="font-medium text-slate-500">· 已作废（不占次数）</span>
           )}

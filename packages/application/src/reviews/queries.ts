@@ -10,6 +10,7 @@ import { loadReview } from '../review-shared.ts';
 import { groupBy, listActiveReviewTasks } from '../assignments/review-tasks.ts';
 import { STAGES } from '../../../domain/src/research/stages.ts';
 import { effectiveReviewRule } from '../../../domain/src/review/review-rules.ts';
+import { validConfirmationsByExecution } from '../review-confirmations.ts';
 
 const REVIEW_STATUSES: ReadonlySet<string> = new Set(['PLANNING', 'IN_PROGRESS', 'CLOSED']);
 
@@ -65,6 +66,10 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
   const assigneeNames = new Map(assigneeUsers.map((u) => [u.id, u.displayName]));
   const projectsById = new Map(projectList.map((p) => [p.id, p]));
   const executionsByActivity = groupBy(executionList, (e) => e.activityId);
+  const confirmations = await validConfirmationsByExecution(
+    repos,
+    executionList.map((e) => e.id),
+  );
   const expectedPerProject = review.dispatchParams?.expertsPerProject ?? 1;
 
   const itemViews = items.map((activity) => {
@@ -100,6 +105,8 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
             lifecycleStatus: current.lifecycleStatus,
             outcome: current.outcome ?? null,
             finalScore: current.finalScore ?? null,
+            /** 这一次的评审确认（含更正后的那一条）；已出分还没有确认的为 null */
+            confirmation: confirmations.get(current.id) ?? null,
           }
         : null,
     };
@@ -147,5 +154,10 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
       taskCount: tasks.length,
       needsDispatchCount: itemViews.filter((i) => i.needsDispatch).length,
     },
+    /** 已出分、还没有评审确认的评审项数 */
+    unconfirmedCount: itemViews.filter(
+      (i) =>
+        i.currentExecution?.lifecycleStatus === 'COMPLETED' && !i.currentExecution.confirmation,
+    ).length,
   };
 }

@@ -5,9 +5,15 @@ import { assertCanViewExecutionScores } from '../../../domain/src/review/executi
 import { objectiveProgress } from '../../../domain/src/review/objective.ts';
 import { isOverallScore } from '../../../domain/src/review/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { assertCanViewProject, sanitizeExecutionForRole } from '../review-shared.ts';
+import {
+  assertCanViewProject,
+  sanitizeExecutionForRole,
+  seesUnconfirmedResults,
+} from '../review-shared.ts';
+import { confirmationOptions, confirmedExecutionIds } from '../review-confirmations.ts';
+import { validConfirmation } from '../../../domain/src/tasks/confirmations.ts';
 import type { UseCaseContext } from '../context.ts';
-import { isScoreBlind } from '../../../domain/src/common/permissions.ts';
+import { can, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 
 export async function getExecution(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, actor } = ctx;
@@ -32,8 +38,9 @@ export async function getExecution(ctx: UseCaseContext, input: { execId: string 
     repos.executions.listExecutionObjectiveValues(execId),
   ]);
 
+  const confirmed = (await confirmedExecutionIds(repos, [exec.id])).has(exec.id);
   return {
-    execution: sanitizeExecutionForRole(exec, actor),
+    execution: sanitizeExecutionForRole(exec, actor, { confirmed }),
     activity,
     project,
     objectiveProgress: objectiveProgress(exec.rubricSnapshot, objectiveValues),
@@ -105,9 +112,24 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
     await assertCanViewProject(repos, actor, activity.projectId);
   }
   assertCanViewExecutionScores(actor, exec);
+  const overall = exec.overallScore;
+  // 项目人员在评审确认后才看到这一次的结论与意见（作废了的也是）；打分的专家与业务管理员不受限
+  const confirmations = await repos.confirmations.listByTargets('REVIEW_ROUND', [exec.id]);
+  if (
+    isOverallScore(overall) &&
+    confirmations.length === 0 &&
+    !activeAssignment &&
+    !seesUnconfirmedResults(actor)
+  ) {
+    throw new DomainError('RESULT_NOT_CONFIRMED', '这一次评审的结果还没有确认，确认后才能查看');
+  }
+  const confirmation = validConfirmation(confirmations) ?? null;
+  const confirmOptions =
+    can(actor, 'EXECUTION_ORCHESTRATE') && isOverallScore(overall) && !exec.isRevoked
+      ? await confirmationOptions(repos, activity)
+      : null;
 
   const project = await repos.projects.findProjectById(activity.projectId);
-  const overall = exec.overallScore;
 
   if (!isOverallScore(overall)) {
     return {
@@ -116,6 +138,8 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
       project,
       abortedBeforeCompletion: true,
       revokeReason: exec.revokeReason ?? null,
+      confirmation: null,
+      confirmOptions: null,
       overallScore: null,
       experts: [],
     };
@@ -129,6 +153,10 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
     project,
     abortedBeforeCompletion: false,
     revokeReason: exec.revokeReason ?? null,
+    /** 这一次的评审确认（更正后的那一条）；还没有确认的为 null */
+    confirmation,
+    /** 确认时要用的（只给组织评审的人） */
+    confirmOptions,
     overallScore: overall,
     experts: expertSubmissions.map((sub) => ({
       submissionId: sub.id,
@@ -159,12 +187,16 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
 
   const project = await assertCanViewProject(repos, actor, activity.projectId);
   assertCanViewExecutionScores(actor, exec);
+  const confirmed = (await confirmedExecutionIds(repos, [exec.id])).has(exec.id);
+  if (!confirmed && !seesUnconfirmedResults(actor)) {
+    throw new DomainError('RESULT_NOT_CONFIRMED', '这一次评审的结果还没有确认，确认后才能导出');
+  }
 
   const overall = exec.overallScore;
   if (!isOverallScore(overall)) {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
-      '该评审在打分完成前已中止，无可导出的汇总成绩表',
+      '该评审没有出分即已作废，无可导出的汇总成绩表',
     );
   }
 

@@ -241,6 +241,12 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       );
     }
 
+    // 立项评审这一次已按评分结果确认
+    db.prepare(
+      `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
+       VALUES (?, 'REVIEW_RESULT', 'REVIEW_ROUND', ?, ?, 'PASSED', 'SCORE_RESULT', NULL, ?, datetime('now', '-2 days'))`,
+    ).run(crypto.randomUUID(), SEED_EXEC1_INIT_ID, SEED_PROJ1_ID, pmoId);
+
     // Activity 2: 设计评审 IN_PROGRESS（混合评分模型；张已提交，李未提交）
     db.prepare(
       `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)

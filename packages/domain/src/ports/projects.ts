@@ -24,7 +24,7 @@ export interface SkeletonProjectListItem {
 export interface SkeletonProjectRepository {
   listProjects(filter?: { projectSetId?: string }): Promise<SkeletonProjectListItem[]>;
   /**
-   * 各项目已通过的评审项及其环节、是否建议性评审，
+   * 各项目确认通过的评审项（最后一次出分通过且已评审确认）及其环节、是否建议性评审，
    * 用于推出项目的当前环节与结局。不传 projectIds 表示全部项目。
    */
   listReviewItemResults(
@@ -35,6 +35,8 @@ export interface SkeletonProjectRepository {
   listMemberProjectIds(userId: string): Promise<string[]>;
   listExpertAssignedProjectIds(userId: string): Promise<string[]>;
   findProjectById(projectId: string): Promise<SkeletonProject | undefined>;
+  /** 锁住项目行再读（登记研发中止等项目级写操作，事务内使用） */
+  findProjectByIdForUpdate(projectId: string): Promise<SkeletonProject | undefined>;
   /** 批量按 id 取项目（列表视图用，避免逐个查询）；不存在的 id 直接略过，顺序不保证。 */
   findProjectsByIds(projectIds: readonly string[]): Promise<SkeletonProject[]>;
   findProjectByCode(projectCode: string): Promise<SkeletonProject | undefined>;

@@ -32,7 +32,7 @@ export * from './review/logic.ts';
 export { startScoring } from './review/start-scoring.ts';
 export type { StartScoringContext } from './review/start-scoring.ts';
 export { confirmReview, startNextRound } from './review/actions.ts';
-export type { RoundDecisionContext } from './review/actions.ts';
+export type { RoundConfirmContext, RoundDecisionContext } from './review/actions.ts';
 export { acceptanceTestResult, duplicateMonths } from './check/model.ts';
 export type { TestRoundRecord } from './check/model.ts';
 export { checkVersionsAppendOnly } from './materials/model.ts';

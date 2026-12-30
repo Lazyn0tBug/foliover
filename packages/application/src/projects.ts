@@ -14,7 +14,12 @@ import {
   type StageReviewItemResult,
 } from '../../domain/src/research/stages.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
-import { assertCanViewProject, sanitizeExecutionForRole } from './review-shared.ts';
+import {
+  assertCanViewProject,
+  itemStatusForRole,
+  sanitizeExecutionForRole,
+} from './review-shared.ts';
+import { confirmedExecutionIds } from './review-confirmations.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
 import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
 import { STAGES } from '../../domain/src/research/stages.ts';
@@ -75,15 +80,19 @@ export async function listProjects(
 }
 
 /**
- * 项目的当前环节与结局由推出得到，不手工设置（DOC-02 §7.1）。确认登记尚未落地，
- * 暂由评审项的结果代为推出（projectRecordFromReviewItems）。
+ * 项目的当前环节与结局由推出得到，不手工设置（DOC-02 §7.1）：环节由确认过的评审结果推出
+ * （立项确认等其余确认登记落地前的代用），研发中止取项目上的登记。
  * 返回按项目查进展的函数；一次读取，列表与详情共用。
  */
 export async function loadProjectProgress(
-  repos: RepositoryContext,
+  repos: Pick<RepositoryContext, 'projects' | 'confirmations'>,
   projectIds?: string[],
 ): Promise<(projectId: string) => ProjectProgress> {
-  const results = await repos.projects.listReviewItemResults(projectIds);
+  const [results, terminated] = await Promise.all([
+    repos.projects.listReviewItemResults(projectIds),
+    repos.confirmations.listTerminatedProjectIds(projectIds),
+  ]);
+  const terminatedIds = new Set(terminated);
   const byProject = new Map<string, StageReviewItemResult[]>();
   for (const r of results) {
     const list = byProject.get(r.projectId) ?? [];
@@ -91,7 +100,11 @@ export async function loadProjectProgress(
     byProject.set(r.projectId, list);
   }
   return (projectId) =>
-    projectProgressOf(projectRecordFromReviewItems(byProject.get(projectId) ?? []));
+    projectProgressOf(
+      projectRecordFromReviewItems(byProject.get(projectId) ?? [], {
+        researchTerminated: terminatedIds.has(projectId),
+      }),
+    );
 }
 
 export async function createProject(
@@ -189,6 +202,10 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
     repos.executions.listExecutionSummariesByActivityIds(activityIds),
   ]);
   const specByActivity = new Map(specs.map((s) => [s.activityId, s]));
+  const confirmed = await confirmedExecutionIds(
+    repos,
+    allExecs.map((e) => e.id),
+  );
   const execsByActivity = new Map<string, typeof allExecs>();
   for (const e of allExecs) {
     const list = execsByActivity.get(e.activityId);
@@ -205,9 +222,12 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
             !e.isRevoked && (e.lifecycleStatus === 'PREPARING' || e.lifecycleStatus === 'SCORING'),
         );
 
-    const sanitizedCurrent = currentExec ? sanitizeExecutionForRole(currentExec, actor) : null;
+    const sanitizedCurrent = currentExec
+      ? sanitizeExecutionForRole(currentExec, actor, { confirmed: confirmed.has(currentExec.id) })
+      : null;
     return {
       ...act,
+      status: itemStatusForRole(act.status, sanitizedCurrent?.awaitingConfirmation ?? false, actor),
       reviewSpec: spec ?? null,
       executionCount: execs.length,
       activeChainCount: execs.filter((e) => !e.isRevoked).length,
@@ -222,6 +242,7 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
             scoreCap: sanitizedCurrent.scoreCap,
             finalScore: sanitizedCurrent.finalScore,
             submittedExpertCount: sanitizedCurrent.submittedExpertCount,
+            awaitingConfirmation: sanitizedCurrent.awaitingConfirmation,
           }
         : null,
     };

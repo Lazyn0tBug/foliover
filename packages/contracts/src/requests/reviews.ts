@@ -7,7 +7,14 @@ import type {
   HybridRubricSchemaDTO,
   HybridSimulationCaseInput,
 } from '../../../rubric-core/src/hybrid-types.ts';
-import { domainChecked, optionalId, optionalText, required } from './fields.ts';
+import {
+  domainChecked,
+  idList,
+  nullableText,
+  optionalId,
+  optionalText,
+  required,
+} from './fields.ts';
 
 /** 基线的修订号：页面载入时看到的修订号，保存与确认时带回比对。 */
 const revisionField = z
@@ -16,6 +23,15 @@ const revisionField = z
   .min(1, { error: '修订号必须为正整数' });
 
 export const reviewRequests = {
+  /**
+   * 评审确认：确认依据是签字材料的须选本项目的签字材料；更正原来的确认时带上它的编号。
+   * 依据资料是否属于本项目、是否是签字材料由领域层核对。
+   */
+  confirmReviewRound: z.object({
+    materialIds: idList('依据资料').optional(),
+    note: nullableText('说明'),
+    supersedesId: optionalId('更正的确认'),
+  }),
   /** 修改评审：改选基线仅在评审尚未开评时可做（再评规则在评分模型里改）。 */
   updateReview: z.object({
     title: optionalText('评审标题'),

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
+import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import {
   SEED_USER_IDS,
   SEED_EXPERT_IDS,
@@ -234,14 +234,52 @@ describe('results dashboard', () => {
     expect(totals.scoringSubmitted).toBe(1);
     expect(overview.json.data.byReview.map((r: any) => r.reviewId)).toEqual([reviewId]);
 
-    // 单项目视图：项目成员可看；意见按轮次汇总；打分中的轮次可看已提交专家的明细（不署名）
-    const view = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
-    expect(view.status).toBe(200);
     // 各环节的评审任务都随项目集建立了评审，这里看本测试的评审
     const itemOf = (data: any) =>
       (data.stages as any[])
         .flatMap((s) => s.items as any[])
         .find((i) => i.review?.id === reviewId);
+    // 第一次还没有评审确认：项目成员看到等待确认，看不到结论与意见；业务管理员照常看到
+    const before = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
+    const hidden = (itemOf(before.json.data).rounds as any[])[0];
+    expect(hidden.awaitingConfirmation).toBe(true);
+    expect(hidden.outcome).toBeNull();
+    expect(hidden.finalScore).toBeNull();
+    expect(hidden.opinions).toEqual([]);
+    expect(JSON.stringify(before.json.data)).not.toContain('价值论证不足');
+    const adminBefore = await api.call(pmo, 'GET', `/dashboard/projects/${pA}`);
+    expect((itemOf(adminBefore.json.data).rounds as any[])[0].outcome).toBe('FAILED');
+    // 业务管理员在打分中也看得到已提交专家的明细
+    expect((itemOf(adminBefore.json.data).rounds as any[])[1].details).toHaveLength(1);
+    // 这个评审按签字材料确认：先登记签字表，再选它确认
+    const noSheet = await api.call(pmo, 'POST', `/executions/${exec1}/confirmation`, {});
+    expect(noSheet.status).toBe(400);
+    expect(noSheet.json.message).toContain('签字材料');
+    const form = new FormData();
+    form.set('materialKindCode', 'SIGNED_SHEET');
+    form.set('form', 'LINK');
+    form.set('url', 'https://docs.example/signed-sheet');
+    const sheet = await api.app.request(`${API_BASE}/projects/${pA}/materials`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pmo}` },
+      body: form,
+    });
+    expect(sheet.status).toBe(200);
+    const sheetId = ((await sheet.json()) as any).data.groups.find(
+      (g: any) => g.kindCode === 'SIGNED_SHEET',
+    ).copies[0].latest.id as string;
+    const confirmed = await api.call(pmo, 'POST', `/executions/${exec1}/confirmation`, {
+      materialIds: [sheetId],
+    });
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.json.data.confirmation).toMatchObject({
+      result: 'FAILED',
+      basis: 'SIGNED_MATERIAL',
+    });
+
+    // 单项目视图：项目成员可看；意见按轮次汇总；打分中的轮次只看到提交人数
+    const view = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
+    expect(view.status).toBe(200);
     const mine = itemOf(view.json.data);
     const rounds = mine.rounds as any[];
     expect(rounds).toHaveLength(2);
@@ -256,10 +294,8 @@ describe('results dashboard', () => {
     expect(rounds[1].finalScore).toBeNull();
     expect(rounds[1].outcome).toBeNull();
     expect(rounds[1].progress).toEqual({ assigned: 2, submitted: 1 });
-    expect(rounds[1].details).toHaveLength(1);
-    expect(rounds[1].details[0].no).toBe(1);
-    expect(typeof rounds[1].details[0].totalScore).toBe('number');
-    expect(rounds[1].opinions).toEqual(['再评意见：预算依据已补充一半。']);
+    expect(rounds[1].details).toEqual([]);
+    expect(rounds[1].opinions).toEqual([]);
     const viewText = JSON.stringify(view.json.data);
     for (const id of experts) expect(viewText).not.toContain(id);
     expect(viewText).not.toContain('张志远');
@@ -292,8 +328,9 @@ describe('results dashboard', () => {
     expect(peerRounds[1].progress).toEqual({ assigned: 2, submitted: 1 });
     expect(peerRounds[0].details).toHaveLength(2);
     expect(JSON.stringify(peerView.json.data)).not.toContain('再评意见');
-    // 非同组的项目成员仍可看本轮已提交的明细
-    const ownerView = await api.call(tokens.get('chen_dev')!, 'GET', `/dashboard/projects/${pA}`);
-    expect(itemOf(ownerView.json.data).rounds[1].details).toHaveLength(1);
+    // 同组专家在业务管理员的视图里照常不署名
+    const adminView = await api.call(pmo, 'GET', `/dashboard/projects/${pA}`);
+    expect(itemOf(adminView.json.data).rounds[1].details[0].no).toBe(1);
+    expect(typeof itemOf(adminView.json.data).rounds[1].details[0].totalScore).toBe('number');
   });
 });

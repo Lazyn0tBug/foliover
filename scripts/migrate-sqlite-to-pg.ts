@@ -394,6 +394,18 @@ async function main(): Promise<void> {
         `;
       }
 
+      // 确认登记（更正指向上一条，上一条先写）
+      for (const r of parentsFirstBy(
+        allRows('confirmation'),
+        (r) => String(r.id),
+        (r) => (r.supersedes_id ? String(r.supersedes_id) : null),
+      )) {
+        await tx`
+          INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, material_refs_json, note, supersedes_id, registered_by, registered_at)
+          VALUES (${r.id}, ${r.kind}, ${r.target_type}, ${r.target_id}, ${r.project_id}, ${r.result}, ${r.basis ?? null}, ${tx.json(parseJsonSafe(r.material_refs_json, []) as any)}, ${r.note ?? null}, ${r.supersedes_id ?? null}, ${r.registered_by}, ${sqliteTextToPgTimestamp(r.registered_at)})
+        `;
+      }
+
       // 任务项与元任务的完成记录
       for (const r of allRows('task_item')) {
         await tx`

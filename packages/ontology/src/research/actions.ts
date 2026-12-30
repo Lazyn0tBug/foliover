@@ -5,6 +5,7 @@
 import type { ActionDef } from '../kernel.ts';
 import { at, block, bool, int, listOf, p, ref, str, time, warn, type Facts } from '../define.ts';
 import { taskExecutionActions } from './task-actions.ts';
+import { terminationActions } from './termination-actions.ts';
 
 const APP = 'packages/application/src';
 
@@ -472,6 +473,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     audit: '记录清理人、时间与清理的版本',
     implementedBy: [at(`${APP}/materials.ts`, 'removeMaterial')],
   },
+  ...terminationActions,
   {
     name: 'registerConfirmation',
     label: '登记确认结果',

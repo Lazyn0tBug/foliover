@@ -180,6 +180,12 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       `;
     }
 
+    // 立项评审这一次已按评分结果确认
+    await tx`
+      INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
+      VALUES (${crypto.randomUUID()}, 'REVIEW_RESULT', 'REVIEW_ROUND', ${SEED_EXEC1_INIT_ID}, ${SEED_PROJ1_ID}, 'PASSED', 'SCORE_RESULT', NULL, ${pmoId}, NOW() - INTERVAL '2 days')
+    `;
+
     await tx`
       INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
       VALUES (${SEED_ACT2_DESIGN_ID}, ${SEED_PROJ1_ID}, 'REVIEW', 'DAILY', '日常管理', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ${tx.json(SEED_DESIGN_MATERIALS as any)}, 'IN_PROGRESS', ${SEED_EXEC2_DESIGN_ID}, ${pmoId})

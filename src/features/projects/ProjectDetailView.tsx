@@ -15,6 +15,7 @@ import {
 import { useProjectDetail } from './detail/useProjectDetail.ts';
 import { StageBoard } from './detail/StageBoard.tsx';
 import { MaterialsOverview, MembersPanel } from './detail/ProjectSidePanels.tsx';
+import { TerminationPanel } from './detail/TerminationPanel.tsx';
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -168,6 +169,13 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         viewer={{ scoreBlind, canOrchestrate }}
         onCreateActivity={setShowCreateActivity}
         onNavigate={onNavigate}
+      />
+
+      <TerminationPanel
+        projectId={projectId}
+        progress={progress}
+        canManage={canManageProjects}
+        onChanged={reload}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

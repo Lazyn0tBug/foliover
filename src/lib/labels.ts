@@ -173,6 +173,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   EXPERT_REPLACED: '更换评审专家',
   EXECUTION_COMPLETED: '执行确定性汇总出分',
   EXECUTION_REVOKED: '作废评审执行节点',
+  REVIEW_CONFIRMED: '确认一次评审的结果',
+  REVIEW_CONFIRMATION_CORRECTED: '更正评审确认',
+  RESEARCH_TERMINATED: '登记研发中止',
+  RESEARCH_TERMINATION_REVOKED: '撤销研发中止',
   EXPERT_POOL_CHANGED: '维护专家资格库',
   USER_CREATED: '新增人员',
   USER_UPDATED: '更新人员信息与角色',
@@ -203,3 +207,10 @@ export function formatObjectiveCounts(
     v === null || v === undefined ? `${label} —` : `${label} ${v}${u}`;
   return `${part('应完成', counts.target)}，${part('已完成', counts.actual)}`;
 }
+
+/** 评审确认的依据 */
+export const CONFIRMATION_BASIS_LABELS: Record<string, string> = {
+  SIGNED_MATERIAL: '签字材料',
+  SCORE_RESULT: '评分结果',
+  MIGRATED: '迁移补登',
+};

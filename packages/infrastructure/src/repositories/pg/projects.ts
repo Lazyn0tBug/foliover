@@ -46,6 +46,8 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
         LEFT JOIN review r ON r.id = a.review_id
         LEFT JOIN review_model m ON m.id = r.review_model_id
         WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED'
+          AND EXISTS (SELECT 1 FROM confirmation c
+                      WHERE c.target_type = 'REVIEW_ROUND' AND c.target_id = a.current_execution_id)
           AND (${projectIds ?? null}::uuid[] IS NULL OR a.project_id = ANY(${projectIds ?? null}::uuid[]))
       `;
       return rows.map((r) => ({
@@ -76,6 +78,13 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
 
     async findProjectById(projectId) {
       const rows = await q<Record<string, any>[]>`SELECT * FROM project WHERE id = ${projectId}`;
+      return rows[0] ? mapProjectRow(rows[0]) : undefined;
+    },
+
+    async findProjectByIdForUpdate(projectId) {
+      const rows = await q<
+        Record<string, any>[]
+      >`SELECT * FROM project WHERE id = ${projectId} FOR UPDATE`;
       return rows[0] ? mapProjectRow(rows[0]) : undefined;
     },
 

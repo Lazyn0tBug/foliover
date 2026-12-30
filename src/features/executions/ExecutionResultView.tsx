@@ -13,6 +13,7 @@ import { ScoringProgressPanel } from './result/ScoringProgressPanel.tsx';
 import { ResultSummary } from './result/ResultSummary.tsx';
 import { ScoreRecordTable } from './result/ScoreRecordTable.tsx';
 import { ExpertComments } from './result/ExpertComments.tsx';
+import { ConfirmationPanel } from './result/ConfirmationPanel.tsx';
 
 /**
  * 评审执行结果页：页头、按状态切换的三种主体（筹备中 / 打分进度 / 出分结果）与弹窗。
@@ -163,6 +164,8 @@ export function ExecutionResultView({
               {resultData.revokeReason}
             </div>
           )}
+
+          {overall && <ConfirmationPanel execId={execId} result={resultData} onChanged={reload} />}
 
           {overall && (
             <>

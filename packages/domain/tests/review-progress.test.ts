@@ -55,6 +55,7 @@ const metas = [
   meta('ENTER_OBJECTIVE_DATA'),
   meta('EXPERT_SCORING', 'EXPERT'),
   meta('SCORE_SUMMARY', 'SYSTEM'),
+  meta('RECORD_REVIEW_RESULT'),
   meta('ROOM_PREP'),
 ];
 
@@ -65,8 +66,8 @@ const facts = (over: Partial<ReviewTaskFacts> = {}): ReviewTaskFacts => ({
   rubricConfirmedAt: null,
   openedAt: null,
   items: [
-    { projectId: 'P1', scoringDoneAt: null, scoredAt: null },
-    { projectId: 'P2', scoringDoneAt: null, scoredAt: null },
+    { projectId: 'P1', scoringDoneAt: null, scoredAt: null, confirmedAt: null },
+    { projectId: 'P2', scoringDoneAt: null, scoredAt: null, confirmedAt: null },
   ],
   ...over,
 });
@@ -99,8 +100,9 @@ describe('meta tasks derived from the review', () => {
           projectId: 'P1',
           scoringDoneAt: '2026-12-05T00:00:00Z',
           scoredAt: '2026-12-06T00:00:00Z',
+          confirmedAt: null,
         },
-        { projectId: 'P2', scoringDoneAt: null, scoredAt: null },
+        { projectId: 'P2', scoringDoneAt: null, scoredAt: null, confirmedAt: null },
       ],
     });
     const both = deriveReviewProgress({
@@ -127,5 +129,34 @@ describe('meta tasks derived from the review', () => {
     expect(one.find((r) => r.metaTaskId === 'm-SCORE_SUMMARY')?.completedAt).toBe(
       '2026-12-06T00:00:00Z',
     );
+  });
+
+  test('recording the review result is per project, done when the round is confirmed', () => {
+    const rows = deriveReviewProgress({
+      task,
+      metaTasks: metas,
+      facts: facts({
+        items: [
+          {
+            projectId: 'P1',
+            scoringDoneAt: '2026-12-05T00:00:00Z',
+            scoredAt: '2026-12-06T00:00:00Z',
+            confirmedAt: '2026-12-07T00:00:00Z',
+          },
+          {
+            projectId: 'P2',
+            scoringDoneAt: '2026-12-05T00:00:00Z',
+            scoredAt: '2026-12-06T00:00:00Z',
+            confirmedAt: null,
+          },
+        ],
+      }),
+      activeProjectIds: ['P1', 'P2'],
+    });
+    const recorded = rows.filter((r) => r.metaTaskId === 'm-RECORD_REVIEW_RESULT');
+    expect(recorded.map((r) => [r.projectId, r.completedAt])).toEqual([
+      ['P1', '2026-12-07T00:00:00Z'],
+    ]);
+    expect(isReviewDerivedMeta(task, meta('REVIEW_SIGNOFF'))).toBe(false);
   });
 });

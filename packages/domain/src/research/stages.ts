@@ -2,9 +2,9 @@
  * 研发管理的五个环节与项目的当前环节、结局（DOC-01 §2、DOC-02 §4.1、§7.1）。
  *
  * 环节固定为立项、日常管理、初验、终验、交付，不由业务管理员维护；项目的当前环节与结局都由
- * 登记推出，不手工设置。确认登记（立项确认、初验测试确认、成果归集与能力入库）与评审确认尚未
- * 落地，现在由评审项的结果代为推出（projectRecordFromReviewItems），落地后改为从登记读取。
- * 研发中止不由评审结果推出：业务管理员按评审意见与规则判断后在项目上登记（尚未实施）。
+ * 登记推出，不手工设置。评审确认与研发中止已经登记；立项确认、初验测试确认、成果归集与能力入库
+ * 的确认登记尚未落地，现在由确认过的评审结果代为推出（projectRecordFromReviewItems）。
+ * 研发中止不由评审结果推出：业务管理员按评审意见与规则判断后在项目上登记。
  */
 import { DomainError } from '../common/errors.ts';
 import type { ActivityStatus } from './types.ts';
@@ -69,7 +69,7 @@ export interface ProjectRecord {
   initiation: 'INITIATED' | 'NOT_INITIATED' | null;
   /** 立项终止：业务管理员退回或项目人员撤回，记在立项任务上（尚未实施）；评审结果不终止立项 */
   initiationTerminated: boolean;
-  /** 研发中止：业务管理员在项目上登记（尚未实施）；评审结果不中止研发 */
+  /** 研发中止：业务管理员在项目上登记；评审结果不中止研发 */
   researchTerminated: boolean;
   /** 系统设计评审通过并确认 */
   systemDesignPassed: boolean;
@@ -98,7 +98,7 @@ export function currentStage(r: ProjectRecord): StageCode | null {
   return 'DELIVERY';
 }
 
-/** 评审项的结果，按所属评审的环节 */
+/** 评审项确认过的结果，按所属评审的环节 */
 export interface StageReviewItemResult {
   stageCode: StageCode;
   status: ActivityStatus;
@@ -107,16 +107,18 @@ export interface StageReviewItemResult {
 }
 
 /**
- * 在确认登记与评审确认落地之前，由决定性评审的评审项结果代为推出登记（建议性评审不计入）：
- * - 立项环节的评审项通过即已立项；没有通过不终止立项，终止立项由立项任务上的退回或撤回决定；
- * - 日常管理环节的评审项（系统设计评审）通过即系统设计通过；
- * - 初验环节的评审项通过即初验测试与初验评审都已确认；终验同理；
- * - 评审项次数用尽不改变结局，项目停在该环节，研发中止由业务管理员登记；
+ * 由决定性评审确认过的结果推出登记（建议性评审不计入），研发中止取项目上的登记：
+ * - 立项环节的评审项确认通过即已立项（立项确认落地前的代用）；没有通过不终止立项，终止立项由立项
+ *   任务上的退回或撤回决定；
+ * - 日常管理环节的评审项（系统设计评审）确认通过即系统设计通过；
+ * - 初验环节的评审项确认通过即初验评审已确认，初验测试确认落地前一并视为已确认；终验同理；
+ * - 评审项次数用尽不改变结局，项目停在该环节；
  * - 交付（成果归集与能力入库）尚未实施，不会完成。
- * 同一环节只要有一个评审项通过就算通过，与原来按阶段推出项目状态的口径一致。
+ * 同一环节只要有一个评审项确认通过就算通过。
  */
 export function projectRecordFromReviewItems(
   items: readonly StageReviewItemResult[],
+  registered: { researchTerminated?: boolean } = {},
 ): ProjectRecord {
   const passed = new Set<StageCode>();
   for (const it of items) {
@@ -125,7 +127,7 @@ export function projectRecordFromReviewItems(
   return {
     initiation: passed.has('INITIATION') ? 'INITIATED' : null,
     initiationTerminated: false,
-    researchTerminated: false,
+    researchTerminated: registered.researchTerminated === true,
     systemDesignPassed: passed.has('DAILY'),
     initialTestConfirmed: passed.has('INITIAL_ACCEPTANCE'),
     initialReviewConfirmed: passed.has('INITIAL_ACCEPTANCE'),

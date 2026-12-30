@@ -38,6 +38,11 @@ function RoundCard({ round }: { round: Round }) {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium text-slate-800">第 {round.depth} 轮</span>
         <span className={tone}>{label}</span>
+        {round.awaitingConfirmation && (
+          <span className="text-amber-700">
+            {round.outcome ? '· 待确认' : '· 已出分，待确认后可看结论与意见'}
+          </span>
+        )}
         {round.finalScore !== null && (
           <span className="tabular-nums text-slate-600">
             得分 {round.finalScore}

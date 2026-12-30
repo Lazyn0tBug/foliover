@@ -86,3 +86,13 @@ export function currentExecutionActions(
     viewResult: curExec.lifecycleStatus === 'COMPLETED',
   };
 }
+
+/** 研发中止只能在立项之后、交付之前登记（以服务端为准，这里只决定按钮显示与否） */
+export function canRegisterTermination(progress: ProjectDetail['progress']): boolean {
+  return (
+    progress.outcome === 'ONGOING' &&
+    (progress.stageCode === 'DAILY' ||
+      progress.stageCode === 'INITIAL_ACCEPTANCE' ||
+      progress.stageCode === 'FINAL_ACCEPTANCE')
+  );
+}

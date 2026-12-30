@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Info, ListTree, Save } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import * as reviews from '../../api/reviews.ts';
+import { confirmReviewAll } from '../../api/confirmations.ts';
 import { listReviewModels, type ReviewModel } from '../../api/templates.ts';
 import { REVIEW_NATURE_LABELS, roundsSummary } from '../review-models/review-model-form.ts';
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
@@ -134,6 +135,23 @@ export function ReviewDetailView({
     });
     if (!ok) return;
     void run(() => reviews.closeReview(reviewId), '评审已关闭。', '关闭评审失败');
+  };
+
+  const confirmAll = async () => {
+    const ok = await confirm({
+      title: '一次确认全部结果',
+      message: `把 ${detail.unconfirmedCount} 个项目最后一次已出分的结果都按评分结果确认？确认后项目人员收到通知、看到结论与意见。`,
+      confirmLabel: '全部确认',
+    });
+    if (!ok) return;
+    let count = 0;
+    void run(
+      async () => {
+        count = (await confirmReviewAll(reviewId)).confirmedCount;
+      },
+      () => `已确认 ${count} 个项目的结果。`,
+      '确认失败',
+    );
   };
 
   return (
@@ -288,6 +306,25 @@ export function ReviewDetailView({
             </button>
           )}
         </div>
+        {detail.unconfirmedCount > 0 && (
+          <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <span>
+              有 {detail.unconfirmedCount} 个项目的结果待确认，确认后项目人员才看到结论与意见。
+              {detail.reviewRule?.confirmBasis === 'SIGNED_MATERIAL' &&
+                '这个评审按签字材料确认，请到各项目的结果页选签字材料确认。'}
+            </span>
+            {detail.reviewRule?.confirmBasis === 'SCORE_RESULT' && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void confirmAll()}
+                className="px-3 py-1 rounded btn-primary font-medium disabled:opacity-60"
+              >
+                一次确认全部
+              </button>
+            )}
+          </div>
+        )}
         <p className="px-4 pt-3 text-[11px] text-slate-500">
           参加的项目就是评审任务里没有移出的项目。项目在任务树上移出、放回，项目集加入的新项目随之加入，开评后也照加，待分派后评审；已开评的项目不能移出。
         </p>
@@ -353,6 +390,21 @@ export function ReviewDetailView({
                       ) : (
                         '未开始'
                       )}
+                      {i.currentExecution?.lifecycleStatus === 'COMPLETED' &&
+                        (i.currentExecution.confirmation ? (
+                          <span className="ml-1.5 text-emerald-700">· 已确认</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onNavigate(`/executions/${i.currentExecution!.id}/result`);
+                            }}
+                            className="ml-1.5 text-amber-700 hover:underline"
+                          >
+                            · 待确认
+                          </button>
+                        ))}
                     </td>
                   </tr>
                 );

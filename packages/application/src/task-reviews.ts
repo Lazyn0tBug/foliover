@@ -19,6 +19,7 @@ import {
   groupBy,
 } from './assignments/review-tasks.ts';
 import { copyIntoReviewBaseline, syncReviewRubricToItems } from './rubric-baselines.ts';
+import { validConfirmationsByExecution } from './review-confirmations.ts';
 
 /**
  * 评审任务与评审（DOC-02 §4.2、§8.2）：一个评审任务对应一个评审。
@@ -288,6 +289,10 @@ export async function loadReviewFacts(
     repos.executions.listSubmissionsByExecutionIds(scoring),
   ]);
   const assignedBy = groupBy(assigned, (a) => a.executionId);
+  const confirmations = await validConfirmationsByExecution(
+    repos,
+    executions.filter((e) => e.lifecycleStatus === 'COMPLETED').map((e) => e.id),
+  );
   const submittedBy = groupBy(submitted, (s) => s.executionId);
 
   const out: Array<ReviewTaskFacts & { experts: Array<{ userId: string; projectIds: string[] }> }> =
@@ -317,11 +322,16 @@ export async function loadReviewFacts(
           : (earliest(opened.map((e) => e.createdAt)) ?? review.updatedAt),
       items: items.map((item) => {
         const cur = item.currentExecutionId ? execById.get(item.currentExecutionId) : undefined;
-        if (!cur || cur.isRevoked)
-          return { projectId: item.projectId, scoringDoneAt: null, scoredAt: null };
+        const none = { projectId: item.projectId, scoringDoneAt: null, scoredAt: null };
+        if (!cur || cur.isRevoked) return { ...none, confirmedAt: null };
         if (cur.lifecycleStatus === 'COMPLETED') {
           const at = cur.completedAt ?? cur.updatedAt;
-          return { projectId: item.projectId, scoringDoneAt: at, scoredAt: at };
+          return {
+            projectId: item.projectId,
+            scoringDoneAt: at,
+            scoredAt: at,
+            confirmedAt: confirmations.get(cur.id)?.registeredAt ?? null,
+          };
         }
         if (cur.lifecycleStatus === 'SCORING') {
           const experts = assignedBy.get(cur.id) ?? [];
@@ -334,9 +344,9 @@ export async function loadReviewFacts(
                 .sort()
                 .at(-1)!
             : null;
-          return { projectId: item.projectId, scoringDoneAt: at, scoredAt: null };
+          return { ...none, scoringDoneAt: at, confirmedAt: null };
         }
-        return { projectId: item.projectId, scoringDoneAt: null, scoredAt: null };
+        return { ...none, confirmedAt: null };
       }),
       experts: dispatch.map((d) => ({ userId: d.assigneeId, projectIds: d.projectIds })),
     });

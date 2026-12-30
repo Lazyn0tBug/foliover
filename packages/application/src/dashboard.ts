@@ -17,6 +17,8 @@ import { isOverallScore } from '../../domain/src/review/types.ts';
 import { sumExpertScore } from '../../rubric-core/src/index.ts';
 import type { QueryInput, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
+import { confirmedExecutionIds } from './review-confirmations.ts';
+import { itemStatusForRole, seesUnconfirmedResults } from './review-shared.ts';
 import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 import { STAGES } from '../../domain/src/research/stages.ts';
 
@@ -171,6 +173,11 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
     repos.executions.listExecutionsByActivityIds(reviewActivityIds),
   ]);
   const reviewById = new Map(reviews.map((r) => [r.id, r]));
+  const confirmed = await confirmedExecutionIds(
+    repos,
+    allExecutions.map((e) => e.id),
+  );
+  const seesUnconfirmed = seesUnconfirmedResults(actor);
 
   const execsByActivity = new Map<string, typeof allExecutions>();
   const detailExecIds: string[] = [];
@@ -207,8 +214,12 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
     const rounds = executions
       .filter((e) => e.lifecycleStatus !== 'PREPARING')
       .map((e) => {
-        // 已出分的轮次给出本轮结论；打分中的轮次给出已提交专家的明细与提交人数；已废止的只给状态与原因。
-        const released = e.lifecycleStatus === 'COMPLETED' && !e.isRevoked;
+        // 已出分的轮次给出本轮结论与意见；打分中的轮次给出提交人数；已废止的只给状态与原因。
+        // 项目人员在评审确认后才看到结论与意见：还没有确认的看到的是等待确认，打分中的只看到人数。
+        // 业务管理员与领导在打分中也能看到已提交专家的明细。
+        const completed = e.lifecycleStatus === 'COMPLETED' && !e.isRevoked;
+        const awaitingConfirmation = completed && !confirmed.has(e.id);
+        const released = completed && (!awaitingConfirmation || seesUnconfirmed);
         const scoring = e.lifecycleStatus === 'SCORING';
         const overall = released && isOverallScore(e.overallScore) ? e.overallScore : null;
         let assignedCount: number | null = null;
@@ -229,10 +240,11 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
           submittedCount = submitted.filter((s) => active.has(s.expertId)).length;
           // 打分中的轮次，本轮的专家（含被更换的）不能经看板看到同组专家的明细。
           const inSameGroup = scoring && assignments.some((a) => a.userId === actor.id);
+          const showDetails = released || (scoring && seesUnconfirmed && !inSameGroup);
           // 只计本轮有效分配专家的提交；被更换的专家不计。不署名，按提交先后编号。
           details = submitted
             .filter((s) => active.has(s.expertId))
-            .filter(() => !inSameGroup)
+            .filter(() => showDetails)
             .map((s, idx) => ({
               no: idx + 1,
               // 该专家主观计分项（含加分项）合计
@@ -247,6 +259,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
           lifecycleStatus: e.lifecycleStatus,
           isRevoked: e.isRevoked,
           revokeReason: e.isRevoked ? (e.revokeReason ?? null) : null,
+          awaitingConfirmation,
           outcome: released ? (e.outcome ?? null) : null,
           finalScore: released ? (e.finalScore ?? null) : null,
           passScore: overall?.passScore ?? null,
@@ -265,7 +278,12 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
       activityId: activity.id,
       stageCode: activity.stageCode,
       title: activity.title,
-      status: activity.status,
+      status: itemStatusForRole(
+        activity.status,
+        rounds.find((r) => r.executionId === activity.currentExecutionId)?.awaitingConfirmation ??
+          false,
+        actor,
+      ),
       review: review ? { id: review.id, reviewCode: review.reviewCode, title: review.title } : null,
       rounds,
     };

@@ -107,7 +107,7 @@ export const researchLogic: LogicDef[] = [
     on: ['Project', 'Confirmation', 'ReviewItem'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'PARTIAL',
-    rule: '立项、日常管理、初验、终验、交付依次进行：立项确认已立项进入日常管理，系统设计评审通过进入初验，初验测试确认与初验评审确认都完成进入终验，终验评审确认进入交付；结局不是进行中时为空。',
+    rule: '立项、日常管理、初验、终验、交付依次进行：评审只认确认了的结果。立项确认已立项进入日常管理，系统设计评审通过进入初验，初验测试确认与初验评审确认都完成进入终验，终验评审确认进入交付；结局不是进行中时为空。',
     implementedBy: at(STAGES_FILE, 'currentStage'),
   },
   {
@@ -185,8 +185,8 @@ export const researchLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['Project', 'TaskItem'],
     docRef: 'DOC-02 §7.2 第 3 条',
-    implStatus: 'PLANNED',
-    rule: '结局为未立项或研发中止的项目，不再加入任务的范围；结局确定后不再改变。',
+    implStatus: 'PARTIAL',
+    rule: '结局为未立项或研发中止的项目，不再加入之后开始的任务；登记研发中止时移出还没有开始的任务，撤销登记时放回。',
     implementedBy: at(FILE, 'checkResearchInvariants'),
   },
   {
@@ -204,8 +204,8 @@ export const researchLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['Confirmation'],
     docRef: 'DOC-02 §7.2 第 16 条',
-    implStatus: 'PLANNED',
-    rule: '更正时新增一条并指向上一条，上一条即为已更正。',
+    implStatus: 'PARTIAL',
+    rule: '更正时新增一条并指向上一条，上一条即为已更正；一条登记只能被更正一次。',
     implementedBy: at(FILE, 'checkResearchInvariants'),
   },
 ];
