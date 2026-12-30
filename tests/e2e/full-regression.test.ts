@@ -17,6 +17,7 @@ import {
   openReviewRubric,
   useReviewRule,
   submitHybridScore,
+  scheduleItem,
 } from './support/review-steps.ts';
 import { buildSampleHybridExcelBuffer } from './support/sample-excel.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../packages/infrastructure/tests/support/timeouts.ts';
@@ -257,12 +258,14 @@ describe('full-chain regression and security', () => {
     expect(putRubric.body.data.revision).toBe(importedBaseline.revision + 1);
 
     // 没确认不能开评；确认后开评，评审基线冻结，其他评审才能选用
+    await scheduleItem(pmoClient, { activityId: calActivityId });
     const unconfirmed = await pmoClient.json(`/api/v1/activities/${calActivityId}/executions`, {
       jsonBody: { startImmediately: true },
     });
     expect(unconfirmed.status).toBe(422);
     expect(unconfirmed.body.code).toBe('RUBRIC_NOT_CONFIRMED');
     await confirmReviewRubric(pmoClient, calReviewId);
+    await scheduleItem(pmoClient, { activityId: calActivityId });
     const calStart = await pmoClient.json(`/api/v1/activities/${calActivityId}/executions`, {
       jsonBody: { startImmediately: true },
     });
@@ -314,6 +317,7 @@ describe('full-chain regression and security', () => {
       frozen: false,
     });
     await confirmReviewRubric(pmoClient, derivedId);
+    await scheduleItem(pmoClient, { activityId: derivedActivityId });
     const derivedStart = await pmoClient.json(
       `/api/v1/activities/${derivedActivityId}/executions`,
       { jsonBody: { startImmediately: true } },
@@ -427,6 +431,7 @@ describe('full-chain regression and security', () => {
     expect((prepA2.body.data.execution as any).scoreCap).toBe(100);
 
     // Attempting to start A2 while A1 is not PASSED -> 409 DEPENDENCY_NOT_SATISFIED
+    await scheduleItem(pmoClient, { execId: execA2Id });
     const blockedStartA2 = await pmoClient.json(`/api/v1/executions/${execA2Id}/start`, {
       jsonBody: {},
     });
@@ -444,6 +449,7 @@ describe('full-chain regression and security', () => {
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
+    await scheduleItem(pmoClient, { activityId: actB1Id });
     const startB1 = await pmoClient.json<{ execution: { id: string } }>(
       `/api/v1/activities/${actB1Id}/executions`,
       {
@@ -508,6 +514,7 @@ describe('full-chain regression and security', () => {
     expect(pmoAudit.body.data.items[0].diffSnapshot.finalScore).toBe(91);
 
     // Complete A1 quickly so Scenario 5 can test A2 unblocked start
+    await scheduleItem(pmoClient, { activityId: actA1Id });
     const startA1 = await pmoClient.json<{ execution: { id: string } }>(
       `/api/v1/activities/${actA1Id}/executions`,
       {
@@ -533,6 +540,7 @@ describe('full-chain regression and security', () => {
     expect(compA1.body.data.activityStatus).toBe('PASSED');
 
     // Now A2's PREPARING execution starts cleanly!
+    await scheduleItem(pmoClient, { execId: execA2Id });
     const startA2After = await pmoClient.json<{ lifecycleStatus: string }>(
       `/api/v1/executions/${execA2Id}/start`,
       {
@@ -606,6 +614,7 @@ describe('full-chain regression and security', () => {
     expect(badPlan.body.message).toContain('项目成员');
 
     // A manual expert list on the execution is no longer accepted
+    await scheduleItem(pmoClient, { activityId: actAvoidId });
     const manualExperts = await pmoClient.json(`/api/v1/activities/${actAvoidId}/executions`, {
       jsonBody: {
         startImmediately: true,
@@ -616,6 +625,7 @@ describe('full-chain regression and security', () => {
 
     // 4. Dispatch zhang_arch + wang_qa, start, then test replace validation
     await dispatchReviewTasks(pmoClient, avoidReviewId, [USER_IDS.zhang_arch, USER_IDS.wang_qa]);
+    await scheduleItem(pmoClient, { activityId: actAvoidId });
     const goodStart = await pmoClient.json<{ execution: { id: string } }>(
       `/api/v1/activities/${actAvoidId}/executions`,
       { jsonBody: { startImmediately: true } },
@@ -698,6 +708,7 @@ describe('full-chain regression and security', () => {
     expect(revokedResult.body.data.abortedBeforeCompletion).toBe(false);
 
     // Since D1#1 was voided, a brand new root D1#2 still starts at depth = 1, scoreCap = 100!
+    await scheduleItem(pmoClient, { activityId: actAvoidId });
     const root2 = await pmoClient.json<{
       execution: { depth: number; sequenceNo: number; scoreCap: number | null };
     }>(`/api/v1/activities/${actAvoidId}/executions`, {
@@ -723,6 +734,7 @@ describe('full-chain regression and security', () => {
     });
 
     // Start D1#1 (SCORING)
+    await scheduleItem(pmoClient, { activityId: actId });
     const d1Start = await pmoClient.json<{ execution: { id: string; depth: number } }>(
       `/api/v1/activities/${actId}/executions`,
       {
@@ -796,6 +808,7 @@ describe('full-chain regression and security', () => {
     expect(d1Done.body.data.activityStatus).toBe('FAILED_RETRYABLE');
 
     // Start D2#1 (child of d1Id, depth = 2, scoreCap = 85)
+    await scheduleItem(pmoClient, { activityId: actId });
     const d2Start = await pmoClient.json<{
       execution: { id: string; depth: number; scoreCap: number; parentExecutionId: string };
     }>(`/api/v1/activities/${actId}/executions`, {
@@ -827,6 +840,7 @@ describe('full-chain regression and security', () => {
     expect(d2FailComp.body.data.activityStatus).toBe('FAILED_FINAL');
 
     // Attempt 3rd execution blocked by MAX_ROUNDS_REACHED (409)
+    await scheduleItem(pmoClient, { activityId: actId });
     const d3Blocked = await pmoClient.json(`/api/v1/activities/${actId}/executions`, {
       jsonBody: { startImmediately: true },
     });
@@ -845,6 +859,7 @@ describe('full-chain regression and security', () => {
     expect(leafRevoke.body.data.projectedActivityState.currentExecutionId).toBe(d1Id);
 
     // Now start D2#2 (still depth = 2, sequenceNo = 2, scoreCap = 85)!
+    await scheduleItem(pmoClient, { activityId: actId });
     const d2Second = await pmoClient.json<{
       execution: { id: string; depth: number; sequenceNo: number; scoreCap: number };
     }>(`/api/v1/activities/${actId}/executions`, {

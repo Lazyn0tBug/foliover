@@ -336,3 +336,28 @@ export async function submitHybridScore(
     },
   });
 }
+
+/**
+ * 开评某个评审项前把它排进一场评审会（再评另记一场）：已有等待开评的日程就不再排。
+ * 传评审项编号或筹备中的那一次的编号；不属于评审的评审项不需要排。
+ */
+export async function scheduleItem(
+  client: CookieHttpClient,
+  target: { activityId: string } | { execId: string },
+): Promise<void> {
+  const res =
+    'activityId' in target
+      ? await client.json<any>(`/api/v1/activities/${target.activityId}`, { method: 'GET' })
+      : await client.json<any>(`/api/v1/executions/${target.execId}`, { method: 'GET' });
+  const activity = res.body.data?.activity;
+  if (!activity?.reviewId) return;
+  const list = await client.json<any>(`/api/v1/reviews/${activity.reviewId}/sessions`, {
+    method: 'GET',
+  });
+  const row = (list.body.data?.activities ?? []).find((a: any) => a.activityId === activity.id);
+  if (!row?.schedulable) return;
+  const created = await client.json(`/api/v1/reviews/${activity.reviewId}/sessions`, {
+    jsonBody: { items: [{ activityId: activity.id }] },
+  });
+  expect(created.status).toBe(200);
+}

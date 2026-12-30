@@ -10,6 +10,7 @@ import { registerAuthAndAdminRoutes } from './routes-auth-admin.ts';
 import { registerProjectSetsAndKindsRoutes } from './routes-project-sets-kinds.ts';
 import { registerClientErrorRoutes } from './routes-client-errors.ts';
 import { registerConfirmationRoutes } from './routes-confirmations.ts';
+import { registerReviewSessionRoutes } from './routes-review-sessions.ts';
 import { registerDashboardRoutes } from './routes-dashboard.ts';
 import { registerJobsRoutes } from './routes-jobs.ts';
 import { registerMaterialRoutes } from './routes-materials.ts';
@@ -45,6 +46,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerMaterialRoutes(app, repos);
   registerReviewsRoutes(app, repos);
   registerConfirmationRoutes(app, repos);
+  registerReviewSessionRoutes(app, repos);
   registerTasksRoutes(app, repos);
   registerDashboardRoutes(app, repos);
   registerJobsRoutes(app, repos);

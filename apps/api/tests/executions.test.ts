@@ -2,7 +2,7 @@ import { SEED_PROJECT_SET1_ID } from './support/seed.ts';
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { API_BASE, createApiHarness, type ApiHarness } from './support/api-harness.ts';
-import { dispatchReview } from './support/review-steps.ts';
+import { dispatchReview, scheduleItem } from './support/review-steps.ts';
 import { ARGON2_HEAVY_TIMEOUT_MS } from '../../../packages/infrastructure/tests/support/timeouts.ts';
 import { createDecisiveReviewModel, createReview } from './support/review-tasks.ts';
 
@@ -115,6 +115,7 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(depB.status).toBe(200);
 
     // Attempting to start execution on Activity B before A passes fails with 409 DEPENDENCY_NOT_SATISFIED
+    await scheduleItem(api, pmoToken, { activityId: actBId });
     const blockedStartB = await api.call(pmoToken, 'POST', `/activities/${actBId}/executions`, {
       startImmediately: true,
     });
@@ -139,6 +140,7 @@ describe('review stages, branching executions, export and blindness', () => {
       expertUserIds: [expFin.id],
     });
     expect(manual.status).toBe(400);
+    await scheduleItem(api, pmoToken, { execId: exec1Id });
     const notReady = await api.call(pmoToken, 'POST', `/executions/${exec1Id}/start`, {});
     expect(notReady.status).toBe(409);
     expect(notReady.json.code).toBe('EXECUTION_NOT_READY');
@@ -162,6 +164,7 @@ describe('review stages, branching executions, export and blindness', () => {
     // Dispatch non-conflicting experts (expFin, expEng); the preparing execution picks them up at start
     await dispatchReview(api, pmoToken, reviewAId, [expFin.id, expEng.id, expMfg.id], 2);
 
+    await scheduleItem(api, pmoToken, { execId: exec1Id });
     const start1 = await api.call<any>(pmoToken, 'POST', `/executions/${exec1Id}/start`, {});
     expect(start1.status).toBe(200);
     expect(start1.json.data.lifecycleStatus).toBe('SCORING');
@@ -301,6 +304,7 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(abort2.json.data.projectedActivityState.status).toBe('FAILED_RETRYABLE');
 
     // Create Execution #3 off active main-chain tail exec1 -> depth=2, sequenceNo=3, scoreCap=90!
+    await scheduleItem(api, pmoToken, { activityId: actAId });
     const exec3Res = await api.call<{ execution: any }>(
       pmoToken,
       'POST',
@@ -381,6 +385,7 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(parsedWb.worksheets.length).toBeGreaterThanOrEqual(1);
 
     // Dependency satisfied: now Activity B can start!
+    await scheduleItem(api, pmoToken, { activityId: actBId });
     const startBRes = await api.call(pmoToken, 'POST', `/activities/${actBId}/executions`, {
       startImmediately: true,
     });

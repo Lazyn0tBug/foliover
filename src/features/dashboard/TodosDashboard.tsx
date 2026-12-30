@@ -23,6 +23,9 @@ interface TodosDashboardProps {
   onUnreadChanged: () => void;
 }
 
+import { MySessionsCard } from '../reviews/sessions/MySessionsCard.tsx';
+import { listMySessions } from '../../api/review-sessions.ts';
+
 export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardProps) {
   const currentUser = useCurrentUser();
   // 筹备中与打分中的评审由能统筹评审执行的人处理（与服务端待办接口一致）
@@ -145,6 +148,8 @@ export function TodosDashboard({ onNavigate, onUnreadChanged }: TodosDashboardPr
       </div>
 
       <TaskTodoCard onNavigate={onNavigate} />
+
+      <MySessionsCard title="我参加的评审会" load={listMySessions} hideDone />
 
       {myTasks.length > 0 && (
         <Card>

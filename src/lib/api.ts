@@ -227,3 +227,19 @@ export function formatDate(iso?: string | null): string {
   if (!d) return iso;
   return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** 服务端时间 → 时间输入框（datetime-local）的值，本地时区；空为空串。 */
+export function toDateTimeInput(iso?: string | null): string {
+  const d = parseServerTime(iso ?? null);
+  if (!d) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** 时间输入框（datetime-local，本地时区）的值 → ISO 时间；空或不合法为 null。 */
+export function fromDateTimeInput(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}

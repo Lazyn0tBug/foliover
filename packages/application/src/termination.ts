@@ -20,6 +20,7 @@ import { refreshReviewTaskStatuses } from './assignments/review-tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
+import { cancelOpenItemsForActivities } from './review-sessions.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
 import { loadItemRule } from './review-rule.ts';
 import { resumeReviewAfterRevoke } from './reviews/lifecycle.ts';
@@ -78,6 +79,8 @@ async function closeOpenReviewItems(tx: RepositoryBundle, ctx: UseCaseContext, p
       );
       closed += 1;
     }
+    // 还在等开评的日程随之取消（日程保留，用于计划与实际对照）。
+    await cancelOpenItemsForActivities(tx, ctx.actor.id, [activity.id], TERMINATION_REASON);
     if (review) await refreshReviewTaskStatuses(tx, review.id);
   }
   return { closed, voided };

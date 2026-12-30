@@ -550,6 +550,60 @@ export const SEED_EXEC2_DESIGN_ID = '88888888-8888-4888-8888-888888888802';
 export const SEED_SUB_ZHANG_ID = '99999999-9999-4999-8999-999999999901';
 
 /**
+ * 种子评审会：立项评审与设计评审各一场（第 1 场，已发通知）。
+ * 立项评审的数字孪生已在这一场开评并出分，二号项目排在同一场等开评；初验评审还在筹备，没有评审会。
+ * daysAgo 为相对引导时间的天数（负数为将来）；executionId 为这条日程开评的那一次。
+ */
+export const SEED_SESSIONS: Array<{
+  id: string;
+  reviewId: string;
+  title: string;
+  daysAgo: number;
+  mode: 'OFFLINE' | 'ONLINE';
+  location: string;
+  items: Array<{ id: string; activityId: string; daysAgo: number; executionId: string | null }>;
+}> = [
+  {
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01',
+    reviewId: SEED_REVIEW_INIT_ID,
+    title: '第 1 场',
+    daysAgo: 3,
+    mode: 'OFFLINE',
+    location: '研发中心 3 号会议室',
+    items: [
+      {
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccd01',
+        activityId: SEED_ACT1_INIT_ID,
+        daysAgo: 3,
+        executionId: SEED_EXEC1_INIT_ID,
+      },
+      {
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccd02',
+        activityId: SEED_ACT4_PROJ2_INIT_ID,
+        daysAgo: -2,
+        executionId: null,
+      },
+    ],
+  },
+  {
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc02',
+    reviewId: SEED_REVIEW_DESIGN_ID,
+    title: '第 1 场',
+    daysAgo: 1,
+    mode: 'ONLINE',
+    location: '线上会议',
+    items: [
+      {
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccd03',
+        activityId: SEED_ACT2_DESIGN_ID,
+        daysAgo: 1,
+        executionId: SEED_EXEC2_DESIGN_ID,
+      },
+    ],
+  },
+];
+
+/**
  * 已出分的立项评审上两位专家的评分（张、王），出分时据此算出总体评分。
  * expertIndex 为 SEED_USERS 的下标。
  */

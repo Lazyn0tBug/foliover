@@ -828,6 +828,48 @@ async function main(): Promise<void> {
         );
       }
 
+      // 评审会与日程（日程引用评审会、评审项与开评的那一次）
+      const insReviewSession = sqliteDb.prepare(
+        `INSERT INTO review_session (id, review_id, seq, title, scheduled_at, mode, location, note, notice_sent_at, notice_stale, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('review_session')) {
+        insReviewSession.run(
+          r.id,
+          r.review_id,
+          Number(r.seq),
+          r.title,
+          pgTimestampToSqliteUtc(r.scheduled_at),
+          r.mode ?? null,
+          r.location ?? null,
+          r.note ?? null,
+          pgTimestampToSqliteUtc(r.notice_sent_at),
+          r.notice_stale ? 1 : 0,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+          pgTimestampToSqliteUtc(r.updated_at),
+        );
+      }
+      const insSessionItem = sqliteDb.prepare(
+        `INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at, cancelled_at, cancelled_by, cancel_reason, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('review_session_item')) {
+        insSessionItem.run(
+          r.id,
+          r.session_id,
+          r.activity_id,
+          pgTimestampToSqliteUtc(r.planned_at),
+          r.execution_id ?? null,
+          pgTimestampToSqliteUtc(r.started_at),
+          pgTimestampToSqliteUtc(r.cancelled_at),
+          r.cancelled_by ?? null,
+          r.cancel_reason ?? null,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
+        );
+      }
+
       // 确认登记（更正指向上一条，上一条先写）
       const insConfirmation = sqliteDb.prepare(
         `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, material_refs_json, note, supersedes_id, registered_by, registered_at)

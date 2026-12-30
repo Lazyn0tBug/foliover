@@ -14,7 +14,7 @@ export const ReviewAssignment: ObjectDef = {
   implNote: '现行代码中称为任务（tasks）。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    sessionId: p('评审会', ref('ReviewSession'), true, 'SYSTEM'),
+    reviewId: p('评审', ref('Review'), true, 'SYSTEM', '同一个评审的各场评审会共用'),
     title: p('名称', str, true, 'SYSTEM'),
     assigneeId: p('专家', ref('Person'), true, 'BIZ_ADMIN'),
     status: p('状态', oneOf('OPEN', 'DONE', 'CANCELLED'), true, 'DERIVED'),
@@ -58,13 +58,13 @@ export const assignmentObjects: ObjectDef[] = [ReviewAssignment, ReviewAssignmen
 
 export const assignmentRelations: RelationDef[] = [
   {
-    name: 'reviewAssignmentSession',
-    label: '评审分派的评审会',
+    name: 'reviewAssignmentReview',
+    label: '评审分派的评审',
     from: 'ReviewAssignment',
-    to: 'ReviewSession',
+    to: 'Review',
     cardinality: 'MANY_TO_ONE',
     required: true,
-    viaProperty: 'sessionId',
+    viaProperty: 'reviewId',
   },
   {
     name: 'reviewAssignmentAssignee',

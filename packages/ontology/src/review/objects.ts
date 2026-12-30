@@ -3,6 +3,7 @@
  */
 import type { ObjectDef, RelationDef } from '../kernel.ts';
 import { bool, int, listOf, num, oneOf, p, ref, shape, str, time } from '../define.ts';
+import { ReviewScheduleItem, ReviewSession, sessionRelations } from './session-objects.ts';
 
 export const Review: ObjectDef = {
   name: 'Review',
@@ -37,19 +38,6 @@ export const Review: ObjectDef = {
     ),
     expertGroupId: p('专家组', ref('ExpertGroup'), false, 'BIZ_ADMIN', '专家组评审必填'),
     maxProjectsPerExpert: p('每位专家的项目上限', int, false, 'BIZ_ADMIN', '专家组评审用'),
-  },
-};
-
-export const ReviewSession: ObjectDef = {
-  name: 'ReviewSession',
-  label: '评审会',
-  description: '细化组织安排：评审的一场会议或一次组织；一个评审可以有多场',
-  docRef: 'DOC-02 §4.3',
-  implStatus: 'PARTIAL',
-  implNote: '现行的评审即评审会。',
-  specializes: 'Arrangement',
-  properties: {
-    code: p('编码', str, true, 'SYSTEM', '废弃后不复用；本场专家由评审分派推出'),
   },
 };
 
@@ -115,7 +103,13 @@ export const ReviewRound: ObjectDef = {
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     reviewItemId: p('评审项', ref('ReviewItem'), true, 'SYSTEM'),
-    sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN', '属于同一个评审'),
+    sessionId: p(
+      '评审会',
+      ref('ReviewSession'),
+      true,
+      'SYSTEM',
+      '开评时取这个评审项等待开评的日程所在的一场',
+    ),
     parentRoundId: p('上一轮', ref('ReviewRound'), false, 'SYSTEM', '最后一个未作废的轮次'),
     seq: p('序号', int, true, 'DERIVED', '未作废轮次中的次序'),
     scoreCap: p('分数上限', num, false, 'SYSTEM', '开评时按评审规则写入；为空即满分'),
@@ -323,6 +317,7 @@ export const RubricBaseline: ObjectDef = {
 export const reviewObjects: ObjectDef[] = [
   Review,
   ReviewSession,
+  ReviewScheduleItem,
   ReviewItem,
   ReviewRound,
   ExpertGroup,
@@ -334,6 +329,7 @@ export const reviewObjects: ObjectDef[] = [
 ];
 
 export const reviewRelations: RelationDef[] = [
+  ...sessionRelations,
   {
     name: 'reviewReviewModel',
     label: '评审的评审模型',

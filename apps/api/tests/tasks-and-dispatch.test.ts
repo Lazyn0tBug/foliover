@@ -10,6 +10,7 @@ import {
   SEED_USER_IDS,
 } from './support/seed.ts';
 import { createReview, setReviewProjects } from './support/review-tasks.ts';
+import { scheduleItem } from './support/review-steps.ts';
 
 describe('tasks and dispatch', () => {
   let api: ApiHarness;
@@ -114,6 +115,7 @@ describe('tasks and dispatch', () => {
 
     // 没有任务时不能开评
     const itemA = (created.json.data.items as any[]).find((i) => i.project.id === pA);
+    await scheduleItem(api, pmo, { activityId: itemA.activity.id });
     const notReady = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });
@@ -170,6 +172,7 @@ describe('tasks and dispatch', () => {
     ).toBe(true);
 
     // 开评：专家取自任务；含该项目的任务随之锁定
+    await scheduleItem(api, pmo, { activityId: itemA.activity.id });
     const startA = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });
@@ -354,6 +357,7 @@ describe('tasks and dispatch', () => {
 
     // 三位专家各已有 3 个项目；开评一个项目让任务锁定
     const items = created.json.data.items as any[];
+    await scheduleItem(api, pmo, { activityId: items[0].activity.id });
     const start = await api.call(pmo, 'POST', `/activities/${items[0].activity.id}/executions`, {
       startImmediately: true,
     });

@@ -135,6 +135,7 @@ describe('开评的前提条件', () => {
     baseline: { confirmed: true, savedAfterConfirm: false, formulaErrorCount: 0 },
     reviewMode: 'EXPERT_GROUP',
     reviewModelReady: true,
+    scheduled: true,
     experts: [
       {
         personId: 'e1',

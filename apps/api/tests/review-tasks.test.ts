@@ -6,6 +6,7 @@ import {
   SEED_USER_IDS,
   SEED_USERNAME_BY_ID,
 } from './support/seed.ts';
+import { scheduleItem } from './support/review-steps.ts';
 
 describe('reviews hang on review tasks: one review per task, scope follows the task', () => {
   let api: ApiHarness;
@@ -173,6 +174,7 @@ describe('reviews hang on review tasks: one review per task, scope follows the t
     expect(undo.json.message).toContain('由评审推出');
 
     const item1 = (await review(reviewId)).items.find((i: any) => i.activity.projectId === p1);
+    await scheduleItem(api, pmo, { activityId: item1.activity.id });
     const start = await api.call(pmo, 'POST', `/activities/${item1.activity.id}/executions`, {
       startImmediately: true,
     });

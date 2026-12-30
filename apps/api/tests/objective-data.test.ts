@@ -9,6 +9,7 @@ import {
   SEED_USER_IDS,
 } from './support/seed.ts';
 import { createReview } from './support/review-tasks.ts';
+import { scheduleItem } from './support/review-steps.ts';
 
 describe('objective data entry', () => {
   let api: ApiHarness;
@@ -146,6 +147,7 @@ describe('objective data entry', () => {
     expect(half.status).toBe(200);
     expect(itemOf(half.json.data, 'rel_cov_threshold').value.target).toBe(10);
     expect(itemOf(half.json.data, 'rel_cov_threshold').value.result ?? null).toBeNull();
+    await scheduleItem(api, pmo, { execId: execId });
     const gate = await api.call(pmo, 'POST', `/executions/${execId}/start`);
     expect(gate.status).toBe(422);
     expect(gate.json.code).toBe('OBJECTIVE_DATA_INCOMPLETE');
@@ -187,6 +189,7 @@ describe('objective data entry', () => {
     expect(snapshots).not.toContain('按 12 月');
 
     // 开评后：冻结；专家只读可见；submissions/me 带上客观项
+    await scheduleItem(api, pmo, { execId: execId });
     const started = await api.call(pmo, 'POST', `/executions/${execId}/start`);
     expect(started.status).toBe(200);
     const frozen = await put(execId, [{ itemId: 'rel_open_bugs', target: 3, actual: 2 }]);
@@ -247,6 +250,7 @@ describe('objective data entry', () => {
     expect(
       (await put(next.execId, [{ itemId: 'rel_open_bugs', notApplicable: true }])).status,
     ).toBe(200);
+    await scheduleItem(api, pmo, { execId: next.execId });
     expect((await api.call(pmo, 'POST', `/executions/${next.execId}/start`)).status).toBe(200);
     for (const userId of next.experts) {
       const sub = await api.call(
@@ -281,6 +285,7 @@ describe('objective data entry', () => {
 
   test('startImmediately is blocked when data is missing and creates no node', async () => {
     const { activityIds } = await setupReview('PRJ-OBJ-B', 1);
+    await scheduleItem(api, pmo, { activityId: activityIds[0] });
     const res = await api.call(pmo, 'POST', `/activities/${activityIds[0]}/executions`, {
       startImmediately: true,
     });
@@ -329,6 +334,7 @@ describe('objective data entry', () => {
     expect(view.items).toHaveLength(1);
     expect(itemOf(view, 'rel_cov_threshold').value.result.passed).toBe(false);
     // 修改后须重新确认才能开评
+    await scheduleItem(api, pmo, { execId: execId });
     expect((await api.call(pmo, 'POST', `/executions/${execId}/start`)).json.code).toBe(
       'RUBRIC_NOT_CONFIRMED',
     );
@@ -364,11 +370,13 @@ describe('objective data entry', () => {
     const none = await api.call(pmo, 'GET', `/executions/${execId}/objective`);
     expect(none.json.data.items).toHaveLength(0);
     // 改选后修订号加一，须重新确认
+    await scheduleItem(api, pmo, { execId: execId });
     expect((await api.call(pmo, 'POST', `/executions/${execId}/start`)).json.code).toBe(
       'RUBRIC_NOT_CONFIRMED',
     );
     await api.confirmReviewRubric(pmo, reviewId);
     // 没有客观项时可直接开评
+    await scheduleItem(api, pmo, { execId: execId });
     expect((await api.call(pmo, 'POST', `/executions/${execId}/start`)).status).toBe(200);
   });
 });

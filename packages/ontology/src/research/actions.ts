@@ -5,6 +5,7 @@
 import type { ActionDef } from '../kernel.ts';
 import { at, block, bool, int, listOf, p, ref, str, time, warn, type Facts } from '../define.ts';
 import { taskExecutionActions } from './task-actions.ts';
+import { arrangementActions } from './arrangement-actions.ts';
 import { terminationActions } from './termination-actions.ts';
 
 const APP = 'packages/application/src';
@@ -366,34 +367,6 @@ export const projectSetActions: ActionDef<Facts>[] = [
     ],
   },
   {
-    name: 'arrange',
-    label: '安排',
-    on: 'Arrangement',
-    actor: 'BIZ_ADMIN',
-    docRef: 'DOC-02 §8.2',
-    implStatus: 'PARTIAL',
-    params: {
-      taskId: p('任务', ref('Task'), true, 'BIZ_ADMIN'),
-      arrangement: p('组织安排的各属性', ref('Arrangement'), true, 'BIZ_ADMIN'),
-    },
-    preconditions: [block('projectsInScope', '参与的项目在该任务的范围内', 'PLANNED')],
-    effects: ['组织安排；评审时为评审会', '安排在通知发出后调整的，通知须重发'],
-    audit: '记录操作人、时间与安排',
-    implementedBy: [at(`${APP}/task-reviews.ts`, 'createReviewsForTasks')],
-  },
-  {
-    name: 'sendNotice',
-    label: '发出通知',
-    on: 'Notification',
-    actor: 'BIZ_ADMIN',
-    docRef: 'DOC-02 §8.2',
-    implStatus: 'PLANNED',
-    params: { arrangementId: p('组织安排', ref('Arrangement'), true, 'BIZ_ADMIN') },
-    preconditions: [warn('hasProjects', '安排中已有项目', 'PLANNED')],
-    effects: ['给相关人员的站内通知', '通知须重发清除'],
-    audit: '记录发出人、时间与收件人',
-  },
-  {
     name: 'publishMaterialList',
     label: '发布材料要求',
     on: 'MaterialList',
@@ -473,6 +446,7 @@ export const projectSetActions: ActionDef<Facts>[] = [
     audit: '记录清理人、时间与清理的版本',
     implementedBy: [at(`${APP}/materials.ts`, 'removeMaterial')],
   },
+  ...arrangementActions,
   ...terminationActions,
   {
     name: 'registerConfirmation',

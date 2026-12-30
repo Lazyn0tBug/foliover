@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
 import { SEED_BASELINE_INIT_ID, SEED_PROJECT_SET1_ID, SEED_USER_IDS } from './support/seed.ts';
-import { dispatchReview } from './support/review-steps.ts';
+import { dispatchReview, scheduleItem } from './support/review-steps.ts';
 import { createDecisiveReviewModel, createReview } from './support/review-tasks.ts';
 
 /**
@@ -58,6 +58,7 @@ describe('review rules', () => {
       [SEED_USER_IDS.zhang_arch, SEED_USER_IDS.wang_qa, SEED_USER_IDS.li_sec],
       2,
     );
+    await scheduleItem(api, pmo, { activityId: activityId });
     return api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });
@@ -164,6 +165,7 @@ describe('review rules', () => {
 
     const cleared = await api.call(pmo, 'PATCH', `/reviews/${reviewId}`, { reviewModelId: null });
     expect(cleared.status).toBe(200);
+    await scheduleItem(api, pmo, { activityId: activityId });
     const none = await api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });

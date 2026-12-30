@@ -10,6 +10,7 @@ import type {
 import {
   domainChecked,
   idList,
+  uuidId,
   nullableText,
   optionalId,
   optionalText,
@@ -32,6 +33,39 @@ export const reviewRequests = {
     note: nullableText('说明'),
     supersedesId: optionalId('更正的确认'),
   }),
+  /**
+   * 评审会：一场会议或一次组织，只登记线下安排好的；时间为 ISO 时间或空，
+   * 方式线下或线上。新建时可以带上日程（不带则排入还没有结论、没有在等开评的评审项）。
+   */
+  createReviewSession: z.object({
+    title: optionalText('评审会名称'),
+    scheduledAt: nullableText('时间'),
+    mode: z.enum(['OFFLINE', 'ONLINE'], { error: '方式只能是线下或线上' }).nullish(),
+    location: nullableText('地点'),
+    note: nullableText('说明'),
+    items: z
+      .array(z.object({ activityId: uuidId('评审项'), plannedAt: nullableText('计划时间') }), {
+        error: '日程必须为数组',
+      })
+      .optional(),
+  }),
+  updateReviewSession: z.object({
+    title: optionalText('评审会名称'),
+    scheduledAt: nullableText('时间'),
+    mode: z.enum(['OFFLINE', 'ONLINE'], { error: '方式只能是线下或线上' }).nullish(),
+    location: nullableText('地点'),
+    note: nullableText('说明'),
+  }),
+  /** 在一场里排进评审项，或改计划时间 */
+  addSessionItems: z.object({
+    items: z.array(
+      z.object({ activityId: uuidId('评审项'), plannedAt: nullableText('计划时间') }),
+      { error: '日程必须为数组' },
+    ),
+  }),
+  updateSessionItem: z.object({ plannedAt: nullableText('计划时间') }),
+  /** 取消日程：原因必填（领域层校验） */
+  cancelSessionItem: z.object({ reason: nullableText('取消原因') }),
   /** 修改评审：改选基线仅在评审尚未开评时可做（再评规则在评分模型里改）。 */
   updateReview: z.object({
     title: optionalText('评审标题'),

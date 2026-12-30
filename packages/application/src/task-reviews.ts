@@ -294,6 +294,20 @@ export async function loadReviewFacts(
     executions.filter((e) => e.lifecycleStatus === 'COMPLETED').map((e) => e.id),
   );
   const submittedBy = groupBy(submitted, (s) => s.executionId);
+  const scheduled = (
+    await repos.reviewSessions.listItemsByActivities(allItems.map((a) => a.id))
+  ).filter((i) => !i.cancelledAt);
+  const sessions = await repos.reviewSessions.listSessionsByIds([
+    ...new Set(scheduled.map((i) => i.sessionId)),
+  ]);
+  const noticeOf = new Map(sessions.map((s) => [s.id, s.noticeSentAt]));
+  const noticedAt = (activityId: string) =>
+    earliest(
+      scheduled
+        .filter((i) => i.activityId === activityId)
+        .map((i) => noticeOf.get(i.sessionId) ?? null)
+        .filter((at): at is string => !!at),
+    );
 
   const out: Array<ReviewTaskFacts & { experts: Array<{ userId: string; projectIds: string[] }> }> =
     [];
@@ -322,12 +336,17 @@ export async function loadReviewFacts(
           : (earliest(opened.map((e) => e.createdAt)) ?? review.updatedAt),
       items: items.map((item) => {
         const cur = item.currentExecutionId ? execById.get(item.currentExecutionId) : undefined;
-        const none = { projectId: item.projectId, scoringDoneAt: null, scoredAt: null };
+        const none = {
+          projectId: item.projectId,
+          scoringDoneAt: null,
+          scoredAt: null,
+          noticedAt: noticedAt(item.id),
+        };
         if (!cur || cur.isRevoked) return { ...none, confirmedAt: null };
         if (cur.lifecycleStatus === 'COMPLETED') {
           const at = cur.completedAt ?? cur.updatedAt;
           return {
-            projectId: item.projectId,
+            ...none,
             scoringDoneAt: at,
             scoredAt: at,
             confirmedAt: confirmations.get(cur.id)?.registeredAt ?? null,

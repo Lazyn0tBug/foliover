@@ -22,6 +22,8 @@ export interface StartScoringContext {
   }[];
   /** 评分模型含客观项时，客观数据是否录完；不含客观项为是 */
   objectiveComplete: boolean;
+  /** 评审项已排进一场评审会，等待开评 */
+  scheduled: boolean;
   /** 评审项已有结论（通过、次数用尽）或已关闭 */
   itemClosed: boolean;
   /** 只用于提示 */
@@ -38,10 +40,16 @@ export const startScoring: ActionDef<StartScoringContext> = {
   docRef: 'DOC-02 §8.3',
   implStatus: 'PARTIAL',
   params: {
-    sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
     reviewItemId: p('参评的评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
   },
   preconditions: [
+    {
+      id: 'scheduled',
+      level: 'BLOCK',
+      label: '评审项已排进一场评审会，等待开评',
+      implStatus: 'IMPLEMENTED',
+      holds: (c) => c.scheduled,
+    },
     {
       id: 'roundPreparing',
       level: 'BLOCK',
@@ -136,15 +144,17 @@ export const startScoring: ActionDef<StartScoringContext> = {
   ],
   effects: [
     '轮次由筹备中转为打分中，记下开评时间',
+    '这一轮记到等待开评的日程上，日程记下实际开评时间',
     '按评审规则写入本轮的分数上限',
     '评审内第一次开评时冻结评审规则与评审基线，解除评分模型的绑定',
     '冻结本轮的客观数据与项目文档基线',
     '含该项目的评审分派锁定',
   ],
-  audit: '记录开评人、时间、评审会与评审项',
+  audit: '记录开评人、时间与评审项',
   implementedBy: [
     at('packages/domain/src/review/execution/start.ts', 'assertCanStartExecution'),
     at('packages/application/src/executions/start.ts', 'startExecution'),
+    at('packages/application/src/review-sessions.ts', 'attachExecutionToSchedule'),
     at('packages/application/src/review-rule.ts', 'requireReviewRuleForStart'),
     at('packages/application/src/review-rule.ts', 'freezeReviewRule'),
   ],

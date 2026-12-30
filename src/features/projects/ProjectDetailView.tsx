@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ArrowLeft, Edit3, FolderOpen, Plus, Users } from 'lucide-react';
 import { VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { CreateActivityModal } from './CreateActivityModal.tsx';
@@ -16,6 +16,8 @@ import { useProjectDetail } from './detail/useProjectDetail.ts';
 import { StageBoard } from './detail/StageBoard.tsx';
 import { MaterialsOverview, MembersPanel } from './detail/ProjectSidePanels.tsx';
 import { TerminationPanel } from './detail/TerminationPanel.tsx';
+import { MySessionsCard } from '../reviews/sessions/MySessionsCard.tsx';
+import { listProjectSessions } from '../../api/review-sessions.ts';
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -30,6 +32,7 @@ interface ProjectDetailViewProps {
  */
 export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDetailViewProps) {
   const { data, loading, error, reload } = useProjectDetail(projectId);
+  const loadSessions = useCallback(() => listProjectSessions(projectId), [projectId]);
   const [showCreateActivity, setShowCreateActivity] = useState<string | null>(null);
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [showEditProject, setShowEditProject] = useState(false);
@@ -170,6 +173,8 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         onCreateActivity={setShowCreateActivity}
         onNavigate={onNavigate}
       />
+
+      <MySessionsCard title="评审会日程" load={loadSessions} />
 
       <TerminationPanel
         projectId={projectId}

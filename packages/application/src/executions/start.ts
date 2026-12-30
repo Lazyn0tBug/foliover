@@ -17,6 +17,7 @@ import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../../rubric-
 import type { UseCaseContext, ReqBody } from '../context.ts';
 import { assertNoManualExperts } from './create.ts';
 import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
+import { attachExecutionToSchedule } from '../review-sessions.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { requireReviewRuleForStart } from '../review-rule.ts';
@@ -191,6 +192,8 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
       sopSnapshot: exec.sopSnapshot,
       materialsSnapshot: exec.materialsSnapshot,
     });
+    // 评审项须已排进一场评审会，开评的这一次记到那条日程上。
+    if (review) await attachExecutionToSchedule(tx, activity.id, execId, new Date().toISOString());
     await markReviewStarted(tx, activity, ctx);
 
     for (const exp of experts) {

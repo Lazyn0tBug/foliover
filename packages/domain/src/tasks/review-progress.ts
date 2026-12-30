@@ -5,6 +5,7 @@ import type { MetaTask, Task } from './tasks.ts';
  * 评审任务里由评审推出的元任务（DOC-02 §8.2）。一个评审任务对应一个评审；选择专家、确认评分模型、
  * 录入客观数据、评审打分、出分与意见汇总这些元任务不另外记完成，由评审里的事实推出：
  * - 选择评审模型：任务已选评审模型；
+ * - 通知与时间安排：本项目排进的评审会已发出通知（按项目）；
  * - 选择专家：评审已经分派专家；
  * - 确认评分模型：评审基线已确认，且确认的是当前修订；
  * - 录入客观数据：评审已开评（开评前客观数据须录齐）；
@@ -23,6 +24,8 @@ export interface ReviewItemFact {
   scoredAt: string | null;
   /** 本轮评审确认的时间 */
   confirmedAt: string | null;
+  /** 排进的评审会（日程没有取消）最早发出通知的时间 */
+  noticedAt?: string | null;
 }
 
 /** 一个评审任务的评审事实 */
@@ -41,6 +44,7 @@ export interface ReviewTaskFacts {
 /** 由评审推出完成情况的元任务模板 */
 export const REVIEW_DERIVED_META_CODES = [
   'SELECT_REVIEW_MODEL',
+  'SCHEDULE_NOTICE',
   'SELECT_EXPERTS',
   'CONFIRM_RUBRIC',
   'ENTER_OBJECTIVE_DATA',
@@ -93,6 +97,9 @@ export function deriveReviewProgress(params: {
     switch (meta.templateCode) {
       case 'SELECT_REVIEW_MODEL':
         add(meta, null, task.reviewModelId ? task.createdAt : null);
+        break;
+      case 'SCHEDULE_NOTICE':
+        for (const pid of active) add(meta, pid, items.get(pid)!.noticedAt ?? null);
         break;
       case 'SELECT_EXPERTS':
         add(meta, null, facts?.expertsAssignedAt ?? null);

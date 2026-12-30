@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { formatDate, formatDateTime, parseServerTime } from '../api.ts';
+import {
+  formatDate,
+  formatDateTime,
+  fromDateTimeInput,
+  parseServerTime,
+  toDateTimeInput,
+} from '../api.ts';
 
 // 在东京时区验证：UTC 20:00 是本地次日 05:00，按 UTC 截日期或按本地解析 UTC 文本都会出错
 const originalTz = process.env.TZ;
@@ -31,5 +37,16 @@ describe('服务端时间的解析与显示', () => {
     );
     expect(formatDate(null)).toBe('—');
     expect(formatDateTime('坏数据')).toBe('坏数据');
+  });
+});
+
+describe('时间输入框的换算', () => {
+  test('服务端时间按本地时区填进输入框，输入框的值按本地时区换成 ISO', () => {
+    expect(toDateTimeInput('2026-12-16T20:00:00.000Z')).toBe('2026-12-17T05:00');
+    expect(toDateTimeInput('2026-12-16 20:00:00')).toBe('2026-12-17T05:00');
+    expect(toDateTimeInput(null)).toBe('');
+    expect(fromDateTimeInput('2026-12-17T05:00')).toBe('2026-12-16T20:00:00.000Z');
+    expect(fromDateTimeInput('')).toBeNull();
+    expect(fromDateTimeInput('坏数据')).toBeNull();
   });
 });

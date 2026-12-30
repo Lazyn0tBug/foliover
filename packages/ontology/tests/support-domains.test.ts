@@ -100,6 +100,7 @@ describe('评审项的状态与评审规则', () => {
     const ctx = (rule: ReviewRule, rounds: RoundFact[]): RoundDecisionContext => ({
       rule,
       rounds,
+      scheduled: true,
     });
     const two = [done('R1', null, 'FAILED'), done('R2', 'R1', 'FAILED')];
     expect(checkAction(startNextRound, ctx(ACCEPTANCE, two)).blocked.map((b) => b.id)).toEqual([

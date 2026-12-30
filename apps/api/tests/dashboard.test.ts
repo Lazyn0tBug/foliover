@@ -10,6 +10,7 @@ import {
   SEED_REVIEW_DESIGN_ID,
 } from './support/seed.ts';
 import { createReview } from './support/review-tasks.ts';
+import { scheduleItem } from './support/review-steps.ts';
 
 const LOW_SCORES = [
   { itemId: 'init_val_01', score: 10, comment: '论证不足' },
@@ -170,6 +171,7 @@ describe('results dashboard', () => {
     expect(confirm.status).toBe(200);
 
     // 首评：两位专家都给低分并写意见，出分为未通过，可以再评
+    await scheduleItem(api, pmo, { activityId: itemA.activity.id });
     const start1 = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });
@@ -204,6 +206,7 @@ describe('results dashboard', () => {
     expect(complete1.json.data.activityStatus).toBe('FAILED_RETRYABLE');
 
     // 再评开始，一人已提交
+    await scheduleItem(api, pmo, { activityId: itemA.activity.id });
     const start2 = await api.call(pmo, 'POST', `/activities/${itemA.activity.id}/executions`, {
       startImmediately: true,
     });

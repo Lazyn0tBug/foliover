@@ -394,6 +394,20 @@ async function main(): Promise<void> {
         `;
       }
 
+      // 评审会与日程（日程引用评审会、评审项与开评的那一次）
+      for (const r of allRows('review_session')) {
+        await tx`
+          INSERT INTO review_session (id, review_id, seq, title, scheduled_at, mode, location, note, notice_sent_at, notice_stale, created_by, created_at, updated_at)
+          VALUES (${r.id}, ${r.review_id}, ${r.seq}, ${r.title}, ${r.scheduled_at ? sqliteTextToPgTimestamp(r.scheduled_at) : null}, ${r.mode ?? null}, ${r.location ?? null}, ${r.note ?? null}, ${r.notice_sent_at ? sqliteTextToPgTimestamp(r.notice_sent_at) : null}, ${sqliteIntToBoolean(r.notice_stale)}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)}, ${sqliteTextToPgTimestamp(r.updated_at)})
+        `;
+      }
+      for (const r of allRows('review_session_item')) {
+        await tx`
+          INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at, cancelled_at, cancelled_by, cancel_reason, created_by, created_at)
+          VALUES (${r.id}, ${r.session_id}, ${r.activity_id}, ${r.planned_at ? sqliteTextToPgTimestamp(r.planned_at) : null}, ${r.execution_id ?? null}, ${r.started_at ? sqliteTextToPgTimestamp(r.started_at) : null}, ${r.cancelled_at ? sqliteTextToPgTimestamp(r.cancelled_at) : null}, ${r.cancelled_by ?? null}, ${r.cancel_reason ?? null}, ${r.created_by}, ${sqliteTextToPgTimestamp(r.created_at)})
+        `;
+      }
+
       // 确认登记（更正指向上一条，上一条先写）
       for (const r of parentsFirstBy(
         allRows('confirmation'),

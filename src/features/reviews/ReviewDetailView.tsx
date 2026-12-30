@@ -8,6 +8,7 @@ import { REVIEW_NATURE_LABELS, roundsSummary } from '../review-models/review-mod
 import { useUnsavedGuard } from '../../lib/unsaved.ts';
 import { DispatchDesk } from '../tasks/DispatchDesk.tsx';
 import { ReviewRubricPanel } from './ReviewRubricPanel.tsx';
+import { ReviewSessionsPanel } from './sessions/ReviewSessionsPanel.tsx';
 import {
   ACTIVITY_STATUS_META,
   EXECUTION_LIFECYCLE_META,
@@ -419,6 +420,12 @@ export function ReviewDetailView({
         closed={closed}
         savedParams={detail.dispatch.params}
         needsDispatchCount={detail.dispatch.needsDispatchCount}
+        onChanged={() => void load()}
+      />
+      <ReviewSessionsPanel
+        reviewId={reviewId}
+        closed={closed}
+        refreshKey={detail}
         onChanged={() => void load()}
       />
       {confirmDialog}

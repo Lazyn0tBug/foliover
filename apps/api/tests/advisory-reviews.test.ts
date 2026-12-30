@@ -7,7 +7,7 @@ import {
   SEED_USERNAME_BY_ID,
   SEED_USER_IDS,
 } from './support/seed.ts';
-import { dispatchReview } from './support/review-steps.ts';
+import { dispatchReview, scheduleItem } from './support/review-steps.ts';
 import { createReview } from './support/review-tasks.ts';
 
 /**
@@ -80,6 +80,7 @@ describe('advisory reviews', () => {
     );
 
     const holdRound = async (scores: typeof LOW_SCORES) => {
+      await scheduleItem(api, pmo, { activityId: activityId });
       const start = await api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
         startImmediately: true,
       });
@@ -118,6 +119,7 @@ describe('advisory reviews', () => {
     expect(passed.overallScore.capped).toBe(false);
 
     // 通过即结束，不再开新的一次
+    await scheduleItem(api, pmo, { activityId: activityId });
     const again = await api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });

@@ -15,6 +15,7 @@ import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import { emptyPreparingSchema } from '../review-shared.ts';
 import { loadItemRule, requireReviewRuleForStart } from '../review-rule.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
+import { attachExecutionToSchedule } from '../review-sessions.ts';
 import { findItemReview, lockActivityChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
 import { carryForwardObjective } from '../objective.ts';
@@ -158,6 +159,10 @@ export async function createExecution(
     }
 
     await tx.activities.updateActivityProjection(activityId, 'IN_PROGRESS', executionId);
+    // 评审项须已排进一场评审会，开评的这一次记到那条日程上。
+    if (startImmediately && review) {
+      await attachExecutionToSchedule(tx, activityId, executionId, new Date().toISOString());
+    }
     if (startImmediately) await markReviewStarted(tx, activity, ctx);
 
     if (startImmediately) {

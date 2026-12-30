@@ -14,6 +14,7 @@ import {
   SEED_USER_IDS,
 } from './support/seed.ts';
 import { createReview } from './support/review-tasks.ts';
+import { scheduleItem } from './support/review-steps.ts';
 
 const EXPERT_IDS: string[] = Object.values(SEED_EXPERT_IDS);
 const SCORES = [
@@ -242,6 +243,7 @@ describe('dashboard AI analysis', () => {
       },
     });
     expect(confirm.status).toBe(200);
+    await scheduleItem(api, pmo, { activityId: item.activity.id });
     const start = await api.call(pmo, 'POST', `/activities/${item.activity.id}/executions`, {
       startImmediately: true,
     });

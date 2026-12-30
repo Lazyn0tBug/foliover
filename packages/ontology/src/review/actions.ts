@@ -13,6 +13,8 @@ const DOMAIN = 'packages/domain/src';
 export interface RoundDecisionContext {
   rule: ReviewRule;
   rounds: readonly RoundFact[];
+  /** 评审项已排进一场评审会，等待开评 */
+  scheduled: boolean;
 }
 
 const lastFailed = (c: RoundDecisionContext) => {
@@ -29,7 +31,6 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
   implStatus: 'PARTIAL',
   params: {
     reviewItemId: p('评审项', ref('ReviewItem'), true, 'BIZ_ADMIN'),
-    sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
   },
   preconditions: [
     {
@@ -46,12 +47,19 @@ export const startNextRound: ActionDef<RoundDecisionContext> = {
       implStatus: 'PARTIAL',
       holds: (c) => !roundsExhausted(c.rule, c.rounds),
     },
+    {
+      id: 'scheduled',
+      level: 'BLOCK',
+      label: '评审项已排进新的一场评审会（再评另记一场）',
+      implStatus: 'IMPLEMENTED',
+      holds: (c) => c.scheduled,
+    },
   ],
   effects: [
     '新建一轮，接在最后一个未作废的轮次之后，不覆盖历史',
     '项目人员整改、更新评审材料后再评，沿用同一评审模型与评分模型',
   ],
-  audit: '记录操作人、时间、评审项与评审会',
+  audit: '记录操作人、时间与评审项',
   implementedBy: [at(`${APP}/executions/create.ts`, 'createExecution')],
 };
 
@@ -116,7 +124,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     docRef: 'DOC-02 §8.3',
     implStatus: 'PARTIAL',
     params: {
-      sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
+      reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       plan: p('每个项目的专家', shape('项目与专家的对应'), true, 'BIZ_ADMIN'),
     },
     preconditions: [
@@ -141,7 +149,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     docRef: 'DOC-02 §8.3',
     implStatus: 'PLANNED',
     params: {
-      sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
+      reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       expertIds: p('专家', listOf(ref('Person')), true, 'BIZ_ADMIN'),
     },
     preconditions: [
@@ -159,7 +167,7 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     docRef: 'DOC-02 §8.3',
     implStatus: 'PARTIAL',
     params: {
-      sessionId: p('评审会', ref('ReviewSession'), true, 'BIZ_ADMIN'),
+      reviewId: p('评审', ref('Review'), true, 'BIZ_ADMIN'),
       fromExpertId: p('原专家', ref('Person'), true, 'BIZ_ADMIN'),
       toExpertId: p('替换的专家', ref('Person'), true, 'BIZ_ADMIN'),
       reason: p('原因', str, true, 'BIZ_ADMIN'),

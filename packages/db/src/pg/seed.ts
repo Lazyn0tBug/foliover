@@ -24,6 +24,7 @@ import {
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
   SEED_REVIEWS,
+  SEED_SESSIONS,
   SEED_TASKS,
   SEED_DESIGN_DISPATCH_PARAMS,
   SEED_REVIEW_DESIGN_ID,
@@ -269,6 +270,26 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
     for (const r of SEED_REVIEWS) {
       for (const activityId of r.activityIds) {
         await tx`UPDATE activity SET review_id = ${r.id} WHERE id = ${activityId}`;
+      }
+    }
+
+    // 评审会与日程：开评过的日程记上那一次与实际开评时间。
+    const ago = (n: number) => `${n} days`;
+    for (const s of SEED_SESSIONS) {
+      await tx`
+        INSERT INTO review_session (id, review_id, seq, title, scheduled_at, mode, location, note, notice_sent_at, notice_stale, created_by, created_at, updated_at)
+        VALUES (${s.id}, ${s.reviewId}, 1, ${s.title}, NOW() - ${ago(s.daysAgo)}::interval, ${s.mode}, ${s.location}, NULL,
+          NOW() - ${ago(s.daysAgo + 2)}::interval, false, ${pmoId}, NOW() - ${ago(s.daysAgo + 3)}::interval, NOW() - ${ago(s.daysAgo + 2)}::interval)
+      `;
+      for (const i of s.items) {
+        await tx`
+          INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at, created_by, created_at)
+          VALUES (${i.id}, ${s.id}, ${i.activityId}, NOW() - ${ago(i.daysAgo)}::interval, ${i.executionId},
+            NULL, ${pmoId}, NOW() - ${ago(s.daysAgo + 3)}::interval)
+        `;
+        if (i.executionId) {
+          await tx`UPDATE review_session_item SET started_at = NOW() - ${ago(i.daysAgo)}::interval WHERE id = ${i.id}`;
+        }
       }
     }
 

@@ -21,6 +21,7 @@ import {
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
   SEED_REVIEWS,
+  SEED_SESSIONS,
   SEED_TASKS,
   SEED_DESIGN_DISPATCH_PARAMS,
   SEED_REVIEW_DESIGN_ID,
@@ -342,6 +343,44 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     const linkItem = db.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
     for (const r of SEED_REVIEWS) {
       for (const activityId of r.activityIds) linkItem.run(r.id, activityId);
+    }
+
+    // 评审会与日程：开评过的日程记上那一次与实际开评时间。
+    const insSession = db.prepare(
+      `INSERT INTO review_session (id, review_id, seq, title, scheduled_at, mode, location, note, notice_sent_at, notice_stale, created_by, created_at, updated_at)
+       VALUES (?, ?, 1, ?, datetime('now', ?), ?, ?, NULL, datetime('now', ?), 0, ?, datetime('now', ?), datetime('now', ?))`,
+    );
+    const insSessionItem = db.prepare(
+      `INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at, created_by, created_at)
+       VALUES (?, ?, ?, datetime('now', ?), ?, CASE WHEN ? IS NULL THEN NULL ELSE datetime('now', ?) END, ?, datetime('now', ?))`,
+    );
+    const days = (n: number) => `${-n} days`;
+    for (const s of SEED_SESSIONS) {
+      insSession.run(
+        s.id,
+        s.reviewId,
+        s.title,
+        days(s.daysAgo),
+        s.mode,
+        s.location,
+        days(s.daysAgo + 2),
+        pmoId,
+        days(s.daysAgo + 3),
+        days(s.daysAgo + 2),
+      );
+      for (const i of s.items) {
+        insSessionItem.run(
+          i.id,
+          s.id,
+          i.activityId,
+          days(i.daysAgo),
+          i.executionId,
+          i.executionId,
+          days(i.daysAgo),
+          pmoId,
+          days(s.daysAgo + 3),
+        );
+      }
     }
 
     // 评审任务（专家的待评项目来自任务）。

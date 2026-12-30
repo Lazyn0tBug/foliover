@@ -107,6 +107,7 @@ describe('B 组：查询次数不随项目数增长', () => {
     });
     const items = created.items as any[];
     const startedProjectIds = new Set<string>();
+    await call(pmo, 'POST', `/reviews/${reviewId}/sessions`, {});
     for (const item of items.slice(0, Math.ceil(n / 2))) {
       await call(pmo, 'POST', `/activities/${item.activity.id}/executions`, {
         startImmediately: true,

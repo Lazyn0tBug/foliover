@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createApiHarness, type ApiHarness } from './support/api-harness.ts';
-import { dispatchReview } from './support/review-steps.ts';
+import { dispatchReview, scheduleItem } from './support/review-steps.ts';
 import { createDecisiveReviewModel, createReview } from './support/review-tasks.ts';
 import {
   SEED_BASELINE_INIT_ID,
@@ -78,6 +78,7 @@ describe('review confirmations and research termination', () => {
   };
 
   const scoreRound = async (activityId: string, scores: typeof FULL_SCORES) => {
+    await scheduleItem(api, pmo, { activityId: activityId });
     const start = await api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });

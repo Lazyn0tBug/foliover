@@ -14,6 +14,7 @@ import {
   SEED_USER_IDS,
 } from './support/seed.ts';
 import { createReview as createReviewViaTask } from './support/review-tasks.ts';
+import { scheduleItem } from './support/review-steps.ts';
 
 /**
  * 评分模型以基线管理：每个评分模型一份初始基线，每个评审一份评审基线（选用或派生时复制而来）。
@@ -286,6 +287,7 @@ describe('review rubric baselines', () => {
     expect(notSelectable.json.code).toBe('RUBRIC_NOT_COMPLETED');
 
     // 没确认不能开评，也不会建出节点
+    await scheduleItem(api, pmo, { activityId: activityId });
     const blocked = await api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });
@@ -296,6 +298,7 @@ describe('review rubric baselines', () => {
     ).toHaveLength(0);
 
     expect((await confirm(reviewId, saved.json.data.revision)).status).toBe(200);
+    await scheduleItem(api, pmo, { activityId: activityId });
     const started = await api.call(pmo, 'POST', `/activities/${activityId}/executions`, {
       startImmediately: true,
     });

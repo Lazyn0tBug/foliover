@@ -389,6 +389,34 @@
     "updated_at": "NOT NULL",
     "updated_by": "NULL"
   },
+  "review_session": {
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "id": "NOT NULL",
+    "location": "NULL",
+    "mode": "NULL",
+    "note": "NULL",
+    "notice_sent_at": "NULL",
+    "notice_stale": "NOT NULL",
+    "review_id": "NOT NULL",
+    "scheduled_at": "NULL",
+    "seq": "NOT NULL",
+    "title": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
+  "review_session_item": {
+    "activity_id": "NOT NULL",
+    "cancel_reason": "NULL",
+    "cancelled_at": "NULL",
+    "cancelled_by": "NULL",
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "execution_id": "NULL",
+    "id": "NOT NULL",
+    "planned_at": "NULL",
+    "session_id": "NOT NULL",
+    "started_at": "NULL"
+  },
   "review_submission": {
     "execution_id": "NOT NULL",
     "expert_id": "NOT NULL",

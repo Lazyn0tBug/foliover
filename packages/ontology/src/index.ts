@@ -17,6 +17,7 @@ import { confirmReview, reviewFactActions, startNextRound } from './review/actio
 import { reviewLogic } from './review/logic.ts';
 import { reviewObjects, reviewRelations } from './review/objects.ts';
 import { rubricActions } from './review/rubric-actions.ts';
+import { sessionActions } from './review/session-actions.ts';
 import { startScoring } from './review/start-scoring.ts';
 import { tasksObjects, tasksRelations } from './tasks/objects.ts';
 import { assignmentLogic, assignmentObjects, assignmentRelations } from './review/assignments.ts';
@@ -94,6 +95,7 @@ export const ontology: Ontology = {
     ...(projectSetActions as ActionDef<unknown>[]),
     ...typed,
     ...(reviewFactActions as ActionDef<unknown>[]),
+    ...(sessionActions as ActionDef<unknown>[]),
     ...(checkActions as ActionDef<unknown>[]),
     ...(capabilityActions as ActionDef<unknown>[]),
     ...(peopleActions as ActionDef<unknown>[]),
