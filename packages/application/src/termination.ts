@@ -37,7 +37,12 @@ async function lockProject(tx: RepositoryBundle, projectId: string) {
 }
 
 /** 登记研发中止之后：作废筹备中的那一次，关闭没有结论的评审项 */
-async function closeOpenReviewItems(tx: RepositoryBundle, ctx: UseCaseContext, projectId: string) {
+export async function closeOpenReviewItems(
+  tx: RepositoryBundle,
+  ctx: UseCaseContext,
+  projectId: string,
+  reason = TERMINATION_REASON,
+) {
   let closed = 0;
   let voided = 0;
   for (const peek of await tx.activities.listActivitiesByProject(projectId)) {
@@ -51,13 +56,13 @@ async function closeOpenReviewItems(tx: RepositoryBundle, ctx: UseCaseContext, p
         target: preparing,
         allExecutions: executions,
         rule,
-        reason: TERMINATION_REASON,
+        reason,
       });
       await tx.executions.revokeOrAbortExecution(preparing.id, {
         lifecycleStatus: plan.lifecycleStatus,
         outcome: plan.outcome,
         revokedBy: ctx.actor.id,
-        reason: TERMINATION_REASON,
+        reason,
         submittedExpertCount: 0,
         overallScore: { abortedBeforeCompletion: true, items: [] },
       });
@@ -80,7 +85,7 @@ async function closeOpenReviewItems(tx: RepositoryBundle, ctx: UseCaseContext, p
       closed += 1;
     }
     // 还在等开评的日程随之取消（日程保留，用于计划与实际对照）。
-    await cancelOpenItemsForActivities(tx, ctx.actor.id, [activity.id], TERMINATION_REASON);
+    await cancelOpenItemsForActivities(tx, ctx.actor.id, [activity.id], reason);
     if (review) await refreshReviewTaskStatuses(tx, review.id);
   }
   return { closed, voided };
@@ -112,12 +117,13 @@ async function reopenClosedReviewItems(tx: RepositoryBundle, projectId: string) 
 }
 
 /** 还没有开始的任务移出本项目（撤销时放回），返回涉及的任务数 */
-async function moveOutOfUnstartedTasks(
+export async function moveOutOfUnstartedTasks(
   tx: RepositoryBundle,
   ctx: UseCaseContext,
   projectSetId: string,
   projectId: string,
   direction: 'OUT' | 'BACK',
+  reason = TERMINATION_REASON,
 ): Promise<number> {
   const [tasks, items] = await Promise.all([
     tx.tasks.listTasks(projectSetId),
@@ -134,10 +140,10 @@ async function moveOutOfUnstartedTasks(
       await tx.tasks.updateTaskItem(task.id, projectId, {
         removedAt: nowIso(),
         removedBy: ctx.actor.id,
-        removedReason: TERMINATION_REASON,
+        removedReason: reason,
       });
     } else {
-      if (item.removedReason !== TERMINATION_REASON) continue;
+      if (item.removedReason !== reason) continue;
       await addProjectsToTaskReview(tx, task, [projectId], ctx.actor.id);
       await tx.tasks.updateTaskItem(task.id, projectId, {
         removedAt: null,
@@ -203,12 +209,13 @@ export async function registerTermination(
   const projectId = String(input.projectId);
   const row = await ctx.repos.runInTx(async (tx) => {
     const project = await lockProject(tx, projectId);
-    const [progressOf, existing, activities, materials] = await Promise.all([
+    const [progressOf, allProjectConfirmations, activities, materials] = await Promise.all([
       loadProjectProgress(tx, [projectId]),
       tx.confirmations.listByTargets('PROJECT', [projectId]),
       tx.activities.listActivitiesByProject(projectId),
       loadProjectMaterials(tx, projectId, uniqueIds(input.body.materialIds)),
     ]);
+    const existing = allProjectConfirmations.filter((r) => r.kind === 'RESEARCH_TERMINATION');
     const executions = await tx.executions.listExecutionSummariesByActivityIds(
       activities.map((a) => a.id),
     );
@@ -257,7 +264,9 @@ export async function revokeTermination(
     const project = await lockProject(tx, projectId);
     const plan = planTerminationRevocation({
       projectId,
-      existing: await tx.confirmations.listByTargets('PROJECT', [projectId]),
+      existing: (await tx.confirmations.listByTargets('PROJECT', [projectId])).filter(
+        (r) => r.kind === 'RESEARCH_TERMINATION',
+      ),
       reason: input.body.reason,
     });
     const confirmation: Confirmation = {
@@ -291,7 +300,9 @@ export async function revokeTermination(
 export async function listProjectTerminations(ctx: UseCaseContext, input: { projectId: string }) {
   const projectId = String(input.projectId);
   await assertCanViewProject(ctx.repos, ctx.actor, projectId);
-  const rows = await ctx.repos.confirmations.listByTargets('PROJECT', [projectId]);
+  const rows = (await ctx.repos.confirmations.listByTargets('PROJECT', [projectId])).filter(
+    (r) => r.kind === 'RESEARCH_TERMINATION',
+  );
   const users = await ctx.repos.users.findUsersByIds([...new Set(rows.map((r) => r.registeredBy))]);
   const names = new Map(users.map((u) => [u.id, u.displayName]));
   const superseded = new Set(rows.map((r) => r.supersedesId).filter(Boolean));

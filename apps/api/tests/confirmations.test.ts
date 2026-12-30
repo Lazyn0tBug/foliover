@@ -167,8 +167,9 @@ describe('review confirmations and research termination', () => {
     const shown = await api.call(chen, 'GET', `/executions/${execA}/result`);
     expect(shown.status).toBe(200);
     expect(shown.json.data.confirmation.id).toBe(firstId);
+    // 立项评审确认后任务项完成；项目进入日常管理以立项确认为准
     expect((await api.call(chen, 'GET', `/projects/${pA}`)).json.data.progress.stageCode).toBe(
-      'DAILY',
+      'INITIATION',
     );
     expect((await taskItemOf(taskId, pA)).completedAt).toBeTruthy();
 

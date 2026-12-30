@@ -1,5 +1,11 @@
 import type { Confirmation, ConfirmationTargetType } from '../tasks/confirmations.ts';
 
+export interface ProjectInitiationStateRow {
+  projectId: string;
+  initiation: 'INITIATED' | 'NOT_INITIATED' | null;
+  initiationTerminated: boolean;
+}
+
 /** 确认登记：只增不改，更正是新增一条指向上一条的登记。 */
 export interface ConfirmationRepository {
   insertConfirmation(confirmation: Confirmation): Promise<void>;
@@ -8,8 +14,10 @@ export interface ConfirmationRepository {
     targetType: ConfirmationTargetType,
     targetIds: readonly string[],
   ): Promise<Confirmation[]>;
-  /** 一个项目的全部登记（评审确认与研发中止），按登记时间排好 */
+  /** 一个项目的全部登记，按登记时间排好 */
   listByProject(projectId: string): Promise<Confirmation[]>;
   /** 有效登记为研发中止的项目；不传 projectIds 表示全部项目 */
   listTerminatedProjectIds(projectIds?: readonly string[]): Promise<string[]>;
+  /** 项目的立项确认与立项终止（退回/撤回）状态；不传 projectIds 表示全部项目 */
+  listProjectInitiationStates(projectIds?: readonly string[]): Promise<ProjectInitiationStateRow[]>;
 }

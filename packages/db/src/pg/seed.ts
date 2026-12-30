@@ -193,10 +193,14 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
       `;
     }
 
-    // 立项评审这一次已按评分结果确认
+    // 立项评审这一次已按评分结果确认，并登记立项确认（已立项，进入日常管理）
     await tx`
       INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
       VALUES (${crypto.randomUUID()}, 'REVIEW_RESULT', 'REVIEW_ROUND', ${SEED_EXEC1_INIT_ID}, ${SEED_PROJ1_ID}, 'PASSED', 'SCORE_RESULT', NULL, ${pmoId}, NOW() - INTERVAL '2 days')
+    `;
+    await tx`
+      INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
+      VALUES (${crypto.randomUUID()}, 'INITIATION_CONFIRMATION', 'PROJECT', ${SEED_PROJ1_ID}, ${SEED_PROJ1_ID}, 'INITIATED', 'MIGRATED', '种子数据：已完成立项确认', ${pmoId}, NOW() - INTERVAL '2 days')
     `;
 
     await tx`

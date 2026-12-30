@@ -6,6 +6,12 @@ import {
   confirmReviewRound,
 } from '../../../packages/application/src/review-confirmations.ts';
 import {
+  getProjectInitiation,
+  registerInitiationConfirmation,
+  returnInitiationProject,
+  withdrawInitiationProject,
+} from '../../../packages/application/src/initiation.ts';
+import {
   listProjectTerminations,
   registerTermination,
   revokeTermination,
@@ -81,6 +87,64 @@ export function registerConfirmationRoutes(app: Hono<AppEnv>, repos: RepositoryC
       return sendOk(
         c,
         await revokeTermination(useCaseContext(c, repos), {
+          projectId: pathId(c, 'projectId'),
+          body,
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.get('/projects/:projectId/initiation', requireAuth, async (c) => {
+    try {
+      return sendOk(
+        c,
+        await getProjectInitiation(useCaseContext(c, repos), {
+          projectId: pathId(c, 'projectId'),
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/projects/:projectId/initiation/confirm', requireAuth, manageProject, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.registerInitiationConfirmation);
+      return sendOk(
+        c,
+        await registerInitiationConfirmation(useCaseContext(c, repos), {
+          projectId: pathId(c, 'projectId'),
+          body,
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/projects/:projectId/initiation/return', requireAuth, manageProject, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.reason);
+      return sendOk(
+        c,
+        await returnInitiationProject(useCaseContext(c, repos), {
+          projectId: pathId(c, 'projectId'),
+          body,
+        }),
+      );
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.post('/projects/:projectId/initiation/withdraw', requireAuth, async (c) => {
+    try {
+      const body = await parseJsonBody(c, Req.reason);
+      return sendOk(
+        c,
+        await withdrawInitiationProject(useCaseContext(c, repos), {
           projectId: pathId(c, 'projectId'),
           body,
         }),

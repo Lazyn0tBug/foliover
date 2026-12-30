@@ -92,23 +92,29 @@ export async function loadProjectProgress(
   repos: Pick<RepositoryContext, 'projects' | 'confirmations'>,
   projectIds?: string[],
 ): Promise<(projectId: string) => ProjectProgress> {
-  const [results, terminated] = await Promise.all([
+  const [results, terminated, initiations] = await Promise.all([
     repos.projects.listReviewItemResults(projectIds),
     repos.confirmations.listTerminatedProjectIds(projectIds),
+    repos.confirmations.listProjectInitiationStates(projectIds),
   ]);
   const terminatedIds = new Set(terminated);
+  const initByProject = new Map(initiations.map((s) => [s.projectId, s]));
   const byProject = new Map<string, StageReviewItemResult[]>();
   for (const r of results) {
     const list = byProject.get(r.projectId) ?? [];
     list.push({ stageCode: r.stageCode, status: r.status, advisory: r.advisory });
     byProject.set(r.projectId, list);
   }
-  return (projectId) =>
-    projectProgressOf(
+  return (projectId) => {
+    const init = initByProject.get(projectId);
+    return projectProgressOf(
       projectRecordFromReviewItems(byProject.get(projectId) ?? [], {
         researchTerminated: terminatedIds.has(projectId),
+        initiation: init?.initiation ?? null,
+        initiationTerminated: init?.initiationTerminated ?? false,
       }),
     );
+  };
 }
 
 export async function createProject(

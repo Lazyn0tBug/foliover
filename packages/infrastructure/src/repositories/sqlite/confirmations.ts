@@ -65,5 +65,35 @@ export function createConfirmationRepository(db: DbClient): ConfirmationReposito
         .all(...(projectIds ?? [])) as Array<{ project_id: string }>;
       return rows.map((r) => r.project_id);
     },
+
+    async listProjectInitiationStates(projectIds) {
+      if (projectIds && projectIds.length === 0) return [];
+      const inSql = projectIds ? `AND c.project_id IN (${marks(projectIds.length)})` : '';
+      const rows = db
+        .prepare(
+          `SELECT c.project_id, c.kind, c.result FROM confirmation c
+           WHERE c.kind IN ('INITIATION_CONFIRMATION', 'INITIATION_TERMINATION')
+             AND NOT EXISTS (SELECT 1 FROM confirmation s WHERE s.supersedes_id = c.id) ${inSql}
+           ORDER BY c.registered_at ASC, c.id ASC`,
+        )
+        .all(...(projectIds ?? [])) as Array<{ project_id: string; kind: string; result: string }>;
+      const byProject = new Map<
+        string,
+        { initiation: 'INITIATED' | 'NOT_INITIATED' | null; initiationTerminated: boolean }
+      >();
+      for (const r of rows) {
+        const cur = byProject.get(r.project_id) ?? {
+          initiation: null,
+          initiationTerminated: false,
+        };
+        if (r.kind === 'INITIATION_CONFIRMATION') {
+          cur.initiation = r.result === 'INITIATED' ? 'INITIATED' : 'NOT_INITIATED';
+        } else if (r.kind === 'INITIATION_TERMINATION') {
+          cur.initiationTerminated = true;
+        }
+        byProject.set(r.project_id, cur);
+      }
+      return [...byProject.entries()].map(([projectId, s]) => ({ projectId, ...s }));
+    },
   };
 }

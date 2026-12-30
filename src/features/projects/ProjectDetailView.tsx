@@ -15,6 +15,7 @@ import {
 import { useProjectDetail } from './detail/useProjectDetail.ts';
 import { StageBoard } from './detail/StageBoard.tsx';
 import { MaterialsOverview, MembersPanel } from './detail/ProjectSidePanels.tsx';
+import { InitiationPanel } from './detail/InitiationPanel.tsx';
 import { TerminationPanel } from './detail/TerminationPanel.tsx';
 import { MySessionsCard } from '../reviews/sessions/MySessionsCard.tsx';
 import { listProjectSessions } from '../../api/review-sessions.ts';
@@ -175,6 +176,17 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
       />
 
       <MySessionsCard title="评审会日程" load={loadSessions} />
+
+      <InitiationPanel
+        projectId={projectId}
+        progress={progress}
+        canManage={canManageProjects}
+        isOwner={
+          project.ownerId === currentUser.id ||
+          members.some((m) => m.userId === currentUser.id && m.role === 'OWNER')
+        }
+        onChanged={reload}
+      />
 
       <TerminationPanel
         projectId={projectId}

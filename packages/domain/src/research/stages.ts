@@ -118,15 +118,19 @@ export interface StageReviewItemResult {
  */
 export function projectRecordFromReviewItems(
   items: readonly StageReviewItemResult[],
-  registered: { researchTerminated?: boolean } = {},
+  registered: {
+    researchTerminated?: boolean;
+    initiation?: 'INITIATED' | 'NOT_INITIATED' | null;
+    initiationTerminated?: boolean;
+  } = {},
 ): ProjectRecord {
   const passed = new Set<StageCode>();
   for (const it of items) {
     if (!it.advisory && it.status === 'PASSED') passed.add(it.stageCode);
   }
   return {
-    initiation: passed.has('INITIATION') ? 'INITIATED' : null,
-    initiationTerminated: false,
+    initiation: registered.initiation ?? null,
+    initiationTerminated: registered.initiationTerminated === true,
     researchTerminated: registered.researchTerminated === true,
     systemDesignPassed: passed.has('DAILY'),
     initialTestConfirmed: passed.has('INITIAL_ACCEPTANCE'),

@@ -6,7 +6,11 @@
 import { DomainError } from '../common/errors.ts';
 import type { Material } from '../materials/materials.ts';
 
-export type ConfirmationKind = 'REVIEW_RESULT' | 'RESEARCH_TERMINATION';
+export type ConfirmationKind =
+  | 'REVIEW_RESULT'
+  | 'RESEARCH_TERMINATION'
+  | 'INITIATION_CONFIRMATION'
+  | 'INITIATION_TERMINATION';
 export type ConfirmationTargetType = 'REVIEW_ROUND' | 'PROJECT';
 /** 确认依据：签字材料、评分结果，或确认登记上线前已出分的迁移补登 */
 export type ConfirmationBasis = 'SIGNED_MATERIAL' | 'SCORE_RESULT' | 'MIGRATED';

@@ -22,6 +22,12 @@ export const projectRequests = {
   removeMaterial: z.object({
     scope: z.enum(['VERSION', 'COPY'], { error: '清理范围须为一个版本或整份资料' }),
   }),
+  /** 立项确认：已立项或未立项；已立项须至少选 1 份依据资料，未立项须填说明 */
+  registerInitiationConfirmation: z.object({
+    result: z.enum(['INITIATED', 'NOT_INITIATED'], { error: '立项确认结果须为已立项或未立项' }),
+    materialIds: idList('依据资料').optional(),
+    note: nullableText('说明'),
+  }),
   createProject: z.object({
     projectCode: optionalText('项目编号'),
     name: optionalText('项目名称'),

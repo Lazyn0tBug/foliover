@@ -23,8 +23,14 @@ const blank: ProjectRecord = {
   researchTerminated: false,
 };
 
-const progressOf = (items: StageReviewItemResult[]) =>
-  projectProgressOf(projectRecordFromReviewItems(items));
+const progressOf = (
+  items: StageReviewItemResult[],
+  registered?: {
+    researchTerminated?: boolean;
+    initiation?: 'INITIATED' | 'NOT_INITIATED' | null;
+    initiationTerminated?: boolean;
+  },
+) => projectProgressOf(projectRecordFromReviewItems(items, registered));
 
 describe('five fixed stages', () => {
   test('立项、日常管理、初验、终验、交付, in this order', () => {
@@ -77,29 +83,36 @@ describe('until the confirmations exist, review item results stand in for them',
     expect(progressOf([])).toEqual({ stageCode: 'INITIATION', outcome: 'ONGOING', label: '立项' });
   });
 
-  test('a passed review item at a stage moves the project past it', () => {
-    expect(progressOf([{ stageCode: 'INITIATION', status: 'PASSED' }]).stageCode).toBe('DAILY');
+  test('a passed review item at a stage moves the project past it after initiation confirmation', () => {
+    // 仅立项评审通过不进入日常管理，须以立项确认为准
+    expect(progressOf([{ stageCode: 'INITIATION', status: 'PASSED' }]).stageCode).toBe(
+      'INITIATION',
+    );
+    expect(progressOf([], { initiation: 'INITIATED' }).stageCode).toBe('DAILY');
     expect(
-      progressOf([
-        { stageCode: 'INITIATION', status: 'PASSED' },
-        { stageCode: 'DAILY', status: 'PASSED' },
-        { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
-      ]).stageCode,
+      progressOf(
+        [
+          { stageCode: 'DAILY', status: 'PASSED' },
+          { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
+        ],
+        { initiation: 'INITIATED' },
+      ).stageCode,
     ).toBe('FINAL_ACCEPTANCE');
     expect(
-      progressOf([
-        { stageCode: 'INITIATION', status: 'PASSED' },
-        { stageCode: 'DAILY', status: 'PASSED' },
-        { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
-        { stageCode: 'FINAL_ACCEPTANCE', status: 'PASSED' },
-      ]).label,
+      progressOf(
+        [
+          { stageCode: 'DAILY', status: 'PASSED' },
+          { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
+          { stageCode: 'FINAL_ACCEPTANCE', status: 'PASSED' },
+        ],
+        { initiation: 'INITIATED' },
+      ).label,
     ).toBe('交付');
     // 系统设计评审没有通过时，初验评审通过也不会越过日常管理
     expect(
-      progressOf([
-        { stageCode: 'INITIATION', status: 'PASSED' },
-        { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
-      ]).stageCode,
+      progressOf([{ stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' }], {
+        initiation: 'INITIATED',
+      }).stageCode,
     ).toBe('DAILY');
   });
 
@@ -111,11 +124,14 @@ describe('until the confirmations exist, review item results stand in for them',
       label: '立项',
     });
     expect(
-      progressOf([
-        { stageCode: 'INITIATION', status: 'FAILED_FINAL' },
-        { stageCode: 'INITIATION', status: 'PASSED' },
-      ]).stageCode,
-    ).toBe('DAILY');
+      progressOf([{ stageCode: 'INITIATION', status: 'FAILED_FINAL' }], {
+        initiationTerminated: true,
+      }),
+    ).toEqual({
+      stageCode: null,
+      outcome: 'NOT_INITIATED',
+      label: '未立项',
+    });
   });
 
   test('advisory review items decide neither stage nor outcome', () => {
@@ -126,26 +142,28 @@ describe('until the confirmations exist, review item results stand in for them',
       label: '立项',
     });
     expect(
-      progressOf([
-        { stageCode: 'INITIATION', status: 'PASSED' },
-        { stageCode: 'DAILY', status: 'FAILED_FINAL', advisory: true },
-      ]).outcome,
+      progressOf([{ stageCode: 'DAILY', status: 'FAILED_FINAL', advisory: true }], {
+        initiation: 'INITIATED',
+      }).outcome,
     ).toBe('ONGOING');
   });
 
   test('rounds exhausted keeps the project at its stage; research termination is registered, not derived', () => {
     expect(
-      progressOf([
-        { stageCode: 'INITIATION', status: 'PASSED' },
-        { stageCode: 'DAILY', status: 'PASSED' },
-        { stageCode: 'INITIAL_ACCEPTANCE', status: 'FAILED_FINAL' },
-      ]),
+      progressOf(
+        [
+          { stageCode: 'DAILY', status: 'PASSED' },
+          { stageCode: 'INITIAL_ACCEPTANCE', status: 'FAILED_FINAL' },
+        ],
+        { initiation: 'INITIATED' },
+      ),
     ).toEqual({ stageCode: 'INITIAL_ACCEPTANCE', outcome: 'ONGOING', label: '初验' });
   });
 
   test('delivery is never derived from review items', () => {
     const p = progressOf(
       STAGES.map((s) => ({ stageCode: s.stageCode, status: 'PASSED' as const })),
+      { initiation: 'INITIATED' },
     );
     expect(p.outcome).toBe('ONGOING');
     expect(p.stageCode).toBe('DELIVERY');
@@ -154,7 +172,7 @@ describe('until the confirmations exist, review item results stand in for them',
 
 describe('progress filter', () => {
   test('a stage code matches ongoing projects at that stage; an outcome code matches that outcome', () => {
-    const daily = progressOf([{ stageCode: 'INITIATION', status: 'PASSED' }]);
+    const daily = progressOf([], { initiation: 'INITIATED' });
     const notInitiated = projectProgressOf({ ...blank, initiation: 'NOT_INITIATED' });
     expect(matchesProgressFilter(daily, 'DAILY')).toBe(true);
     expect(matchesProgressFilter(daily, 'INITIATION')).toBe(false);

@@ -96,7 +96,7 @@ async function joinReviews(
   }
 }
 
-/** 新建任务后，把项目集里的项目加进去（研发管理与环节除外）；已登记研发中止的项目不再加入 */
+/** 新建任务后，把项目集里的项目加进去（研发管理与环节除外）；已登记研发中止或未立项的项目不再加入 */
 export async function joinProjectsToNewTasks(
   tx: RepositoryBundle,
   projectSetId: string,
@@ -104,10 +104,16 @@ export async function joinProjectsToNewTasks(
   actorId: string,
 ) {
   const all = await tx.projects.listProjects({ projectSetId });
-  const terminated = new Set(
-    await tx.confirmations.listTerminatedProjectIds(all.map((p) => p.project.id)),
-  );
-  const projects = all.filter((p) => !terminated.has(p.project.id));
+  const ids = all.map((p) => p.project.id);
+  const [terminatedList, initiationStates] = await Promise.all([
+    tx.confirmations.listTerminatedProjectIds(ids),
+    tx.confirmations.listProjectInitiationStates(ids),
+  ]);
+  const excluded = new Set(terminatedList);
+  for (const s of initiationStates) {
+    if (s.initiation === 'NOT_INITIATED' || s.initiationTerminated) excluded.add(s.projectId);
+  }
+  const projects = all.filter((p) => !excluded.has(p.project.id));
   const leaves = tasks.filter((t) => !isContainerTask(t));
   await tx.tasks.addTaskItems(
     leaves.flatMap((t) => projects.map((p) => ({ taskId: t.id, projectId: p.project.id }))),
