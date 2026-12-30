@@ -438,6 +438,8 @@
     "id": "NOT NULL",
     "overall_comment": "NOT NULL",
     "score_json": "NOT NULL",
+    "sheet_file_json": "NULL",
+    "submission_mode": "NOT NULL",
     "submitted_at": "NOT NULL"
   },
   "rubric": {

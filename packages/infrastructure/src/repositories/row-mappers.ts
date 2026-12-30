@@ -15,6 +15,8 @@ import type {
   RubricBaselineSummary,
   RubricModel,
   RubricSourceType,
+  ScoreSheetFileRef,
+  SubmissionMode,
 } from '../../../domain/src/review/types.ts';
 import type { UserRecord, UserStatus, VisibilityScope } from '../../../domain/src/common/types.ts';
 import { parseReviewRule } from '../../../domain/src/review/review-rules.ts';
@@ -349,6 +351,10 @@ export function createRowMappers(c: RowCodec) {
         overallComment: '',
       }),
       overallComment: r.overall_comment ?? '',
+      mode: (r.submission_mode === 'UPLOAD' ? 'UPLOAD' : 'ONLINE') as SubmissionMode,
+      sheetFile: r.sheet_file_json
+        ? c.json<ScoreSheetFileRef | null>('sheet_file_json', r.sheet_file_json, null)
+        : null,
       submittedAt: c.timeRequired(r.submitted_at),
     };
   }

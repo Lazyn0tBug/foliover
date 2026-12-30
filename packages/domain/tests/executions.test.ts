@@ -115,6 +115,8 @@ function makeSubmission(
       overallComment: '评语',
     },
     overallComment: '评语',
+    mode: 'ONLINE',
+    sheetFile: null,
     submittedAt: '2026-11-02T00:00:00Z',
   };
 }

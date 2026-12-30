@@ -259,11 +259,23 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
 
     async upsertExecutionSubmission(input) {
       await q`
-        INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
-        VALUES (${input.id}, ${input.executionId}, ${input.expertId}, ${q.json(input.score as any)}, ${input.overallComment ?? ''}, NOW())
+        INSERT INTO review_submission
+          (id, execution_id, expert_id, score_json, overall_comment, submission_mode, sheet_file_json, submitted_at)
+        VALUES (
+          ${input.id},
+          ${input.executionId},
+          ${input.expertId},
+          ${q.json(input.score as any)},
+          ${input.overallComment ?? ''},
+          ${input.mode ?? 'ONLINE'},
+          ${input.sheetFile ? q.json(input.sheetFile as any) : null},
+          NOW()
+        )
         ON CONFLICT (execution_id, expert_id) DO UPDATE SET
           score_json = EXCLUDED.score_json,
           overall_comment = EXCLUDED.overall_comment,
+          submission_mode = EXCLUDED.submission_mode,
+          sheet_file_json = EXCLUDED.sheet_file_json,
           submitted_at = NOW()
       `;
     },

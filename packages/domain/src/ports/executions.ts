@@ -14,6 +14,8 @@ import type {
   ReviewActivitySpec,
   ReviewExecution,
   ReviewExecutionSummary,
+  ScoreSheetFileRef,
+  SubmissionMode,
 } from '../review/types.ts';
 import type { MaterialRef } from '../research/types.ts';
 
@@ -149,6 +151,8 @@ export interface ReviewExecutionRepository {
     expertId: string;
     score: ExpertScoreDTO;
     overallComment: string;
+    mode?: SubmissionMode;
+    sheetFile?: ScoreSheetFileRef | null;
   }): Promise<void>;
   /** 执行节点上已录入的客观数据（结果在保存时已算出），按评估项排序，带录入人姓名。 */
   listExecutionObjectiveValues(executionId: string): Promise<ExecutionObjectiveValue[]>;

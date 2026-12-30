@@ -295,11 +295,14 @@ export function createExecutionRepositories(db: DbClient): {
 
     async upsertExecutionSubmission(input) {
       db.prepare(
-        `INSERT INTO review_submission (id, execution_id, expert_id, score_json, overall_comment, submitted_at)
-         VALUES (?, ?, ?, ?, ?, datetime('now'))
+        `INSERT INTO review_submission
+           (id, execution_id, expert_id, score_json, overall_comment, submission_mode, sheet_file_json, submitted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (execution_id, expert_id) DO UPDATE SET
            score_json = excluded.score_json,
            overall_comment = excluded.overall_comment,
+           submission_mode = excluded.submission_mode,
+           sheet_file_json = excluded.sheet_file_json,
            submitted_at = datetime('now')`,
       ).run(
         input.id,
@@ -307,6 +310,8 @@ export function createExecutionRepositories(db: DbClient): {
         input.expertId,
         JSON.stringify(input.score),
         input.overallComment ?? '',
+        input.mode ?? 'ONLINE',
+        input.sheetFile ? JSON.stringify(input.sheetFile) : null,
       );
     },
 

@@ -6,8 +6,17 @@ import type * as replaceExpertUc from '../../packages/application/src/executions
 import type * as finishUc from '../../packages/application/src/executions/finish.ts';
 import type * as submissionUc from '../../packages/application/src/executions/submission.ts';
 import type * as queriesUc from '../../packages/application/src/executions/queries.ts';
+import type * as scoreSheetUc from '../../packages/application/src/executions/score-sheet.ts';
 import type * as objective from '../../packages/application/src/objective.ts';
-import { type Body, type CallOptions, type UseCaseResult, getJson, seg, sendJson } from './http.ts';
+import {
+  type Body,
+  type CallOptions,
+  type UseCaseResult,
+  getJson,
+  seg,
+  sendForm,
+  sendJson,
+} from './http.ts';
 
 export type ActivityDetail = UseCaseResult<typeof activities.getActivity>;
 export type ActivityExecution = ActivityDetail['executions'][number];
@@ -19,6 +28,19 @@ export type ExecutionResult = UseCaseResult<typeof queriesUc.getExecutionResult>
 
 /** 评审结果导出（Excel）的下载路径，交给 DownloadButton。 */
 export const executionExportPath = (execId: string) => `/executions/${seg(execId)}/export`;
+
+/** 线下统一打分表模板（.xlsx）的下载路径。 */
+export const scoreSheetTemplatePath = (execId: string) =>
+  `/executions/${seg(execId)}/score-sheet/template`;
+
+/** 已上传的线下打分表原件下载路径。 */
+export const scoreSheetFilePath = (execId: string) => `/executions/${seg(execId)}/score-sheet/file`;
+
+export const uploadScoreSheet = (execId: string, form: FormData) =>
+  sendForm<UseCaseResult<typeof scoreSheetUc.uploadScoreSheet>>(
+    `/executions/${seg(execId)}/score-sheet/upload`,
+    form,
+  );
 
 // ---- 活动 ----
 export const getActivity = (activityId: string, opts?: CallOptions) =>

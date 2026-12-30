@@ -93,6 +93,8 @@ function setup(options: {
             expertId: input.expertId,
             score: input.score,
             overallComment: input.overallComment,
+            mode: input.mode ?? 'ONLINE',
+            sheetFile: input.sheetFile ?? null,
             submittedAt: new Date().toISOString(),
           });
         },

@@ -145,6 +145,19 @@ export interface ExecutionExpertAssignment {
   assignedAt: string;
 }
 
+/** 专家打分的提交方式：在线打分，或线下统一打分表上传读回。 */
+export type SubmissionMode = 'ONLINE' | 'UPLOAD';
+
+/** 线下上传的统一打分表文件信息（内容寻址保存，多专家共用同一份表时磁盘只存一份）。 */
+export interface ScoreSheetFileRef {
+  fileName: string;
+  fileSize: number;
+  checksum: string;
+  storageUri: string;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
 /** 一位专家对一个执行节点的评分（提交时写入，出分前重新提交整份覆盖）。 */
 export interface ExecutionSubmission {
   id: string;
@@ -153,6 +166,10 @@ export interface ExecutionSubmission {
   /** 专家评分，只含主观项。 */
   score: ExpertScoreDTO;
   overallComment: string;
+  /** 提交方式：ONLINE 或 UPLOAD */
+  mode: SubmissionMode;
+  /** 线下上传打分表时的原表信息；在线打分为 null */
+  sheetFile: ScoreSheetFileRef | null;
   /** 最近一次提交时间。 */
   submittedAt: string;
 }

@@ -166,8 +166,8 @@ export const Score: ObjectDef = {
   label: '打分',
   description: '一位专家在一个评审轮次中的打分与意见；在线打分，或线下打分后上传打分表',
   docRef: 'DOC-02 §4.3',
-  implStatus: 'PARTIAL',
-  implNote: '在线打分已实施；线下打分表待实施。',
+  implStatus: 'IMPLEMENTED',
+  implNote: '在线打分与线下统一打分表上传读回均已实施。',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     roundId: p('评审轮次', ref('ReviewRound'), true, 'SYSTEM'),

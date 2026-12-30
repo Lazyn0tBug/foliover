@@ -1,28 +1,103 @@
-import { CheckCircle2, UserX } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CheckCircle2, FileSpreadsheet, Upload, UserX } from 'lucide-react';
 import { formatDateTime } from '../../../lib/api.ts';
+import { errorMessage } from '../../../lib/errors.ts';
 import { SUBMISSION_PROGRESS_LABELS } from '../../../lib/labels.ts';
+import { DownloadButton } from '../../../components/DownloadButton.tsx';
+import { FeedbackNotice, type Feedback } from '../../../components/Notice.tsx';
+import * as executionsApi from '../../../api/executions.ts';
 import type { ExecutionProgress } from '../../../api/executions.ts';
 import { submissionSummary, type ProgressExpert } from './execution-result.ts';
 
-/** 打分中：专家提交进度（盲评，只看是否提交）与汇总出分 */
+/** 打分中：专家提交进度（盲评，只看是否提交）、线下统一打分表导出/上传与汇总出分 */
 export function ScoringProgressPanel({
+  execId,
   progress,
   summaryComment,
   onSummaryCommentChange,
   completing,
   onComplete,
   onReplace,
+  onUploaded,
 }: {
+  execId: string;
   progress: ExecutionProgress;
   summaryComment: string;
   onSummaryCommentChange: (v: string) => void;
   completing: boolean;
   onComplete: () => void;
   onReplace: (expert: ProgressExpert) => void;
+  onUploaded: () => Promise<void>;
 }) {
   const { activeCount, submittedCount, allSubmitted } = submissionSummary(progress.experts);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadFeedback, setUploadFeedback] = useState<Feedback | null>(null);
+
+  const handleFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setUploadFeedback(null);
+    try {
+      const form = new FormData();
+      form.set('file', file);
+      const res = await executionsApi.uploadScoreSheet(execId, form);
+      const overText = res.overwrittenCount > 0 ? `（覆盖 ${res.overwrittenCount} 位已有评分）` : '';
+      setUploadFeedback({
+        type: 'ok',
+        text: `线下打分表已上传并拆分为 ${res.uploadedCount} 位专家评分${overText}。`,
+      });
+      await onUploaded();
+    } catch (err) {
+      setUploadFeedback({ type: 'err', text: errorMessage(err, '上传线下打分表失败') });
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <div className="card p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <FileSpreadsheet className="w-4 h-4 text-slate-500" />
+              线下统一打分表
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              导出本项目统一打分表（每位专家一列，客观项同表展示结果）；填好后上传，系统整表校验并拆分至各位专家。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <DownloadButton
+              path={executionsApi.scoreSheetTemplatePath(execId)}
+              fallbackName="线下打分表.xlsx"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              导出线下打分表 (.xlsx)
+            </DownloadButton>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".xlsx"
+              className="hidden"
+              onChange={(e) => void handleFileChange(e.target.files?.[0])}
+            />
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-blue-300 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {uploading ? '正在校验上传...' : '上传线下打分表 (.xlsx)'}
+            </button>
+          </div>
+        </div>
+        <FeedbackNotice feedback={uploadFeedback} />
+      </div>
+
       <div className="card overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div>

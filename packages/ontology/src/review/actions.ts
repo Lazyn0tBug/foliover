@@ -229,18 +229,19 @@ export const reviewFactActions: ActionDef<Facts>[] = [
     on: 'Score',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.3',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       roundId: p('评审轮次', ref('ReviewRound'), true, 'BIZ_ADMIN'),
       expertId: p('专家', ref('Person'), true, 'BIZ_ADMIN'),
       sheet: p('打分表', shape('文件信息'), true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('roundScoring', '轮次在打分中', 'PLANNED'),
-      block('expertHasTask', '该专家分派了该项目', 'PLANNED'),
+      block('roundScoring', '轮次在打分中', 'IMPLEMENTED'),
+      block('expertHasTask', '该专家分派了该项目', 'IMPLEMENTED'),
     ],
     effects: ['按评估项的行与格读回，打分已提交，方式为上传打分表'],
     audit: '记录上传人、时间、专家与文件校验值',
+    implementedBy: [at(`${APP}/executions/score-sheet.ts`, 'uploadScoreSheet')],
   },
   {
     name: 'completeScoring',

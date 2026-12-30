@@ -143,12 +143,14 @@ export function ExecutionResultView({
 
       {progress && (
         <ScoringProgressPanel
+          execId={execId}
           progress={progress}
           summaryComment={summaryComment}
           onSummaryCommentChange={setSummaryComment}
           completing={completing}
           onComplete={() => void complete(summaryComment)}
           onReplace={setReplaceTarget}
+          onUploaded={reload}
         />
       )}
 

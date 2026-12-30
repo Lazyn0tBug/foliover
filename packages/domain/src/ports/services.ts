@@ -15,6 +15,31 @@ import type {
   DashboardAnalysisOutput,
   DashboardAnalysisScopeType,
 } from '../review/dashboard-analysis.ts';
+import type { ExecutionObjectiveValue } from '../review/types.ts';
+
+export interface OfflineScoreSheetTemplateInput {
+  executionId: string;
+  projectCode: string;
+  projectName: string;
+  stageName: string;
+  activityTitle: string;
+  depth: number;
+  sequenceNo: number;
+  rubric: HybridRubricSchemaDTO;
+  objectiveValues: readonly ExecutionObjectiveValue[];
+  experts: ReadonlyArray<{ userId: string; displayName: string }>;
+}
+
+export interface ParsedExpertSheetEntry {
+  expertId: string;
+  displayName: string;
+  score: ExpertScoreDTO;
+}
+
+export interface OfflineScoreSheetParseResult {
+  entries: ParsedExpertSheetEntry[];
+  errors: string[];
+}
 
 export interface ExecutionExportInput {
   projectName: string;
@@ -197,6 +222,25 @@ export interface PlatformServices extends BackupStorage, MaterialFileStorage {
   maskApiKey(apiKey: string): string;
   testModelEndpointConnectivity(params: ModelProbeInput): Promise<ModelProbeResult>;
   buildExecutionExportWorkbook(input: ExecutionExportInput): Promise<Uint8Array<ArrayBuffer>>;
+  buildOfflineScoreSheetWorkbook(
+    input: OfflineScoreSheetTemplateInput,
+  ): Promise<Uint8Array<ArrayBuffer>>;
+  parseOfflineScoreSheetWorkbook(input: {
+    content: Uint8Array;
+    expectedExecutionId: string;
+    rubric: HybridRubricSchemaDTO;
+  }): Promise<OfflineScoreSheetParseResult>;
+  saveScoreSheetFile(input: {
+    name: string;
+    content: Uint8Array;
+    maxSizeMb: number;
+  }): {
+    fileName: string;
+    fileSize: number;
+    checksum: string;
+    storageUri: string;
+  };
+  readScoreSheetFile(storageUri: string): Uint8Array;
   runDashboardAnalysis(input: DashboardAnalysisRunInput): Promise<DashboardAnalysisRunResult>;
   /** 解析人员批量导入表（.xlsx 第一个工作表）。 */
   parseUserImportWorkbook(content: Uint8Array): Promise<ImportUserRow[]>;
