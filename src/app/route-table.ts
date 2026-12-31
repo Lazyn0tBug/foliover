@@ -1,5 +1,11 @@
 import type { GateCapability, RoleFacts } from '../../packages/domain/src/common/permissions.ts';
-import { can, canOpenRubrics, type CurrentUser } from './permissions.ts';
+import {
+  can,
+  canOpenRubrics,
+  isReadOnlyViewer,
+  isSystemOpsAccount,
+  type CurrentUser,
+} from './permissions.ts';
 
 /**
  * 路由表：网址、页面标题、谁能进、侧栏入口都在这一处定义。
@@ -99,7 +105,7 @@ export const ROUTES: readonly RouteDef[] = [
   {
     id: 'metaTaskTemplates',
     pattern: '/meta-task-templates',
-    title: '元任务',
+    title: '办理步骤模板',
     allow: needs('TEMPLATE_MANAGE'),
   },
   {
@@ -255,4 +261,113 @@ export function isNavActive(item: NavItem, path: string): boolean {
 /** 统一网址写法：补上开头的斜杠 */
 export function normalizePath(path: string): string {
   return path.startsWith('/') ? path : `/${path}`;
+}
+
+/** 顶栏五大业务空间（无侧栏沉浸式壳） */
+export type TopSpaceId = 'home' | 'rd' | 'decision' | 'assets' | 'config';
+
+export interface TopSpace {
+  id: TopSpaceId;
+  label: string;
+  path: string;
+  asset?: boolean;
+}
+
+export interface SubNavLink {
+  path: string;
+  label: string;
+  group?: string;
+}
+
+/** 按路径归属顶栏空间 */
+export function spaceOfPath(path: string): TopSpaceId {
+  const p = normalizePath(path);
+  if (p === '/') return 'home';
+  if (p === '/dashboard' || p.startsWith('/dashboard/')) return 'decision';
+  if (p === '/capabilities' || p === '/achievements') return 'assets';
+  if (
+    p === '/rubrics' ||
+    p === '/task-templates' ||
+    p === '/meta-task-templates' ||
+    p === '/review-models' ||
+    p === '/material-kinds' ||
+    p === '/material-sets' ||
+    p === '/experts' ||
+    p === '/people' ||
+    p === '/admin'
+  ) {
+    return 'config';
+  }
+  return 'rd';
+}
+
+/** 顶栏主空间胶囊（按角色收敛，系统管理员仅见系统运维） */
+export function topSpacesFor(user: UserForRoute): TopSpace[] {
+  if (isSystemOpsAccount(user)) {
+    return [{ id: 'config', label: '系统运维', path: '/admin' }];
+  }
+  const readOnly = isReadOnlyViewer(user);
+  const spaces: TopSpace[] = [];
+  if (!readOnly) {
+    spaces.push({ id: 'home', label: '主页', path: '/' });
+  }
+  if (readOnly) {
+    spaces.push({ id: 'decision', label: '决策中心', path: '/dashboard' });
+  }
+  spaces.push({ id: 'rd', label: '研发管理', path: '/projects' });
+  if (!readOnly && can(user, 'DASHBOARD_VIEW')) {
+    spaces.push({ id: 'decision', label: '决策中心', path: '/dashboard' });
+  }
+  spaces.push({ id: 'assets', label: '能力库', path: '/capabilities', asset: true });
+  return spaces;
+}
+
+/** 顶栏右上角「⚙ 配置」下拉菜单项（收纳低频模板、人员与系统管理） */
+export function configMenuItemsFor(user: UserForRoute): SubNavLink[] {
+  const items: SubNavLink[] = [];
+  if (can(user, 'TEMPLATE_MANAGE')) {
+    items.push(
+      { path: '/task-templates', label: '任务模板', group: '模板与目录' },
+      { path: '/meta-task-templates', label: '办理步骤模板', group: '模板与目录' },
+      { path: '/review-models', label: '评审模型', group: '模板与目录' },
+      { path: '/rubrics', label: '评分模型', group: '模板与目录' },
+      { path: '/material-sets', label: '材料集', group: '模板与目录' },
+      { path: '/material-kinds', label: '材料名录', group: '模板与目录' },
+    );
+  } else if (canOpenRubrics(user)) {
+    items.push({ path: '/rubrics', label: '评分模型目录', group: '参考标准' });
+  }
+  if (can(user, 'PERSON_MANAGE')) {
+    items.push({ path: '/people', label: '人员与角色', group: '人员' });
+  }
+  if (can(user, 'EXPERT_POOL_MANAGE')) {
+    items.push({ path: '/experts', label: '专家组', group: '人员' });
+  }
+  if (can(user, 'AUDIT_VIEW')) {
+    items.push({
+      path: '/admin',
+      label: canManageSystem(user) ? '系统管理与运维' : '全链路审计日志',
+      group: '系统',
+    });
+  }
+  return items;
+}
+
+/** 子空间顶部轻量切换条（研发管理 / 能力库） */
+export function subNavItemsFor(space: TopSpaceId, user: UserForRoute): SubNavLink[] {
+  if (isSystemOpsAccount(user)) return [];
+  if (space === 'rd') {
+    const items: SubNavLink[] = [{ path: '/projects', label: '项目集与项目' }];
+    if (can(user, 'REVIEW_MANAGE')) items.push({ path: '/reviews', label: '评审' });
+    items.push({ path: '/checks', label: '检查' });
+    items.push({ path: '/delivery', label: '交付' });
+    return items;
+  }
+  if (space === 'assets') {
+    return [
+      { path: '/capabilities', label: '能力目录' },
+      { path: '/achievements', label: '成果目录' },
+    ];
+  }
+  return [];
 }

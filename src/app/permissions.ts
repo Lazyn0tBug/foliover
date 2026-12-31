@@ -1,5 +1,9 @@
 import type { UserRecord } from '../../packages/domain/src/common/types.ts';
-import { can, type RoleFacts } from '../../packages/domain/src/common/permissions.ts';
+import {
+  can,
+  isAdminAccount,
+  type RoleFacts,
+} from '../../packages/domain/src/common/permissions.ts';
 
 export { can, isScoreBlind } from '../../packages/domain/src/common/permissions.ts';
 
@@ -31,4 +35,21 @@ export type CurrentUser = Pick<
 /** 能进评分模型页：业务管理员，或被登记为专家的用户（看模型说明） */
 export function canOpenRubrics(user: RoleFacts): boolean {
   return can(user, 'RUBRIC_MANAGE') || user.isExpert;
+}
+
+/** 系统运维账号（无业务待办与项目评审视角，默认落到系统管理） */
+export function isSystemOpsAccount(user: RoleFacts): boolean {
+  return isAdminAccount(user);
+}
+
+/** 只读决策视角（领导角色且非业务管理员：顶栏显示「只读」，默认落到决策中心） */
+export function isReadOnlyViewer(user: RoleFacts): boolean {
+  return user.isLeader && !user.isBizAdmin;
+}
+
+/** 登录后与点击品牌 Logo 的默认入口 */
+export function homePathFor(user: RoleFacts): string {
+  if (isSystemOpsAccount(user)) return '/admin';
+  if (isReadOnlyViewer(user)) return '/dashboard';
+  return '/';
 }

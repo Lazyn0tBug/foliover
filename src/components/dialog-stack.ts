@@ -30,6 +30,8 @@ export class DialogStack {
   }
 }
 
+export const sharedDialogStack = new DialogStack();
+
 /**
  * 焦点循环：给出可聚焦元素个数、当前焦点的位置（不在其中时为 -1）与方向，
  * 返回应把焦点移到哪个位置；返回 null 表示交给浏览器按默认处理。

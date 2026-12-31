@@ -1,13 +1,24 @@
 import { describe, expect, test } from 'bun:test';
-import { can, canOpenRubrics, isScoreBlind } from '../permissions.ts';
+import {
+  can,
+  canOpenRubrics,
+  homePathFor,
+  isReadOnlyViewer,
+  isScoreBlind,
+  isSystemOpsAccount,
+} from '../permissions.ts';
 import {
   FALLBACK_TITLE,
   ROUTES,
+  configMenuItemsFor,
   isNavActive,
   matchPattern,
   navItemsFor,
   normalizePath,
   resolveRoute,
+  spaceOfPath,
+  subNavItemsFor,
+  topSpacesFor,
 } from '../route-table.ts';
 
 const person = {
@@ -284,4 +295,99 @@ describe('permissions', () => {
 test('normalizePath 补开头斜杠', () => {
   expect(normalizePath('projects')).toBe('/projects');
   expect(normalizePath('/projects')).toBe('/projects');
+});
+
+describe('topSpacesFor / configMenuItemsFor / subNavItemsFor / spaceOfPath', () => {
+  test('spaceOfPath 按路径归属五大空间', () => {
+    expect(spaceOfPath('/')).toBe('home');
+    expect(spaceOfPath('/projects')).toBe('rd');
+    expect(spaceOfPath('/projects/p1')).toBe('rd');
+    expect(spaceOfPath('/project-sets/s1/tasks')).toBe('rd');
+    expect(spaceOfPath('/reviews')).toBe('rd');
+    expect(spaceOfPath('/checks')).toBe('rd');
+    expect(spaceOfPath('/delivery')).toBe('rd');
+    expect(spaceOfPath('/dashboard')).toBe('decision');
+    expect(spaceOfPath('/dashboard/projects/p1')).toBe('decision');
+    expect(spaceOfPath('/capabilities')).toBe('assets');
+    expect(spaceOfPath('/achievements')).toBe('assets');
+    expect(spaceOfPath('/task-templates')).toBe('config');
+    expect(spaceOfPath('/admin')).toBe('config');
+  });
+
+  test('topSpacesFor 按角色收敛顶栏空间', () => {
+    expect(topSpacesFor(biz).map((s) => s.id)).toEqual(['home', 'rd', 'decision', 'assets']);
+    expect(topSpacesFor(leader).map((s) => s.id)).toEqual(['decision', 'rd', 'assets']);
+    expect(topSpacesFor(user).map((s) => s.id)).toEqual(['home', 'rd', 'assets']);
+    expect(topSpacesFor(expert).map((s) => s.id)).toEqual(['home', 'rd', 'assets']);
+    expect(topSpacesFor(sys).map((s) => s.id)).toEqual(['config']);
+  });
+
+  test('configMenuItemsFor 按能力收敛配置菜单', () => {
+    expect(configMenuItemsFor(biz).map((i) => i.path)).toEqual([
+      '/task-templates',
+      '/meta-task-templates',
+      '/review-models',
+      '/rubrics',
+      '/material-sets',
+      '/material-kinds',
+      '/people',
+      '/experts',
+      '/admin',
+    ]);
+    expect(configMenuItemsFor(expert).map((i) => i.path)).toEqual(['/rubrics']);
+    expect(configMenuItemsFor(sys).map((i) => i.path)).toEqual(['/admin']);
+    expect(configMenuItemsFor(user)).toEqual([]);
+    expect(configMenuItemsFor(leader)).toEqual([]);
+  });
+
+  test('subNavItemsFor 仅在研发管理与能力库给出轻量切换条', () => {
+    expect(subNavItemsFor('rd', biz).map((i) => i.path)).toEqual([
+      '/projects',
+      '/reviews',
+      '/checks',
+      '/delivery',
+    ]);
+    expect(subNavItemsFor('rd', user).map((i) => i.path)).toEqual([
+      '/projects',
+      '/checks',
+      '/delivery',
+    ]);
+    expect(subNavItemsFor('rd', leader).map((i) => i.path)).toEqual([
+      '/projects',
+      '/checks',
+      '/delivery',
+    ]);
+    expect(subNavItemsFor('rd', sys)).toEqual([]);
+    expect(subNavItemsFor('assets', biz).map((i) => i.path)).toEqual([
+      '/capabilities',
+      '/achievements',
+    ]);
+    expect(subNavItemsFor('home', biz)).toEqual([]);
+    expect(subNavItemsFor('decision', leader)).toEqual([]);
+  });
+
+  test('默认首页与角色辅助判断', () => {
+    expect(homePathFor(biz)).toBe('/');
+    expect(homePathFor(user)).toBe('/');
+    expect(homePathFor(leader)).toBe('/dashboard');
+    expect(homePathFor(sys)).toBe('/admin');
+    expect(isReadOnlyViewer(leader)).toBe(true);
+    expect(isReadOnlyViewer(biz)).toBe(false);
+    expect(isSystemOpsAccount(sys)).toBe(true);
+    expect(isSystemOpsAccount(biz)).toBe(false);
+  });
+
+  test('顶栏空间与配置入口均被路由放行', () => {
+    for (const u of [user, expert, leader, biz, sys]) {
+      for (const sp of topSpacesFor(u)) {
+        expect(resolveRoute(sp.path, u).title).not.toBe(FALLBACK_TITLE);
+      }
+      for (const cfg of configMenuItemsFor(u)) {
+        expect(resolveRoute(cfg.path, u).title).not.toBe(FALLBACK_TITLE);
+      }
+      for (const sub of [...subNavItemsFor('rd', u), ...subNavItemsFor('assets', u)]) {
+        expect(resolveRoute(sub.path, u).title).not.toBe(FALLBACK_TITLE);
+      }
+    }
+  });
 });

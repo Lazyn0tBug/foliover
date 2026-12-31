@@ -7,11 +7,13 @@
     --font-sans: 'DM Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-    /* OKLCH 品牌主色 */
+    /* OKLCH 品牌主色与资产空间强调色 */
     --color-primary: oklch(0.55 0.19 264);
     --color-primary-hover: oklch(0.5 0.19 264);
     --color-primary-subtle: color-mix(in oklch, var(--color-primary) 12%, white);
     --color-primary-ring: color-mix(in oklch, var(--color-primary) 25%, white);
+    --color-asset: oklch(0.52 0.15 195);
+    --color-asset-subtle: color-mix(in oklch, var(--color-asset) 10%, white);
 
     /* OKLCH 语义色 */
     --color-success: oklch(0.7 0.17 155);
@@ -80,6 +82,20 @@
 }
 
 @layer components {
+  /* 毛玻璃顶栏（内容上滑时柔和模糊隐入） */
+  .topbar-glass {
+    background-color: oklch(0.985 0.004 250 / 0.68);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid oklch(0.86 0.012 250 / 0.5);
+    box-shadow: 0 1px 12px oklch(0.2 0.02 260 / 0.04);
+  }
+
+  .topbar-pill-group {
+    background-color: oklch(0.935 0.008 250 / 0.72);
+    border: 1px solid oklch(0.88 0.01 250 / 0.65);
+  }
+
   /* 卡片 */
   .card {
     background-color: var(--color-surface);

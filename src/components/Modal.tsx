@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
-import { DialogStack, nextFocusIndex } from './dialog-stack.ts';
+import { nextFocusIndex, sharedDialogStack } from './dialog-stack.ts';
 
 const WIDTHS = {
   sm: 'max-w-sm',
@@ -14,7 +14,7 @@ const WIDTHS = {
 
 export type ModalSize = keyof typeof WIDTHS;
 
-const stack = new DialogStack();
+const stack = sharedDialogStack;
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
