@@ -14,7 +14,9 @@ export type ConfirmationKind =
   | 'MONTHLY_CHECK_CONFIRMATION'
   | 'INITIAL_TEST_CONFIRMATION'
   | 'OUTCOME_CHECK_CONFIRMATION'
-  | 'INCOME_AUDIT_CONFIRMATION';
+  | 'INCOME_AUDIT_CONFIRMATION'
+  | 'OUTCOME_COLLECTION_CONFIRMATION'
+  | 'CAPABILITY_INTAKE_CONFIRMATION';
 export type ConfirmationTargetType = 'REVIEW_ROUND' | 'PROJECT' | 'CHECK_ROUND' | 'TASK_ITEM';
 /** 确认依据：签字材料、评分结果，或确认登记上线前已出分的迁移补登 */
 export type ConfirmationBasis = 'SIGNED_MATERIAL' | 'SCORE_RESULT' | 'MIGRATED';

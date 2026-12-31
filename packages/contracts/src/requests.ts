@@ -11,6 +11,7 @@ import { reviewRequests } from './requests/reviews.ts';
 import { taskRequests } from './requests/tasks.ts';
 import { projectTaskRequests } from './requests/project-tasks.ts';
 import { checkRequests } from './requests/checks.ts';
+import { capabilityRequests } from './requests/capabilities.ts';
 import { dashboardRequests } from './requests/dashboard.ts';
 import { clientErrorRequests } from './requests/client-errors.ts';
 import {
@@ -46,6 +47,7 @@ export const Req = {
   ...taskRequests,
   ...projectTaskRequests,
   ...checkRequests,
+  ...capabilityRequests,
   ...dashboardRequests,
   ...clientErrorRequests,
 } as const;
@@ -79,6 +81,23 @@ export const Query = {
   listChecks: z.object({
     projectSetId: queryId('项目集'),
     checkKind: queryText,
+  }),
+  listDelivery: z.object({
+    projectSetId: queryId('项目集'),
+  }),
+  listCapabilities: z.object({
+    capabilityType: queryText,
+    projectSetId: queryId('项目集'),
+    sourceProjectId: queryId('项目'),
+    availability: queryText,
+    keyword: queryText,
+  }),
+  listAchievements: z.object({
+    achievementType: queryText,
+    status: queryText,
+    projectSetId: queryId('项目集'),
+    sourceProjectId: queryId('项目'),
+    keyword: queryText,
   }),
   listUsers: z.object({
     keyword: queryText,
@@ -183,6 +202,11 @@ export const PathId = {
   itemId: { label: '评价项', schema: uuidId('评价项') },
   roundId: { label: '检查轮次', schema: uuidId('检查轮次') },
   recordId: { label: '检查记录', schema: uuidId('检查记录') },
+  listId: { label: '能力清单', schema: uuidId('能力清单') },
+  entryId: { label: '拟入库条目', schema: uuidId('拟入库条目') },
+  capabilityId: { label: '能力', schema: uuidId('能力') },
+  relationId: { label: '能力关系', schema: uuidId('能力关系') },
+  achievementId: { label: '成果', schema: uuidId('成果') },
 } as const;
 
 /** 路径上的编码（不是编号）。 */

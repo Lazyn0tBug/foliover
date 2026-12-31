@@ -1,4 +1,17 @@
 {
+  "achievement": {
+    "achievement_type": "NOT NULL",
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "id": "NOT NULL",
+    "registered_at": "NULL",
+    "registration_no": "NULL",
+    "source_entry_id": "NULL",
+    "source_project_id": "NOT NULL",
+    "status": "NOT NULL",
+    "title": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
   "activity": {
     "activity_type": "NOT NULL",
     "created_at": "NOT NULL",
@@ -83,6 +96,55 @@
     "target_id": "NOT NULL",
     "target_type": "NOT NULL",
     "trace_id": "NOT NULL"
+  },
+  "capability": {
+    "availability_override": "NULL",
+    "capability_type": "NOT NULL",
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "description": "NOT NULL",
+    "id": "NOT NULL",
+    "name": "NOT NULL",
+    "previous_version_id": "NULL",
+    "source_entry_id": "NULL",
+    "source_project_id": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "version": "NULL"
+  },
+  "capability_list": {
+    "created_at": "NOT NULL",
+    "id": "NOT NULL",
+    "material_id": "NULL",
+    "note": "NULL",
+    "project_id": "NOT NULL",
+    "task_id": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "uploaded_at": "NULL",
+    "uploaded_by": "NULL"
+  },
+  "capability_list_entry": {
+    "created_at": "NOT NULL",
+    "description": "NULL",
+    "entry_kind": "NOT NULL",
+    "id": "NOT NULL",
+    "list_id": "NOT NULL",
+    "name": "NOT NULL",
+    "registered_at": "NULL",
+    "registration_no": "NULL",
+    "resolution": "NULL",
+    "status": "NOT NULL",
+    "target_capability_id": "NULL",
+    "type_code": "NOT NULL",
+    "updated_at": "NOT NULL",
+    "version": "NULL"
+  },
+  "capability_relation": {
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "from_capability_id": "NOT NULL",
+    "id": "NOT NULL",
+    "relation_type": "NOT NULL",
+    "to_capability_id": "NOT NULL"
   },
   "check_record": {
     "evaluated_at": "NULL",

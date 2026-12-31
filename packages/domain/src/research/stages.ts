@@ -123,6 +123,7 @@ export function projectRecordFromReviewItems(
     initiation?: 'INITIATED' | 'NOT_INITIATED' | null;
     initiationTerminated?: boolean;
     initialTestConfirmed?: boolean;
+    deliveryCompleted?: boolean;
   } = {},
 ): ProjectRecord {
   const passed = new Set<StageCode>();
@@ -137,7 +138,7 @@ export function projectRecordFromReviewItems(
     initialTestConfirmed: registered.initialTestConfirmed === true,
     initialReviewConfirmed: passed.has('INITIAL_ACCEPTANCE'),
     finalReviewConfirmed: passed.has('FINAL_ACCEPTANCE'),
-    deliveryCompleted: false,
+    deliveryCompleted: registered.deliveryCompleted === true,
   };
 }
 

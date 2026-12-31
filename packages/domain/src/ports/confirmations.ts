@@ -22,4 +22,6 @@ export interface ConfirmationRepository {
   listProjectInitiationStates(projectIds?: readonly string[]): Promise<ProjectInitiationStateRow[]>;
   /** 有效登记为初验测试确认通过的项目；不传 projectIds 表示全部项目 */
   listInitialTestConfirmedProjectIds(projectIds?: readonly string[]): Promise<string[]>;
+  /** 同时完成成果归集确认与能力入库确认（已入库或无须入库）的已交付项目 */
+  listDeliveredProjectIds(projectIds?: readonly string[]): Promise<string[]>;
 }

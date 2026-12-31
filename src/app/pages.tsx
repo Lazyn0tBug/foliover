@@ -80,6 +80,18 @@ const CheckDetailView = lazyPage(
   () => import('../features/checks/CheckDetailView.tsx'),
   'CheckDetailView',
 );
+const DeliveryView = lazyPage(
+  () => import('../features/delivery/DeliveryView.tsx'),
+  'DeliveryView',
+);
+const CapabilitiesView = lazyPage(
+  () => import('../features/capabilities/CapabilitiesView.tsx'),
+  'CapabilitiesView',
+);
+const AchievementsView = lazyPage(
+  () => import('../features/capabilities/AchievementsView.tsx'),
+  'AchievementsView',
+);
 
 export interface PageContext {
   navigate: (route: string) => void;
@@ -135,6 +147,12 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       return <ChecksView onNavigate={navigate} />;
     case 'checkDetail':
       return <CheckDetailView taskId={p.taskId!} onNavigate={navigate} />;
+    case 'delivery':
+      return <DeliveryView onNavigate={navigate} />;
+    case 'capabilities':
+      return <CapabilitiesView onNavigate={navigate} />;
+    case 'achievements':
+      return <AchievementsView onNavigate={navigate} />;
     case 'activity':
       return <ActivityBranchView activityId={p.activityId!} onNavigate={navigate} />;
     case 'executionScore':

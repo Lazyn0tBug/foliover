@@ -1,8 +1,10 @@
 import { Suspense, useState, type ComponentType } from 'react';
 import {
+  Award,
   BarChart3,
   Bell,
   BookOpenCheck,
+  Boxes,
   ClipboardCheck,
   FileStack,
   Files,
@@ -13,6 +15,7 @@ import {
   ListChecks,
   ListTree,
   LogOut,
+  PackageCheck,
   Scale,
   Shield,
   UserCog,
@@ -33,6 +36,9 @@ const NAV_ICONS: Record<NavIconKey, ComponentType<{ className?: string }>> = {
   rubrics: BookOpenCheck,
   reviews: Layers,
   checks: ClipboardCheck,
+  delivery: PackageCheck,
+  capabilities: Boxes,
+  achievements: Award,
   dashboard: BarChart3,
   taskTemplates: ListTree,
   metaTaskTemplates: ListChecks,

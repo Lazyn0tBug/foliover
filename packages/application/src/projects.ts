@@ -92,14 +92,16 @@ export async function loadProjectProgress(
   repos: Pick<RepositoryContext, 'projects' | 'confirmations'>,
   projectIds?: string[],
 ): Promise<(projectId: string) => ProjectProgress> {
-  const [results, terminated, initiations, initialTestConfirmed] = await Promise.all([
+  const [results, terminated, initiations, initialTestConfirmed, delivered] = await Promise.all([
     repos.projects.listReviewItemResults(projectIds),
     repos.confirmations.listTerminatedProjectIds(projectIds),
     repos.confirmations.listProjectInitiationStates(projectIds),
     repos.confirmations.listInitialTestConfirmedProjectIds(projectIds),
+    repos.confirmations.listDeliveredProjectIds(projectIds),
   ]);
   const terminatedIds = new Set(terminated);
   const initialTestIds = new Set(initialTestConfirmed);
+  const deliveredIds = new Set(delivered);
   const initByProject = new Map(initiations.map((s) => [s.projectId, s]));
   const byProject = new Map<string, StageReviewItemResult[]>();
   for (const r of results) {
@@ -115,6 +117,7 @@ export async function loadProjectProgress(
         initiation: init?.initiation ?? null,
         initiationTerminated: init?.initiationTerminated ?? false,
         initialTestConfirmed: initialTestIds.has(projectId),
+        deliveryCompleted: deliveredIds.has(projectId),
       }),
     );
   };

@@ -11,6 +11,7 @@ import { createCatalogRepositories } from './catalog.ts';
 import { createTaskRepository } from './tasks.ts';
 import { createMaterialCatalogRepositories } from './material-catalog.ts';
 import { createMaterialRepository } from './materials.ts';
+import { createCapabilityRepository } from './capabilities.ts';
 import { createCheckRepository } from './checks.ts';
 import { createConfirmationRepository } from './confirmations.ts';
 import { createReviewSessionRepository } from './review-sessions.ts';
@@ -40,6 +41,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
     const materials = createMaterialRepository(q);
     const confirmations = createConfirmationRepository(q);
     const checks = createCheckRepository(q);
+    const capabilities = createCapabilityRepository(q);
     const reviewSessions = createReviewSessionRepository(q);
     const { projects } = createProjectRepositories(q);
     const { reviews, reviewAssignments } = createReviewRepositories(q);
@@ -69,6 +71,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       materials,
       confirmations,
       checks,
+      capabilities,
       reviewSessions,
       reviews,
       reviewAssignments,

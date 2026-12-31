@@ -21,6 +21,9 @@ export type RouteId =
   | 'reviewDetail'
   | 'checks'
   | 'checkDetail'
+  | 'delivery'
+  | 'capabilities'
+  | 'achievements'
   | 'activity'
   | 'executionScore'
   | 'executionManage'
@@ -67,6 +70,9 @@ export const ROUTES: readonly RouteDef[] = [
   },
   { id: 'checks', pattern: '/checks', title: '检查与稽核' },
   { id: 'checkDetail', pattern: '/checks/:taskId', title: '检查详情' },
+  { id: 'delivery', pattern: '/delivery', title: '交付管理' },
+  { id: 'capabilities', pattern: '/capabilities', title: '能力目录' },
+  { id: 'achievements', pattern: '/achievements', title: '成果目录' },
   {
     id: 'resultsDashboard',
     pattern: '/dashboard',
@@ -170,6 +176,9 @@ export type NavIconKey =
   | 'rubrics'
   | 'reviews'
   | 'checks'
+  | 'delivery'
+  | 'capabilities'
+  | 'achievements'
   | 'dashboard'
   | 'taskTemplates'
   | 'metaTaskTemplates'
@@ -207,6 +216,9 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
     items.push({ path: '/reviews', label: '评审', icon: 'reviews' });
   }
   items.push({ path: '/checks', label: '检查', icon: 'checks' });
+  items.push({ path: '/delivery', label: '交付', icon: 'delivery' });
+  items.push({ path: '/capabilities', label: '能力', icon: 'capabilities' });
+  items.push({ path: '/achievements', label: '成果', icon: 'achievements' });
   if (can(user, 'DASHBOARD_VIEW')) {
     items.push({ path: '/dashboard', label: '结果看板', icon: 'dashboard' });
   }

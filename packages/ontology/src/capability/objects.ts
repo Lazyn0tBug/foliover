@@ -9,7 +9,7 @@ export const CapabilityIntake: ObjectDef = {
   label: '能力入库',
   description: '细化任务：交付环节的能力入库',
   docRef: 'DOC-02 §4.8',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   specializes: 'Task',
   properties: {},
 };
@@ -19,7 +19,7 @@ export const CapabilityList: ObjectDef = {
   label: '能力清单',
   description: '细化任务项：项目在能力入库中上传的拟入库清单',
   docRef: 'DOC-02 §4.8',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   specializes: 'TaskItem',
   properties: {
     materialId: p('清单文件', ref('Material'), false, 'SYSTEM', '线下准备的清单文件'),
@@ -51,7 +51,7 @@ export const CapabilityListEntry: ObjectDef = {
   label: '拟入库条目',
   description: '能力清单中的一项能力或成果',
   docRef: 'DOC-02 §4.8',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     listId: p('能力清单', ref('CapabilityList'), true, 'SYSTEM'),
@@ -83,7 +83,7 @@ export const Capability: ObjectDef = {
   label: '能力',
   description: '项目交付的可复用的模块、agent、业务模型',
   docRef: 'DOC-02 §4.8',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     capabilityType: p(
@@ -106,7 +106,7 @@ export const CapabilityRelation: ObjectDef = {
   label: '能力关系',
   description: '能力之间的依赖、派生、复用',
   docRef: 'DOC-02 §4.8',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     fromCapabilityId: p('起点', ref('Capability'), true, 'BIZ_ADMIN'),
@@ -120,7 +120,7 @@ export const Achievement: ObjectDef = {
   label: '成果',
   description: '专利、软著等可登记的成果',
   docRef: 'DOC-02 §4.8',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     achievementType: p('类型', oneOf('PATENT', 'SOFTWARE_COPYRIGHT', 'OTHER'), true, 'BIZ_ADMIN'),
