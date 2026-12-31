@@ -64,3 +64,30 @@
 
 - [~] **线上材料存储与文档预览映射**：`MaterialRef.isOnline = true` 时映射真实对象存储与 `pdf.js` 带水印预览、多模态 `VISION_PARSER` 与带页码 `PRE_REVIEW`
 - [~] **其他研发管理活动插件接入**：在统一 `Project -> Stage -> Activity` 骨架下接入研发月报审查（`MONTHLY_AUDIT`：收集月报 $\rightarrow$ 量化评估 $\rightarrow$ 整理通报）等活动类型
+
+---
+
+## 五、后续待办与演进项（阶段 R / U / C 之后收口）
+
+### 验证与同步
+
+- [ ] **PostgreSQL 17 实跑验证**：在有 Docker / PG 17 的环境执行 `bun run test:pg:docker`，验证 `0041`–`0043` 迁移、4 项 PG `jsonb` 用例及全量接口/E2E
+- [ ] **`packages/ontology` 状态与 `implementedBy` 核对翻绿**：逐项核对 `research/`、`tasks/`、`review/`、`materials/`、`people/`、`notifications/` 中仍标为 `PARTIAL` / `PLANNED` 的对象、逻辑与动作，与当前实现对齐
+- [ ] **远端分支推送**：确认后将本地 `only-review` 分支推送至远端
+
+### 公共能力与底座接入（按需推进）
+
+- [ ] **外部 Excel 导入全量接入 `packages/data-io`**：将评分模型 Excel 导入及未来项目/月报/收入稽核/能力清单导入接入三级路由引擎，并补齐 `startSpreadsheetImportJob`（`SPREADSHEET_IMPORT`）的 API 路由与前端预览核对弹窗
+- [ ] **前端状态文案切换为本体字典单一信源**：让 `src/lib/labels.ts` 按需复用 `packages/ontology/src/dictionary.ts`（`stateLabelsOf` / `propertyLabelsOf` / `allStateLabels`）
+- [ ] **`CapabilityRegistry` 扩展与正式 MCP Server 暴露**：接入更多写动作，并在独立传输层暴露标准 MCP Tool 清单（基于 `exportMcpTools` / `invokeCapability`）
+
+### 后续演进（Deferred / 不在当前阶段）
+
+- [~] **语义面包屑级联下拉横跳**：顶栏/内容区 `项目集 ▾ / 环节 ▾ / 任务 ▾ / 对象` 下拉快速切换（当前已由顶栏空间切换 + 子空间切换条 + `Ctrl+K` 快速定位覆盖主要导航）
+- [~] **作废一次评审之后的处理**
+- [~] **月报检查各评价项的具体指标**
+- [~] **立项能力查重**：需要时在立项环节增加检查任务
+- [~] **事务性元任务交给 Agent 执行**：评审打分与结果确认仍由人完成
+- [~] **资料在线预览与水印**（以及 AI 辅助预审页码定位）
+- [~] **以 Skill 或 MCP 对外提供只读数据与报告生成**
+- [~] **本体驱动的自动化构建**：从本体设计到类型、契约、仓储/接口骨架与 UI 的自动生成与双向校验（待专题讨论）
