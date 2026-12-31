@@ -27,6 +27,16 @@ export {
   profileWorkbook,
   type ProfileWorkbookOptions,
 } from './profiler.ts';
+export {
+  extractWorkbookGrid,
+  routeSemanticWorkbookImport,
+  type AiSemanticExtractor,
+  type ExtractGridOptions,
+  type RouteSemanticImportOptions,
+  type RoutedSemanticResult,
+  type WorkbookGridCellNote,
+  type WorkbookGridSnapshot,
+} from './semantic-router.ts';
 export { buildTabularTemplate, type BuildTabularTemplateOptions } from './template.ts';
 export {
   SpreadsheetValidationError,

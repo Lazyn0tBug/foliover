@@ -5,6 +5,14 @@
  * - 隐藏工作表 `_foliover_meta` 记录 executionId、评估项行号与专家列号，上传读回 100% 确定性不靠猜。
  */
 import ExcelJS from 'exceljs';
+import {
+  SpreadsheetValidationError,
+  routeSemanticWorkbookImport,
+  type AiSemanticExtractor,
+  type EnginePolicy,
+  type RoutedSemanticResult,
+} from '../../../data-io/src/spreadsheet/index.ts';
+import { DomainError } from '../../../domain/src/common/errors.ts';
 import type {
   ExpertScoreDTO,
   HybridRubricSchemaDTO,
@@ -166,6 +174,41 @@ export async function parseOfflineScoreSheetWorkbook(input: {
   rubric: HybridRubricSchemaDTO;
 }): Promise<OfflineScoreSheetParseResult> {
   const wb = await loadXlsxWorkbook(input.buffer);
+  return parseScoreSheetFromWorkbook(wb, input.expectedExecutionId, input.rubric);
+}
+
+/**
+ * 统一三级路由入口（DOC-10-COMMON-CAPABILITIES §4.2）：
+ * - 系统导出的打分表（含 `_foliover_meta`）走 Tier 1 确定性读回（`requiresConfirmation: false`）；
+ * - 外部自由格式打分表（无元数据）在提供 `aiExtractor` 且策略放行时走 Tier 3 AI 语义抽取并强制 `requiresConfirmation: true`。
+ */
+export async function previewOfflineScoreSheetWorkbook(input: {
+  buffer: Buffer;
+  expectedExecutionId: string;
+  rubric: HybridRubricSchemaDTO;
+  enginePolicy?: EnginePolicy;
+  aiExtractor?: AiSemanticExtractor<OfflineScoreSheetParseResult>;
+}): Promise<RoutedSemanticResult<OfflineScoreSheetParseResult>> {
+  try {
+    return await routeSemanticWorkbookImport<OfflineScoreSheetParseResult>(input.buffer, {
+      metaSheetName: META_SHEET_NAME,
+      enginePolicy: input.enginePolicy ?? 'AI_REQUIRED_REVIEW',
+      metaReader: (wb) => parseScoreSheetFromWorkbook(wb, input.expectedExecutionId, input.rubric),
+      aiExtractor: input.aiExtractor,
+    });
+  } catch (err) {
+    if (err instanceof SpreadsheetValidationError) {
+      throw new DomainError('VALIDATION_ERROR', err.message);
+    }
+    throw err;
+  }
+}
+
+function parseScoreSheetFromWorkbook(
+  wb: ExcelJS.Workbook,
+  expectedExecutionId: string,
+  rubric: HybridRubricSchemaDTO,
+): OfflineScoreSheetParseResult {
   const ws = wb.getWorksheet(MAIN_SHEET_NAME);
   const meta = wb.getWorksheet(META_SHEET_NAME);
   if (!ws || !meta) {
@@ -203,7 +246,7 @@ export async function parseOfflineScoreSheetWorkbook(input: {
     }
   }
 
-  if (!execId || execId !== input.expectedExecutionId) {
+  if (!execId || execId !== expectedExecutionId) {
     return {
       entries: [],
       errors: ['上传的打分表不属于当前评审轮次，请核对后重新上传'],
@@ -211,7 +254,7 @@ export async function parseOfflineScoreSheetWorkbook(input: {
   }
 
   const itemTitleById = new Map<string, string>();
-  for (const dim of input.rubric.dimensions) {
+  for (const dim of rubric.dimensions) {
     for (const item of dim.items) itemTitleById.set(item.itemId, item.title);
   }
   const subjectiveRows = itemRows.filter(

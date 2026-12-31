@@ -192,3 +192,12 @@
 | **U2：无侧栏毛玻璃顶栏、基础件与全局快速定位** | 已完成 | • 落地 `src/components/` 统一基础件（`StatusBadge`、`SideDrawer`、`CommandPalette`、`FlowSummaryBar`）。<br>• 按 `DOC-09` 重构无侧栏极简 56px 毛玻璃顶栏（左右统一胶囊组 + `⚙ 配置` 收纳 + 领导只读模式）、语义面包屑横跳与 `Ctrl+K` 接入 `/search/quick`。 | 路由表与角色权限单测、前端构建与 Helium 审查通过。 |
 | **U3：沉浸式主页、项目集全景矩阵、项目档案与决策中心** | 已完成 | • 按角色重塑沉浸式主页（业务管理员 Hub 含待确认/待组织、专家极简待打分、项目负责人我的项目）。<br>• 落地项目集「焦点卡片 + 项目 × 任务全景矩阵」、项目档案页（无冗余环节编号、研发中止下沉至 `···` 更多菜单）与研发决策支持中心（顶部预警条 + 质量对比 + 三栏决策简报 + 节制的能力资产摘要）。 | 角色待办、项目集矩阵与决策中心前端/接口回归通过。 |
 | **U4：配置区收口、文档状态同步与全量验收** | 已完成 | • 配置区与办理面板统一业务语言（清理剩余「元任务」运行时文案与长说明框）。<br>• 同步 `DOC-08` 实施状态并通过全量验证。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
+
+### 阶段 C：公共数据交换能力库（`packages/data-io`，`DOC-10-COMMON-CAPABILITIES`，已完成）
+
+| 步骤 | 状态 | 内容 | 验收标准 |
+| :--- | :--- | :--- | :------- |
+| **C1：`packages/data-io/json` 与隔离门禁** | 已完成 | • 新建纯函数 `json/`（`safeParseJson`、`readJsonb`、`parseJsonWithSchema`、`mergeJsonPatch`、`stableStringify`、`redactJson`），收口 `json-column.ts`；新增 Rule #2b 零业务依赖与白名单门禁。 | `check:consistency`、`lint` 与 JSON/仓储测试通过。 |
+| **C2：`packages/data-io/spreadsheet` 底座与探针** | 已完成 | • 迁移 `guard` 与 `cell-text`，落地结构探针 `profileWorkbook`、策略裁决 `decideEngine`、声明式列定义 `TabularColumnDef`、`ImportPreview` 与同源模板生成器 `buildTabularTemplate`。 | 探针三级分流与模板回环测试通过。 |
+| **C3：DuckDB 运行时与混合导入流水线** | 已完成 | • 接入原生 `@duckdb/node-api`（`read_xlsx` / `COPY ... FORMAT xlsx`），实现 `DUCKDB` 与 `AI 表头映射 + DuckDB 全表清洗` 混合流水线；迁移人员批量导入至声明式列定义。 | DuckDB 实测与人员导入接口测试通过。 |
+| **C4：复杂语义表统一路由、文档同步与全量验收** | 已完成 | • 新增 `extractWorkbookGrid` 与 `routeSemanticWorkbookImport`（Tier 1 元数据直读 + Tier 3 AI 语义抽取强制复核），接入线下打分表预览路由并同步 `DOC-04`/`08`/`10`。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
