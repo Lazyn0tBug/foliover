@@ -3,6 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'pathe';
+import { PORT_GROUPS } from '../../packages/domain/src/ports/repository-context.ts';
 import { ROOT, rel, walkTsFiles } from './shared.ts';
 
 /** 分层与依赖边界：领域与评分核心、仓储、Hono 网关、领域模块、用例层、应用之间 */
@@ -73,19 +74,54 @@ export function checkBoundaries(failures: string[]): void {
     }
   }
 
-  // 11. 领域模块边界（DOC-04 §1.1）：领域层按本体模块分子域；研发管理与通用任务不得引用任务种类（评审、检查、能力）
-  //     与评分模型内核；评审分派不得引用评审的其他部分
+  // 11. 领域模块边界（DOC-04 §1.1）：领域层按 5 大应用域与本体模块隔离
   const domainSrc = path.join(ROOT, 'packages/domain/src');
-  const taskKindModules = /(^|\/)(review|check|capability)\/|rubric-core/;
   const importsOf = (file: string) =>
-    [...fs.readFileSync(file, 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
-  for (const dir of ['research', 'tasks']) {
-    for (const file of walkTsFiles(path.join(domainSrc, dir))) {
-      for (const spec of importsOf(file)) {
-        if (taskKindModules.test(spec)) {
-          failures.push(
-            `Domain module boundary violation in ${rel(file)}: ${dir}/ must not import task-kind module "${spec}"`,
-          );
+    [...fs.readFileSync(file, 'utf8').matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)].map(
+      (m) => m[1],
+    );
+  const domainBoundaryRules: Array<{
+    dirs: readonly string[];
+    forbidden: RegExp;
+    label: string;
+  }> = [
+    {
+      dirs: ['people', 'research', 'materials', 'tasks'],
+      forbidden: /(^|\/)(review|check|capability)\/|rubric-core/,
+      label: 'must not import task-kind or rubric-core module',
+    },
+    {
+      dirs: ['capability'],
+      forbidden: /(^|\/)(tasks|review|check)\/|rubric-core/,
+      label: 'must stay decoupled from scheduler, review, and check modules',
+    },
+    {
+      dirs: ['notifications'],
+      forbidden: /(^|\/)(tasks|review|check|capability)\/|rubric-core/,
+      label: 'must stay decoupled from business domain modules',
+    },
+    {
+      dirs: ['check'],
+      forbidden: /(^|\/)(review|capability)\/|rubric-core/,
+      label: 'must not import review, capability, or rubric-core module',
+    },
+    {
+      dirs: ['review'],
+      forbidden: /(^|\/)(check|capability)\//,
+      label: 'must not import check or capability module',
+    },
+  ];
+  for (const rule of domainBoundaryRules) {
+    for (const dir of rule.dirs) {
+      const fullDir = path.join(domainSrc, dir);
+      if (!fs.existsSync(fullDir)) continue;
+      for (const file of walkTsFiles(fullDir)) {
+        for (const spec of importsOf(file)) {
+          if (rule.forbidden.test(spec)) {
+            failures.push(
+              `Domain module boundary violation in ${rel(file)}: ${dir}/ ${rule.label} ("${spec}")`,
+            );
+          }
         }
       }
     }
@@ -121,6 +157,119 @@ export function checkBoundaries(failures: string[]): void {
       failures.push(
         `Unexpected domain module packages/domain/src/${entry.name}; business logic belongs under one of the ontology modules (${[...allowedDomainDirs].join(', ')})`,
       );
+    }
+  }
+
+  // 11b. 跨应用域边界与窄仓储端口守卫（DOC-04 §1.1）
+  const appSrc = path.join(ROOT, 'packages/application/src');
+  const allKnownRepos = new Set<string>(Object.values(PORT_GROUPS).flat());
+  const repoAccessesOf = (content: string): string[] => {
+    const out = new Set<string>();
+    for (const m of content.matchAll(/\b(?:repos|tx|txRepos)\.([a-zA-Z]+)\b/g)) {
+      if (allKnownRepos.has(m[1])) out.add(m[1]);
+    }
+    for (const m of content.matchAll(
+      /\{([^}]+)\}\s*=\s*(?:[a-zA-Z_$][\w$]*\.)?(?:repos|tx|txRepos)\b/g,
+    )) {
+      for (const ident of m[1].matchAll(/\b([a-zA-Z]+)\b/g)) {
+        if (allKnownRepos.has(ident[1])) out.add(ident[1]);
+      }
+    }
+    return [...out];
+  };
+  const notifAllowed = new Set([
+    'packages/application/src/domain-events.ts',
+    'packages/application/src/inbox.ts',
+    'packages/application/src/account.ts',
+  ]);
+  const appDomainRules: Array<{
+    match: (relativePath: string) => boolean;
+    allowedPorts?: Set<string>;
+    forbiddenImports?: RegExp;
+    label: string;
+  }> = [
+    {
+      match: (p) => p.startsWith('packages/application/src/capabilities/'),
+      allowedPorts: new Set<string>([
+        ...PORT_GROUPS.base,
+        ...PORT_GROUPS.capability,
+        'taskConclusions',
+      ]),
+      forbiddenImports:
+        /^packages\/application\/src\/(review|reviews\/|executions\/|assignments\/|checks\/|tasks|task-|delivery\/)/,
+      label: 'Capability domain',
+    },
+    {
+      match: (p) => p.startsWith('packages/application/src/checks/'),
+      allowedPorts: new Set<string>([
+        ...PORT_GROUPS.base,
+        ...PORT_GROUPS.scheduler,
+        ...PORT_GROUPS.check,
+      ]),
+      forbiddenImports:
+        /^packages\/application\/src\/(capabilities\/|delivery\/|executions\/|reviews\/|assignments\/)/,
+      label: 'Check domain',
+    },
+    {
+      match: (p) => /^packages\/application\/src\/dashboard(-analysis(-data)?)?\.ts$/.test(p),
+      allowedPorts: new Set<string>([
+        ...PORT_GROUPS.base,
+        ...PORT_GROUPS.dashboard,
+        'reviews',
+        'activities',
+        'executions',
+      ]),
+      forbiddenImports:
+        /^packages\/application\/src\/(capabilities\/|checks\/|delivery\/|tasks|task-)/,
+      label: 'Dashboard read-only domain',
+    },
+    {
+      match: (p) =>
+        /^packages\/application\/src\/(tasks|task-progress|task-templates|meta-task-templates)\.ts$/.test(
+          p,
+        ),
+      forbiddenImports:
+        /^packages\/application\/src\/(capabilities\/|checks\/|delivery\/|executions\/|assignments\/)/,
+      label: 'Scheduler core',
+    },
+    {
+      match: (p) => /^packages\/application\/src\/(termination|initiation)\.ts$/.test(p),
+      forbiddenImports: /^packages\/application\/src\/(capabilities\/|checks\/)/,
+      label: 'Project lifecycle',
+    },
+  ];
+  for (const file of walkTsFiles(appSrc)) {
+    const relative = rel(file);
+    const content = fs.readFileSync(file, 'utf8');
+    const accesses = repoAccessesOf(content);
+    if (accesses.includes('notifications') && !notifAllowed.has(relative)) {
+      failures.push(
+        `Notification boundary violation in ${relative}: direct .notifications access forbidden (publish via domain-events.ts)`,
+      );
+    }
+    const resolvedImports = importsOf(file)
+      .filter((s) => s.startsWith('.'))
+      .map((s) => rel(path.resolve(path.dirname(file), s)));
+    for (const rule of appDomainRules) {
+      if (!rule.match(relative)) continue;
+      if (rule.allowedPorts) {
+        for (const repo of accesses) {
+          if (!rule.allowedPorts.has(repo)) {
+            failures.push(
+              `Narrow port violation in ${relative}: ${rule.label} must not access repos.${repo}`,
+            );
+          }
+        }
+      }
+      if (rule.forbiddenImports) {
+        for (const target of resolvedImports) {
+          if (rule.forbiddenImports.test(target)) {
+            failures.push(
+              `Cross-domain import violation in ${relative}: ${rule.label} must not import "${target}"`,
+            );
+          }
+        }
+      }
     }
   }
 

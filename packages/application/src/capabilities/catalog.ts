@@ -18,18 +18,20 @@ import type {
 } from '../../../domain/src/capability/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
-import type { UseCaseContext } from '../context.ts';
+import type { CapabilityUseCaseContext } from '../context.ts';
 import { loadProjectProgress } from '../projects.ts';
 
 const BASIS_CONFIG_KEY = 'capability.availabilityBasis';
 
-function assertBizAdmin(ctx: UseCaseContext, action: string) {
+function assertBizAdmin(ctx: CapabilityUseCaseContext, action: string) {
   if (!can(ctx.actor, 'PROJECT_MANAGE')) {
     throw new DomainError('FORBIDDEN_ROLE', `当前账号无权${action}`, 403);
   }
 }
 
-async function readAvailabilityBasis(ctx: UseCaseContext): Promise<CapabilityAvailabilityBasis> {
+async function readAvailabilityBasis(
+  ctx: CapabilityUseCaseContext,
+): Promise<CapabilityAvailabilityBasis> {
   const raw = await ctx.repos.systemConfig.getConfigValue<string>(
     BASIS_CONFIG_KEY,
     'INITIAL_ACCEPTANCE',
@@ -37,7 +39,7 @@ async function readAvailabilityBasis(ctx: UseCaseContext): Promise<CapabilityAva
   return raw === 'FINAL_ACCEPTANCE' ? 'FINAL_ACCEPTANCE' : 'INITIAL_ACCEPTANCE';
 }
 
-export async function getCapabilitySettings(ctx: UseCaseContext) {
+export async function getCapabilitySettings(ctx: CapabilityUseCaseContext) {
   return {
     availabilityBasis: await readAvailabilityBasis(ctx),
     canManage: can(ctx.actor, 'PROJECT_MANAGE'),
@@ -45,7 +47,7 @@ export async function getCapabilitySettings(ctx: UseCaseContext) {
 }
 
 export async function updateCapabilitySettings(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: { body: { availabilityBasis: CapabilityAvailabilityBasis } },
 ) {
   assertBizAdmin(ctx, '修改能力可用性依据');
@@ -69,7 +71,7 @@ export async function updateCapabilitySettings(
 
 /** 能力目录列表（实时感知来源项目状态与可用性） */
 export async function listCapabilities(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     capabilityType?: string;
     projectSetId?: string;
@@ -128,7 +130,10 @@ export async function listCapabilities(
 }
 
 /** 能力详情：版本链、血缘关系、LINK 关联项目 */
-export async function getCapabilityDetail(ctx: UseCaseContext, input: { capabilityId: string }) {
+export async function getCapabilityDetail(
+  ctx: CapabilityUseCaseContext,
+  input: { capabilityId: string },
+) {
   const cap = await ctx.repos.capabilities.findCapability(String(input.capabilityId));
   if (!cap) throw new DomainError('NOT_FOUND', '能力不存在');
 
@@ -205,7 +210,7 @@ export async function getCapabilityDetail(ctx: UseCaseContext, input: { capabili
 
 /** 直接在能力目录中登记能力（不限制项目状态，可指定上一版本） */
 export async function createCapabilityDirect(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     body: {
       capabilityType: CapabilityType;
@@ -261,7 +266,7 @@ export async function createCapabilityDirect(
 
 /** 更新能力信息或可用性覆盖 */
 export async function updateCapability(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     capabilityId: string;
     body: {
@@ -306,7 +311,7 @@ export async function updateCapability(
 
 /** 新增能力血缘关系（校验派生不成环） */
 export async function addCapabilityRelation(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     body: {
       fromCapabilityId: string;
@@ -358,7 +363,10 @@ export async function addCapabilityRelation(
   return { relation: rel };
 }
 
-export async function deleteCapabilityRelation(ctx: UseCaseContext, input: { relationId: string }) {
+export async function deleteCapabilityRelation(
+  ctx: CapabilityUseCaseContext,
+  input: { relationId: string },
+) {
   assertBizAdmin(ctx, '删除能力关系');
   await ctx.repos.runInTx(async (tx) => {
     await tx.capabilities.deleteRelation(String(input.relationId));

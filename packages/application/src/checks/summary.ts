@@ -13,7 +13,7 @@ export async function getProjectCheckSummary(ctx: UseCaseContext, input: { proje
   const [tasks, records, confirmations] = await Promise.all([
     project.projectSetId ? ctx.repos.tasks.listTasks(project.projectSetId) : Promise.resolve([]),
     ctx.repos.checks.listRecordsByProject(projectId),
-    ctx.repos.confirmations.listByProject(projectId),
+    ctx.repos.taskConclusions.listByProject(projectId),
   ]);
 
   const initialTestTask = tasks.find(

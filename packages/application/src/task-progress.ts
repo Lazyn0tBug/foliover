@@ -103,8 +103,8 @@ export async function joinProjectsToNewTasks(
   const all = await tx.projects.listProjects({ projectSetId });
   const ids = all.map((p) => p.project.id);
   const [terminatedList, initiationStates] = await Promise.all([
-    tx.confirmations.listTerminatedProjectIds(ids),
-    tx.confirmations.listProjectInitiationStates(ids),
+    tx.taskConclusions.listTerminatedProjectIds(ids),
+    tx.taskConclusions.listProjectInitiationStates(ids),
   ]);
   const excluded = new Set(terminatedList);
   for (const s of initiationStates) {

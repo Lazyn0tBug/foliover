@@ -5,10 +5,10 @@ import crypto from 'node:crypto';
 import { normalizeEvaluationItem } from '../../../domain/src/check/rules.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
-import type { UseCaseContext } from '../context.ts';
+import type { CheckUseCaseContext } from '../context.ts';
 
 function assertPerm(
-  ctx: UseCaseContext,
+  ctx: CheckUseCaseContext,
   cap: 'TEMPLATE_MANAGE' | 'PROJECT_MANAGE',
   action: string,
 ) {
@@ -33,7 +33,7 @@ export interface EvaluationItemPatchInput {
 }
 
 export async function listTemplateEvaluationItems(
-  ctx: UseCaseContext,
+  ctx: CheckUseCaseContext,
   input: { templateCode: string },
 ) {
   const code = String(input.templateCode).trim().toUpperCase();
@@ -44,7 +44,7 @@ export async function listTemplateEvaluationItems(
 }
 
 export async function createTemplateEvaluationItem(
-  ctx: UseCaseContext,
+  ctx: CheckUseCaseContext,
   input: { templateCode: string; body: EvaluationItemInput },
 ) {
   assertPerm(ctx, 'TEMPLATE_MANAGE', '维护评价项');
@@ -84,7 +84,7 @@ export async function createTemplateEvaluationItem(
   return { item };
 }
 
-export async function listTaskEvaluationItems(ctx: UseCaseContext, input: { taskId: string }) {
+export async function listTaskEvaluationItems(ctx: CheckUseCaseContext, input: { taskId: string }) {
   const taskId = String(input.taskId);
   const task = await ctx.repos.tasks.findTask(taskId);
   if (!task) throw new DomainError('NOT_FOUND', '任务不存在');
@@ -93,7 +93,7 @@ export async function listTaskEvaluationItems(ctx: UseCaseContext, input: { task
 }
 
 export async function createTaskEvaluationItem(
-  ctx: UseCaseContext,
+  ctx: CheckUseCaseContext,
   input: { taskId: string; body: EvaluationItemInput },
 ) {
   assertPerm(ctx, 'PROJECT_MANAGE', '维护任务评价项');
@@ -134,7 +134,7 @@ export async function createTaskEvaluationItem(
 }
 
 export async function updateEvaluationItem(
-  ctx: UseCaseContext,
+  ctx: CheckUseCaseContext,
   input: { itemId: string; body: EvaluationItemPatchInput },
 ) {
   const existing = await ctx.repos.checks.findEvaluationItem(String(input.itemId));
@@ -177,7 +177,7 @@ export async function updateEvaluationItem(
   return { item: updated! };
 }
 
-export async function deleteEvaluationItem(ctx: UseCaseContext, input: { itemId: string }) {
+export async function deleteEvaluationItem(ctx: CheckUseCaseContext, input: { itemId: string }) {
   const existing = await ctx.repos.checks.findEvaluationItem(String(input.itemId));
   if (!existing) throw new DomainError('NOT_FOUND', '评价项不存在');
   if (existing.taskTemplateCode) {

@@ -95,7 +95,7 @@ export async function registerInitiationConfirmation(
     if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
     const [progressOf, existing, hasScoring, materials] = await Promise.all([
       loadProjectProgress(tx, [projectId]),
-      tx.confirmations.listByTargets('PROJECT', [projectId]),
+      tx.taskConclusions.listByTargets('PROJECT', [projectId]),
       hasScoringExecution(tx, projectId),
       loadProjectMaterials(tx, projectId, uniqueIds(input.body.materialIds)),
     ]);
@@ -117,7 +117,7 @@ export async function registerInitiationConfirmation(
       registeredBy: ctx.actor.id,
       registeredAt: nowIso(),
     };
-    await tx.confirmations.insertConfirmation(confirmation);
+    await tx.taskConclusions.insertConfirmation(confirmation);
 
     const memberIds = await tx.projects.getProjectMemberIds(projectId);
     if (confirmation.result === 'INITIATED') {
@@ -177,7 +177,7 @@ export async function returnInitiationProject(
     if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
     const [progressOf, existing, hasScoring] = await Promise.all([
       loadProjectProgress(tx, [projectId]),
-      tx.confirmations.listByTargets('PROJECT', [projectId]),
+      tx.taskConclusions.listByTargets('PROJECT', [projectId]),
       hasScoringExecution(tx, projectId),
     ]);
     const plan = planInitiationTermination({
@@ -194,7 +194,7 @@ export async function returnInitiationProject(
       registeredBy: ctx.actor.id,
       registeredAt: nowIso(),
     };
-    await tx.confirmations.insertConfirmation(confirmation);
+    await tx.taskConclusions.insertConfirmation(confirmation);
     const effects = await dispatchProjectHalted(tx, ctx, projectId, '立项退回');
     const tasksLeft = project.projectSetId
       ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '立项退回')
@@ -238,7 +238,7 @@ export async function withdrawInitiationProject(
     }
     const [progressOf, existing, hasScoring] = await Promise.all([
       loadProjectProgress(tx, [projectId]),
-      tx.confirmations.listByTargets('PROJECT', [projectId]),
+      tx.taskConclusions.listByTargets('PROJECT', [projectId]),
       hasScoringExecution(tx, projectId),
     ]);
     const plan = planInitiationTermination({
@@ -255,7 +255,7 @@ export async function withdrawInitiationProject(
       registeredBy: ctx.actor.id,
       registeredAt: nowIso(),
     };
-    await tx.confirmations.insertConfirmation(confirmation);
+    await tx.taskConclusions.insertConfirmation(confirmation);
     const effects = await dispatchProjectHalted(tx, ctx, projectId, '项目负责人撤回');
     const tasksLeft = project.projectSetId
       ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '项目负责人撤回')
@@ -292,7 +292,7 @@ export async function withdrawInitiationProject(
 export async function getProjectInitiation(ctx: UseCaseContext, input: { projectId: string }) {
   const projectId = String(input.projectId);
   await assertCanViewProject(ctx.repos, ctx.actor, projectId);
-  const rows = (await ctx.repos.confirmations.listByTargets('PROJECT', [projectId])).filter(
+  const rows = (await ctx.repos.taskConclusions.listByTargets('PROJECT', [projectId])).filter(
     (r) => r.kind === 'INITIATION_CONFIRMATION' || r.kind === 'INITIATION_TERMINATION',
   );
   const users = await ctx.repos.users.findUsersByIds([...new Set(rows.map((r) => r.registeredBy))]);

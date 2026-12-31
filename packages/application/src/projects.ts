@@ -89,15 +89,15 @@ export async function listProjects(
  * 返回按项目查进展的函数；一次读取，列表与详情共用。
  */
 export async function loadProjectProgress(
-  repos: Pick<RepositoryContext, 'projects' | 'confirmations'>,
+  repos: Pick<RepositoryContext, 'projects' | 'taskConclusions'>,
   projectIds?: string[],
 ): Promise<(projectId: string) => ProjectProgress> {
   const [results, terminated, initiations, initialTestConfirmed, delivered] = await Promise.all([
     repos.projects.listReviewItemResults(projectIds),
-    repos.confirmations.listTerminatedProjectIds(projectIds),
-    repos.confirmations.listProjectInitiationStates(projectIds),
-    repos.confirmations.listInitialTestConfirmedProjectIds(projectIds),
-    repos.confirmations.listDeliveredProjectIds(projectIds),
+    repos.taskConclusions.listTerminatedProjectIds(projectIds),
+    repos.taskConclusions.listProjectInitiationStates(projectIds),
+    repos.taskConclusions.listInitialTestConfirmedProjectIds(projectIds),
+    repos.taskConclusions.listDeliveredProjectIds(projectIds),
   ]);
   const terminatedIds = new Set(terminated);
   const initialTestIds = new Set(initialTestConfirmed);

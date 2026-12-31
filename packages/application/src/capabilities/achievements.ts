@@ -6,10 +6,10 @@ import crypto from 'node:crypto';
 import type { AchievementStatus, AchievementType } from '../../../domain/src/capability/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
-import type { UseCaseContext } from '../context.ts';
+import type { CapabilityUseCaseContext } from '../context.ts';
 import { loadProjectProgress } from '../projects.ts';
 
-function assertBizAdmin(ctx: UseCaseContext, action: string) {
+function assertBizAdmin(ctx: CapabilityUseCaseContext, action: string) {
   if (!can(ctx.actor, 'PROJECT_MANAGE')) {
     throw new DomainError('FORBIDDEN_ROLE', `当前账号无权${action}`, 403);
   }
@@ -17,7 +17,7 @@ function assertBizAdmin(ctx: UseCaseContext, action: string) {
 
 /** 成果目录列表 */
 export async function listAchievements(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     achievementType?: string;
     status?: string;
@@ -63,7 +63,7 @@ export async function listAchievements(
 
 /** 直接在成果目录登记成果 */
 export async function createAchievementDirect(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     body: {
       achievementType: AchievementType;
@@ -110,7 +110,7 @@ export async function createAchievementDirect(
 
 /** 更新成果的外部认可状态、登记号与日期 */
 export async function updateAchievement(
-  ctx: UseCaseContext,
+  ctx: CapabilityUseCaseContext,
   input: {
     achievementId: string;
     body: {

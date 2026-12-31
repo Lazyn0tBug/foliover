@@ -14,6 +14,7 @@ export * from './ports/projects.ts';
 export * from './ports/reviews.ts';
 export * from './ports/review-assignments.ts';
 export * from './ports/tasks.ts';
+export * from './ports/task-conclusions.ts';
 export * from './ports/activities.ts';
 export * from './ports/rubrics.ts';
 export * from './ports/executions.ts';

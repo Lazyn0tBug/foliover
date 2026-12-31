@@ -295,7 +295,7 @@ export async function confirmProjectCheck(
   const materialIds = [...new Set((input.body.materialIds ?? []).map(String).filter(Boolean))];
   const foundMaterials = await loadProjectMaterials(ctx.repos, projectId, materialIds);
 
-  const existing = (await ctx.repos.confirmations.listByTargets('PROJECT', [projectId])).filter(
+  const existing = (await ctx.repos.taskConclusions.listByTargets('PROJECT', [projectId])).filter(
     (c) => c.kind === kind,
   );
   const supersedesId = supersedesFor(existing, input.body.supersedesId, task.name);
@@ -319,7 +319,7 @@ export async function confirmProjectCheck(
   };
 
   await ctx.repos.runInTx(async (tx) => {
-    await tx.confirmations.insertConfirmation(confirmation);
+    await tx.taskConclusions.insertConfirmation(confirmation);
     if (!task.startedAt) {
       await tx.tasks.setTaskStartedAt(taskId, now);
     }

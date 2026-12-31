@@ -110,7 +110,7 @@ export async function registerTermination(
     const project = await lockProject(tx, projectId);
     const [progressOf, allProjectConfirmations, activities, materials] = await Promise.all([
       loadProjectProgress(tx, [projectId]),
-      tx.confirmations.listByTargets('PROJECT', [projectId]),
+      tx.taskConclusions.listByTargets('PROJECT', [projectId]),
       tx.activities.listActivitiesByProject(projectId),
       loadProjectMaterials(tx, projectId, uniqueIds(input.body.materialIds)),
     ]);
@@ -132,7 +132,7 @@ export async function registerTermination(
       registeredBy: ctx.actor.id,
       registeredAt: nowIso(),
     };
-    await tx.confirmations.insertConfirmation(confirmation);
+    await tx.taskConclusions.insertConfirmation(confirmation);
     const effects = await dispatchProjectHalted(tx, ctx, projectId, TERMINATION_REASON);
     const tasksLeft = project.projectSetId
       ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId)
@@ -157,7 +157,7 @@ export async function registerTermination(
 export async function listProjectTerminations(ctx: UseCaseContext, input: { projectId: string }) {
   const projectId = String(input.projectId);
   await assertCanViewProject(ctx.repos, ctx.actor, projectId);
-  const rows = (await ctx.repos.confirmations.listByTargets('PROJECT', [projectId])).filter(
+  const rows = (await ctx.repos.taskConclusions.listByTargets('PROJECT', [projectId])).filter(
     (r) => r.kind === 'RESEARCH_TERMINATION',
   );
   const users = await ctx.repos.users.findUsersByIds([...new Set(rows.map((r) => r.registeredBy))]);

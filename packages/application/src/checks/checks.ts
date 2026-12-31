@@ -148,7 +148,7 @@ export async function getCheckDetail(ctx: UseCaseContext, input: { taskId: strin
       ]);
     }
   } else {
-    const rows = await ctx.repos.confirmations.listByTargets(
+    const rows = await ctx.repos.taskConclusions.listByTargets(
       'PROJECT',
       visibleProjects.map((p) => p.id),
     );
@@ -260,7 +260,7 @@ export async function openCheckRound(
     targetProjectIds = allIds.filter((pid) => isInMonthlyCheckScope(progressOf(pid)));
   } else if (task.checkKind === 'ACCEPTANCE_TEST') {
     const confirmed = new Set(
-      await ctx.repos.confirmations.listInitialTestConfirmedProjectIds([...activeProjectIds]),
+      await ctx.repos.taskConclusions.listInitialTestConfirmedProjectIds([...activeProjectIds]),
     );
     const activeEval = evalItems.filter((e) => e.isActive);
     const seqByRound = new Map(existingRounds.map((r) => [r.id, r.seq]));

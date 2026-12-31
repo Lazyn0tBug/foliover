@@ -6,7 +6,18 @@
 import type { z } from 'zod';
 import type { Query, Req } from '../../contracts/src/requests.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
-import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
+import type {
+  BasePorts,
+  CapabilityPorts,
+  CheckPorts,
+  DashboardReadPorts,
+  NotificationPorts,
+  RepositoryBundle,
+  RepositoryContext,
+  ReviewPorts,
+  SchedulerPorts,
+  ScopedRepositoryContext,
+} from '../../domain/src/ports/repository-context.ts';
 import type { PlatformServices, UseCaseLog } from '../../domain/src/ports/services.ts';
 
 /** 不需要登录的用例（如登录本身）使用的上下文：没有当前用户。 */
@@ -24,6 +35,33 @@ export interface UseCaseContext extends AnonymousUseCaseContext {
   /** 当前登录会话（改密码时保留它、吊销其他会话）。 */
   sessionId?: string;
 }
+
+/** 按应用域收窄仓储端口的用例上下文；完整 UseCaseContext 可直接传入。 */
+export interface ScopedUseCaseContext<P extends Partial<RepositoryBundle>> extends Omit<
+  UseCaseContext,
+  'repos'
+> {
+  repos: ScopedRepositoryContext<P>;
+}
+
+/** ① 底座用例上下文 */
+export type BaseUseCaseContext = ScopedUseCaseContext<BasePorts>;
+/** ② 调度引擎用例上下文 */
+export type SchedulerUseCaseContext = ScopedUseCaseContext<BasePorts & SchedulerPorts>;
+/** ② 评审执行器用例上下文 */
+export type ReviewUseCaseContext = ScopedUseCaseContext<BasePorts & SchedulerPorts & ReviewPorts>;
+/** ② 检查执行器用例上下文 */
+export type CheckUseCaseContext = ScopedUseCaseContext<BasePorts & SchedulerPorts & CheckPorts>;
+/** ③ 能力资产库用例上下文（允许只读感知项目进展） */
+export type CapabilityUseCaseContext = ScopedUseCaseContext<
+  BasePorts & CapabilityPorts & Pick<SchedulerPorts, 'taskConclusions'>
+>;
+/** ④ 通知服务用例上下文 */
+export type NotificationUseCaseContext = ScopedUseCaseContext<BasePorts & NotificationPorts>;
+/** ⑤ 看板只读用例上下文 */
+export type DashboardUseCaseContext = ScopedUseCaseContext<
+  BasePorts & DashboardReadPorts & Pick<ReviewPorts, 'reviews' | 'activities' | 'executions'>
+>;
 
 export type ReqBody<K extends keyof typeof Req> = z.output<(typeof Req)[K]>;
 export type QueryInput<K extends keyof typeof Query> = z.output<(typeof Query)[K]>;

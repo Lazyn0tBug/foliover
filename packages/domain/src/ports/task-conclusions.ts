@@ -6,8 +6,11 @@ export interface ProjectInitiationStateRow {
   initiationTerminated: boolean;
 }
 
-/** 确认登记：只增不改，更正是新增一条指向上一条的登记。 */
-export interface ConfirmationRepository {
+/**
+ * 任务项结论与项目终止登记（调度引擎）：落在 task_item_conclusion 与 project_termination 两张表，
+ * 只增不改，更正是新增一条指向上一条的登记；评审确认与检查轮次确认由各自的执行器表自持，不经这里。
+ */
+export interface TaskConclusionRepository {
   insertConfirmation(confirmation: Confirmation): Promise<void>;
   /** 这些登记对象上的全部登记（含已更正的），按登记时间排好 */
   listByTargets(

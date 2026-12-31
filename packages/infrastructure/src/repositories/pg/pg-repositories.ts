@@ -13,7 +13,7 @@ import { createMaterialCatalogRepositories } from './material-catalog.ts';
 import { createMaterialRepository } from './materials.ts';
 import { createCapabilityRepository } from './capabilities.ts';
 import { createCheckRepository } from './checks.ts';
-import { createConfirmationRepository } from './confirmations.ts';
+import { createTaskConclusionRepository } from './task-conclusions.ts';
 import { createReviewSessionRepository } from './review-sessions.ts';
 import { createTemplateRepositories } from './templates.ts';
 import { createProjectRepositories } from './projects.ts';
@@ -39,7 +39,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       createTemplateRepositories(q);
     const { materialKinds, materialSets } = createMaterialCatalogRepositories(q);
     const materials = createMaterialRepository(q);
-    const confirmations = createConfirmationRepository(q);
+    const taskConclusions = createTaskConclusionRepository(q);
     const checks = createCheckRepository(q);
     const capabilities = createCapabilityRepository(q);
     const reviewSessions = createReviewSessionRepository(q);
@@ -69,7 +69,7 @@ export function createPgRepositoryContext(sql: Sql, databaseUrl: string): Reposi
       materialKinds,
       materialSets,
       materials,
-      confirmations,
+      taskConclusions,
       checks,
       capabilities,
       reviewSessions,

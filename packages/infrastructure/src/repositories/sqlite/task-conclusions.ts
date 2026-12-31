@@ -1,5 +1,5 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
-import type { ConfirmationRepository } from '../../../../domain/src/ports/confirmations.ts';
+import type { TaskConclusionRepository } from '../../../../domain/src/ports/task-conclusions.ts';
 import { createConfirmationRowMappers } from '../confirmation-row-mappers.ts';
 import { sqliteRowCodec } from './row-mappers.ts';
 
@@ -13,9 +13,9 @@ const sortByTime = <T extends { registeredAt: string; id: string }>(rows: T[]) =
   rows.sort((a, b) => a.registeredAt.localeCompare(b.registeredAt) || a.id.localeCompare(b.id));
 
 /** 任务项结论（task_item_conclusion）与项目终止登记（project_termination）的 SQLite 实现。 */
-export function createConfirmationRepository(db: DbClient): ConfirmationRepository {
+export function createTaskConclusionRepository(db: DbClient): TaskConclusionRepository {
   async function listByTargets(
-    targetType: Parameters<ConfirmationRepository['listByTargets']>[0],
+    targetType: Parameters<TaskConclusionRepository['listByTargets']>[0],
     targetIds: readonly string[],
   ) {
     if (targetType !== 'PROJECT' || targetIds.length === 0) return [];

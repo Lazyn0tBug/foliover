@@ -56,7 +56,7 @@ export async function listDeliveryProjects(ctx: UseCaseContext, input: { project
 
   const [confirmations, allCaps, allAchs] = await Promise.all([
     projectIds.length
-      ? ctx.repos.confirmations.listByTargets('PROJECT', projectIds)
+      ? ctx.repos.taskConclusions.listByTargets('PROJECT', projectIds)
       : Promise.resolve([]),
     ctx.repos.capabilities.listCapabilities({ projectSetId: input.projectSetId || undefined }),
     ctx.repos.capabilities.listAchievements({ projectSetId: input.projectSetId || undefined }),
@@ -110,7 +110,7 @@ export async function confirmOutcomeCollection(
 
   const materialIds = [...new Set((input.body.materialIds ?? []).map(String).filter(Boolean))];
   const foundMaterials = await loadProjectMaterials(ctx.repos, projectId, materialIds);
-  const existing = (await ctx.repos.confirmations.listByTargets('PROJECT', [projectId])).filter(
+  const existing = (await ctx.repos.taskConclusions.listByTargets('PROJECT', [projectId])).filter(
     (c) => c.kind === 'OUTCOME_COLLECTION_CONFIRMATION',
   );
   const supersedesId = supersedesFor(existing, input.body.supersedesId, '成果归集确认');
@@ -138,7 +138,7 @@ export async function confirmOutcomeCollection(
       registeredBy: ctx.actor.id,
       registeredAt: now,
     };
-    await tx.confirmations.insertConfirmation(row);
+    await tx.taskConclusions.insertConfirmation(row);
     if (collectionTask) {
       if (!collectionTask.startedAt) await tx.tasks.setTaskStartedAt(collectionTask.id, now);
       await tx.tasks.updateTaskItem(collectionTask.id, projectId, {
