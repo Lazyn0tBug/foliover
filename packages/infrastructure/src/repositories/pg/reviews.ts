@@ -41,7 +41,7 @@ export function createReviewRepositories(q: Sql): {
          FROM review r
          LEFT JOIN task_template k ON k.code = r.kind_code
          LEFT JOIN stage_definition s ON s.stage_code = r.stage_code
-         LEFT JOIN activity a ON a.review_id = r.id
+         LEFT JOIN review_item a ON a.review_id = r.id
          ${where}
          GROUP BY r.id, k.name, s.name
          ORDER BY r.created_at DESC, r.review_code DESC`,

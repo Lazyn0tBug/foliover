@@ -25,33 +25,31 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
     async findReviewSpec(activityId) {
       const rows = await q<
         Record<string, any>[]
-      >`SELECT * FROM review_activity_spec WHERE activity_id = ${activityId}`;
+      >`SELECT id, rubric_baseline_id, updated_at FROM review_item WHERE id = ${activityId}`;
       return rows[0] ? mapReviewSpecRow(rows[0]) : undefined;
     },
 
     async listReviewSpecsByActivityIds(activityIds) {
       if (activityIds.length === 0) return [];
       const rows = await q<Record<string, any>[]>`
-        SELECT * FROM review_activity_spec
-        WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
+        SELECT id, rubric_baseline_id, updated_at FROM review_item
+        WHERE id = ANY(${[...new Set(activityIds)]}::uuid[])
       `;
       return rows.map(mapReviewSpecRow);
     },
 
     async upsertReviewSpec(spec) {
       await q`
-        INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
-        VALUES (${spec.activityId}, ${spec.rubricBaselineId ?? null}, NOW())
-        ON CONFLICT (activity_id) DO UPDATE SET
-          rubric_baseline_id = EXCLUDED.rubric_baseline_id,
-          updated_at = NOW()
+        UPDATE review_item
+        SET rubric_baseline_id = ${spec.rubricBaselineId ?? null}, updated_at = NOW()
+        WHERE id = ${spec.activityId}
       `;
     },
 
     async listExecutionsByActivity(activityId) {
       const rows = await q<Record<string, any>[]>`
         SELECT * FROM review_execution
-        WHERE activity_id = ${activityId}
+        WHERE review_item_id = ${activityId}
         ORDER BY sequence_no ASC, depth ASC, created_at ASC
       `;
       return rows.map(mapExecutionRow);
@@ -61,8 +59,8 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       if (activityIds.length === 0) return [];
       const rows = await q<Record<string, any>[]>`
         SELECT * FROM review_execution
-        WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
-        ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC
+        WHERE review_item_id = ANY(${[...new Set(activityIds)]}::uuid[])
+        ORDER BY review_item_id ASC, sequence_no ASC, depth ASC, created_at ASC
       `;
       return rows.map(mapExecutionRow);
     },
@@ -71,8 +69,8 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       if (activityIds.length === 0) return [];
       const rows = await q<Record<string, any>[]>`
         SELECT ${q(EXECUTION_SUMMARY_COLUMNS)} FROM review_execution
-        WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
-        ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC
+        WHERE review_item_id = ANY(${[...new Set(activityIds)]}::uuid[])
+        ORDER BY review_item_id ASC, sequence_no ASC, depth ASC, created_at ASC
       `;
       return rows.map(mapExecutionSummaryRow);
     },
@@ -95,7 +93,7 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       const e = input.execution;
       await q`
         INSERT INTO review_execution
-          (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
+          (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
            rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
         VALUES (${e.id}, ${e.activityId}, ${e.parentExecutionId}, ${e.depth}, ${e.sequenceNo}, ${e.lifecycleStatus}, ${e.outcome ?? null}, ${e.isRevoked}, ${e.rubricBaselineId ?? null}, ${q.json(e.rubricSnapshot as any)}, ${e.sopSnapshot ?? ''}, ${q.json((e.materialsSnapshot ?? []) as any)}, ${e.scoreCap ?? null}, ${e.createdBy})
       `;
@@ -368,13 +366,15 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
 
     async listMyScoringExecutions(userId) {
       const rows = await q<Record<string, any>[]>`
-        SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
+        SELECT e.id AS execution_id, e.review_item_id AS activity_id, r.title AS activity_title,
                p.id AS project_id, p.name AS project_name, p.project_code,
-               a.stage_name, e.depth, e.score_cap,
+               sd.name AS stage_name, e.depth, e.score_cap,
                s.submitted_at
         FROM review_execution_expert ee
         JOIN review_execution e ON e.id = ee.execution_id
-        JOIN activity a ON a.id = e.activity_id
+        JOIN review_item a ON a.id = e.review_item_id
+        JOIN review r ON r.id = a.review_id
+        JOIN stage_definition sd ON sd.stage_code = r.stage_code
         JOIN project p ON p.id = a.project_id
         LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ${userId}
         WHERE ee.user_id = ${userId} AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = false
@@ -397,8 +397,8 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
 
     async listInFlightExecutionsForAdmin() {
       const rows = await q<Record<string, any>[]>`
-        SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
-               p.id AS project_id, p.name AS project_name, a.stage_name,
+        SELECT e.id AS execution_id, e.review_item_id AS activity_id, r.title AS activity_title,
+               p.id AS project_id, p.name AS project_name, sd.name AS stage_name,
                e.depth, e.lifecycle_status,
                (SELECT COUNT(*)::int FROM review_execution_expert ee WHERE ee.execution_id = e.id AND ee.status = 'ASSIGNED') AS expert_total,
                (SELECT COUNT(*)::int FROM review_submission s
@@ -406,7 +406,9 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
                     ON x.execution_id = s.execution_id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
                  WHERE s.execution_id = e.id) AS expert_submitted
         FROM review_execution e
-        JOIN activity a ON a.id = e.activity_id
+        JOIN review_item a ON a.id = e.review_item_id
+        JOIN review r ON r.id = a.review_id
+        JOIN stage_definition sd ON sd.stage_code = r.stage_code
         JOIN project p ON p.id = a.project_id
         WHERE e.lifecycle_status IN ('PREPARING', 'SCORING') AND e.is_revoked = false
         ORDER BY e.created_at DESC

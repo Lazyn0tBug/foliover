@@ -13,25 +13,6 @@
     "title": "NOT NULL",
     "updated_at": "NOT NULL"
   },
-  "activity": {
-    "activity_type": "NOT NULL",
-    "created_at": "NOT NULL",
-    "created_by": "NOT NULL",
-    "current_execution_id": "NULL",
-    "depends_on_activity_id": "NULL",
-    "description": "NULL",
-    "id": "NOT NULL",
-    "materials_json": "NOT NULL",
-    "project_id": "NOT NULL",
-    "review_id": "NULL",
-    "sort_order": "NOT NULL",
-    "stage_code": "NOT NULL",
-    "stage_name": "NOT NULL",
-    "stage_order": "NOT NULL",
-    "status": "NOT NULL",
-    "title": "NOT NULL",
-    "updated_at": "NOT NULL"
-  },
   "agent_run_trace": {
     "agent_type": "NOT NULL",
     "business_ref_id": "NULL",
@@ -404,11 +385,6 @@
     "title": "NOT NULL",
     "updated_at": "NOT NULL"
   },
-  "review_activity_spec": {
-    "activity_id": "NOT NULL",
-    "rubric_baseline_id": "NULL",
-    "updated_at": "NOT NULL"
-  },
   "review_assignment": {
     "assignee_id": "NOT NULL",
     "assignee_role": "NOT NULL",
@@ -432,7 +408,6 @@
     "year": "NOT NULL"
   },
   "review_execution": {
-    "activity_id": "NOT NULL",
     "completed_at": "NULL",
     "completed_by": "NULL",
     "confirm_basis": "NULL",
@@ -452,6 +427,7 @@
     "outcome": "NULL",
     "overall_score_json": "NULL",
     "parent_execution_id": "NULL",
+    "review_item_id": "NOT NULL",
     "revoke_reason": "NULL",
     "revoked_at": "NULL",
     "revoked_by": "NULL",
@@ -488,6 +464,18 @@
     "result_score": "NULL",
     "target_count": "NULL"
   },
+  "review_item": {
+    "created_at": "NOT NULL",
+    "created_by": "NOT NULL",
+    "current_execution_id": "NULL",
+    "id": "NOT NULL",
+    "project_id": "NOT NULL",
+    "review_id": "NOT NULL",
+    "rubric_baseline_id": "NULL",
+    "status": "NOT NULL",
+    "task_id": "NULL",
+    "updated_at": "NOT NULL"
+  },
   "review_model": {
     "code": "NOT NULL",
     "confirm_basis": "NOT NULL",
@@ -520,7 +508,6 @@
     "updated_at": "NOT NULL"
   },
   "review_session_item": {
-    "activity_id": "NOT NULL",
     "cancel_reason": "NULL",
     "cancelled_at": "NULL",
     "cancelled_by": "NULL",
@@ -529,6 +516,7 @@
     "execution_id": "NULL",
     "id": "NOT NULL",
     "planned_at": "NULL",
+    "review_item_id": "NOT NULL",
     "session_id": "NOT NULL",
     "started_at": "NULL"
   },

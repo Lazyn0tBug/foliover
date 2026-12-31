@@ -116,15 +116,15 @@ describe('仓储批量查询', () => {
           name: string;
         }>
       ).map((r) => r.name);
-      expect(indexes).toContain('idx_exec_activity');
+      expect(indexes).toContain('idx_exec_review_item_order');
       expect(indexes).toContain('uq_baseline_review');
       expect(indexes).toContain('idx_baseline_rubric');
       const plan = (sql: string) =>
         (raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>)
           .map((r) => r.detail)
           .join(' | ');
-      expect(plan('SELECT id FROM review_execution WHERE activity_id IN (?, ?)')).toContain(
-        'idx_exec_activity',
+      expect(plan('SELECT id FROM review_execution WHERE review_item_id IN (?, ?)')).toContain(
+        'idx_exec_review_item_order',
       );
       expect(
         plan("SELECT id FROM rubric_baseline WHERE review_id = ? AND kind = 'REVIEW'"),

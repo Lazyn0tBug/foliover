@@ -1,25 +1,33 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
-import { UpdateBuilder } from '../update-builder.ts';
 import type { ActivityRepository } from '../../../../domain/src/ports/activities.ts';
 import { mapActivityRow } from './row-mappers.ts';
 
-/** 活动（评审项）的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
+type Row = Record<string, any>;
+
+const SELECT_REVIEW_ITEM = `
+  SELECT ri.*, r.title AS title, r.stage_code AS stage_code,
+         sd.name AS stage_name, sd.sort_order AS stage_order
+  FROM review_item ri
+  JOIN review r ON r.id = ri.review_id
+  JOIN stage_definition sd ON sd.stage_code = r.stage_code`;
+
+/** 评审项（review_item）的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createActivityRepositories(db: DbClient): { activities: ActivityRepository } {
   const activities: ActivityRepository = {
     async listActivitiesByProject(projectId) {
       const rows = db
         .prepare(
-          `SELECT * FROM activity
-           WHERE project_id = ?
-           ORDER BY stage_order ASC, sort_order ASC, created_at ASC`,
+          `${SELECT_REVIEW_ITEM}
+           WHERE ri.project_id = ?
+           ORDER BY sd.sort_order ASC, ri.created_at ASC`,
         )
-        .all(projectId) as Array<Record<string, any>>;
+        .all(projectId) as Row[];
       return rows.map(mapActivityRow);
     },
 
     async findActivityById(activityId) {
-      const row = db.prepare(`SELECT * FROM activity WHERE id = ?`).get(activityId) as
-        | Record<string, any>
+      const row = db.prepare(`${SELECT_REVIEW_ITEM} WHERE ri.id = ?`).get(activityId) as
+        | Row
         | undefined;
       return row ? mapActivityRow(row) : undefined;
     },
@@ -29,67 +37,47 @@ export function createActivityRepositories(db: DbClient): { activities: Activity
     },
 
     async createActivity(input) {
+      if (!input.reviewId) {
+        throw new Error('review_item 必须归属一个评审（reviewId 不能为空）');
+      }
+      const reviewRow = db
+        .prepare(`SELECT task_id FROM review WHERE id = ?`)
+        .get(input.reviewId) as { task_id: string | null } | undefined;
       db.prepare(
-        `INSERT INTO activity
-          (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by, review_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
-      ).run(
-        input.id,
-        input.projectId,
-        input.activityType,
-        input.stageCode,
-        input.stageName,
-        input.stageOrder,
-        input.title,
-        input.description ?? null,
-        input.sortOrder,
-        input.dependsOnActivityId ?? null,
-        JSON.stringify(input.materials ?? []),
-        input.createdBy,
-        input.reviewId ?? null,
-      );
+        `INSERT INTO review_item
+          (id, review_id, task_id, project_id, status, created_by)
+         VALUES (?, ?, ?, ?, 'PENDING', ?)`,
+      ).run(input.id, input.reviewId, reviewRow?.task_id ?? null, input.projectId, input.createdBy);
     },
 
     async listActivitiesByReview(reviewId) {
       const rows = db
         .prepare(
-          `SELECT a.* FROM activity a
-           JOIN project p ON p.id = a.project_id
-           WHERE a.review_id = ?
+          `${SELECT_REVIEW_ITEM}
+           JOIN project p ON p.id = ri.project_id
+           WHERE ri.review_id = ?
            ORDER BY p.project_code ASC`,
         )
-        .all(reviewId) as Array<Record<string, any>>;
+        .all(reviewId) as Row[];
       return rows.map(mapActivityRow);
     },
 
     async deleteUnstartedActivity(activityId) {
       db.prepare(
         `DELETE FROM review_execution_expert
-         WHERE execution_id IN (SELECT id FROM review_execution WHERE activity_id = ?)`,
+         WHERE execution_id IN (SELECT id FROM review_execution WHERE review_item_id = ?)`,
       ).run(activityId);
-      db.prepare(`DELETE FROM review_execution WHERE activity_id = ?`).run(activityId);
-      db.prepare(`DELETE FROM review_activity_spec WHERE activity_id = ?`).run(activityId);
-      db.prepare(`DELETE FROM activity WHERE id = ?`).run(activityId);
+      db.prepare(`DELETE FROM review_execution WHERE review_item_id = ?`).run(activityId);
+      db.prepare(`DELETE FROM review_item WHERE id = ?`).run(activityId);
     },
 
-    async updateActivity(activityId, patch) {
-      const update = new UpdateBuilder('sqlite', 'activity')
-        .set('title', patch.title)
-        .set('description', patch.description)
-        .set('stage_code', patch.stageCode)
-        .set('stage_name', patch.stageName)
-        .set('stage_order', patch.stageOrder)
-        .set('sort_order', patch.sortOrder)
-        .set('depends_on_activity_id', patch.dependsOnActivityId)
-        .setJson('materials_json', patch.materials);
-      if (!update.hasChanges) return;
-      const statement = update.buildById(activityId);
-      db.prepare(statement.sql).run(...(statement.args as any[]));
+    async updateActivity() {
+      // review_item 的标题与环节由 review 持有，不再冗余写入
     },
 
     async updateActivityProjection(activityId, status, currentExecutionId) {
       db.prepare(
-        `UPDATE activity SET status = ?, current_execution_id = ?, updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE review_item SET status = ?, current_execution_id = ?, updated_at = datetime('now') WHERE id = ?`,
       ).run(status, currentExecutionId, activityId);
     },
   };

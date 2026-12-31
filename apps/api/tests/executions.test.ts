@@ -77,7 +77,7 @@ describe('review stages, branching executions, export and blindness', () => {
       scoreCaps: [100, 90, 85],
       reviewMode: 'EXPERT_GROUP',
     });
-    // Review A (INITIATION) with this one project; the item carries offline materials (isOnline: false)
+    // Review A (INITIATION) with this one project
     const reviewARes = await createReview(api, pmoToken, {
       title: 'A 阶段架构设计评审',
       kindCode: 'INIT_REVIEW',
@@ -88,19 +88,8 @@ describe('review stages, branching executions, export and blindness', () => {
     expect(reviewARes.status).toBe(200);
     await api.confirmReviewRubric(pmoToken, reviewARes.json.data.review.id);
     const actAId = reviewARes.json.data.items[0].activity.id;
-    const matsA = await api.call<any>(pmoToken, 'PATCH', `/activities/${actAId}`, {
-      materials: [
-        {
-          id: 'mat_offline_1',
-          title: '纸质版技术方案合订本',
-          description: '线下面对面发给评审专家，见档案柜 #402',
-          isOnline: false,
-        },
-      ],
-    });
-    expect(matsA.status).toBe(200);
 
-    // Review B (DESIGN); its item depends on review item A (soft dependency)
+    // Review B (DESIGN)
     const reviewBRes = await createReview(api, pmoToken, {
       title: 'B 阶段研发准出评审',
       kindCode: 'DESIGN_REVIEW',
@@ -111,18 +100,6 @@ describe('review stages, branching executions, export and blindness', () => {
     await api.confirmReviewRubric(pmoToken, reviewBRes.json.data.review.id);
     const actBId = reviewBRes.json.data.items[0].activity.id;
     await dispatchReview(api, pmoToken, reviewBRes.json.data.review.id, [expFin.id], 1);
-    const depB = await api.call<any>(pmoToken, 'PATCH', `/activities/${actBId}`, {
-      dependsOnActivityId: actAId,
-    });
-    expect(depB.status).toBe(200);
-
-    // Attempting to start execution on Activity B before A passes fails with 409 DEPENDENCY_NOT_SATISFIED
-    await scheduleItem(api, pmoToken, { activityId: actBId });
-    const blockedStartB = await api.call(pmoToken, 'POST', `/activities/${actBId}/executions`, {
-      startImmediately: true,
-    });
-    expect(blockedStartB.status).toBe(409);
-    expect(blockedStartB.json.code).toBe('DEPENDENCY_NOT_SATISFIED');
 
     // Preparing Execution #1 on Activity A; experts come from the review's tasks
     const exec1Prep = await api.call<{ execution: any }>(
@@ -387,7 +364,7 @@ describe('review stages, branching executions, export and blindness', () => {
     await parsedWb.xlsx.load(await exportHttp.arrayBuffer());
     expect(parsedWb.worksheets.length).toBeGreaterThanOrEqual(1);
 
-    // Dependency satisfied: now Activity B can start!
+    // Activity B can start independently
     await scheduleItem(api, pmoToken, { activityId: actBId });
     const startBRes = await api.call(pmoToken, 'POST', `/activities/${actBId}/executions`, {
       startImmediately: true,

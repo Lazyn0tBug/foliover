@@ -8,7 +8,7 @@
  */
 export const EXECUTION_SUMMARY_COLUMNS = [
   'id',
-  'activity_id',
+  'review_item_id',
   'parent_execution_id',
   'depth',
   'sequence_no',

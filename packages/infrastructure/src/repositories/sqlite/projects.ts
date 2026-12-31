@@ -25,8 +25,8 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       const rows = db
         .prepare(
           `SELECT p.*, u.display_name AS owner_name, pb.name AS project_set_name,
-             (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id) AS activity_count,
-             (SELECT COUNT(*) FROM activity a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
+             (SELECT COUNT(*) FROM review_item a WHERE a.project_id = p.id) AS activity_count,
+             (SELECT COUNT(*) FROM review_item a WHERE a.project_id = p.id AND a.status = 'PASSED') AS passed_count
            FROM project p
            LEFT JOIN sys_user u ON u.id = p.owner_id
            LEFT JOIN project_set pb ON pb.id = p.project_set_id
@@ -51,13 +51,13 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
       // 评审性质：已开评取记下的评审规则，否则取所选评审模型
       const rows = db
         .prepare(
-          `SELECT DISTINCT a.project_id, a.stage_code, a.status,
+          `SELECT DISTINCT a.project_id, r.stage_code, a.status,
                   COALESCE(json_extract(r.review_rule_json, '$.nature'), m.nature) AS nature
-           FROM activity a
+           FROM review_item a
            JOIN review_execution e ON e.id = a.current_execution_id AND e.confirmed_at IS NOT NULL
-           LEFT JOIN review r ON r.id = a.review_id
+           JOIN review r ON r.id = a.review_id
            LEFT JOIN review_model m ON m.id = r.review_model_id
-           WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED'
+           WHERE a.status = 'PASSED'
              ${inSql}`,
         )
         .all(...ids) as Array<{
@@ -89,7 +89,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
           `SELECT DISTINCT a.project_id
            FROM review_execution_expert ee
            JOIN review_execution e ON e.id = ee.execution_id
-           JOIN activity a ON a.id = e.activity_id
+           JOIN review_item a ON a.id = e.review_item_id
            WHERE ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.is_revoked = 0`,
         )
         .all(userId) as Array<{ project_id: string }>;
@@ -174,7 +174,7 @@ export function createProjectRepositories(db: DbClient): { projects: SkeletonPro
           `SELECT 1 AS ok
            FROM review_execution_expert ee
            JOIN review_execution e ON e.id = ee.execution_id
-           JOIN activity a ON a.id = e.activity_id
+           JOIN review_item a ON a.id = e.review_item_id
            WHERE a.project_id = ? AND ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.is_revoked = 0
            LIMIT 1`,
         )

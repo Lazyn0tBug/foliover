@@ -90,7 +90,7 @@ describe('SQLite 迁移 0022 → 0029：确认登记拆散与无损迁移', () =
                 e.confirm_basis AS basis, e.confirmed_by AS by, e.confirmed_at AS at,
                 e.confirm_material_refs_json AS refs
          FROM review_execution e
-         JOIN activity a ON a.id = e.activity_id
+         JOIN review_item a ON a.id = e.review_item_id
          WHERE e.confirmed_at IS NOT NULL
          ORDER BY e.id`,
       )
@@ -130,7 +130,8 @@ describe('SQLite 迁移 0022 → 0029：确认登记拆散与无损迁移', () =
       { project: 'p1', kind: 'INITIATION_CONFIRMATION', result: 'INITIATED' },
     ]);
     const status = (id: string) =>
-      (db.prepare(`SELECT status FROM activity WHERE id = ?`).get(id) as { status: string }).status;
+      (db.prepare(`SELECT status FROM review_item WHERE id = ?`).get(id) as { status: string })
+        .status;
     expect(status('a1-accept')).toBe('CLOSED');
     expect(status('a1-design')).toBe('FAILED_FINAL');
     expect(status('a1-init')).toBe('PASSED');

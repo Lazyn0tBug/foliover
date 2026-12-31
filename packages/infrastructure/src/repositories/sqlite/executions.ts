@@ -29,7 +29,7 @@ export function createExecutionRepositories(db: DbClient): {
   const executions: ReviewExecutionRepository = {
     async findReviewSpec(activityId) {
       const row = db
-        .prepare(`SELECT * FROM review_activity_spec WHERE activity_id = ?`)
+        .prepare(`SELECT id, rubric_baseline_id, updated_at FROM review_item WHERE id = ?`)
         .get(activityId) as Row | undefined;
       return row ? mapReviewSpecRow(row) : undefined;
     },
@@ -38,21 +38,20 @@ export function createExecutionRepositories(db: DbClient): {
       return selectByIds(
         db,
         activityIds,
-        (ph) => `SELECT * FROM review_activity_spec WHERE activity_id IN (${ph})`,
+        (ph) => `SELECT id, rubric_baseline_id, updated_at FROM review_item WHERE id IN (${ph})`,
       ).map(mapReviewSpecRow);
     },
 
     async upsertReviewSpec(spec) {
       db.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at) VALUES (?, ?, datetime('now'))
-         ON CONFLICT (activity_id) DO UPDATE SET rubric_baseline_id = excluded.rubric_baseline_id, updated_at = datetime('now')`,
-      ).run(spec.activityId, spec.rubricBaselineId ?? null);
+        `UPDATE review_item SET rubric_baseline_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(spec.rubricBaselineId ?? null, spec.activityId);
     },
 
     async listExecutionsByActivity(activityId) {
       const rows = db
         .prepare(
-          `SELECT * FROM review_execution WHERE activity_id = ? ORDER BY sequence_no ASC, depth ASC, created_at ASC`,
+          `SELECT * FROM review_execution WHERE review_item_id = ? ORDER BY sequence_no ASC, depth ASC, created_at ASC`,
         )
         .all(activityId) as Row[];
       return rows.map(mapExecutionRow);
@@ -63,7 +62,7 @@ export function createExecutionRepositories(db: DbClient): {
         db,
         activityIds,
         (ph) =>
-          `SELECT * FROM review_execution WHERE activity_id IN (${ph}) ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
+          `SELECT * FROM review_execution WHERE review_item_id IN (${ph}) ORDER BY review_item_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
       ).map(mapExecutionRow);
     },
 
@@ -72,7 +71,7 @@ export function createExecutionRepositories(db: DbClient): {
         db,
         activityIds,
         (ph) =>
-          `SELECT ${EXECUTION_SUMMARY_COLUMNS.join(', ')} FROM review_execution WHERE activity_id IN (${ph}) ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
+          `SELECT ${EXECUTION_SUMMARY_COLUMNS.join(', ')} FROM review_execution WHERE review_item_id IN (${ph}) ORDER BY review_item_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
       ).map(mapExecutionSummaryRow);
     },
 
@@ -91,7 +90,7 @@ export function createExecutionRepositories(db: DbClient): {
       const e = input.execution;
       db.prepare(
         `INSERT INTO review_execution
-          (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
+          (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked,
            rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
@@ -430,13 +429,15 @@ export function createExecutionRepositories(db: DbClient): {
     async listMyScoringExecutions(userId) {
       const rows = db
         .prepare(
-          `SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
+          `SELECT e.id AS execution_id, e.review_item_id AS activity_id, r.title AS activity_title,
                   p.id AS project_id, p.name AS project_name, p.project_code,
-                  a.stage_name, e.depth, e.score_cap,
+                  sd.name AS stage_name, e.depth, e.score_cap,
                   s.submitted_at
            FROM review_execution_expert ee
            JOIN review_execution e ON e.id = ee.execution_id
-           JOIN activity a ON a.id = e.activity_id
+           JOIN review_item a ON a.id = e.review_item_id
+           JOIN review r ON r.id = a.review_id
+           JOIN stage_definition sd ON sd.stage_code = r.stage_code
            JOIN project p ON p.id = a.project_id
            LEFT JOIN review_submission s ON s.execution_id = e.id AND s.expert_id = ?
            WHERE ee.user_id = ? AND ee.status = 'ASSIGNED' AND e.lifecycle_status = 'SCORING' AND e.is_revoked = 0
@@ -462,8 +463,8 @@ export function createExecutionRepositories(db: DbClient): {
     async listInFlightExecutionsForAdmin() {
       const rows = db
         .prepare(
-          `SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,
-                  p.id AS project_id, p.name AS project_name, a.stage_name,
+          `SELECT e.id AS execution_id, e.review_item_id AS activity_id, r.title AS activity_title,
+                  p.id AS project_id, p.name AS project_name, sd.name AS stage_name,
                   e.depth, e.lifecycle_status,
                   (SELECT COUNT(*) FROM review_execution_expert ee WHERE ee.execution_id = e.id AND ee.status = 'ASSIGNED') AS expert_total,
                   (SELECT COUNT(*) FROM review_submission s
@@ -471,7 +472,9 @@ export function createExecutionRepositories(db: DbClient): {
                        ON x.execution_id = s.execution_id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
                     WHERE s.execution_id = e.id) AS expert_submitted
            FROM review_execution e
-           JOIN activity a ON a.id = e.activity_id
+           JOIN review_item a ON a.id = e.review_item_id
+           JOIN review r ON r.id = a.review_id
+           JOIN stage_definition sd ON sd.stage_code = r.stage_code
            JOIN project p ON p.id = a.project_id
            WHERE e.lifecycle_status IN ('PREPARING', 'SCORING') AND e.is_revoked = 0
            ORDER BY e.created_at DESC`,

@@ -32,7 +32,7 @@ export function createReviewSessionRowMappers(c: RowCodec) {
     return {
       id: String(r.id),
       sessionId: String(r.session_id),
-      activityId: String(r.activity_id),
+      activityId: String(r.review_item_id),
       plannedAt: c.time(r.planned_at) ?? null,
       executionId: textOrNull(r.execution_id),
       startedAt: c.time(r.started_at) ?? null,

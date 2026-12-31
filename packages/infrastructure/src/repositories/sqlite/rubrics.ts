@@ -223,7 +223,7 @@ export function createRubricRepositories(db: DbClient): { rubrics: RubricReposit
 
     async countBaselineReferences(baselineId) {
       const row = one(
-        `SELECT (SELECT COUNT(*) FROM review_activity_spec WHERE rubric_baseline_id = ?)
+        `SELECT (SELECT COUNT(*) FROM review_item WHERE rubric_baseline_id = ?)
               + (SELECT COUNT(*) FROM review_execution WHERE rubric_baseline_id = ?) AS c`,
         baselineId,
         baselineId,

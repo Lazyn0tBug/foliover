@@ -77,12 +77,12 @@ describe('SQLite 迁移 0023：评审会与日程', () => {
     const db = migratedDb();
     const items = db
       .prepare(
-        `SELECT activity_id, execution_id, planned_at, started_at, cancelled_at FROM review_session_item`,
+        `SELECT review_item_id, execution_id, planned_at, started_at, cancelled_at FROM review_session_item`,
       )
       .all() as any[];
     expect(items).toEqual([
       {
-        activity_id: 'a1',
+        review_item_id: 'a1',
         execution_id: 'e1b',
         planned_at: '2026-12-05 08:00:00',
         started_at: '2026-12-05 08:00:00',

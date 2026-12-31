@@ -385,37 +385,6 @@ async function main(): Promise<void> {
         );
       }
 
-      const actRows = rowsOf('activity');
-      const insAct = sqliteDb.prepare(
-        `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const r of actRows) {
-        insAct.run(
-          r.id,
-          r.project_id,
-          r.activity_type,
-          r.stage_code,
-          r.stage_name,
-          Number(r.stage_order),
-          r.title,
-          r.description ?? null,
-          Number(r.sort_order),
-          jsonValueToSqliteText(r.materials_json, '[]'),
-          r.status,
-          r.current_execution_id ?? null,
-          r.created_by,
-          pgTimestampToSqliteUtc(r.created_at),
-          pgTimestampToSqliteUtc(r.updated_at),
-        );
-      }
-      const updActDep = sqliteDb.prepare(
-        `UPDATE activity SET depends_on_activity_id = ? WHERE id = ?`,
-      );
-      for (const r of actRows) {
-        if (r.depends_on_activity_id) updActDep.run(r.depends_on_activity_id, r.id);
-      }
-
       // Domain C（评分模型与基线引用评审，评审写入后再写）
       // 任务模板：上级在前；默认评分模型在评分模型写入后再补上
       const insTemplate = sqliteDb.prepare(
@@ -542,19 +511,22 @@ async function main(): Promise<void> {
       for (const r of rowsOf('review_code_seq')) {
         insCodeSeq.run(Number(r.year), Number(r.last_seq));
       }
-      const updActReview = sqliteDb.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
-      for (const r of actRows) {
-        if (r.review_id) updActReview.run(r.review_id, r.id);
-      }
 
-      const insSpec = sqliteDb.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
-         VALUES (?, ?, ?)`,
+      const reviewItemRows = rowsOf('review_item');
+      const insReviewItem = sqliteDb.prepare(
+        `INSERT INTO review_item (id, review_id, task_id, project_id, rubric_baseline_id, status, current_execution_id, created_by, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      for (const r of rowsOf('review_activity_spec')) {
-        insSpec.run(
-          r.activity_id,
+      for (const r of reviewItemRows) {
+        insReviewItem.run(
+          r.id,
+          r.review_id,
+          r.project_id,
           r.rubric_baseline_id ?? null,
+          r.status,
+          r.current_execution_id ?? null,
+          r.created_by,
+          pgTimestampToSqliteUtc(r.created_at),
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
@@ -563,13 +535,13 @@ async function main(): Promise<void> {
         (a, b) => Number(a.depth) - Number(b.depth),
       );
       const insExec = sqliteDb.prepare(
-        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
+        `INSERT INTO review_execution (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, revoke_reason, revoked_by, revoked_at, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of execRows) {
         insExec.run(
           r.id,
-          r.activity_id,
+          r.review_item_id,
           r.parent_execution_id ?? null,
           Number(r.depth),
           Number(r.sequence_no),
@@ -744,6 +716,10 @@ async function main(): Promise<void> {
           pgTimestampToSqliteUtc(r.updated_at),
         );
       }
+      const updReviewItemTask = sqliteDb.prepare(`UPDATE review_item SET task_id = ? WHERE id = ?`);
+      for (const r of reviewItemRows) {
+        if (r.task_id) updReviewItemTask.run(r.task_id, r.id);
+      }
       const insMetaTaskRow = sqliteDb.prepare(
         `INSERT INTO meta_task (id, task_id, template_code, phase, sort_order, name, actor, provides_json, cites_json, condition, completion_mode, notify_roles_json, notify_at, notify_member_scope, notify_admin_ids_json, note, material_role, is_required, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -851,14 +827,14 @@ async function main(): Promise<void> {
         );
       }
       const insSessionItem = sqliteDb.prepare(
-        `INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at, cancelled_at, cancelled_by, cancel_reason, created_by, created_at)
+        `INSERT INTO review_session_item (id, session_id, review_item_id, planned_at, execution_id, started_at, cancelled_at, cancelled_by, cancel_reason, created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('review_session_item')) {
         insSessionItem.run(
           r.id,
           r.session_id,
-          r.activity_id,
+          r.review_item_id,
           pgTimestampToSqliteUtc(r.planned_at),
           r.execution_id ?? null,
           pgTimestampToSqliteUtc(r.started_at),

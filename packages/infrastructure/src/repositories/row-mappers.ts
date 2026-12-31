@@ -35,7 +35,6 @@ import type {
 import type {
   Activity,
   ActivityStatus,
-  ActivityType,
   MaterialRef,
   ProjectSet,
   SkeletonProject,
@@ -147,15 +146,15 @@ export function createRowMappers(c: RowCodec) {
     return {
       id: r.id,
       projectId: r.project_id,
-      activityType: r.activity_type as ActivityType,
+      activityType: 'REVIEW',
       stageCode: r.stage_code,
       stageName: r.stage_name,
-      stageOrder: Number(r.stage_order),
+      stageOrder: Number(r.stage_order ?? 0),
       title: r.title,
-      description: r.description ?? null,
-      sortOrder: Number(r.sort_order),
-      dependsOnActivityId: r.depends_on_activity_id ?? null,
-      materials: c.json<MaterialRef[]>('materials_json', r.materials_json, []),
+      description: null,
+      sortOrder: Number(r.sort_order ?? 1),
+      dependsOnActivityId: null,
+      materials: [],
       status: r.status as ActivityStatus,
       currentExecutionId: r.current_execution_id ?? null,
       createdBy: r.created_by,
@@ -268,7 +267,7 @@ export function createRowMappers(c: RowCodec) {
 
   function mapReviewSpecRow(r: Record<string, any>): ReviewActivitySpec {
     return {
-      activityId: r.activity_id,
+      activityId: r.id ?? r.activity_id,
       rubricBaselineId: r.rubric_baseline_id ?? null,
       updatedAt: c.timeRequired(r.updated_at),
     };
@@ -278,7 +277,7 @@ export function createRowMappers(c: RowCodec) {
   function mapExecutionSummaryRow(r: Record<string, any>): ReviewExecutionSummary {
     return {
       id: r.id,
-      activityId: r.activity_id,
+      activityId: r.review_item_id ?? r.activity_id,
       parentExecutionId: r.parent_execution_id ?? null,
       depth: Number(r.depth),
       sequenceNo: Number(r.sequence_no),

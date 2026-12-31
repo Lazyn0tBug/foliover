@@ -109,7 +109,7 @@ export function createReviewSessionRepository(db: DbClient): ReviewSessionReposi
       if (activityIds.length === 0) return [];
       const rows = db
         .prepare(
-          `SELECT * FROM review_session_item WHERE activity_id IN (${marks(activityIds.length)})
+          `SELECT * FROM review_session_item WHERE review_item_id IN (${marks(activityIds.length)})
            ORDER BY created_at, id`,
         )
         .all(...activityIds) as Row[];
@@ -129,7 +129,7 @@ export function createReviewSessionRepository(db: DbClient): ReviewSessionReposi
     },
     async insertItem(i) {
       db.prepare(
-        `INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at,
+        `INSERT INTO review_session_item (id, session_id, review_item_id, planned_at, execution_id, started_at,
            cancelled_at, cancelled_by, cancel_reason, created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(

@@ -15,7 +15,7 @@ describe('复制脚本用的表清单', () => {
   test('包含全部业务表，被引用的表排在引用它的表前面', () => {
     const db = migratedDb();
     const tables = listTablesInForeignKeyOrder(db);
-    expect(tables).toHaveLength(55);
+    expect(tables).toHaveLength(54);
     expect(new Set(tables).size).toBe(tables.length);
     for (const [position, table] of tables.entries()) {
       const refs = db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<{
@@ -28,8 +28,8 @@ describe('复制脚本用的表清单', () => {
         expect(tables.indexOf(ref.table)).toBeLessThan(position);
       }
     }
-    // 评审项（activity）引用评审（review），所以排在评审之后
-    expect(tables.indexOf('review')).toBeLessThan(tables.indexOf('activity'));
+    // 评审项（review_item）引用评审（review），所以排在评审之后
+    expect(tables.indexOf('review')).toBeLessThan(tables.indexOf('review_item'));
     // 评审引用评审种类（任务模板），任务模板的默认评分模型在复制时补写
     expect(tables.indexOf('task_template')).toBeLessThan(tables.indexOf('review'));
     // 资料引用项目与材料名录
@@ -56,6 +56,8 @@ describe('复制脚本用的表清单', () => {
       'entity_link',
       'review_submission_item',
       'confirmation',
+      'activity',
+      'review_activity_spec',
     ]) {
       expect(tables).not.toContain(removed);
     }

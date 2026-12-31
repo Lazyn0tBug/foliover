@@ -207,7 +207,7 @@ export function createRubricRepositories(q: Sql): { rubrics: RubricRepository } 
 
     async countBaselineReferences(baselineId) {
       const list = await q<{ c: number }[]>`
-        SELECT (SELECT COUNT(*) FROM review_activity_spec WHERE rubric_baseline_id = ${baselineId})
+        SELECT (SELECT COUNT(*) FROM review_item WHERE rubric_baseline_id = ${baselineId})
              + (SELECT COUNT(*) FROM review_execution WHERE rubric_baseline_id = ${baselineId}) AS c
       `;
       return Number(list[0]?.c ?? 0);

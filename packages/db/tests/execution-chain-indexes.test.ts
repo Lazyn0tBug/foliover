@@ -41,21 +41,21 @@ describe('评审执行链的部分唯一索引', () => {
     // 1. uq_exec_active_root prevents a second un-revoked root execution on same activity
     expect(() => {
       db.prepare(
-        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+        `INSERT INTO review_execution (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
          VALUES ('00000000-0000-4000-8000-000000000091', ?, NULL, 1, 2, 'COMPLETED', 'PASSED', 0, ?, ?)`,
       ).run(SEED_ACT1_INIT_ID, snapshotJson, pmoId);
     }).toThrow();
 
     // 2. uq_exec_in_flight rejects two simultaneous PREPARING/SCORING executions on same activity
     db.prepare(
-      `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+      `INSERT INTO review_execution (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
        VALUES ('00000000-0000-4000-8000-000000000092', ?, ?, 2, 2, 'PREPARING', NULL, 0, ?, ?)`,
     ).run(SEED_ACT1_INIT_ID, SEED_EXEC1_INIT_ID, snapshotJson, pmoId);
 
     // 3. uq_exec_active_child + uq_exec_in_flight reject second un-revoked child under same parent
     expect(() => {
       db.prepare(
-        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+        `INSERT INTO review_execution (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
          VALUES ('00000000-0000-4000-8000-000000000093', ?, ?, 2, 3, 'COMPLETED', 'PASSED', 0, ?, ?)`,
       ).run(SEED_ACT1_INIT_ID, SEED_EXEC1_INIT_ID, snapshotJson, pmoId);
     }).toThrow();
@@ -68,7 +68,7 @@ describe('评审执行链的部分唯一索引', () => {
     ).run();
 
     db.prepare(
-      `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
+      `INSERT INTO review_execution (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_snapshot_json, created_by)
        VALUES ('00000000-0000-4000-8000-000000000094', ?, ?, 2, 4, 'SCORING', NULL, 0, ?, ?)`,
     ).run(SEED_ACT1_INIT_ID, SEED_EXEC1_INIT_ID, snapshotJson, pmoId);
 

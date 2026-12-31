@@ -21,11 +21,13 @@ import {
   SEED_MOCK_MODEL_ID,
   SEED_PROJ1_ID,
   SEED_PROJ2_ID,
+  SEED_REVIEW_INIT_ID,
+  SEED_REVIEW_DESIGN_ID,
+  SEED_REVIEW_PRE_ACCEPT_ID,
   SEED_REVIEWS,
   SEED_SESSIONS,
   SEED_TASKS,
   SEED_DESIGN_DISPATCH_PARAMS,
-  SEED_REVIEW_DESIGN_ID,
   SEED_RUBRICS,
   SEED_SUB_ZHANG_ID,
   SEED_USERS,
@@ -190,30 +192,21 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
     ).run(crypto.randomUUID(), SEED_PROJ1_ID, chenId);
 
-    // Activity 1: 立项评审 PASSED
+    // Review Item 1: 立项评审 PASSED
     db.prepare(
-      `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
-       VALUES (?, ?, 'REVIEW', 'INITIATION', '立项', 1, '立项可行性评审', '评估业务痛点、技术路线与预算投入合理性。', 1, NULL, ?, 'PASSED', ?, ?)`,
+      `INSERT INTO review_item (id, review_id, task_id, project_id, rubric_baseline_id, status, current_execution_id, created_by)
+       VALUES (?, ?, NULL, ?, ?, 'PASSED', ?, ?)`,
     ).run(
       SEED_ACT1_INIT_ID,
+      SEED_REVIEW_INIT_ID,
       SEED_PROJ1_ID,
-      JSON.stringify([
-        {
-          id: 'mat_init_01',
-          title: '立项商业计划书（线下审阅版）',
-          isOnline: false,
-          versionTag: 'v1.0',
-        },
-      ]),
+      initRubric.reviewBaselineId,
       SEED_EXEC1_INIT_ID,
       pmoId,
     );
     db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id) VALUES (?, ?)`,
-    ).run(SEED_ACT1_INIT_ID, initRubric.reviewBaselineId);
-    db.prepare(
       `INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
+        (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, submitted_expert_count, total_score, final_score, is_capped, overall_score_json, summary_comment, completed_by, completed_at, created_by)
        VALUES (?, ?, NULL, 1, 1, 'COMPLETED', 'PASSED', 0, ?, ?, ?, ?, NULL, 2, ?, ?, 0, ?, '立项目标明确，通过立项评审。', ?, datetime('now', '-2 days'), ?)`,
     ).run(
       SEED_EXEC1_INIT_ID,
@@ -266,23 +259,21 @@ export async function seedDatabase(db: DbClient): Promise<void> {
        VALUES (?, NULL, ?, 'INITIATION_CONFIRMATION', 'INITIATED', '[]', '种子数据：已完成立项确认', ?, datetime('now', '-2 days'))`,
     ).run(crypto.randomUUID(), SEED_PROJ1_ID, pmoId);
 
-    // Activity 2: 设计评审 IN_PROGRESS（混合评分模型；张已提交，李未提交）
+    // Review Item 2: 设计评审 IN_PROGRESS（混合评分模型；张已提交，李未提交）
     db.prepare(
-      `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, current_execution_id, created_by)
-       VALUES (?, ?, 'REVIEW', 'DAILY', '日常管理', 2, '总体架构与安全门禁混合评审', '同时检验架构设计分值与安全通过项（全票）。', 1, NULL, ?, 'IN_PROGRESS', ?, ?)`,
+      `INSERT INTO review_item (id, review_id, task_id, project_id, rubric_baseline_id, status, current_execution_id, created_by)
+       VALUES (?, ?, NULL, ?, ?, 'IN_PROGRESS', ?, ?)`,
     ).run(
       SEED_ACT2_DESIGN_ID,
+      SEED_REVIEW_DESIGN_ID,
       SEED_PROJ1_ID,
-      JSON.stringify(SEED_DESIGN_MATERIALS),
+      designRubric.reviewBaselineId,
       SEED_EXEC2_DESIGN_ID,
       pmoId,
     );
     db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id) VALUES (?, ?)`,
-    ).run(SEED_ACT2_DESIGN_ID, designRubric.reviewBaselineId);
-    db.prepare(
       `INSERT INTO review_execution
-        (id, activity_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
+        (id, review_item_id, parent_execution_id, depth, sequence_no, lifecycle_status, outcome, is_revoked, rubric_baseline_id, rubric_snapshot_json, sop_snapshot, materials_snapshot_json, score_cap, created_by)
        VALUES (?, ?, NULL, 1, 1, 'SCORING', NULL, 0, ?, ?, ?, ?, NULL, ?)`,
     ).run(
       SEED_EXEC2_DESIGN_ID,
@@ -315,14 +306,17 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       SEED_ZHANG_DESIGN_SCORE.overallComment,
     );
 
-    // Activity 3: 初验准出（依赖设计评审通过，demonstrates soft explicit dependency）
+    // Review Item 3: 初验准出（PENDING）
     db.prepare(
-      `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
-       VALUES (?, ?, 'REVIEW', 'INITIAL_ACCEPTANCE', '初验', 3, '上线初验红线门禁评审', '依赖系统设计评审通过后发起上线准入核查。', 1, ?, '[]', 'PENDING', ?)`,
-    ).run(SEED_ACT3_PRE_ACCEPT_ID, SEED_PROJ1_ID, SEED_ACT2_DESIGN_ID, pmoId);
-    db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id) VALUES (?, ?)`,
-    ).run(SEED_ACT3_PRE_ACCEPT_ID, SEED_RUBRICS[2].reviewBaselineId);
+      `INSERT INTO review_item (id, review_id, task_id, project_id, rubric_baseline_id, status, created_by)
+       VALUES (?, ?, NULL, ?, ?, 'PENDING', ?)`,
+    ).run(
+      SEED_ACT3_PRE_ACCEPT_ID,
+      SEED_REVIEW_PRE_ACCEPT_ID,
+      SEED_PROJ1_ID,
+      SEED_RUBRICS[2].reviewBaselineId,
+      pmoId,
+    );
 
     // Notification for li_sec
     db.prepare(
@@ -344,24 +338,15 @@ export async function seedDatabase(db: DbClient): Promise<void> {
       `INSERT INTO project_member (id, project_id, user_id, project_role) VALUES (?, ?, ?, 'OWNER')`,
     ).run(crypto.randomUUID(), SEED_PROJ2_ID, chenId);
     db.prepare(
-      `INSERT INTO activity (id, project_id, activity_type, stage_code, stage_name, stage_order, title, description, sort_order, depends_on_activity_id, materials_json, status, created_by)
-       VALUES (?, ?, 'REVIEW', 'INITIATION', '立项', 1, '金融核心改造立项评审', '评估账务一致性与灾备方案立项可行性。', 1, NULL, ?, 'PENDING', ?)`,
+      `INSERT INTO review_item (id, review_id, task_id, project_id, rubric_baseline_id, status, created_by)
+       VALUES (?, ?, NULL, ?, ?, 'PENDING', ?)`,
     ).run(
       SEED_ACT4_PROJ2_INIT_ID,
+      SEED_REVIEW_INIT_ID,
       SEED_PROJ2_ID,
-      JSON.stringify([
-        { id: 'mat_p2_1', title: '分布式改造立项汇报材料', isOnline: false, versionTag: 'v0.9' },
-      ]),
+      initRubric.reviewBaselineId,
       pmoId,
     );
-    db.prepare(
-      `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id) VALUES (?, ?)`,
-    ).run(SEED_ACT4_PROJ2_INIT_ID, initRubric.reviewBaselineId);
-
-    const linkItem = db.prepare(`UPDATE activity SET review_id = ? WHERE id = ?`);
-    for (const r of SEED_REVIEWS) {
-      for (const activityId of r.activityIds) linkItem.run(r.id, activityId);
-    }
 
     // 评审会与日程：开评过的日程记上那一次与实际开评时间。
     const insSession = db.prepare(
@@ -369,7 +354,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
        VALUES (?, ?, 1, ?, datetime('now', ?), ?, ?, NULL, datetime('now', ?), 0, ?, datetime('now', ?), datetime('now', ?))`,
     );
     const insSessionItem = db.prepare(
-      `INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at, created_by, created_at)
+      `INSERT INTO review_session_item (id, session_id, review_item_id, planned_at, execution_id, started_at, created_by, created_at)
        VALUES (?, ?, ?, datetime('now', ?), ?, CASE WHEN ? IS NULL THEN NULL ELSE datetime('now', ?) END, ?, datetime('now', ?))`,
     );
     const days = (n: number) => `${-n} days`;

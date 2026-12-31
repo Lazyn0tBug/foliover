@@ -29,7 +29,7 @@ export function createDashboardRepositories(db: DbClient): {
         args.push(filter.projectSetId);
       }
       if (filter.stageCode) {
-        conditions.push('a.stage_code = ?');
+        conditions.push('rv.stage_code = ?');
         args.push(filter.stageCode);
       }
       if (filter.reviewId) {
@@ -39,11 +39,11 @@ export function createDashboardRepositories(db: DbClient): {
       const where = `WHERE ${conditions.join(' AND ')}`;
       const rows = db
         .prepare(
-          `SELECT a.id AS activity_id, a.review_id, a.stage_code, a.status, a.current_execution_id,
+          `SELECT a.id AS activity_id, a.review_id, rv.stage_code, a.status, a.current_execution_id,
                   p.id AS project_id, p.project_code, p.name AS project_name, p.project_set_id,
                 COALESCE(json_extract(rv.review_rule_json, '$.nature'), rm.nature) AS nature,
                   (SELECT COUNT(*) FROM review_execution e
-                    WHERE e.activity_id = a.id AND e.is_revoked = 0
+                    WHERE e.review_item_id = a.id AND e.is_revoked = 0
                       AND e.lifecycle_status <> 'PREPARING') AS round_count,
                   (SELECT COUNT(*) FROM review_execution_expert x
                      JOIN review_execution e ON e.id = x.execution_id
@@ -54,12 +54,13 @@ export function createDashboardRepositories(db: DbClient): {
                      JOIN review_execution_expert x
                        ON x.execution_id = e.id AND x.user_id = s.expert_id AND x.status = 'ASSIGNED'
                     WHERE e.id = a.current_execution_id AND e.lifecycle_status = 'SCORING') AS scoring_submitted
-           FROM activity a
+           FROM review_item a
            JOIN project p ON p.id = a.project_id
-           LEFT JOIN review rv ON rv.id = a.review_id
+           JOIN review rv ON rv.id = a.review_id
+           JOIN stage_definition sd ON sd.stage_code = rv.stage_code
            LEFT JOIN review_model rm ON rm.id = rv.review_model_id
            ${where}
-           ORDER BY a.stage_order, p.project_code, a.sort_order`,
+           ORDER BY sd.sort_order, p.project_code, a.created_at`,
         )
         .all(...args) as Array<Record<string, any>>;
       return rows.map((r) => ({

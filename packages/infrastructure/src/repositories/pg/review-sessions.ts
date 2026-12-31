@@ -79,7 +79,7 @@ export function createReviewSessionRepository(q: Sql): ReviewSessionRepository {
     async listItemsByActivities(activityIds) {
       if (activityIds.length === 0) return [];
       const rows = await q<Row[]>`
-        SELECT * FROM review_session_item WHERE activity_id = ANY(${[...new Set(activityIds)]}::uuid[])
+        SELECT * FROM review_session_item WHERE review_item_id = ANY(${[...new Set(activityIds)]}::uuid[])
         ORDER BY created_at, id`;
       return rows.map(mapItemRow);
     },
@@ -95,7 +95,7 @@ export function createReviewSessionRepository(q: Sql): ReviewSessionRepository {
     },
     async insertItem(i) {
       await q`
-        INSERT INTO review_session_item (id, session_id, activity_id, planned_at, execution_id, started_at,
+        INSERT INTO review_session_item (id, session_id, review_item_id, planned_at, execution_id, started_at,
           cancelled_at, cancelled_by, cancel_reason, created_by, created_at)
         VALUES (${i.id}, ${i.sessionId}, ${i.activityId}, ${i.plannedAt}, ${i.executionId}, ${i.startedAt},
           ${i.cancelledAt}, ${i.cancelledBy}, ${i.cancelReason}, ${i.createdBy}, ${i.createdAt})`;
