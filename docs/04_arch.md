@@ -40,16 +40,16 @@
 
    - **领域层子域对照**（与 `packages/ontology` 目录一一对应）：
 
-     | 子域                  | 所属应用域 | 内容                                                                               | 现状与演进要点 |
-     | :-------------------- | :--------- | :--------------------------------------------------------------------------------- | :------------- |
-     | `people/`             | ① 底座     | 人员、角色、账号、管理账号、专家组、兼任冲突、权限定义                             | 角色与权限定义已在 `common/permissions.ts`，专家组暂在 `review/`，后续收口至 `people/` |
-     | `research/`           | ① 底座     | 项目集、项目、项目人员、项目终止登记（`ProjectTermination`）；当前环节与结局的推出 | 已在 `research/`；终止登记暂存于通用 `confirmation` 且含研发中止撤销，目标迁为不可撤销的 `project_termination` |
-     | `materials/`          | ① 底座     | 材料名录、材料集、材料清单、资料与版本基线、材料齐缺                               | 已在 `materials/`；旧 `MaterialRef` 暂留 `research/`，随 `activity` 退役一并清理 |
-     | `tasks/`              | ② 调度引擎 | 任务模板复制、任务树、任务项、元任务、组织安排、任务项结论（`TaskItemConclusion`）、`TaskExecutor` 契约 | 已在 `tasks/`；任务种类暂为 7 种，目标收敛为 5 种（`MANAGEMENT \| STAGE \| REVIEW \| CHECK \| AFFAIR`）；任务项结论暂存于 `confirmation`，目标独立为 `task_item_conclusion` |
-     | `review/`             | ② 挂载执行器 | 评审、评审会与日程、评审项、评审轮次（含自身确认字段）、打分与线下打分表、客观数据、评审模型与规则、评审分派与回避 | 已在 `review/` 与 `review/assignments/`；评审项暂复用旧 `activity` + `review_activity_spec`，目标收口为与 `task_item` 1:1 绑定的 `review_item`；评审确认暂存 `confirmation`，目标归属 `review_execution` 自身 |
-     | `check/`              | ② 挂载执行器 | 检查任务（月报检查、初验测试、成果检查）、评价项、检查轮次（含通报与确认）、检查记录 | 已实现；月报范围暂在终验评审确认后结束，目标修正为立项且进行中的全部项目；轮次确认暂存 `confirmation`，目标归属 `check_round` 自身 |
-     | `capability/`         | ③ 能力资产库 | 能力清单与拟入库条目、能力目录、能力血缘关系（无环校验）、成果目录与可用性推出     | 已实现并解耦于交付；`capability_list` 暂带 `task_id` 外键，目标脱离任务强绑定仅按项目关联 |
-     | `notifications/`      | ④ 通知服务 | 领域事件总线（`DomainEventBus`）、站内通知投递规则与角色待办聚合                   | 现状由各业务用例直接调用 `repos.notifications` 写入；目标改为业务用例发布领域事件、通知订阅者统一派发 |
+     | 子域                  | 所属应用域 | 内容                                                                               | 实现说明 |
+     | :-------------------- | :--------- | :--------------------------------------------------------------------------------- | :------- |
+     | `people/`             | ① 底座     | 人员、角色、账号、管理账号、专家组、兼任冲突、权限定义                             | 角色与权限定义在 `common/permissions.ts`，专家组与回避规则已按能力边界隔离 |
+     | `research/`           | ① 底座     | 项目集、项目、项目人员、项目终止登记（`ProjectTermination`）；当前环节与结局的推出 | 已落盘不可撤销的 `project_termination` 与 `explainProjectStage` 推出解释 |
+     | `materials/`          | ① 底座     | 材料名录、材料集、材料清单、资料与版本基线、材料齐缺                               | 已实现内容寻址 `BlobStorage` 与版本基线；旧 `activity` 材料说明已归档清理 |
+     | `tasks/`              | ② 调度引擎 | 任务模板复制、任务树、任务项、元任务、组织安排、任务项结论（`TaskItemConclusion`）、`TaskExecutor` 契约 | 任务种类已收敛为 5 类（`MANAGEMENT \| STAGE \| REVIEW \| CHECK \| AFFAIR`）；任务项结论独立存于 `task_item_conclusion`，并挂载 `TaskExecutor` |
+     | `review/`             | ② 挂载执行器 | 评审、评审会与日程、评审项、评审轮次（含自身确认字段）、打分与线下打分表、客观数据、评审模型与规则、评审分派与回避 | 已收口为 `review_item`（退役旧 `activity` 与 `review_activity_spec`），评审确认字段归属 `review_execution` 自身 |
+     | `check/`              | ② 挂载执行器 | 检查任务（月报检查、初验测试、成果检查）、评价项、检查轮次（含通报与确认）、检查记录 | 月报范围覆盖全部已立项且运行中的项目；轮次确认字段归属 `check_round` 自身 |
+     | `capability/`         | ③ 能力资产库 | 能力清单与拟入库条目、能力目录、能力血缘关系（无环校验）、成果目录与可用性推出     | 已完全解耦于任务树，`capability_list` 按 `project_id` 唯一关联 |
+     | `notifications/`      | ④ 通知服务 | 领域事件总线（`DomainEventBus`）、站内通知投递规则与角色待办聚合                   | 业务用例发布领域事件，通知订阅者统一解析接收人与派发站内通知 |
 
    - **任务调度引擎与挂载执行器（`TaskExecutor` 契约）**：
      - 任务种类收敛为 5 种：`MANAGEMENT`（研发管理）、`STAGE`（环节）、`REVIEW`（评审）、`CHECK`（检查）、`AFFAIR`（线下事务，合并原普通任务与确认任务；原能力入库脱离任务树）。
@@ -58,9 +58,9 @@
        - **向下生命周期钩子**：`onTaskCreated`（建任务时初始化执行器实体，如评审）、`onProjectJoined`（项目加入任务）、`onProjectRemoved`（项目移出任务）、`onProjectHalted`（项目终止时关闭未终结执行项与待开评日程）、`onTaskDiscarded`（废弃任务时级联清理）；
        - **向上标准化汇报**：执行器仅向调度引擎回传任务项结论事实与系统托管元任务的完成事实，调度引擎据此统一计算任务项/任务状态与环节推进。
    - **收窄仓储端口与领域事件解耦**：
-     - **窄仓储端口（Narrow Repository Ports）**：现状 `RepositoryBundle` 向所有用例一次性暴露全部 31 个仓储，容易诱发跨域直连读写。目标架构按 5 大应用域切分窄端口子集（`BasePorts`、`SchedulerPorts`、`ReviewPorts`、`CheckPorts`、`CapabilityPorts`、`NotificationPorts`、`DashboardReadPorts`），用例只声明自身所需的最小端口组合，由一致性检查门禁守卫禁止越界引用。
+     - **窄仓储端口（Narrow Repository Ports）**：`RepositoryBundle` 已按 5 大应用域切分为 7 组窄端口子集（`BasePorts`、`SchedulerPorts`、`ReviewPorts`、`CheckPorts`、`CapabilityPorts`、`NotificationPorts`、`DashboardReadPorts`）与 `ScopedUseCaseContext`，由 `scripts/consistency/boundaries.ts` 守卫禁止越界引用。
      - **领域事件总线（`DomainEventBus`）**：业务用例在事务内或事务提交后发布轻量领域事件（如 `MetaTaskCompleted`、`MaterialListPublished`、`ReviewRoundConfirmed`、`ReviewSessionNotified`、`ProjectTerminated`），`notifications/` 订阅者统一负责解析接收人与写入站内通知，实现业务编排与通知投递的彻底解耦。
-   - **静态门禁守卫**：一致性检查第 11 条守卫领域模块单向边界（`people/`、`research/`、`materials/`、`tasks/` 不引用执行器与评分模型内核；`review/assignments/` 不引用评审其他部分；`capability/` 不反向引用调度与评审）；后续扩展至用例层窄端口与跨应用域依赖检查。
+   - **静态门禁守卫**：一致性检查第 11 / 11b 条守卫领域模块与 5 大应用域单向边界（`people/`、`research/`、`materials/`、`tasks/` 不引用执行器与评分模型内核；`review/assignments/` 不引用评审其他部分；`capability/` 不反向引用调度与评审；窄端口与通知域解耦）；第 2b 条守卫 `packages/data-io` 零业务依赖；第 17b 条守卫密码与加密原语统一。
    - **本体的三层落在代码里**：
 
      | 本体   | 内容                   | 代码                                                                                 |
@@ -179,9 +179,9 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
 
 - **再评**：最后一轮未通过且次数未用尽时才能再评（建议性评审不限次数）；下一轮的分数上限按评审规则（`nextRoundCap`）。
 - **环节与结局**：环节的推进只看决定性评审，建议性评审的结果只供参考。评审结果不决定结局：次数用尽的项目停在所在环节，立项由立项任务上的退回、撤回或立项确认终止，研发中止由业务管理员在项目上登记。项目的结局确定后，没有结论的评审项关闭（已关闭）。
-- **评审确认归属评审轮次**：每一轮出分后，业务管理员经正式的评审确认节点按确认依据确认这一轮的结果：确认依据是签字材料时，须提交或选定本项目的签字材料；按评分结果确认的可以直接确认，支持一次确认整个评审。目标结构将确认字段（`confirmBasis`、`confirmMaterialIds`、`confirmNote`、`confirmedBy`、`confirmedAt`）直接归属 `ReviewRound` 自身（现状暂存于通用 `confirmation` 表），不在 `ReviewItem` 上额外增设「待确认」状态；评审确认完成时，结论才对项目人员可见并推动环节，评审项有结论时评审任务上本项目随之完成。规则在 `review/confirm.ts`，用例在 `application/review-confirmations.ts`。
+- **评审确认归属评审轮次**：每一轮出分后，业务管理员经正式的评审确认节点按确认依据确认这一轮的结果：确认依据是签字材料时，须提交或选定本项目的签字材料；按评分结果确认的可以直接确认，支持一次确认整个评审。确认字段（`confirmBasis`、`confirmMaterialIds`、`confirmNote`、`confirmedBy`、`confirmedAt`）直接归属 `review_execution` 自身，不在 `ReviewItem` 上额外增设「待确认」状态；评审确认完成时，结论才对项目人员可见并推动环节，评审项有结论时评审任务上本项目随之完成。规则在 `review/confirm.ts`，用例在 `application/review-confirmations.ts`。
 - **结果的可见性**：组织评审的业务管理员与领导在出分后即看到结果；项目人员在评审确认后才收到通知、看到这一轮的结论与意见，之前评审项对他们显示为评审中，结果页与导出返回 `403 RESULT_NOT_CONFIRMED`，看板上打分中的轮次也只给提交人数（`seesUnconfirmedResults`、`sanitizeExecutionForRole`）。
-- **现状**：评审项状态由 `projectReviewActivityState` 按分支链表投影在 `activity.status` 上，目标收口为 `review_item`（与 `task_item` 1:1 关联，消除 `activity` 与 `task_item` 双写）；项目进展由决定性评审已确认的评审项与任务项结论共同推出。
+- **评审项投影**：评审项状态由 `projectReviewActivityState` 按分支链表投影在 `review_item.status` 上（已退役旧 `activity` 与 `review_activity_spec`）；项目进展由决定性评审已确认的评审项与任务项结论共同推出。
 
 ### 2.4a 评审会与日程（`review/sessions.ts`）
 
@@ -230,10 +230,9 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
    - `SCORING` 期间：专家仅能读写本人提交；项目成员与非相关人员被 `403 SCORING_IN_PROGRESS` 拦截（例外：单项目看板对 `BIZ_ADMIN` 与项目成员显示已提交专家的不署名明细，本轮同组专家除外，见 §2.6）；`BIZ_ADMIN` 进度接口仅返回状态标记而不含分数，且换人审计日志不含分值。
 3. **资料与版本**：
    - 资料由外部以文件或链接提供（`form: FILE | LINK`），归属项目，按材料归类，记下提供人与时间；提供后不改，更新即为这一份新增一个版本（同一份的各版本共用 `seriesId`）。用例在 `packages/application/src/materials.ts`，提交的校验与分组、最新基线在 `packages/domain/src/materials/materials.ts`。
-   - 文件经 `MaterialFileStorage`（`packages/infrastructure/src/material-storage.ts`）存在存储目录 `STORAGE_ROOT` 的 `materials/` 下，按内容寻址，内容相同只存一份；数据库只存文件信息与存放位置。扩展名、文件内容与大小在存盘前检查，大小上限与扩展名取系统参数，上限不超过请求体上限。清理即删除记录，文件不再被引用时一并删除，先删记录、再删文件，删文件失败只留下多余的文件。
+   - 文件经统一内容寻址 `BlobStorage`（`packages/infrastructure/src/blob-storage.ts`）与 `MaterialFileStorage` 存在存储目录 `STORAGE_ROOT` 的 `materials/` 下，按 SHA-256 去重，数据库只存文件信息与存放位置。扩展名、文件内容与大小在存盘前检查，大小上限与扩展名取系统参数，上限不超过请求体上限。清理即删除记录，文件不再被引用时一并删除，并支持 `gcOrphans` 孤儿文件扫描清理。
    - 本应用只托管资料：评审在线下进行，始终以最新基线为准，开评不引用资料。材料齐缺按材料清单与最新基线推出，只提示不拦截。
    - 材料清单的维护、发布与按清单提交的检查在 `packages/application/src/material-lists.ts`，规则在 `packages/domain/src/materials/material-lists.ts`。元任务的 `materialRole` 把元任务与清单连起来：完成元任务的用例在写完成记录前调用检查，同一事务内发布清单；撤回时清单回到编辑中。任务树与我的待办读取项目已有资料的材料（每个项目、每种材料一行）推出齐缺。
-   - **现状**：旧的材料说明 `MaterialRef` 仍存在 `activity.materials_json`，有 `isOnline` 开关与预留的 `artifactId` / `previewUrl`，开评时深拷贝到 `review_execution.materials_snapshot_json`；暂不迁移。
 4. **双轨可观测性**：`X-Trace-Id` 贯穿结构化运行日志（`pino`）；关键状态变更同事务写入只追加防篡改 `AuditRecord`（`business_audit_log`）。
    - 运行日志写入 `LOG_DIR`，由 `pino-roll` 按本地日期切分为 `<LOG_FILE_NAME>.YYYY-MM-DD.<序号>.log`，只保留最近 `LOG_RETAIN_DAYS` 天；与 API 共用日志目录的独立 Worker 用不同的 `LOG_FILE_NAME`。日志目录不可写时退回标准输出并在启动时提示，运行中写盘失败只提示、不中断服务。
    - **事件式日志**：业务代码只用 `packages/infrastructure/src/logger.ts` 导出的 `log`（或请求内的 `requestLog(c)`），写法为 `log.warn('事件名', { 字段 })`。事件名是小写点分的「领域.动作」（如 `auth.login_failed`、`backup.failed`、`agent.run_completed`），同时写进 `event` 字段与 `msg`，按事件名检索与统计；不得直接 `import 'pino'`，除两个进程入口外不得用 `console.*`（一致性门禁第 14 条检查，事件名格式也由门禁检查）。每条日志自带 `service`、`pid`、`role`（api / worker）与 ISO 时间；请求内另带 `traceId`。
