@@ -176,6 +176,10 @@ export const Query = {
   listSelectableBaselines: z.object({
     kindCode: queryText,
   }),
+  /** 全局快速定位检索 */
+  quickSearch: z.object({
+    q: queryText,
+  }),
 } as const;
 
 // ---- 路徑參數 ----

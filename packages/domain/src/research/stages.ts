@@ -161,6 +161,78 @@ export function projectProgressOf(r: ProjectRecord): ProjectProgress {
   return { stageCode, outcome, label };
 }
 
+export interface ProjectStageExplanation {
+  stageCode: StageCode | null;
+  outcome: ProjectOutcome;
+  label: string;
+  reason: string;
+  nextGate: string | null;
+}
+
+/** 解释项目当前环节或结局的推出依据与下一步关口，供前端与语义读模型直接展示。 */
+export function explainProjectStage(r: ProjectRecord): ProjectStageExplanation {
+  const progress = projectProgressOf(r);
+  if (progress.outcome === 'TERMINATED') {
+    return {
+      ...progress,
+      reason: '业务管理员已登记研发中止（不可撤销）',
+      nextGate: null,
+    };
+  }
+  if (progress.outcome === 'NOT_INITIATED') {
+    return {
+      ...progress,
+      reason: r.initiationTerminated ? '项目在立项阶段已退回或撤回' : '立项确认结果为未立项',
+      nextGate: null,
+    };
+  }
+  if (progress.outcome === 'DELIVERED') {
+    return {
+      ...progress,
+      reason: '成果归集确认已完成，项目已交付并退出月报检查',
+      nextGate: null,
+    };
+  }
+  switch (progress.stageCode) {
+    case 'INITIATION':
+      return {
+        ...progress,
+        reason: '尚未完成立项确认（登记已立项后进入日常管理）',
+        nextGate: '立项确认',
+      };
+    case 'DAILY':
+      return {
+        ...progress,
+        reason: '已完成立项确认，待系统设计评审确认通过后进入初验',
+        nextGate: '系统设计评审确认',
+      };
+    case 'INITIAL_ACCEPTANCE': {
+      const missing: string[] = [];
+      if (!r.initialTestConfirmed) missing.push('初验测试确认');
+      if (!r.initialReviewConfirmed) missing.push('初验评审确认');
+      return {
+        ...progress,
+        reason: `系统设计评审已通过，待完成${missing.join('与')}后进入终验`,
+        nextGate: missing.join(' + '),
+      };
+    }
+    case 'FINAL_ACCEPTANCE':
+      return {
+        ...progress,
+        reason: '初验测试与初验评审均已确认，待终验评审确认通过后进入交付',
+        nextGate: '终验评审确认',
+      };
+    case 'DELIVERY':
+      return {
+        ...progress,
+        reason: '终验评审已确认通过，待完成成果归集与交付确认',
+        nextGate: '交付确认',
+      };
+    default:
+      return { ...progress, reason: '', nextGate: null };
+  }
+}
+
 /** 项目列表的进展筛选：环节编码，或进行中以外的结局编码；不筛选时都算匹配。 */
 export function matchesProgressFilter(progress: ProjectProgress, filter: string): boolean {
   if (!filter) return true;

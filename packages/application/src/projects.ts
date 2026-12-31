@@ -11,6 +11,7 @@ import {
   projectProgressOf,
   projectRecordFromReviewItems,
   type ProjectProgress,
+  type ProjectRecord,
   type StageReviewItemResult,
 } from '../../domain/src/research/stages.ts';
 import type { RepositoryContext } from '../../domain/src/ports/repository-context.ts';
@@ -83,15 +84,11 @@ export async function listProjects(
   }));
 }
 
-/**
- * 项目的当前环节与结局由推出得到，不手工设置（DOC-02 §7.1）：环节由确认过的评审结果推出
- * （立项确认等其余确认登记落地前的代用），研发中止取项目上的登记。
- * 返回按项目查进展的函数；一次读取，列表与详情共用。
- */
-export async function loadProjectProgress(
+/** 一次读取推出项目环节、结局与推出依据所需的事实记录；列表、详情与语义视图共用。 */
+export async function loadProjectRecords(
   repos: Pick<RepositoryContext, 'projects' | 'taskConclusions'>,
   projectIds?: string[],
-): Promise<(projectId: string) => ProjectProgress> {
+): Promise<(projectId: string) => ProjectRecord> {
   const [results, terminated, initiations, initialTestConfirmed, delivered] = await Promise.all([
     repos.projects.listReviewItemResults(projectIds),
     repos.taskConclusions.listTerminatedProjectIds(projectIds),
@@ -111,16 +108,26 @@ export async function loadProjectProgress(
   }
   return (projectId) => {
     const init = initByProject.get(projectId);
-    return projectProgressOf(
-      projectRecordFromReviewItems(byProject.get(projectId) ?? [], {
-        researchTerminated: terminatedIds.has(projectId),
-        initiation: init?.initiation ?? null,
-        initiationTerminated: init?.initiationTerminated ?? false,
-        initialTestConfirmed: initialTestIds.has(projectId),
-        deliveryCompleted: deliveredIds.has(projectId),
-      }),
-    );
+    return projectRecordFromReviewItems(byProject.get(projectId) ?? [], {
+      researchTerminated: terminatedIds.has(projectId),
+      initiation: init?.initiation ?? null,
+      initiationTerminated: init?.initiationTerminated ?? false,
+      initialTestConfirmed: initialTestIds.has(projectId),
+      deliveryCompleted: deliveredIds.has(projectId),
+    });
   };
+}
+
+/**
+ * 项目的当前环节与结局由推出得到，不手工设置（DOC-02 §7.1）。
+ * 返回按项目查进展的函数；一次读取，列表与详情共用。
+ */
+export async function loadProjectProgress(
+  repos: Pick<RepositoryContext, 'projects' | 'taskConclusions'>,
+  projectIds?: string[],
+): Promise<(projectId: string) => ProjectProgress> {
+  const recordOf = await loadProjectRecords(repos, projectIds);
+  return (projectId) => projectProgressOf(recordOf(projectId));
 }
 
 export async function createProject(
