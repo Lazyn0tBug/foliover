@@ -28,6 +28,7 @@ import {
 } from './notifications/objects.ts';
 
 export * from './kernel.ts';
+export * from './dictionary.ts';
 export * from './research/logic.ts';
 export * from './review/logic.ts';
 export { startScoring } from './review/start-scoring.ts';

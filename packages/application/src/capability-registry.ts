@@ -4,6 +4,7 @@
  * 供 REST 网关、内部 Agent 与未来 MCP / Skill 薄包装复用，天然带 Zod 校验、权限与成绩盲视声明。
  */
 import { z } from 'zod';
+import { DomainError } from '../../domain/src/common/errors.ts';
 import { can, isScoreBlind, type GateCapability } from '../../domain/src/common/permissions.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { UseCaseContext } from './context.ts';
@@ -66,6 +67,70 @@ export function listCapabilities(filter?: {
     out.push(desc);
   }
   return out;
+}
+
+export interface McpToolDefinition {
+  /** 标准 MCP Tool 名称（如 `foliover_workspace_summary`） */
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: {
+    readOnlyHint: boolean;
+    ontologyRef: string;
+    domain: CapabilityDomain;
+    scoreBlindSafe: boolean;
+  };
+}
+
+/**
+ * 导出标准 MCP / Agent Skill Tool 清单（DOC-10-COMMON-CAPABILITIES §5.1）：
+ * 自动将 Zod 输入契约转为 JSON Schema，并按角色权限与成绩盲视规则过滤。
+ */
+export function exportMcpTools(filter?: {
+  kind?: CapabilityKind;
+  domain?: CapabilityDomain;
+  actor?: UserRecord;
+}): McpToolDefinition[] {
+  return listCapabilities(filter).map((desc) => ({
+    name: `foliover_${desc.id.replaceAll('.', '_')}`,
+    title: desc.title,
+    description: desc.description,
+    inputSchema: z.toJSONSchema(desc.inputSchema) as Record<string, unknown>,
+    annotations: {
+      readOnlyHint: desc.kind === 'query',
+      ontologyRef: desc.ontologyRef,
+      domain: desc.domain,
+      scoreBlindSafe: desc.scoreBlindSafe,
+    },
+  }));
+}
+
+/** 统一能力执行入口：集中校验存在性、成绩盲视、权限门禁与 Zod 输入契约 */
+export async function invokeCapability(
+  ctx: UseCaseContext,
+  id: string,
+  rawInput: unknown,
+): Promise<unknown> {
+  const desc = registry.get(id);
+  if (!desc) {
+    throw new DomainError('NOT_FOUND', `未注册的能力：${id}`);
+  }
+  if (isScoreBlind(ctx.actor) && !desc.scoreBlindSafe) {
+    throw new DomainError(
+      'FORBIDDEN_ROLE',
+      `当前账号受成绩盲视隔离，不能调用能力「${desc.title}」`,
+    );
+  }
+  if (desc.requiredCapability && !can(ctx.actor, desc.requiredCapability)) {
+    throw new DomainError('FORBIDDEN_ROLE', `当前账号缺少调用能力「${desc.title}」所需权限`);
+  }
+  const parsed = desc.inputSchema.safeParse(rawInput ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0]?.message ?? '参数格式无效';
+    throw new DomainError('VALIDATION_ERROR', `能力「${desc.title}」入参校验失败：${first}`);
+  }
+  return desc.handler(ctx, parsed.data);
 }
 
 // 首批核心语义读模型注册（后续流转动作与读模型按需渐进接入）
