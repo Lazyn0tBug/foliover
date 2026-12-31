@@ -42,6 +42,50 @@ export function checkBoundaries(failures: string[]): void {
     }
   }
 
+  // 2b. Common data-io package isolation (DOC-10-COMMON-CAPABILITIES §1.2):
+  //     packages/data-io 零业务域依赖；data-io/json 仅允许外部依赖 zod（白名单）。
+  const dataIoDir = path.join(ROOT, 'packages/data-io/src');
+  if (fs.existsSync(dataIoDir)) {
+    const forbiddenBusinessRefs = [
+      'packages/domain',
+      'packages/application',
+      'packages/ontology',
+      'packages/rubric-core',
+      'packages/infrastructure',
+      'packages/db',
+      'packages/agent-harness',
+      'apps/',
+      'src/',
+    ];
+    const allowedJsonExternalImports = new Set(['zod']);
+    const importSpecRx = /(?:(?:from|import)\s+|(?:import|require)\(\s*)['"]([^'"]+)['"]/g;
+    for (const file of walkTsFiles(dataIoDir)) {
+      const relative = rel(file);
+      const content = fs.readFileSync(file, 'utf8');
+      if (/\bconsole\.(log|info|warn|error)\b/.test(content)) {
+        failures.push(`Forbidden console.* usage in data-io module ${relative}`);
+      }
+      for (const m of content.matchAll(importSpecRx)) {
+        const spec = m[1];
+        if (spec.startsWith('.')) {
+          const target = rel(path.resolve(path.dirname(file), spec));
+          if (forbiddenBusinessRefs.some((p) => target.startsWith(p))) {
+            failures.push(`data-io isolation violation in ${relative}: imports ${target}`);
+          }
+        } else if (relative.startsWith('packages/data-io/src/json/')) {
+          const pkgName = spec.startsWith('@')
+            ? spec.split('/').slice(0, 2).join('/')
+            : spec.split('/')[0];
+          if (!allowedJsonExternalImports.has(pkgName)) {
+            failures.push(
+              `data-io/json pure isolation violation in ${relative}: imports "${spec}"`,
+            );
+          }
+        }
+      }
+    }
+  }
+
   // 7. Phase 1 repository boundary check: apps/, agent-harness, and scripts/dev.ts must stay DB-driver agnostic
   const forbiddenRuntimeDbPatterns = [
     /from\s+['"][^'"]*node:sqlite[^'"]*['"]/,
