@@ -42,21 +42,9 @@ export const uploadScoreSheet = (execId: string, form: FormData) =>
     form,
   );
 
-// ---- 活动 ----
+// ---- 评审项 ----
 export const getActivity = (activityId: string, opts?: CallOptions) =>
   getJson<ActivityDetail>(`/activities/${seg(activityId)}`, opts);
-
-export const updateActivity = (
-  activityId: string,
-  body: Body<'updateActivity'>,
-  opts?: CallOptions,
-) =>
-  sendJson<UseCaseResult<typeof activities.updateActivity>>(
-    'PATCH',
-    `/activities/${seg(activityId)}`,
-    body,
-    opts,
-  );
 
 /** 在活动下新建一个筹备中的执行节点（再评时也走这里）。 */
 export const createExecution = (

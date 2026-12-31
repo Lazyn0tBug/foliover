@@ -71,10 +71,6 @@ export function createActivityRepositories(db: DbClient): { activities: Activity
       db.prepare(`DELETE FROM review_item WHERE id = ?`).run(activityId);
     },
 
-    async updateActivity() {
-      // review_item 的标题与环节由 review 持有，不再冗余写入
-    },
-
     async updateActivityProjection(activityId, status, currentExecutionId) {
       db.prepare(
         `UPDATE review_item SET status = ?, current_execution_id = ?, updated_at = datetime('now') WHERE id = ?`,

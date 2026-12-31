@@ -377,40 +377,22 @@ describe('full-chain regression and security', () => {
     expect((await zhangClient.json(`/api/v1/projects/${projBId}`)).status).toBe(404);
     expect((await liClient.json(`/api/v1/projects/${projAId}`)).status).toBe(404);
 
-    // Create Activity A1 (INITIATION) and Activity A2 (DESIGN, dependsOn A1) with offline/online MaterialRefs
+    // Create Activity A1 (INITIATION) and Activity A2 (DESIGN)
     actA1Id = await createReviewItem(pmoClient, {
       title: '立项评审活动 A1',
       kindCode: 'INIT_REVIEW',
       projectId: projAId,
       baselineId: SEEDED.baselineInitId,
       rule: { maxRounds: 2, scoreCaps: [100, 90] },
-      materials: [
-        {
-          id: 'm_offline',
-          title: '线下纸质立项材料包',
-          description: '会议室现场分发',
-          versionTag: 'v1.0',
-          isOnline: false,
-        },
-        {
-          id: 'm_online',
-          title: '内网基准参考文档',
-          versionTag: 'v1.1',
-          isOnline: true,
-          onlineUrl: 'https://intranet.foliover.local/docs/e2e-spec',
-        },
-      ],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
     const actA2Id = await createReviewItem(pmoClient, {
-      title: '设计评审活动 A2（依赖 A1）',
+      title: '设计评审活动 A2',
       kindCode: 'DESIGN_REVIEW',
       projectId: projAId,
       baselineId: calBaselineId,
       rule: { maxRounds: 2, scoreCaps: [100, 85] },
-      dependsOnActivityId: actA1Id,
-      materials: [{ id: 'm_design', title: '系统设计初稿说明', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
@@ -429,14 +411,7 @@ describe('full-chain regression and security', () => {
 
     // 筹备节点的分数上限按评审规则（第一次最高 100 分），不能在节点上另设
     expect((prepA2.body.data.execution as any).scoreCap).toBe(100);
-
-    // Attempting to start A2 while A1 is not PASSED -> 409 DEPENDENCY_NOT_SATISFIED
     await scheduleItem(pmoClient, { execId: execA2Id });
-    const blockedStartA2 = await pmoClient.json(`/api/v1/executions/${execA2Id}/start`, {
-      jsonBody: {},
-    });
-    expect(blockedStartA2.status).toBe(409);
-    expect(blockedStartA2.body.code).toBe('DEPENDENCY_NOT_SATISFIED');
 
     // Create & complete Activity B1 on Project B to test SYS_ADMIN blind isolation & audit masking
     actB1Id = await createReviewItem(pmoClient, {
@@ -445,7 +420,6 @@ describe('full-chain regression and security', () => {
       projectId: projBId,
       baselineId: SEEDED.baselineInitId,
       rule: { maxRounds: 2, scoreCaps: [100, 90] },
-      materials: [{ id: 'mb1', title: 'B 项目立项书', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 
@@ -559,7 +533,6 @@ describe('full-chain regression and security', () => {
       projectId: projAId,
       baselineId: calBaselineId,
       rule: { maxRounds: 2, scoreCaps: [100, 85], reviewMode: 'EXPERT_GROUP' },
-      materials: [{ id: 'm_avoid', title: '制造研发方案材料', isOnline: false }],
     });
 
     // 1. Candidates exclude zhao_mfg
@@ -731,7 +704,6 @@ describe('full-chain regression and security', () => {
       projectId: projAId,
       baselineId: calBaselineId,
       rule: { maxRounds: 2, scoreCaps: [100, 85] },
-      materials: [{ id: 'm_fin', title: '预验收评审包', isOnline: false }],
       experts: [USER_IDS.zhang_arch, USER_IDS.li_sec],
     });
 

@@ -19,28 +19,6 @@ export function sortActivitiesByStageAndOrder(activities: Activity[]): Activity[
 }
 
 /**
- * Advisory ordering never blocks creating or starting an activity in a later stage.
- * Only an explicit dependsOnActivityId reference enforces prerequisite PASSED status.
- */
-export function assertActivityDependencySatisfied(
-  activity: Activity,
-  dependencyActivity?: Activity,
-): void {
-  if (!activity.dependsOnActivityId) {
-    return;
-  }
-  if (!dependencyActivity || dependencyActivity.id !== activity.dependsOnActivityId) {
-    throw new DomainError('NOT_FOUND', `前置依赖活动 ${activity.dependsOnActivityId} 不存在`);
-  }
-  if (dependencyActivity.status !== 'PASSED') {
-    throw new DomainError(
-      'DEPENDENCY_NOT_SATISFIED',
-      `前置依赖活动「${dependencyActivity.title}」尚未通过，暂不能启动当前活动`,
-    );
-  }
-}
-
-/**
  * Validates MaterialRef[] descriptors. Supports zero materials and isOnline=false descriptions
  * without blocking activity execution.
  */

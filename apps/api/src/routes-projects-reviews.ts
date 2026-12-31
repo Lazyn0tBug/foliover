@@ -6,11 +6,7 @@ import { sendError, sendOk } from './http/responses.ts';
 import { parseJsonBody, parseQuery, pathId } from './http/request.ts';
 import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
-import {
-  createActivity,
-  getActivity,
-  updateActivity,
-} from '../../../packages/application/src/activities.ts';
+import { getActivity } from '../../../packages/application/src/activities.ts';
 import { createExecution } from '../../../packages/application/src/executions/create.ts';
 import {
   getExecutionObjective,
@@ -115,27 +111,7 @@ export function registerProjectsAndReviewsRoutes(
     }
   });
 
-  // ==================== 3.4 Activities ====================
-  app.post(
-    '/projects/:projectId/activities',
-    requireAuth,
-    requireCapability('ACTIVITY_MANAGE'),
-    async (c) => {
-      try {
-        const body = await parseJsonBody(c, Req.createActivity);
-        return sendOk(
-          c,
-          await createActivity(useCaseContext(c, repos), {
-            projectId: pathId(c, 'projectId'),
-            body,
-          }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
-
+  // ==================== 3.4 Review Items (Activities) ====================
   app.get('/activities/:activityId', requireAuth, async (c) => {
     try {
       return sendOk(
@@ -146,26 +122,6 @@ export function registerProjectsAndReviewsRoutes(
       return sendError(c, err);
     }
   });
-
-  app.patch(
-    '/activities/:activityId',
-    requireAuth,
-    requireCapability('ACTIVITY_MANAGE'),
-    async (c) => {
-      try {
-        const body = await parseJsonBody(c, Req.updateActivity);
-        return sendOk(
-          c,
-          await updateActivity(useCaseContext(c, repos), {
-            activityId: pathId(c, 'activityId'),
-            body,
-          }),
-        );
-      } catch (err) {
-        return sendError(c, err);
-      }
-    },
-  );
 
   // ==================== 3.5 Branching Review Executions（专家来自评审任务） ====================
   app.post(

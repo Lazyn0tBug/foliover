@@ -110,7 +110,6 @@ export async function createReviewItem(
     title: review.title,
     description: null,
     sortOrder: existing.filter((a) => a.stageCode === stage.stageCode).length + 1,
-    dependsOnActivityId: null,
     materials: [],
     createdBy: actorId,
     reviewId: review.id,
@@ -150,22 +149,6 @@ export async function addProjectsToTaskReview(
   }
 }
 
-/** 评审项被同一项目里的活动依赖时不能删除 */
-export async function assertNoDependents(
-  tx: RepositoryBundle,
-  item: Activity,
-  action: string,
-): Promise<void> {
-  const siblings = await tx.activities.listActivitiesByProject(item.projectId);
-  const dependent = siblings.find((a) => a.dependsOnActivityId === item.id);
-  if (dependent) {
-    throw new DomainError(
-      'INVALID_STATE_TRANSITION',
-      `活动「${dependent.title}」依赖评审项「${item.title}」，请先解除依赖再${action}`,
-    );
-  }
-}
-
 /** 项目移出评审任务前：评审项已开评的不能移出；可以移出时删去评审项与分派 */
 export async function removeProjectFromTaskReview(
   tx: RepositoryBundle,
@@ -182,7 +165,6 @@ export async function removeProjectFromTaskReview(
   if (hasReviewItemStarted(await tx.executions.listExecutionsByActivity(item.id))) {
     throw new DomainError('INVALID_STATE_TRANSITION', `本项目在评审中已开评，不能移出`);
   }
-  await assertNoDependents(tx, item, '移出项目');
   await tx.activities.deleteUnstartedActivity(item.id);
   await detachProjectsFromReviewTasks(tx, review.id, [projectId]);
 }
@@ -201,7 +183,6 @@ export async function deleteReviewsOfTasks(
       throw new DomainError('INVALID_STATE_TRANSITION', `「${task.name}」的评审已开评，不能废弃`);
     }
     const items = await tx.activities.listActivitiesByReview(review.id);
-    for (const item of items) await assertNoDependents(tx, item, '废弃任务');
     await tx.reviewAssignments.deleteTasksBySource('REVIEW', review.id);
     for (const item of items) await tx.activities.deleteUnstartedActivity(item.id);
     await tx.reviews.deleteReview(review.id);
@@ -210,13 +191,10 @@ export async function deleteReviewsOfTasks(
   return out;
 }
 
-/** 评审改名：评审项标题沿用评审标题，只同步没有单独改过的评审项 */
+/** 评审改名：review_item 标题通过 JOIN review 自动同步 */
 export async function renameReview(tx: RepositoryBundle, review: Review, title: string) {
   if (title === review.title) return;
   await tx.reviews.updateReview(review.id, { title });
-  for (const item of await tx.activities.listActivitiesByReview(review.id)) {
-    if (item.title === review.title) await tx.activities.updateActivity(item.id, { title });
-  }
 }
 
 /**

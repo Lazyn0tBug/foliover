@@ -1,4 +1,4 @@
-import { ExternalLink, FileText, Link2 } from 'lucide-react';
+import { ExternalLink, FileText } from 'lucide-react';
 import type { MaterialRef } from '../../../../packages/domain/src/research/types.ts';
 import {
   CONFIRM_BASIS_LABELS,
@@ -6,45 +6,6 @@ import {
   REVIEW_NATURE_LABELS,
 } from '../../../../packages/domain/src/review/review-models.ts';
 import type { ActivityDetail } from '../../../api/executions.ts';
-import { ACTIVITY_STATUS_META } from '../../../lib/labels.ts';
-
-/** 前置依赖提示：未通过时说明只能筹备、不能发起打分 */
-export function DependencyNotice({
-  dependencyActivity,
-  onNavigate,
-}: {
-  dependencyActivity: NonNullable<ActivityDetail['dependencyActivity']>;
-  onNavigate: (route: string) => void;
-}) {
-  return (
-    <div
-      className={`p-3.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-3 ${
-        dependencyActivity.status === 'PASSED'
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          : 'border-amber-300 bg-amber-50 text-amber-900'
-      }`}
-    >
-      <div className="flex items-center gap-2">
-        <Link2 className="w-4 h-4 shrink-0" />
-        <span>
-          本活动声明了前置依赖：
-          <span className="font-semibold">{dependencyActivity.title}</span>（当前状态：
-          {ACTIVITY_STATUS_META[dependencyActivity.status]?.label ?? dependencyActivity.status}
-          ）。
-          {dependencyActivity.status !== 'PASSED' &&
-            '前置活动通过前，可创建并编辑筹备节点，但无法点击「正式发起打分」。'}
-        </span>
-      </div>
-      <button
-        type="button"
-        onClick={() => onNavigate(`/activities/${dependencyActivity.id}`)}
-        className="underline font-medium shrink-0"
-      >
-        查看前置活动
-      </button>
-    </div>
-  );
-}
 
 /** 活动材料定义：线上外链与线下材料说明 */
 export function MaterialsPanel({ materials }: { materials: readonly MaterialRef[] }) {

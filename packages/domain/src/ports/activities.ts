@@ -16,7 +16,6 @@ export interface ActivityRepository {
     title: string;
     description?: string | null;
     sortOrder: number;
-    dependsOnActivityId?: string | null;
     materials: MaterialRef[];
     createdBy: string;
     reviewId?: string | null;
@@ -25,19 +24,6 @@ export interface ActivityRepository {
   listActivitiesByReview(reviewId: string): Promise<Activity[]>;
   /** 删除尚未开评的评审项，连同其筹备中的执行与专家安排。调用方先检查。 */
   deleteUnstartedActivity(activityId: string): Promise<void>;
-  updateActivity(
-    activityId: string,
-    patch: {
-      title?: string;
-      description?: string | null;
-      stageCode?: string;
-      stageName?: string;
-      stageOrder?: number;
-      sortOrder?: number;
-      dependsOnActivityId?: string | null;
-      materials?: MaterialRef[];
-    },
-  ): Promise<void>;
   updateActivityProjection(
     activityId: string,
     status: ActivityStatus,

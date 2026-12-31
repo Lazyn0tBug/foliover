@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { ArrowLeft, Edit3, Plus } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import type { MaterialRef } from '../../../packages/domain/src/research/types.ts';
 import * as executionsApi from '../../api/executions.ts';
 import { ACTIVITY_STATUS_META } from '../../lib/labels.ts';
 import { PreparingExecutionEditor } from './PreparingExecutionEditor.tsx';
-import { EditActivityModal, RevokeModal } from './ActivityModals.tsx';
+import { RevokeModal } from './ActivityModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
 import { Notice } from '../../components/Notice.tsx';
 import { canCreateNextExecution, inFlightExecutions } from './branch/activity-branch.ts';
 import { useActivityBranch } from './branch/useActivityBranch.ts';
-import { DependencyNotice, MaterialsPanel, ReviewRulePanel } from './branch/ActivityPanels.tsx';
+import { MaterialsPanel, ReviewRulePanel } from './branch/ActivityPanels.tsx';
 import { ExecutionTimeline } from './branch/ExecutionTimeline.tsx';
 import { AdvisoryTag } from '../review-models/AdvisoryTag.tsx';
 
@@ -26,7 +26,6 @@ interface ActivityBranchViewProps {
  */
 export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchViewProps) {
   const currentUser = useCurrentUser();
-  const canEditActivity = can(currentUser, 'ACTIVITY_MANAGE');
   const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
   const scoreBlind = isScoreBlind(currentUser);
 
@@ -43,7 +42,6 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     createExecution,
   } = useActivityBranch(activityId, canOrchestrate);
 
-  const [showEditModal, setShowEditModal] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<{
     exec: executionsApi.ActivityExecution;
     preparing: boolean;
@@ -68,7 +66,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
     );
   }
 
-  const { activity, project, dependencyActivity, reviewSpec, reviewRule, rubricMeta } = data;
+  const { activity, project, reviewRule, rubricMeta } = data;
   const aMeta = ACTIVITY_STATUS_META[activity.status] ?? {
     label: activity.status,
     tone: 'text-slate-700',
@@ -121,15 +119,6 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canEditActivity && (
-            <button
-              type="button"
-              onClick={() => setShowEditModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Edit3 className="w-3.5 h-3.5" /> 编辑活动 / 材料 / 依赖
-            </button>
-          )}
           {showCreate && (
             <button
               type="button"
@@ -143,11 +132,6 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           )}
         </div>
       </div>
-
-      {/* Dependency Alert */}
-      {dependencyActivity && (
-        <DependencyNotice dependencyActivity={dependencyActivity} onNavigate={onNavigate} />
-      )}
 
       {error && <Notice>{error}</Notice>}
       {banner && <Notice tone="success">{banner}</Notice>}
@@ -164,7 +148,6 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
           key={preparingExec.id}
           projectId={activity.projectId}
           execution={preparingExec}
-          dependencyPassed={!dependencyActivity || dependencyActivity.status === 'PASSED'}
           rubricLocked={Boolean(activity.reviewId)}
           rubrics={rubrics}
           taskExperts={data.taskExperts ?? []}
@@ -185,21 +168,6 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
         onNavigate={onNavigate}
         onRevoke={(exec, preparing) => setRevokeTarget({ exec, preparing })}
       />
-
-      {showEditModal && (
-        <EditActivityModal
-          activity={activity}
-          reviewSpec={reviewSpec}
-          rubrics={rubrics}
-          projectId={project.id}
-          onClose={() => setShowEditModal(false)}
-          onSaved={async () => {
-            setShowEditModal(false);
-            setBanner('活动属性、材料与依赖关系已保存。');
-            await reload();
-          }}
-        />
-      )}
 
       {revokeTarget && (
         <RevokeModal

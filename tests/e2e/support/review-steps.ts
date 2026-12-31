@@ -289,8 +289,6 @@ export async function createReviewItem(
       scoreCaps: Array<number | null>;
       reviewMode?: 'EXPERT_GROUP' | 'FORMAL_MEETING';
     };
-    materials?: unknown[];
-    dependsOnActivityId?: string;
     /** 评审项的专家来自任务；给出时按这些专家分派（每个项目全部入选）。 */
     experts?: string[];
   },
@@ -308,18 +306,6 @@ export async function createReviewItem(
   await confirmReviewRubric(client, reviewId);
   if (input.experts) {
     await dispatchReviewTasks(client, reviewId, input.experts);
-  }
-  if (input.materials !== undefined || input.dependsOnActivityId !== undefined) {
-    const patched = await client.json(`/api/v1/activities/${activityId}`, {
-      method: 'PATCH',
-      jsonBody: {
-        ...(input.materials !== undefined ? { materials: input.materials } : {}),
-        ...(input.dependsOnActivityId !== undefined
-          ? { dependsOnActivityId: input.dependsOnActivityId }
-          : {}),
-      },
-    });
-    expect(patched.status).toBe(200);
   }
   return activityId;
 }

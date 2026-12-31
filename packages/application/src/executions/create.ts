@@ -45,12 +45,9 @@ export async function createExecution(
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
 
-    const [spec, existingExecutions, dependencyActivity] = await Promise.all([
+    const [spec, existingExecutions] = await Promise.all([
       tx.executions.findReviewSpec(activityId),
       tx.executions.listExecutionsByActivity(activityId),
-      activity.dependsOnActivityId
-        ? tx.activities.findActivityById(activity.dependsOnActivityId)
-        : undefined,
     ]);
 
     const review = await findItemReview(tx, activity);
@@ -108,7 +105,6 @@ export async function createExecution(
     const plan = prepareNewExecution({
       project,
       activity,
-      dependencyActivity,
       rule,
       existingExecutions,
       rubricSnapshot: rubricSnapshot ?? emptyPreparingSchema(),

@@ -59,7 +59,6 @@ export interface Activity {
   title: string;
   description?: string | null;
   sortOrder: number;
-  dependsOnActivityId?: string | null;
   materials: MaterialRef[];
   status: ActivityStatus;
   currentExecutionId?: string | null;

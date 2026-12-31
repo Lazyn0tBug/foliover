@@ -125,6 +125,12 @@ function ExecutionNodeRow({
           {exec.isRevoked && (
             <span className="font-medium text-slate-500">· 已作废（不占次数）</span>
           )}
+          {exec.session && (
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50 text-[11px] font-medium text-blue-700">
+              {exec.session.title}
+              {exec.session.location ? ` · ${exec.session.location}` : ''}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">

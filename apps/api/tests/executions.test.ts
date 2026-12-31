@@ -62,13 +62,13 @@ describe('review stages, branching executions, export and blindness', () => {
     const hybridBaselineId = hybridModel?.initialBaseline?.baselineId as string;
     expect(hybridBaselineId).toBeTruthy();
 
-    // 评审项只能经评审创建，项目下单独新建评审活动被拒绝
+    // 旧的活动直建入口已下线（评审项只能经评审创建）
     const oldEntry = await api.call<any>(pmoToken, 'POST', `/projects/${projectId}/activities`, {
       title: '旧入口评审',
       stageCode: 'INITIATION',
       activityType: 'REVIEW',
     });
-    expect(oldEntry.status).toBe(400);
+    expect(oldEntry.status).toBe(404);
 
     // 再评规则来自评审所选的评审模型：最多 3 次，各次最高 100/90/85
     const threeRounds = await createDecisiveReviewModel(api, pmoToken, {

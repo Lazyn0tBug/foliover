@@ -18,7 +18,6 @@ import { errorMessage } from '../../lib/errors.ts';
 export function PreparingExecutionEditor({
   projectId,
   execution,
-  dependencyPassed,
   rubricLocked,
   rubrics,
   taskExperts,
@@ -31,7 +30,6 @@ export function PreparingExecutionEditor({
   execution: ActivityExecution;
   /** 评审项的评分模型在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
-  dependencyPassed: boolean;
   rubrics: RubricBaselineChoice[];
   /** 评审项的专家来自评审任务（含此项目的未取消任务的承办人），开评时以任务为准。 */
   taskExperts: ActivityDetail['taskExperts'];
@@ -98,7 +96,7 @@ export function PreparingExecutionEditor({
             并行筹备工作区 · D{execution.depth}#{execution.sequenceNo}（筹备中 PREPARING）
           </h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            在前置依赖通过前即可准备材料与评分模型；点击「正式发起打分」时才校验前置依赖，并按评审任务确定专家、派发待办
+            点击「正式发起打分」时按评审任务确定专家、派发待办并固化评分模型快照
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -125,13 +123,6 @@ export function PreparingExecutionEditor({
           </button>
         </div>
       </div>
-
-      {!dependencyPassed && (
-        <div className="p-2.5 rounded border border-amber-200 bg-amber-50 text-xs text-amber-800 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          前置依赖活动尚未通过：您现在可以先保存筹备方案，但此时点击「正式发起打分」将被领域校验拦截（409）。
-        </div>
-      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
         <div className="md:col-span-2">

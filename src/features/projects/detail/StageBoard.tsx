@@ -1,4 +1,4 @@
-import { ArrowRight, GitBranch, Link2, Plus } from 'lucide-react';
+import { ArrowRight, GitBranch } from 'lucide-react';
 import type { ProjectActivity } from '../../../api/projects.ts';
 import {
   ACTIVITY_STATUS_META,
@@ -17,24 +17,19 @@ export function StageBoard({
   groups,
   activities,
   currentStageCode,
-  canManageActivities,
   canManageReviews,
   viewer,
-  onCreateActivity,
   onNavigate,
 }: {
   groups: StageGroup[];
-  /** 项目全部活动：算总数、查前置依赖 */
+  /** 项目全部评审项：算总数 */
   activities: ProjectActivity[];
   /** 项目的当前环节；项目已有结局时为空 */
   currentStageCode: string | null | undefined;
-  canManageActivities: boolean;
   canManageReviews: boolean;
   viewer: { scoreBlind: boolean; canOrchestrate: boolean };
-  onCreateActivity: (stageCode: string) => void;
   onNavigate: (route: string) => void;
 }) {
-  const activityById = new Map(activities.map((a) => [a.id, a]));
   const activityCount = activities.length;
   return (
     <section className="space-y-4">
@@ -71,32 +66,16 @@ export function StageBoard({
                     <span className="text-xs font-medium text-blue-700">· 当前环节</span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
-                  {canManageActivities && (
-                    <button
-                      type="button"
-                      onClick={() => onCreateActivity(stage.stageCode)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-blue-200 bg-blue-50 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
-                    >
-                      <Plus className="w-3 h-3" /> 添加活动
-                    </button>
-                  )}
-                </div>
               </div>
 
               {stageActs.length === 0 ? (
-                <div className="px-5 py-4 text-xs text-slate-400">本环节暂无活动。</div>
+                <div className="px-5 py-4 text-xs text-slate-400">本环节暂无评审项。</div>
               ) : (
                 <div className="divide-y divide-slate-100">
                   {stageActs.map((act) => (
                     <ActivityRow
                       key={act.id}
                       act={act}
-                      dependency={
-                        act.dependsOnActivityId
-                          ? activityById.get(act.dependsOnActivityId)
-                          : undefined
-                      }
                       actions={currentExecutionActions(act.currentExecutionSummary, viewer)}
                       scoreBlind={viewer.scoreBlind}
                       showReviewLink={canManageReviews}
@@ -115,14 +94,12 @@ export function StageBoard({
 
 function ActivityRow({
   act,
-  dependency: depAct,
   actions,
   scoreBlind,
   showReviewLink,
   onNavigate,
 }: {
   act: ProjectActivity;
-  dependency: ProjectActivity | undefined;
   actions: ReturnType<typeof currentExecutionActions>;
   scoreBlind: boolean;
   showReviewLink: boolean;
@@ -171,13 +148,6 @@ function ActivityRow({
             材料 {mats.total} 份
             {mats.total > 0 ? `（线上 ${mats.online} / 线下说明 ${mats.offline}）` : ''}
           </span>
-          {depAct && (
-            <span className="inline-flex items-center gap-1 text-slate-600">
-              <Link2 className="w-3 h-3" />
-              前置依赖：{depAct.title}（
-              {ACTIVITY_STATUS_META[depAct.status]?.label ?? depAct.status}）
-            </span>
-          )}
           {curExec && (
             <span className="font-mono tabular-nums text-slate-700">
               当前分支：D{curExec.depth}#{curExec.sequenceNo} ·{' '}

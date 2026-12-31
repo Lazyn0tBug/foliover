@@ -14,6 +14,21 @@ import { confirmationOptions, executionConfirmationOf } from '../review-confirma
 import type { UseCaseContext } from '../context.ts';
 import { can, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 
+async function loadExecutionSession(repos: UseCaseContext['repos'], execId: string) {
+  const item = await repos.reviewSessions.findItemByExecution(execId);
+  if (!item) return null;
+  const session = await repos.reviewSessions.findSessionById(item.sessionId);
+  if (!session) return null;
+  return {
+    id: session.id,
+    seq: session.seq,
+    title: session.title,
+    scheduledAt: session.scheduledAt,
+    mode: session.mode,
+    location: session.location,
+  };
+}
+
 export async function getExecution(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, actor } = ctx;
   if (isScoreBlind(actor)) {
@@ -32,9 +47,10 @@ export async function getExecution(ctx: UseCaseContext, input: { execId: string 
   }
 
   const project = await repos.projects.findProjectById(activity.projectId);
-  const [assignments, objectiveValues] = await Promise.all([
+  const [assignments, objectiveValues, session] = await Promise.all([
     repos.executions.listExecutionAssignmentsWithUsers(execId),
     repos.executions.listExecutionObjectiveValues(execId),
+    loadExecutionSession(repos, execId),
   ]);
 
   const confirmed = Boolean(exec.confirmedAt);
@@ -42,6 +58,7 @@ export async function getExecution(ctx: UseCaseContext, input: { execId: string 
     execution: sanitizeExecutionForRole(exec, actor, { confirmed }),
     activity,
     project,
+    session,
     objectiveProgress: objectiveProgress(exec.rubricSnapshot, objectiveValues),
     experts: assignments.map((a) => ({
       id: a.id,
@@ -127,13 +144,17 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
       ? await confirmationOptions(repos, activity)
       : null;
 
-  const project = await repos.projects.findProjectById(activity.projectId);
+  const [project, session] = await Promise.all([
+    repos.projects.findProjectById(activity.projectId),
+    loadExecutionSession(repos, execId),
+  ]);
 
   if (!isOverallScore(overall)) {
     return {
       execution: exec,
       activity,
       project,
+      session,
       abortedBeforeCompletion: true,
       revokeReason: exec.revokeReason ?? null,
       confirmation: null,
@@ -149,6 +170,7 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
     execution: exec,
     activity,
     project,
+    session,
     abortedBeforeCompletion: false,
     revokeReason: exec.revokeReason ?? null,
     /** 这一次的评审确认（更正后的那一条）；还没有确认的为 null */

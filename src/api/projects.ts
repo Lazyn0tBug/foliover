@@ -1,5 +1,4 @@
-// 研发项目：列表、详情、立项与修改、成员，以及在项目下新建检查活动。
-import type * as activities from '../../packages/application/src/activities.ts';
+// 研发项目：列表、详情、立项与修改、成员。
 import type * as uc from '../../packages/application/src/projects.ts';
 import {
   type Body,
@@ -45,18 +44,6 @@ export const setProjectMembers = (
   sendJson<UseCaseResult<typeof uc.setProjectMembers>>(
     'PUT',
     `/projects/${seg(projectId)}/members`,
-    body,
-    opts,
-  );
-
-export const createActivity = (
-  projectId: string,
-  body: Body<'createActivity'>,
-  opts?: CallOptions,
-) =>
-  sendJson<UseCaseResult<typeof activities.createActivity>>(
-    'POST',
-    `/projects/${seg(projectId)}/activities`,
     body,
     opts,
   );

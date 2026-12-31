@@ -46,6 +46,7 @@ export function ExecutionResultView({
   const exec = execInfo?.execution;
   const activity = execInfo?.activity;
   const project = execInfo?.project;
+  const session = resultData?.session ?? execInfo?.session ?? null;
   const lifeMeta = exec ? EXECUTION_LIFECYCLE_META[exec.lifecycleStatus] : null;
   const outMeta = exec?.outcome ? EXECUTION_OUTCOME_META[exec.outcome] : null;
 
@@ -89,11 +90,19 @@ export function ExecutionResultView({
             )}
           </div>
           {exec && activity && (
-            <div className="text-xs text-slate-500 tabular-nums">
-              阶段 {activity.stageName} · 本轮上限 {exec.scoreCap ?? '不设上限'}
-              {exec.rubricSnapshot?.verdictRule?.passScore !== undefined
-                ? ` · 及格线 ${exec.rubricSnapshot.verdictRule.passScore}`
-                : ''}
+            <div className="text-xs text-slate-500 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                阶段 {activity.stageName} · 本轮上限 {exec.scoreCap ?? '不设上限'}
+                {exec.rubricSnapshot?.verdictRule?.passScore !== undefined
+                  ? ` · 及格线 ${exec.rubricSnapshot.verdictRule.passScore}`
+                  : ''}
+              </span>
+              {session && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded border border-blue-200 bg-blue-50 text-blue-700 font-medium">
+                  评审会：{session.title}
+                  {session.location ? ` · ${session.location}` : ''}
+                </span>
+              )}
             </div>
           )}
         </div>

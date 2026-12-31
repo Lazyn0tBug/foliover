@@ -1,14 +1,12 @@
 import { useCallback, useState } from 'react';
-import { ArrowLeft, Edit3, FolderOpen, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Edit3, FolderOpen, Users } from 'lucide-react';
 import { VISIBILITY_LABELS } from '../../lib/labels.ts';
-import { CreateActivityModal } from './CreateActivityModal.tsx';
 import { EditProjectModal, MembersModal } from './ProjectModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
 import { Notice } from '../../components/Notice.tsx';
 import {
   canEditProject as canEditProjectRule,
-  defaultNewActivityStage,
   projectProgressMeta,
   stageGroups,
 } from './detail/project-detail.ts';
@@ -34,13 +32,11 @@ interface ProjectDetailViewProps {
 export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDetailViewProps) {
   const { data, loading, error, reload } = useProjectDetail(projectId);
   const loadSessions = useCallback(() => listProjectSessions(projectId), [projectId]);
-  const [showCreateActivity, setShowCreateActivity] = useState<string | null>(null);
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [showEditProject, setShowEditProject] = useState(false);
 
   const currentUser = useCurrentUser();
   const canManageProjects = can(currentUser, 'PROJECT_MANAGE');
-  const canManageActivities = can(currentUser, 'ACTIVITY_MANAGE');
   const canManageReviews = can(currentUser, 'REVIEW_MANAGE');
   const canViewDashboard = can(currentUser, 'DASHBOARD_VIEW');
   const canOrchestrate = can(currentUser, 'EXECUTION_ORCHESTRATE');
@@ -65,7 +61,7 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
     );
   }
 
-  const { project, progress, stages, members, activities } = data;
+  const { project, progress, members, activities } = data;
   const projMeta = projectProgressMeta(progress);
   const isMember = members.some((m) => m.userId === currentUser.id);
   const canEditProject = canEditProjectRule(canManageProjects, currentUser.id, project, members);
@@ -121,16 +117,6 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
               </button>
             </>
           )}
-          {canManageActivities && (
-            <button
-              type="button"
-              onClick={() => setShowCreateActivity(defaultNewActivityStage(progress, stages))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              新建检查活动
-            </button>
-          )}
           {(canViewDashboard || isMember) && (
             <button
               type="button"
@@ -168,10 +154,8 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         groups={stageGroups(data)}
         activities={activities}
         currentStageCode={progress.stageCode}
-        canManageActivities={canManageActivities}
         canManageReviews={canManageReviews}
         viewer={{ scoreBlind, canOrchestrate }}
-        onCreateActivity={setShowCreateActivity}
         onNavigate={onNavigate}
       />
 
@@ -199,21 +183,6 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
         <MaterialsOverview activities={activities} />
         <MembersPanel members={members} />
       </div>
-
-      {showCreateActivity && (
-        <CreateActivityModal
-          projectId={projectId}
-          defaultStageCode={showCreateActivity}
-          stages={stages}
-          existingActivities={activities}
-          onClose={() => setShowCreateActivity(null)}
-          onCreated={async (actId) => {
-            setShowCreateActivity(null);
-            await reload();
-            onNavigate(`/activities/${actId}`);
-          }}
-        />
-      )}
 
       {showMembersModal && (
         <MembersModal

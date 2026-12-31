@@ -153,7 +153,6 @@ export function createRowMappers(c: RowCodec) {
       title: r.title,
       description: null,
       sortOrder: Number(r.sort_order ?? 1),
-      dependsOnActivityId: null,
       materials: [],
       status: r.status as ActivityStatus,
       currentExecutionId: r.current_execution_id ?? null,

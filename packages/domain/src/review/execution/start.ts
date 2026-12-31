@@ -9,7 +9,6 @@ import { DomainError } from '../../common/errors.ts';
 import type { UserRecord } from '../../common/types.ts';
 import { reasonsForReviewMode } from '../assignments/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
-import { assertActivityDependencySatisfied } from '../../research/actions.ts';
 import type { Activity, SkeletonProject } from '../../research/types.ts';
 import type { ReviewMode } from '../review-models.ts';
 import type { ReviewExecution } from '../types.ts';
@@ -17,30 +16,19 @@ import type { ReviewExecution } from '../types.ts';
 export function assertCanStartExecution(params: {
   project: SkeletonProject;
   activity: Activity;
-  dependencyActivity?: Activity;
   execution: ReviewExecution;
   experts: UserRecord[];
   projectMemberIds: ReadonlySet<string>;
   reviewMode?: ReviewMode;
   organizerId?: string | null;
 }): HybridRubricSchemaDTO {
-  const {
-    project,
-    activity,
-    dependencyActivity,
-    execution,
-    experts,
-    projectMemberIds,
-    reviewMode,
-    organizerId,
-  } = params;
+  const { project, execution, experts, projectMemberIds, reviewMode, organizerId } = params;
   if (execution.isRevoked || execution.lifecycleStatus !== 'PREPARING') {
     throw new DomainError(
       'INVALID_STATE_TRANSITION',
       '只有处于「筹备中」且未作废的评审执行记录才能发起专家打分',
     );
   }
-  assertActivityDependencySatisfied(activity, dependencyActivity);
 
   const schemaCheck = HybridRubricSchema.safeParse(execution.rubricSnapshot);
   if (!schemaCheck.valid || !schemaCheck.data) {

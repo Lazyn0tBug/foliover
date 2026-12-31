@@ -1,6 +1,4 @@
-import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { validateMaterialRefs } from '../../domain/src/research/actions.ts';
 import {
   assertCanViewProject,
   itemStatusForRole,
@@ -8,113 +6,47 @@ import {
 } from './review-shared.ts';
 import { confirmedExecutionIds } from './review-confirmations.ts';
 import { loadItemRule } from './review-rule.ts';
-import type { UseCaseContext, ReqBody } from './context.ts';
-import { assertBaselineSelectable } from '../../domain/src/review/rubric-model.ts';
+import type { UseCaseContext } from './context.ts';
 import { resolveItemExpertIds } from './assignments/review-tasks.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
-import { findStage, type StageCode } from '../../domain/src/research/stages.ts';
-
-export async function createActivity(
-  ctx: UseCaseContext,
-  input: { projectId: string; body: ReqBody<'createActivity'> },
-) {
-  const { repos, actor, traceId, clientIp } = ctx;
-  const projectId = String(input.projectId);
-  const project = await repos.projects.findProjectById(projectId);
-  if (!project) {
-    throw new DomainError('NOT_FOUND', '项目不存在');
-  }
-
-  const body = input.body;
-  const title = String(body.title ?? '').trim();
-  const stageCode = String(body.stageCode ?? '')
-    .trim()
-    .toUpperCase();
-  // 评审项只能经评审创建（POST /reviews），项目下只新建其他类型的活动。
-  if (body.activityType !== 'MONTHLY_AUDIT' && body.activityType !== 'CHECKPOINT') {
-    throw new DomainError(
-      'VALIDATION_ERROR',
-      '评审项需在「评审」中创建，项目下只能新建月度检查或检查点活动',
-    );
-  }
-  const activityType = body.activityType;
-
-  if (!title || !stageCode) {
-    throw new DomainError('VALIDATION_ERROR', '活动标题与所属阶段编码不能为空');
-  }
-
-  const stage = findStage(stageCode);
-  if (!stage) {
-    throw new DomainError('VALIDATION_ERROR', `环节编码 ${stageCode} 不存在`);
-  }
-
-  const dependsOnActivityId = body.dependsOnActivityId
-    ? String(body.dependsOnActivityId).trim()
-    : null;
-  if (dependsOnActivityId) {
-    const dep = await repos.activities.findActivityById(dependsOnActivityId);
-    if (!dep || dep.projectId !== projectId) {
-      throw new DomainError('VALIDATION_ERROR', '前置依赖活动必须属于同一个项目');
-    }
-  }
-
-  const materials = validateMaterialRefs(Array.isArray(body.materials) ? body.materials : []);
-  const existingActivities = await repos.activities.listActivitiesByProject(projectId);
-  const sortOrder =
-    typeof body.sortOrder === 'number' && Number.isInteger(body.sortOrder) && body.sortOrder >= 1
-      ? body.sortOrder
-      : existingActivities.filter((a) => a.stageCode === stageCode).length + 1;
-
-  const activityId = crypto.randomUUID();
-  await repos.runInTx(async (tx) => {
-    await tx.activities.createActivity({
-      id: activityId,
-      projectId,
-      activityType,
-      stageCode: stage.stageCode,
-      stageName: stage.name,
-      stageOrder: stage.sortOrder,
-      title,
-      description: typeof body.description === 'string' ? body.description.trim() : null,
-      sortOrder,
-      dependsOnActivityId,
-      materials,
-      createdBy: actor.id,
-    });
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
-      action: 'ACTIVITY_CREATED',
-      targetType: 'ACTIVITY',
-      targetId: activityId,
-      diffSnapshot: { projectId, activityType, stageCode: stage.stageCode, title },
-      clientIp: clientIp,
-    });
-  });
-
-  const created = await repos.activities.findActivityById(activityId);
-  const spec = await repos.executions.findReviewSpec(activityId);
-  return { ...created!, reviewSpec: spec ?? null };
-}
 
 export async function getActivity(ctx: UseCaseContext, input: { activityId: string }) {
   const { repos, actor } = ctx;
   const activityId = String(input.activityId);
   const activity = await repos.activities.findActivityById(activityId);
   if (!activity) {
-    throw new DomainError('NOT_FOUND', '活动不存在');
+    throw new DomainError('NOT_FOUND', '评审项不存在');
   }
 
   const project = await assertCanViewProject(repos, actor, activity.projectId);
-  const [reviewSpec, rawExecutions, dependencyActivity] = await Promise.all([
+  const [reviewSpec, rawExecutions, sessionItems] = await Promise.all([
     repos.executions.findReviewSpec(activityId),
     repos.executions.listExecutionsByActivity(activityId),
-    activity.dependsOnActivityId
-      ? repos.activities.findActivityById(activity.dependsOnActivityId)
-      : undefined,
+    repos.reviewSessions.listItemsByActivities([activityId]),
   ]);
+
+  const activeSessionItems = sessionItems.filter((i) => i.executionId && !i.cancelledAt);
+  const sessionIds = [...new Set(activeSessionItems.map((i) => i.sessionId))];
+  const sessions =
+    sessionIds.length > 0 ? await repos.reviewSessions.listSessionsByIds(sessionIds) : [];
+  const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  const sessionByExecId = new Map(
+    activeSessionItems.map((i) => {
+      const s = sessionById.get(i.sessionId);
+      return [
+        i.executionId!,
+        s
+          ? {
+              id: s.id,
+              seq: s.seq,
+              title: s.title,
+              scheduledAt: s.scheduledAt,
+              mode: s.mode,
+              location: s.location,
+            }
+          : null,
+      ] as const;
+    }),
+  );
 
   const baseline = reviewSpec?.rubricBaselineId
     ? await repos.rubrics.findBaselineById(reviewSpec.rubricBaselineId)
@@ -128,6 +60,7 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
       const experts = await repos.executions.listExecutionAssignmentsWithUsers(e.id);
       return {
         ...sanitizeExecutionForRole(e, actor, { confirmed: confirmed.has(e.id) }),
+        session: sessionByExecId.get(e.id) ?? null,
         experts: experts.map((ex) => ({
           id: ex.id,
           userId: ex.userId,
@@ -151,13 +84,6 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
   return {
     activity: shownActivity,
     project,
-    dependencyActivity: dependencyActivity
-      ? {
-          id: dependencyActivity.id,
-          title: dependencyActivity.title,
-          status: dependencyActivity.status,
-        }
-      : null,
     reviewSpec: reviewSpec ?? null,
     /** 评审项现在适用的评审规则；frozen 表示评审开评时已记下 */
     reviewRule:
@@ -202,117 +128,4 @@ async function listTaskExperts(
     }
   }
   return experts;
-}
-
-export async function updateActivity(
-  ctx: UseCaseContext,
-  input: { activityId: string; body: ReqBody<'updateActivity'> },
-) {
-  const { repos, actor, traceId, clientIp } = ctx;
-  const activityId = String(input.activityId);
-  const existing = await repos.activities.findActivityById(activityId);
-  if (!existing) {
-    throw new DomainError('NOT_FOUND', '活动不存在');
-  }
-
-  const body = input.body;
-  if (existing.reviewId) {
-    if (body.baselineId !== undefined) {
-      throw new DomainError('INVALID_STATE_TRANSITION', '评审项的评分模型在评审中统一设置');
-    }
-    if (body.stageCode && body.stageCode.trim().toUpperCase() !== existing.stageCode) {
-      throw new DomainError('INVALID_STATE_TRANSITION', '评审项的阶段由所属评审决定，不能单独修改');
-    }
-  }
-  let stagePatch: { stageCode: StageCode; stageName: string; stageOrder: number } | undefined;
-  if (body.stageCode) {
-    const sc = String(body.stageCode).trim().toUpperCase();
-    const found = findStage(sc);
-    if (!found) {
-      throw new DomainError('VALIDATION_ERROR', `环节编码 ${sc} 不存在`);
-    }
-    stagePatch = {
-      stageCode: found.stageCode,
-      stageName: found.name,
-      stageOrder: found.sortOrder,
-    };
-  }
-
-  let dependsOnActivityId = existing.dependsOnActivityId ?? null;
-  if (body.dependsOnActivityId !== undefined) {
-    if (body.dependsOnActivityId === null || body.dependsOnActivityId === '') {
-      dependsOnActivityId = null;
-    } else {
-      const depId = String(body.dependsOnActivityId).trim();
-      if (depId === activityId) {
-        throw new DomainError('VALIDATION_ERROR', '活动不能依赖自身');
-      }
-      const dep = await repos.activities.findActivityById(depId);
-      if (!dep || dep.projectId !== existing.projectId) {
-        throw new DomainError('VALIDATION_ERROR', '前置依赖活动必须属于同一个项目');
-      }
-      const projectActivities = await repos.activities.listActivitiesByProject(existing.projectId);
-      const depById = new Map(projectActivities.map((a) => [a.id, a.dependsOnActivityId ?? null]));
-      const visited = new Set<string>([activityId]);
-      let cursor: string | null = depId;
-      while (cursor) {
-        if (visited.has(cursor)) {
-          throw new DomainError('VALIDATION_ERROR', '活动之间不能形成循环依赖');
-        }
-        visited.add(cursor);
-        cursor = depById.get(cursor) ?? null;
-      }
-      dependsOnActivityId = depId;
-    }
-  }
-
-  const materials = body.materials !== undefined ? validateMaterialRefs(body.materials) : undefined;
-
-  const currentSpec = await repos.executions.findReviewSpec(activityId);
-  let nextBaselineId = currentSpec?.rubricBaselineId ?? null;
-  if (body.baselineId !== undefined) {
-    if (body.baselineId === null || body.baselineId === '') {
-      nextBaselineId = null;
-    } else {
-      const b = await repos.rubrics.findBaselineById(String(body.baselineId).trim());
-      if (!b) throw new DomainError('NOT_FOUND', '指定的评分模型基线不存在');
-      assertBaselineSelectable(b);
-      nextBaselineId = b.id;
-    }
-  }
-
-  await repos.runInTx(async (tx) => {
-    await tx.activities.updateActivity(activityId, {
-      title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
-      description:
-        body.description !== undefined
-          ? body.description
-            ? String(body.description).trim()
-            : null
-          : undefined,
-      ...stagePatch,
-      sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
-      dependsOnActivityId,
-      materials,
-    });
-
-    if (existing.activityType === 'REVIEW' && body.baselineId !== undefined) {
-      await tx.executions.upsertReviewSpec({ activityId, rubricBaselineId: nextBaselineId });
-    }
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
-      action: 'ACTIVITY_UPDATED',
-      targetType: 'ACTIVITY',
-      targetId: activityId,
-      diffSnapshot: { title: body.title ?? existing.title, baselineId: nextBaselineId },
-      clientIp: clientIp,
-    });
-  });
-
-  const updated = await repos.activities.findActivityById(activityId);
-  const spec = await repos.executions.findReviewSpec(activityId);
-  return { ...updated!, reviewSpec: spec ?? null };
 }

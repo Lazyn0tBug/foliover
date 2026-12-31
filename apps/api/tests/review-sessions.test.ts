@@ -209,6 +209,32 @@ describe('review sessions and schedules', () => {
 
     // 出分后日程已完成（不等确认），全部日程完成这一场即已完成，不能再排
     await score(execA);
+    // 执行详情、结果页与时间线均带出该轮所属的评审会场次信息
+    const execDetail = (await api.call(pmo, 'GET', `/executions/${execA}`)).json.data;
+    expect(execDetail.session).toMatchObject({
+      id: s1,
+      seq: 1,
+      title: '首场',
+      mode: 'OFFLINE',
+      location: '3 号会议室',
+    });
+    const resultDetail = (await api.call(pmo, 'GET', `/executions/${execA}/result`)).json.data;
+    expect(resultDetail.session).toMatchObject({
+      id: s1,
+      seq: 1,
+      title: '首场',
+      mode: 'OFFLINE',
+      location: '3 号会议室',
+    });
+    const timelineDetail = (await api.call(pmo, 'GET', `/activities/${itemOf(pA)}`)).json.data;
+    expect(timelineDetail.executions[0].session).toMatchObject({
+      id: s1,
+      seq: 1,
+      title: '首场',
+      mode: 'OFFLINE',
+      location: '3 号会议室',
+    });
+
     view = await sessions(reviewId);
     expect(view.sessions[0].items[0]).toMatchObject({ status: 'DONE' });
     expect(view.sessions[0].items[0].scoredAt).toBeTruthy();

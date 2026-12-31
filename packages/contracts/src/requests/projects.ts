@@ -5,7 +5,6 @@ import { z } from 'zod';
 import type { MaterialRef } from '../../../domain/src/research/types.ts';
 import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/hybrid-types.ts';
 import {
-  ActivityTypeSchema,
   domainChecked,
   idList,
   ItemScoreSchema,
@@ -54,28 +53,6 @@ export const projectRequests = {
       }),
       { error: 'members 必须为数组' },
     ),
-  }),
-  createActivity: z.object({
-    title: optionalText('活动标题'),
-    stageCode: optionalText('所属阶段'),
-    activityType: ActivityTypeSchema.optional(),
-    dependsOnActivityId: optionalId('前置活动'),
-    materials: z
-      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
-      .optional(),
-    sortOrder: z.number().int().optional(),
-    description: nullableText('活动描述'),
-  }),
-  updateActivity: z.object({
-    title: optionalText('活动标题'),
-    stageCode: optionalText('所属阶段'),
-    dependsOnActivityId: optionalId('前置活动'),
-    materials: z
-      .array(domainChecked<MaterialRef>('材料'), { error: 'materials 必须为数组' })
-      .optional(),
-    sortOrder: z.number().int().optional(),
-    baselineId: optionalId('评分模型基线'),
-    description: nullableText('活动描述'),
   }),
   /** 评审专家来自任务分派；仍收下 expertUserIds 只为明确拒绝旧客户端。 */
   createExecution: z.object({

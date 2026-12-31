@@ -10,7 +10,7 @@ import { DomainError } from '../../common/errors.ts';
 import type { UserRecord } from '../../common/types.ts';
 import { reasonsForReviewMode } from '../assignments/avoidance.ts';
 import { assertExpertsSatisfyAvoidance } from '../experts.ts';
-import { assertActivityDependencySatisfied, validateMaterialRefs } from '../../research/actions.ts';
+import { validateMaterialRefs } from '../../research/actions.ts';
 import type { Activity, MaterialRef, SkeletonProject } from '../../research/types.ts';
 import type { ReviewExecution } from '../types.ts';
 import { scoreCapOfRound, type ReviewRule } from '../review-rules.ts';
@@ -24,7 +24,6 @@ import { findActiveMainChainTail, projectReviewActivityState } from './state.ts'
 export function prepareNewExecution(params: {
   project: SkeletonProject;
   activity: Activity;
-  dependencyActivity?: Activity;
   /** 评审现在适用的评审规则：分数上限与能否再评都按它 */
   rule: ReviewRule;
   existingExecutions: ReviewExecution[];
@@ -48,7 +47,6 @@ export function prepareNewExecution(params: {
   const {
     project,
     activity,
-    dependencyActivity,
     rule,
     existingExecutions,
     rubricSnapshot,
@@ -64,9 +62,6 @@ export function prepareNewExecution(params: {
   }
   if (activity.status === 'CLOSED') {
     throw new DomainError('INVALID_STATE_TRANSITION', '该评审活动已关闭，不能发起新评审');
-  }
-  if (startImmediately) {
-    assertActivityDependencySatisfied(activity, dependencyActivity);
   }
 
   const inFlight = existingExecutions.find(

@@ -3,7 +3,6 @@ import type { HybridRubricSchemaDTO } from '../../rubric-core/src/index.ts';
 import type { ReviewRule } from '../src/review/review-rules.ts';
 import {
   DomainError,
-  assertActivityDependencySatisfied,
   assertCanReplaceExecutionExpert,
   assertCanStartExecution,
   assertCanViewExecutionScores,
@@ -222,15 +221,8 @@ describe('skeleton and branching review executions', () => {
       sortOrder: 1,
       status: 'PENDING',
     });
-    // Later stage activity with NO explicit dependsOnActivityId can start independently!
     const sorted = sortActivitiesByStageAndOrder([aAccept, aInit]);
     expect(sorted.map((a) => a.id)).toEqual(['act_init', 'act_acc']);
-    assertActivityDependencySatisfied(aAccept);
-
-    // Explicit dependsOnActivityId DOES enforce PASSED prerequisite
-    const aBlocked = makeActivity({ id: 'act_b', dependsOnActivityId: 'act_init' });
-    expect(() => assertActivityDependencySatisfied(aBlocked, aInit)).toThrow(DomainError);
-    assertActivityDependencySatisfied(aBlocked, { ...aInit, status: 'PASSED' });
 
     // MaterialRef: empty materials allowed; isOnline=false strips online links; isOnline=true keeps preview metadata
     expect(validateMaterialRefs([])).toEqual([]);

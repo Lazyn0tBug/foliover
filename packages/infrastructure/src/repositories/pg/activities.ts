@@ -80,10 +80,6 @@ export function createActivityRepositories(q: Sql): { activities: ActivityReposi
       await q`DELETE FROM review_item WHERE id = ${activityId}`;
     },
 
-    async updateActivity() {
-      // review_item 的标题与环节由 review 持有，不再冗余写入
-    },
-
     async updateActivityProjection(activityId, status, currentExecutionId) {
       await q`
         UPDATE review_item

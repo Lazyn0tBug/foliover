@@ -137,9 +137,6 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     const { exec, activity } = await lockExecutionChain(tx, execId);
     const project = await tx.projects.findProjectById(activity.projectId);
     if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
-    const dependencyActivity = activity.dependsOnActivityId
-      ? await tx.activities.findActivityById(activity.dependsOnActivityId)
-      : undefined;
 
     const review = await findItemReview(tx, activity);
     if (review) {
@@ -176,7 +173,6 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     const validSchema = assertCanStartExecution({
       project,
       activity,
-      dependencyActivity,
       execution: exec,
       experts,
       projectMemberIds: new Set(await tx.projects.getProjectMemberIds(project.id)),
