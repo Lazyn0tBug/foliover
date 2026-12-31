@@ -165,10 +165,14 @@ flowchart LR
 | **独立资产** | `asset` | 能力与成果库关联标识 |
 | **已冻结 / 中性** | `frozen` / `neutral` | 冻结快照、未开始、不参与 |
 
-### 4.3 整页视图 vs 侧滑办理面板（`SideDrawer`）
+### 4.3 整页视图 vs 侧滑办理面板（`SideDrawer`）与组件选型原则
 
 - **整页视图（深度专注与宽屏空间）**：项目集全景矩阵、项目档案页、评分模型编辑台、专家独立打分台、评审结果打分记录表、研发决策支持中心、能力血缘图谱。
 - **侧滑办理面板（保留当前列表/矩阵上下文）**：任务办理步骤与材料清单核对、各项目任务完成标记、各类确认登记与排期。
+- **轻量基础原子件 + 业务语义组件（不强推全量 shadcn/ui 化）**：
+  - 不引入 Radix UI 全家桶，也不对现有业务页做纯视觉机械重写；
+  - `src/components/ui/`（`button`、`input`、`select`、`field`、`card`、`tabs`、`table`、`filter-bar`、`page-header` 等）作为绑定 OKLCH 令牌的轻量基础件保留，新增标准表单与动态扩展字段表单优先复用；
+  - 交互复用重心放在业务语义组件（`Modal`、`SideDrawer`、`CommandPalette`、`StatusBadge`、`FlowSummaryBar`）。
 
 ### 4.4 界面文案与术语规范（严格业务语言）
 
