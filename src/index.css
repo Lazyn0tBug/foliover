@@ -33,14 +33,6 @@
     --color-text-secondary: oklch(0.45 0.02 240);
     --color-text-tertiary: oklch(0.6 0.02 240);
 
-    /* OKLCH 侧栏深色 */
-    --color-sidebar: oklch(0.2 0.02 260);
-    --color-sidebar-hover: oklch(0.26 0.02 260);
-    --color-sidebar-active: oklch(0.3 0.03 260);
-    --color-sidebar-text: oklch(0.8 0.02 260);
-    --color-sidebar-text-active: oklch(0.92 0.02 260);
-    --color-sidebar-border: oklch(0.3 0.02 260);
-
     /* shadcn/ui 变量映射（组件读这些变量，我们的 OKLCH 令牌定义值） */
     --background: var(--color-surface-alt);
     --foreground: var(--color-text);

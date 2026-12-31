@@ -11,9 +11,7 @@ import {
   FALLBACK_TITLE,
   ROUTES,
   configMenuItemsFor,
-  isNavActive,
   matchPattern,
-  navItemsFor,
   normalizePath,
   resolveRoute,
   spaceOfPath,
@@ -160,109 +158,6 @@ describe('resolveRoute', () => {
   test('未知网址显示工作台，标题为「工作台」；首页标题为「工作台与待办」', () => {
     expect(resolveRoute('/nope', biz)).toEqual({ id: 'todos', params: {}, title: FALLBACK_TITLE });
     expect(resolveRoute('/', user).title).toBe('工作台与待办');
-  });
-});
-
-describe('navItemsFor', () => {
-  const paths = (u: Parameters<typeof navItemsFor>[0]) => navItemsFor(u).map((i) => i.path);
-
-  test('普通用户有工作台、项目、检查、交付与能力成果', () => {
-    expect(paths(user)).toEqual([
-      '/',
-      '/projects',
-      '/checks',
-      '/delivery',
-      '/capabilities',
-      '/achievements',
-    ]);
-  });
-
-  test('专家多一个评分模型', () => {
-    expect(paths(expert)).toEqual([
-      '/',
-      '/projects',
-      '/rubrics',
-      '/checks',
-      '/delivery',
-      '/capabilities',
-      '/achievements',
-    ]);
-  });
-
-  test('业务管理员的完整菜单', () => {
-    expect(paths(biz)).toEqual([
-      '/',
-      '/projects',
-      '/rubrics',
-      '/reviews',
-      '/checks',
-      '/delivery',
-      '/capabilities',
-      '/achievements',
-      '/dashboard',
-      '/task-templates',
-      '/meta-task-templates',
-      '/review-models',
-      '/material-sets',
-      '/material-kinds',
-      '/people',
-      '/experts',
-      '/admin',
-    ]);
-  });
-
-  test('领导：工作台、项目、检查、交付、能力成果与结果看板', () => {
-    expect(paths(leader)).toEqual([
-      '/',
-      '/projects',
-      '/checks',
-      '/delivery',
-      '/capabilities',
-      '/achievements',
-      '/dashboard',
-    ]);
-  });
-
-  test('系统管理员：工作台、项目、检查、交付、能力成果、系统管理', () => {
-    expect(navItemsFor(sys).map((i) => i.label)).toEqual([
-      '工作台与待办',
-      '项目与阶段治理',
-      '检查',
-      '交付',
-      '能力',
-      '成果',
-      '系统管理与运维',
-    ]);
-  });
-
-  test('侧栏给出的入口，路由都放行（入口与 allow 不会各说各话）', () => {
-    for (const u of [user, expert, leader, biz, sys]) {
-      for (const item of navItemsFor(u)) {
-        expect(resolveRoute(item.path, u).title).not.toBe(FALLBACK_TITLE);
-      }
-    }
-  });
-});
-
-describe('isNavActive', () => {
-  const [todos, projects] = navItemsFor(biz);
-  const reviews = navItemsFor(biz).find((i) => i.path === '/reviews')!;
-
-  test('工作台只在首页高亮', () => {
-    expect(isNavActive(todos!, '/')).toBe(true);
-    expect(isNavActive(todos!, '/projects')).toBe(false);
-  });
-
-  test('项目入口覆盖项目、活动与评审执行页面', () => {
-    expect(isNavActive(projects!, '/projects')).toBe(true);
-    expect(isNavActive(projects!, '/projects/p1')).toBe(true);
-    expect(isNavActive(projects!, '/activities/a1')).toBe(true);
-    expect(isNavActive(projects!, '/executions/e1/result')).toBe(true);
-  });
-
-  test('按整段判断前缀：评审入口不会在评审种类页高亮', () => {
-    expect(isNavActive(reviews, '/reviews/r1')).toBe(true);
-    expect(isNavActive(reviews, '/task-templates')).toBe(false);
   });
 });
 
