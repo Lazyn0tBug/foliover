@@ -74,7 +74,7 @@ export interface RoundConfirmContext {
 export const confirmReview: ActionDef<RoundConfirmContext> = {
   name: 'confirmReview',
   label: '评审确认',
-  on: 'Confirmation',
+  on: 'ReviewRound',
   actor: 'BIZ_ADMIN',
   docRef: 'DOC-02 §8.3',
   implStatus: 'IMPLEMENTED',
@@ -82,7 +82,7 @@ export const confirmReview: ActionDef<RoundConfirmContext> = {
     reviewRoundId: p('评审轮次', ref('ReviewRound'), true, 'BIZ_ADMIN'),
     materialIds: p('依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
     note: p('说明', str, false, 'BIZ_ADMIN'),
-    supersedesId: p('更正的上一条', ref('Confirmation'), false, 'BIZ_ADMIN'),
+    supersedesId: p('更正的上一条', str, false, 'BIZ_ADMIN'),
   },
   preconditions: [
     {

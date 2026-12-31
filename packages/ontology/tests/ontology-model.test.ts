@@ -33,7 +33,7 @@ describe('本体模型的完整性', () => {
   });
 
   test('对象、逻辑与动作引用的本体设计小节都存在', () => {
-    const doc = fs.readFileSync(path.join(ROOT, 'docs/ontology-design.md'), 'utf8');
+    const doc = fs.readFileSync(path.join(ROOT, 'docs/02_ontology_design.md'), 'utf8');
     const refs = [
       ...ontology.objects.map((o) => o.docRef),
       ...ontology.logic.map((l) => l.docRef),
@@ -61,12 +61,9 @@ describe('本体模型的完整性', () => {
     expect(specialized).toMatchObject({
       Review: 'Task',
       Check: 'Task',
-      ConfirmTask: 'Task',
-      CapabilityIntake: 'Task',
+      AffairTask: 'Task',
       ReviewItem: 'TaskItem',
       CheckItem: 'TaskItem',
-      ConfirmItem: 'TaskItem',
-      CapabilityList: 'TaskItem',
       ReviewSession: 'Arrangement',
     });
   });

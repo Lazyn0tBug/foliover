@@ -3,7 +3,7 @@
  * 任务一侧的对象在 tasks/objects.ts。
  */
 import type { ObjectDef, RelationDef } from '../kernel.ts';
-import { bool, int, oneOf, p, ref, str, time } from '../define.ts';
+import { bool, int, listOf, oneOf, p, ref, str, time } from '../define.ts';
 
 export const ProjectSet: ObjectDef = {
   name: 'ProjectSet',
@@ -88,13 +88,13 @@ export const Project: ObjectDef = {
       ],
       initial: 'ONGOING',
       transitions: [
-        { from: 'ONGOING', to: 'DELIVERED', by: '成果归集与能力入库都已完成' },
+        { from: 'ONGOING', to: 'DELIVERED', by: '成果归集确认完成' },
         {
           from: 'ONGOING',
           to: 'NOT_INITIATED',
-          by: '立项评审次数用尽仍未通过，或立项确认登记未立项',
+          by: '业务管理员退回、项目人员撤回，或立项确认登记未立项',
         },
-        { from: 'ONGOING', to: 'TERMINATED', by: '系统设计、初验或终验评审次数用尽仍未通过' },
+        { from: 'ONGOING', to: 'TERMINATED', by: '业务管理员登记研发中止' },
       ],
     },
   ],
@@ -114,7 +114,48 @@ export const ProjectMember: ObjectDef = {
   },
 };
 
-export const researchObjects: ObjectDef[] = [ProjectSet, Project, ProjectMember];
+export const ProjectTermination: ObjectDef = {
+  name: 'ProjectTermination',
+  label: '项目终止登记',
+  description: '项目异常终止的登记记录：研发中止（可撤销）、立项退回、立项撤回',
+  docRef: 'DOC-02 §4.1',
+  implStatus: 'PARTIAL',
+  properties: {
+    id: p('标识', str, true, 'SYSTEM'),
+    projectId: p('项目', ref('Project'), true, 'SYSTEM'),
+    terminationKind: p(
+      '终止种类',
+      oneOf('RESEARCH_TERMINATION', 'INITIATION_RETURN', 'INITIATION_WITHDRAW'),
+      true,
+      'SYSTEM',
+    ),
+    reason: p('原因', str, true, ['BIZ_ADMIN', 'PROJECT_MEMBER']),
+    materialIds: p('依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
+    registeredBy: p('登记人', ref('Person'), true, 'SYSTEM'),
+    registeredAt: p('登记时间', time, true, 'SYSTEM'),
+    status: p('状态', oneOf('ACTIVE', 'REVOKED'), true, 'SYSTEM'),
+  },
+  states: [
+    {
+      name: 'projectTerminationStatus',
+      label: '项目终止状态',
+      property: 'status',
+      states: [
+        { code: 'ACTIVE', label: '生效中' },
+        { code: 'REVOKED', label: '已撤销' },
+      ],
+      initial: 'ACTIVE',
+      transitions: [{ from: 'ACTIVE', to: 'REVOKED', by: '撤销研发中止' }],
+    },
+  ],
+};
+
+export const researchObjects: ObjectDef[] = [
+  ProjectSet,
+  Project,
+  ProjectMember,
+  ProjectTermination,
+];
 
 export const researchRelations: RelationDef[] = [
   {
@@ -152,5 +193,32 @@ export const researchRelations: RelationDef[] = [
     cardinality: 'MANY_TO_ONE',
     required: true,
     viaProperty: 'personId',
+  },
+  {
+    name: 'projectTerminationProject',
+    label: '项目终止登记的项目',
+    from: 'ProjectTermination',
+    to: 'Project',
+    cardinality: 'MANY_TO_ONE',
+    required: true,
+    viaProperty: 'projectId',
+  },
+  {
+    name: 'projectTerminationMaterials',
+    label: '项目终止登记的依据资料',
+    from: 'ProjectTermination',
+    to: 'Material',
+    cardinality: 'MANY_TO_MANY',
+    required: false,
+    viaProperty: 'materialIds',
+  },
+  {
+    name: 'projectTerminationRegisteredBy',
+    label: '项目终止登记的登记人',
+    from: 'ProjectTermination',
+    to: 'Person',
+    cardinality: 'MANY_TO_ONE',
+    required: true,
+    viaProperty: 'registeredBy',
   },
 ];

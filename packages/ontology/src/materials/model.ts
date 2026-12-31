@@ -49,9 +49,9 @@ export const materialLogic: LogicDef[] = [
   },
   {
     name: 'versionsAppendOnly',
-    label: '材料与确认登记只增不改',
+    label: '材料与结论记录只增不改',
     kind: 'INVARIANT',
-    on: ['Material', 'Confirmation'],
+    on: ['Material', 'TaskItemConclusion'],
     docRef: 'DOC-02 §7.2 第 6 条',
     implStatus: 'PARTIAL',
     rule: '更新资料新增版本，版本号在同一份内递增；清理删除版本与文件，只在审计中留下记录；更正登记新增一条。',

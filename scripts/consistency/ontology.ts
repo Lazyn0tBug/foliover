@@ -1,12 +1,12 @@
 /**
- * 一致性检查·本体设计与本体模型：docs/ontology-design.md（DOC-02）与 packages/ontology 逐项一致。
+ * 一致性检查·本体设计与本体模型：docs/02_ontology_design.md（DOC-02）与 packages/ontology 逐项一致。
  */
 import fs from 'node:fs';
 import path from 'pathe';
 import { ontology, type PropertyType } from '../../packages/ontology/src/index.ts';
 import { ROOT } from './shared.ts';
 
-const DOC = 'docs/ontology-design.md';
+const DOC = 'docs/02_ontology_design.md';
 
 /** 取以 heading 开头的一节（## 或 ###），到下一个同级或上级标题为止 */
 function sectionLines(lines: string[], heading: string): string[] {

@@ -40,6 +40,16 @@ export function findDerivationCycle(
 
 export const capabilityLogic: LogicDef[] = [
   {
+    name: 'capabilityAvailability',
+    label: '能力的可用性',
+    kind: 'DERIVED',
+    on: ['Capability', 'Project'],
+    docRef: 'DOC-02 §7.1',
+    implStatus: 'IMPLEMENTED',
+    rule: '手工覆盖优先；否则按配置的验收依据（初验通过或终验通过）感知来源项目状态推出规划/研发中、可用或不可用。',
+    implementedBy: at(DOMAIN, 'deriveCapabilityAvailability'),
+  },
+  {
     name: 'derivationAcyclic',
     label: '能力的派生关系不成环',
     kind: 'INVARIANT',

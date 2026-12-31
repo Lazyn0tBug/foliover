@@ -108,7 +108,7 @@ export const checkActions: ActionDef<Facts>[] = [
   {
     name: 'confirmCheck',
     label: '确认检查',
-    on: 'Confirmation',
+    on: 'CheckRound',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.4',
     implStatus: 'IMPLEMENTED',
@@ -122,9 +122,6 @@ export const checkActions: ActionDef<Facts>[] = [
     ],
     effects: ['检查轮次或检查项的确认登记'],
     audit: '记录登记人、时间与对象',
-    implementedBy: [
-      at(APP_CONFIRM, 'confirmMonthlyRound'),
-      at(APP_CONFIRM, 'confirmProjectCheck'),
-    ],
+    implementedBy: [at(APP_CONFIRM, 'confirmMonthlyRound'), at(APP_CONFIRM, 'confirmProjectCheck')],
   },
 ];

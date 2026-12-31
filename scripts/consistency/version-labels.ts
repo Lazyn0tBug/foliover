@@ -66,7 +66,7 @@ export function checkVersionLabels(failures: string[]): void {
   //     版本演进记在各文档末尾的「修订记录」里。
   //     行内代码与代码块（如 Mermaid 的 stateDiagram-v2）里的写法不算；标签在文档里都是小写 v，大写的 V2.1 之类是示例数据，不算；
   //     `DOC-08-IMPL-PLAN` 本身就是版本记录，不检查。
-  const DESIGN_DOCS = /^(?:business-model|ontology-design|0[3-7]_.*)\.md$/;
+  const DESIGN_DOCS = /^0[1-7]_.*\.md$/;
   const docDesignLabel = /\b(?:v(?:[2-9]|[1-9]\d)(?:\.\d+)?|P\d+\.\d+)\b/;
   for (const file of fs.readdirSync(path.join(ROOT, 'docs'))) {
     if (!DESIGN_DOCS.test(file)) continue;

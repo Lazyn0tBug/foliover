@@ -12,7 +12,7 @@ export const terminationActions: ActionDef<Facts>[] = [
   {
     name: 'registerTermination',
     label: '登记研发中止',
-    on: 'Confirmation',
+    on: 'ProjectTermination',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
     implStatus: 'IMPLEMENTED',
@@ -41,7 +41,7 @@ export const terminationActions: ActionDef<Facts>[] = [
   {
     name: 'revokeTermination',
     label: '撤销研发中止',
-    on: 'Confirmation',
+    on: 'ProjectTermination',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.2',
     implStatus: 'IMPLEMENTED',

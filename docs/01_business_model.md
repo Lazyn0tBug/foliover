@@ -1,5 +1,8 @@
 # foliover 业务模型
 
+> **文档编号**：DOC-01-BUSINESS-MODEL
+> **下游承接**：本体设计 `DOC-02-ONTOLOGY-DESIGN` $\cdot$ 业务需求 `DOC-03-PRD` $\cdot$ 系统架构 `DOC-04-ARCH`
+
 ## 1. 概述
 
 ### 1.1 建设目标

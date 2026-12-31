@@ -1,6 +1,6 @@
 # 原型（`prototype/`）
 
-这里放讨论业务设计时做的可点击 H5 原型。原型是设计讨论的快照，用来对照业务流程与页面组织，不是系统代码：不参与构建、测试与格式检查，也不保证与系统现状一致。业务规则以 [`docs/business-model.md`](../docs/business-model.md)（业务模型）与 [`docs/ontology-design.md`](../docs/ontology-design.md)（本体设计）为准。
+这里放讨论业务设计时做的可点击 H5 原型。原型是设计讨论的快照，用来对照业务流程与页面组织，不是系统代码：不参与构建、测试与格式检查，也不保证与系统现状一致。业务规则以 [`docs/01_business_model.md`](../docs/01_business_model.md)（`DOC-01` 业务模型）与 [`docs/02_ontology_design.md`](../docs/02_ontology_design.md)（`DOC-02` 本体设计）为准。
 
 ## 怎样打开
 

@@ -36,15 +36,16 @@ bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，
 
 | 文档编号   | 文件                                                 | 职责与核心内容                                                                                 |
 | :--------- | :--------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| **DOC-01** | [`docs/business-model.md`](docs/business-model.md)   | 业务模型：概述、概念、业务模型、按任务层次的业务流程与总表                                     |
-| **DOC-02** | [`docs/ontology-design.md`](docs/ontology-design.md) | 本体设计：对象的作用范围、对象与属性、关系、状态、逻辑、动作、评分模型与评审执行、权限与模块   |
-| **DOC-03** | [`docs/03_prd.md`](docs/03_prd.md)                   | 业务需求：按领域列出新版需求与实现状态、角色权限、非功能需求与界面范围                         |
-| **DOC-04** | [`docs/04_arch.md`](docs/04_arch.md)                 | 系统架构：领域模块与任务种类边界、环节与结局推出、评分模型内核、评审轮次与评审项状态、评审分派 |
-| **DOC-05** | [`docs/05_api.md`](docs/05_api.md)                   | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                             |
-| **DOC-06** | [`docs/06_db.md`](docs/06_db.md)                     | 数据持久化：28 张表、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界                 |
-| **DOC-07** | [`docs/07_ai_harness.md`](docs/07_ai_harness.md)     | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析             |
-| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)       | 实施规划：P0~P6 已完成；P7 按业务模型与本体迁移的步骤（历史进度见 [`todo.md`](todo.md)）       |
-| 本体设计   | [`docs/ontology-design.md`](docs/ontology-design.md) | 本体设计：约定层与实例层、对象、关系、状态、逻辑、动作、权限与能力规划                         |
+| **DOC-01** | [`docs/01_business_model.md`](docs/01_business_model.md)   | 业务模型：概述、业务板块、概念、业务流程与附录总表                                             |
+| **DOC-02** | [`docs/02_ontology_design.md`](docs/02_ontology_design.md) | 本体设计：对象的作用范围、对象与属性、关系、状态、逻辑、动作、评分模型与评审执行、权限与模块   |
+| **DOC-03** | [`docs/03_prd.md`](docs/03_prd.md)                         | 业务需求：按领域列出新版需求与实现状态、角色权限、非功能需求与界面范围                         |
+| **DOC-04** | [`docs/04_arch.md`](docs/04_arch.md)                       | 系统架构：领域模块与任务种类边界、环节与结局推出、评分模型内核、评审轮次与评审项状态、评审分派 |
+| **DOC-05** | [`docs/05_api.md`](docs/05_api.md)                         | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                             |
+| **DOC-06** | [`docs/06_db.md`](docs/06_db.md)                           | 数据持久化：表结构、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界                  |
+| **DOC-07** | [`docs/07_ai_harness.md`](docs/07_ai_harness.md)           | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析             |
+| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)             | 实施规划：各阶段已完成的记录与后续实施步骤（历史进度见 [`todo.md`](todo.md)）                  |
+| **DOC-09** | [`docs/09_ui_design.md`](docs/09_ui_design.md)             | UI 设计方案：OKLCH 颜色体系、现代 CSS 与组件设计令牌                                           |
+| **DOC-10** | [`docs/10_ui_redesign.md`](docs/10_ui_redesign.md)         | UI 整体设计方案：布局骨架、风格基调与页面层次                                                  |
 
 可点击的 H5 原型放在 [`prototype/`](prototype/README.md)，是设计讨论的快照，不参与构建与检查；与本体设计的差异写在它的说明里。
 

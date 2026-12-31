@@ -6,15 +6,7 @@ import type { ObjectDef } from '../kernel.ts';
 import { bool, int, listOf, oneOf, p, ref, shape, str, time } from '../define.ts';
 import { CommonFlow, MetaTask, MetaTaskTemplate } from './meta-tasks.ts';
 
-const TASK_KINDS = [
-  'MANAGEMENT',
-  'STAGE',
-  'GENERAL',
-  'REVIEW',
-  'CHECK',
-  'CONFIRM',
-  'CAPABILITY_INTAKE',
-] as const;
+const TASK_KINDS = ['MANAGEMENT', 'STAGE', 'REVIEW', 'CHECK', 'AFFAIR'] as const;
 
 export const TaskTemplate: ObjectDef = {
   name: 'TaskTemplate',
@@ -218,41 +210,23 @@ export const TaskItem: ObjectDef = {
   ],
 };
 
-export const ConfirmTask: ObjectDef = {
-  name: 'ConfirmTask',
-  label: '确认任务',
-  description: '细化任务：以登记结果为结论的任务，例如立项确认、收入稽核',
+export const AffairTask: ObjectDef = {
+  name: 'AffairTask',
+  label: '线下事务任务',
+  description:
+    '细化任务：评审与检查之外的线下工作与结论登记，例如立项准备、立项确认、收入稽核、成果归集',
   docRef: 'DOC-02 §4.2',
-  implStatus: 'PLANNED',
+  implStatus: 'PARTIAL',
   specializes: 'Task',
   properties: {
-    confirmOptions: p('登记项', listOf(str), true, 'BIZ_ADMIN', '复制自模板，可改'),
+    confirmOptions: p(
+      '登记项',
+      listOf(str),
+      false,
+      'BIZ_ADMIN',
+      '可选：需要结构化结论时填写，如「已立项、未立项」',
+    ),
   },
-};
-
-export const ConfirmItem: ObjectDef = {
-  name: 'ConfirmItem',
-  label: '确认项',
-  description: '细化任务项：项目在确认任务中的那一份，例如某项目的立项确认',
-  docRef: 'DOC-02 §4.2',
-  implStatus: 'PLANNED',
-  specializes: 'TaskItem',
-  properties: {
-    status: p('状态', oneOf('PENDING', 'REGISTERED'), true, 'DERIVED'),
-  },
-  states: [
-    {
-      name: 'confirmItemStatus',
-      label: '确认项状态',
-      property: 'status',
-      states: [
-        { code: 'PENDING', label: '待登记' },
-        { code: 'REGISTERED', label: '已登记' },
-      ],
-      initial: 'PENDING',
-      transitions: [{ from: 'PENDING', to: 'REGISTERED', by: '登记确认结果' }],
-    },
-  ],
 };
 
 export const Arrangement: ObjectDef = {
@@ -293,41 +267,29 @@ export const Arrangement: ObjectDef = {
   ],
 };
 
-export const Confirmation: ObjectDef = {
-  name: 'Confirmation',
-  label: '确认登记',
+export const TaskItemConclusion: ObjectDef = {
+  name: 'TaskItemConclusion',
+  label: '任务项结论',
   description:
-    '确认登记的结果，例如已立项、稽核结论、评审确认、研发中止、月报通报；只增不改，更正时新增一条',
+    '任务项的结论登记记录（如立项确认、初验测试确认、成果检查确认、收入稽核、成果归集确认）；只增不改，更正时新增一条指向上一条',
   docRef: 'DOC-02 §4.2',
   implStatus: 'PARTIAL',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
-    targetType: p(
-      '登记对象类型',
-      oneOf('TASK_ITEM', 'CHECK_ROUND', 'REVIEW_ROUND', 'PROJECT'),
-      true,
-      'SYSTEM',
-    ),
-    targetId: p('登记对象', str, true, 'SYSTEM'),
-    result: p('结果', str, true, 'BIZ_ADMIN', '取登记项的值'),
-    basis: p(
-      '确认依据',
-      oneOf('SIGNED_MATERIAL', 'SCORE_RESULT', 'MIGRATED'),
-      false,
-      'SYSTEM',
-      '评审确认按评审规则的确认依据记下',
-    ),
+    taskId: p('任务', ref('Task'), true, 'SYSTEM'),
+    projectId: p('项目', ref('Project'), true, 'SYSTEM'),
+    result: p('结果', str, true, 'BIZ_ADMIN', '取登记项的值或「完成」'),
     materialIds: p('依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
     note: p('说明', str, false, 'BIZ_ADMIN'),
-    supersedesId: p('更正的上一条', ref('Confirmation'), false, 'BIZ_ADMIN', '更正时填写'),
+    supersedesId: p('更正的上一条', ref('TaskItemConclusion'), false, 'BIZ_ADMIN', '更正时填写'),
     registeredBy: p('登记人', ref('Person'), true, 'SYSTEM'),
     registeredAt: p('登记时间', time, true, 'SYSTEM'),
     status: p('状态', oneOf('VALID', 'SUPERSEDED'), true, 'DERIVED', '被后一条更正即为已更正'),
   },
   states: [
     {
-      name: 'confirmationStatus',
-      label: '确认登记状态',
+      name: 'taskItemConclusionStatus',
+      label: '任务项结论状态',
       property: 'status',
       states: [
         { code: 'VALID', label: '有效' },
@@ -343,13 +305,12 @@ export const tasksObjects: ObjectDef[] = [
   TaskTemplate,
   Task,
   TaskItem,
-  ConfirmTask,
-  ConfirmItem,
+  AffairTask,
   MetaTaskTemplate,
   CommonFlow,
   MetaTask,
   Arrangement,
-  Confirmation,
+  TaskItemConclusion,
 ];
 
 export { tasksRelations } from './relations.ts';

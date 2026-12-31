@@ -4,24 +4,15 @@
 import type { ObjectDef, RelationDef } from '../kernel.ts';
 import { oneOf, p, ref, str, time } from '../define.ts';
 
-export const CapabilityIntake: ObjectDef = {
-  name: 'CapabilityIntake',
-  label: '能力入库',
-  description: '细化任务：交付环节的能力入库',
-  docRef: 'DOC-02 §4.8',
-  implStatus: 'IMPLEMENTED',
-  specializes: 'Task',
-  properties: {},
-};
-
 export const CapabilityList: ObjectDef = {
   name: 'CapabilityList',
   label: '能力清单',
-  description: '细化任务项：项目在能力入库中上传的拟入库清单',
+  description: '项目在交付时可选提交的拟入库能力与成果清单（与研发过程任务解耦）',
   docRef: 'DOC-02 §4.8',
   implStatus: 'IMPLEMENTED',
-  specializes: 'TaskItem',
   properties: {
+    id: p('标识', str, true, 'SYSTEM'),
+    projectId: p('项目', ref('Project'), true, 'SYSTEM'),
     materialId: p('清单文件', ref('Material'), false, 'SYSTEM', '线下准备的清单文件'),
     uploadedBy: p('上传人', ref('Person'), false, 'SYSTEM'),
     uploadedAt: p('上传时间', time, false, 'SYSTEM'),
@@ -97,7 +88,21 @@ export const Capability: ObjectDef = {
     version: p('版本', str, false, 'BIZ_ADMIN'),
     previousVersionId: p('上一版本', ref('Capability'), false, 'SYSTEM', '作为新版本时'),
     sourceProjectId: p('来源项目', ref('Project'), true, 'SYSTEM'),
-    sourceEntryId: p('来源条目', ref('CapabilityListEntry'), true, 'SYSTEM'),
+    sourceEntryId: p('来源条目', ref('CapabilityListEntry'), false, 'SYSTEM', '经清单入库时记下'),
+    availabilityOverride: p(
+      '可用性手工覆盖',
+      oneOf('AVAILABLE', 'DEPRECATED', 'UNAVAILABLE'),
+      false,
+      'BIZ_ADMIN',
+      '为空时默认随来源项目验收进度推出',
+    ),
+    availability: p(
+      '可用性',
+      oneOf('PLANNED', 'AVAILABLE', 'DEPRECATED', 'UNAVAILABLE'),
+      true,
+      'DERIVED',
+      '按初验或终验通过依据感知来源项目状态推出，手工覆盖优先',
+    ),
   },
 };
 
@@ -125,15 +130,21 @@ export const Achievement: ObjectDef = {
     id: p('标识', str, true, 'SYSTEM'),
     achievementType: p('类型', oneOf('PATENT', 'SOFTWARE_COPYRIGHT', 'OTHER'), true, 'BIZ_ADMIN'),
     title: p('名称', str, true, 'BIZ_ADMIN'),
+    status: p(
+      '外部认可状态',
+      oneOf('APPLYING', 'GRANTED', 'INVALID'),
+      true,
+      'BIZ_ADMIN',
+      '独立于项目状态，按外部受理与获证进度维护',
+    ),
     registrationNo: p('登记号', str, false, 'BIZ_ADMIN'),
     registeredAt: p('登记日期', time, false, 'BIZ_ADMIN'),
     sourceProjectId: p('来源项目', ref('Project'), true, 'SYSTEM'),
-    sourceEntryId: p('来源条目', ref('CapabilityListEntry'), true, 'SYSTEM'),
+    sourceEntryId: p('来源条目', ref('CapabilityListEntry'), false, 'SYSTEM', '经清单入库时记下'),
   },
 };
 
 export const capabilityObjects: ObjectDef[] = [
-  CapabilityIntake,
   CapabilityList,
   CapabilityListEntry,
   Capability,
@@ -142,6 +153,15 @@ export const capabilityObjects: ObjectDef[] = [
 ];
 
 export const capabilityRelations: RelationDef[] = [
+  {
+    name: 'capabilityListProject',
+    label: '能力清单的项目',
+    from: 'CapabilityList',
+    to: 'Project',
+    cardinality: 'MANY_TO_ONE',
+    required: true,
+    viaProperty: 'projectId',
+  },
   {
     name: 'capabilityListMaterial',
     label: '能力清单的清单文件',
@@ -202,7 +222,7 @@ export const capabilityRelations: RelationDef[] = [
     from: 'Capability',
     to: 'CapabilityListEntry',
     cardinality: 'MANY_TO_ONE',
-    required: true,
+    required: false,
     viaProperty: 'sourceEntryId',
   },
   {
@@ -238,7 +258,7 @@ export const capabilityRelations: RelationDef[] = [
     from: 'Achievement',
     to: 'CapabilityListEntry',
     cardinality: 'MANY_TO_ONE',
-    required: true,
+    required: false,
     viaProperty: 'sourceEntryId',
   },
 ];
