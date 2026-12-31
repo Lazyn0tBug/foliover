@@ -18,6 +18,7 @@ import type {
   SubmissionMode,
 } from '../review/types.ts';
 import type { MaterialRef } from '../research/types.ts';
+import type { ConfirmationBasis, ConfirmationMaterialRef } from '../tasks/confirmations.ts';
 
 // 评审执行节点：执行、专家指派、提交与客观数据（同一事务内一起改）的仓储接口。
 
@@ -181,6 +182,16 @@ export interface ReviewExecutionRepository {
       reason: string;
       submittedExpertCount?: number;
       overallScore?: AbortedExecutionSummary;
+    },
+  ): Promise<void>;
+  confirmExecution(
+    executionId: string,
+    params: {
+      confirmBasis: ConfirmationBasis;
+      confirmMaterials: ConfirmationMaterialRef[];
+      confirmNote: string | null;
+      confirmedBy: string;
+      confirmedAt: string;
     },
   ): Promise<void>;
   listMyScoringExecutions(userId: string): Promise<MyScoringExecutionTodo[]>;

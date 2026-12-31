@@ -256,13 +256,15 @@ export async function seedDatabase(db: DbClient): Promise<void> {
 
     // 立项评审这一次已按评分结果确认，并登记立项确认（已立项，进入日常管理）
     db.prepare(
-      `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
-       VALUES (?, 'REVIEW_RESULT', 'REVIEW_ROUND', ?, ?, 'PASSED', 'SCORE_RESULT', NULL, ?, datetime('now', '-2 days'))`,
-    ).run(crypto.randomUUID(), SEED_EXEC1_INIT_ID, SEED_PROJ1_ID, pmoId);
+      `UPDATE review_execution
+       SET confirm_basis = 'SCORE_RESULT', confirm_material_refs_json = '[]', confirm_note = NULL,
+           confirmed_by = ?, confirmed_at = datetime('now', '-2 days')
+       WHERE id = ?`,
+    ).run(pmoId, SEED_EXEC1_INIT_ID);
     db.prepare(
-      `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
-       VALUES (?, 'INITIATION_CONFIRMATION', 'PROJECT', ?, ?, 'INITIATED', 'MIGRATED', '种子数据：已完成立项确认', ?, datetime('now', '-2 days'))`,
-    ).run(crypto.randomUUID(), SEED_PROJ1_ID, SEED_PROJ1_ID, pmoId);
+      `INSERT INTO task_item_conclusion (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, registered_by, registered_at)
+       VALUES (?, NULL, ?, 'INITIATION_CONFIRMATION', 'INITIATED', '[]', '种子数据：已完成立项确认', ?, datetime('now', '-2 days'))`,
+    ).run(crypto.randomUUID(), SEED_PROJ1_ID, pmoId);
 
     // Activity 2: 设计评审 IN_PROGRESS（混合评分模型；张已提交，李未提交）
     db.prepare(

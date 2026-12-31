@@ -43,11 +43,10 @@ export function createProjectRepositories(q: Sql): { projects: SkeletonProjectRe
         SELECT DISTINCT a.project_id, a.stage_code, a.status,
                COALESCE(r.review_rule_json ->> 'nature', m.nature) AS nature
         FROM activity a
+        JOIN review_execution e ON e.id = a.current_execution_id AND e.confirmed_at IS NOT NULL
         LEFT JOIN review r ON r.id = a.review_id
         LEFT JOIN review_model m ON m.id = r.review_model_id
         WHERE a.activity_type = 'REVIEW' AND a.status = 'PASSED'
-          AND EXISTS (SELECT 1 FROM confirmation c
-                      WHERE c.target_type = 'REVIEW_ROUND' AND c.target_id = a.current_execution_id)
           AND (${projectIds ?? null}::uuid[] IS NULL OR a.project_id = ANY(${projectIds ?? null}::uuid[]))
       `;
       return rows.map((r) => ({

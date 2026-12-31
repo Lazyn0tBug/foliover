@@ -38,6 +38,8 @@ export function createCheckRowMappers(c: RowCodec) {
       bulletinFile: r.bulletin_file_json
         ? c.json<BulletinFileRef | null>('bulletin_file_json', r.bulletin_file_json, null)
         : null,
+      confirmedBy: r.confirmed_by ? String(r.confirmed_by) : null,
+      confirmedAt: c.time(r.confirmed_at),
       openedBy: String(r.opened_by),
       openedAt: c.timeRequired(r.opened_at),
     };

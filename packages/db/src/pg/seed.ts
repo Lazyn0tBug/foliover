@@ -195,12 +195,14 @@ export async function seedPgDatabase(sql: Sql): Promise<{ seeded: boolean }> {
 
     // 立项评审这一次已按评分结果确认，并登记立项确认（已立项，进入日常管理）
     await tx`
-      INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
-      VALUES (${crypto.randomUUID()}, 'REVIEW_RESULT', 'REVIEW_ROUND', ${SEED_EXEC1_INIT_ID}, ${SEED_PROJ1_ID}, 'PASSED', 'SCORE_RESULT', NULL, ${pmoId}, NOW() - INTERVAL '2 days')
+      UPDATE review_execution
+      SET confirm_basis = 'SCORE_RESULT', confirm_material_refs_json = '[]'::jsonb, confirm_note = NULL,
+          confirmed_by = ${pmoId}, confirmed_at = NOW() - INTERVAL '2 days'
+      WHERE id = ${SEED_EXEC1_INIT_ID}
     `;
     await tx`
-      INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, note, registered_by, registered_at)
-      VALUES (${crypto.randomUUID()}, 'INITIATION_CONFIRMATION', 'PROJECT', ${SEED_PROJ1_ID}, ${SEED_PROJ1_ID}, 'INITIATED', 'MIGRATED', '种子数据：已完成立项确认', ${pmoId}, NOW() - INTERVAL '2 days')
+      INSERT INTO task_item_conclusion (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, registered_by, registered_at)
+      VALUES (${crypto.randomUUID()}, NULL, ${SEED_PROJ1_ID}, 'INITIATION_CONFIRMATION', 'INITIATED', '[]'::jsonb, '种子数据：已完成立项确认', ${pmoId}, NOW() - INTERVAL '2 days')
     `;
 
     await tx`

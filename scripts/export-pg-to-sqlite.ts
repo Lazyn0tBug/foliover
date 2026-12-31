@@ -870,27 +870,40 @@ async function main(): Promise<void> {
         );
       }
 
-      // 确认登记（更正指向上一条，上一条先写）
-      const insConfirmation = sqliteDb.prepare(
-        `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, material_refs_json, note, supersedes_id, registered_by, registered_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      // 任务项结论（更正指向上一条，上一条先写）与不可撤销的项目终止登记
+      const insConclusion = sqliteDb.prepare(
+        `INSERT INTO task_item_conclusion (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, supersedes_id, registered_by, registered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of parentsFirstBy(
-        rowsOf('confirmation'),
+        rowsOf('task_item_conclusion'),
         (r) => String(r.id),
         (r) => (r.supersedes_id ? String(r.supersedes_id) : null),
       )) {
-        insConfirmation.run(
+        insConclusion.run(
           r.id,
-          r.kind,
-          r.target_type,
-          r.target_id,
+          r.task_id ?? null,
           r.project_id,
+          r.conclusion_kind,
           r.result,
-          r.basis ?? null,
           jsonValueToSqliteText(r.material_refs_json, '[]'),
           r.note ?? null,
           r.supersedes_id ?? null,
+          r.registered_by,
+          pgTimestampToSqliteUtc(r.registered_at),
+        );
+      }
+      const insTermination = sqliteDb.prepare(
+        `INSERT INTO project_termination (id, project_id, termination_kind, reason, material_refs_json, registered_by, registered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const r of rowsOf('project_termination')) {
+        insTermination.run(
+          r.id,
+          r.project_id,
+          r.termination_kind,
+          r.reason,
+          jsonValueToSqliteText(r.material_refs_json, '[]'),
           r.registered_by,
           pgTimestampToSqliteUtc(r.registered_at),
         );

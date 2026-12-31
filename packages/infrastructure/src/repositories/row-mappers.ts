@@ -19,6 +19,10 @@ import type {
   SubmissionMode,
 } from '../../../domain/src/review/types.ts';
 import type { UserRecord, UserStatus, VisibilityScope } from '../../../domain/src/common/types.ts';
+import type {
+  ConfirmationBasis,
+  ConfirmationMaterialRef,
+} from '../../../domain/src/tasks/confirmations.ts';
 import { parseReviewRule } from '../../../domain/src/review/review-rules.ts';
 import type { ModelConfigRecord } from '../../../domain/src/ports/models.ts';
 import type {
@@ -304,6 +308,15 @@ export function createRowMappers(c: RowCodec) {
       summaryComment: r.summary_comment ?? null,
       completedBy: r.completed_by ?? null,
       completedAt: c.time(r.completed_at),
+      confirmBasis: r.confirm_basis ? (String(r.confirm_basis) as ConfirmationBasis) : null,
+      confirmMaterials: c.json<ConfirmationMaterialRef[]>(
+        'confirm_material_refs_json',
+        r.confirm_material_refs_json,
+        [],
+      ),
+      confirmNote: r.confirm_note ?? null,
+      confirmedBy: r.confirmed_by ?? null,
+      confirmedAt: c.time(r.confirmed_at),
       createdBy: r.created_by,
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),

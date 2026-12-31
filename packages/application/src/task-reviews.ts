@@ -289,9 +289,8 @@ export async function loadReviewFacts(
     repos.executions.listSubmissionsByExecutionIds(scoring),
   ]);
   const assignedBy = groupBy(assigned, (a) => a.executionId);
-  const confirmations = await validConfirmationsByExecution(
-    repos,
-    executions.filter((e) => e.lifecycleStatus === 'COMPLETED').map((e) => e.id),
+  const confirmations = validConfirmationsByExecution(
+    executions.filter((e) => e.lifecycleStatus === 'COMPLETED'),
   );
   const submittedBy = groupBy(submitted, (s) => s.executionId);
   const scheduled = (

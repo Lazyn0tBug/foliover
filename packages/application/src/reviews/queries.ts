@@ -70,10 +70,7 @@ export async function getReview(ctx: UseCaseContext, input: { reviewId: string }
   const assigneeNames = new Map(assigneeUsers.map((u) => [u.id, u.displayName]));
   const projectsById = new Map(projectList.map((p) => [p.id, p]));
   const executionsByActivity = groupBy(executionList, (e) => e.activityId);
-  const confirmations = await validConfirmationsByExecution(
-    repos,
-    executionList.map((e) => e.id),
-  );
+  const confirmations = validConfirmationsByExecution(executionList);
   const expectedPerProject = review.dispatchParams?.expertsPerProject ?? 1;
 
   const itemViews = items.map((activity) => {

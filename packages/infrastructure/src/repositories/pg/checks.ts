@@ -104,6 +104,12 @@ export function createCheckRepository(q: Sql): CheckRepository {
       await q.unsafe(stmt.sql, stmt.args as any[]);
     },
 
+    async confirmRound(roundId, confirmedBy, confirmedAt) {
+      await q`
+        UPDATE check_round SET confirmed_by = ${confirmedBy}, confirmed_at = ${confirmedAt}
+        WHERE id = ${roundId}`;
+    },
+
     async listRecordsByRound(roundId) {
       const rows = await q<Row[]>`
         SELECT * FROM check_record WHERE round_id = ${roundId} ORDER BY project_id ASC`;

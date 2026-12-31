@@ -10,8 +10,7 @@ import {
   sanitizeExecutionForRole,
   seesUnconfirmedResults,
 } from '../review-shared.ts';
-import { confirmationOptions, confirmedExecutionIds } from '../review-confirmations.ts';
-import { validConfirmation } from '../../../domain/src/tasks/confirmations.ts';
+import { confirmationOptions, executionConfirmationOf } from '../review-confirmations.ts';
 import type { UseCaseContext } from '../context.ts';
 import { can, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 
@@ -38,7 +37,7 @@ export async function getExecution(ctx: UseCaseContext, input: { execId: string 
     repos.executions.listExecutionObjectiveValues(execId),
   ]);
 
-  const confirmed = (await confirmedExecutionIds(repos, [exec.id])).has(exec.id);
+  const confirmed = Boolean(exec.confirmedAt);
   return {
     execution: sanitizeExecutionForRole(exec, actor, { confirmed }),
     activity,
@@ -114,16 +113,15 @@ export async function getExecutionResult(ctx: UseCaseContext, input: { execId: s
   assertCanViewExecutionScores(actor, exec);
   const overall = exec.overallScore;
   // 项目人员在评审确认后才看到这一次的结论与意见（作废了的也是）；打分的专家与业务管理员不受限
-  const confirmations = await repos.confirmations.listByTargets('REVIEW_ROUND', [exec.id]);
+  const confirmation = executionConfirmationOf(exec, activity.projectId);
   if (
     isOverallScore(overall) &&
-    confirmations.length === 0 &&
+    !confirmation &&
     !activeAssignment &&
     !seesUnconfirmedResults(actor)
   ) {
     throw new DomainError('RESULT_NOT_CONFIRMED', '这一次评审的结果还没有确认，确认后才能查看');
   }
-  const confirmation = validConfirmation(confirmations) ?? null;
   const confirmOptions =
     can(actor, 'EXECUTION_ORCHESTRATE') && isOverallScore(overall) && !exec.isRevoked
       ? await confirmationOptions(repos, activity)
@@ -187,7 +185,7 @@ export async function exportExecutionWorkbook(ctx: UseCaseContext, input: { exec
 
   const project = await assertCanViewProject(repos, actor, activity.projectId);
   assertCanViewExecutionScores(actor, exec);
-  const confirmed = (await confirmedExecutionIds(repos, [exec.id])).has(exec.id);
+  const confirmed = Boolean(exec.confirmedAt);
   if (!confirmed && !seesUnconfirmedResults(actor)) {
     throw new DomainError('RESULT_NOT_CONFIRMED', '这一次评审的结果还没有确认，确认后才能导出');
   }

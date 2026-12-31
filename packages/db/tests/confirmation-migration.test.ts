@@ -76,14 +76,23 @@ function migratedDb(): DatabaseSync {
   return db;
 }
 
-describe('SQLite 迁移 0022：确认登记', () => {
-  test('已出分、未作废的每一次补登评审确认，结果照原样', () => {
+describe('SQLite 迁移 0022 → 0029：确认登记拆散与无损迁移', () => {
+  test('已出分、未作废的每一次评审确认已迁入 review_execution 自持列，confirmation 表已删除', () => {
     const db = migratedDb();
+    const exists = db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'confirmation'`)
+      .get();
+    expect(exists).toBeUndefined();
+
     const rows = db
       .prepare(
-        `SELECT target_id AS target, project_id AS project, result, basis, registered_by AS by,
-                registered_at AS at, material_refs_json AS refs
-         FROM confirmation WHERE kind = 'REVIEW_RESULT' ORDER BY target_id`,
+        `SELECT e.id AS target, a.project_id AS project, e.outcome AS result,
+                e.confirm_basis AS basis, e.confirmed_by AS by, e.confirmed_at AS at,
+                e.confirm_material_refs_json AS refs
+         FROM review_execution e
+         JOIN activity a ON a.id = e.activity_id
+         WHERE e.confirmed_at IS NOT NULL
+         ORDER BY e.id`,
       )
       .all() as Array<Record<string, string>>;
     expect(rows.map((r) => [r.target, r.project, r.result, r.basis])).toEqual([
@@ -98,16 +107,27 @@ describe('SQLite 迁移 0022：确认登记', () => {
     expect(new Set(rows.map((r) => r.target)).size).toBe(rows.length);
   });
 
-  test('从前推成研发中止的项目补登研发中止，没有结论的评审项关闭；别的项目不动', () => {
+  test('从前推成研发中止的项目已迁入 project_termination，立项确认已迁入 task_item_conclusion', () => {
     const db = migratedDb();
     const terminations = db
       .prepare(
-        `SELECT project_id AS project, result, note FROM confirmation
-         WHERE kind = 'RESEARCH_TERMINATION'`,
+        `SELECT project_id AS project, termination_kind AS kind, reason FROM project_termination`,
       )
       .all() as Array<Record<string, string>>;
     expect(terminations).toEqual([
-      { project: 'p1', result: 'TERMINATED', note: '迁移补登：评审次数用尽仍未通过' },
+      {
+        project: 'p1',
+        kind: 'RESEARCH_TERMINATION',
+        reason: '迁移补登：评审次数用尽仍未通过',
+      },
+    ]);
+    const conclusions = db
+      .prepare(
+        `SELECT project_id AS project, conclusion_kind AS kind, result FROM task_item_conclusion`,
+      )
+      .all() as Array<Record<string, string>>;
+    expect(conclusions).toEqual([
+      { project: 'p1', kind: 'INITIATION_CONFIRMATION', result: 'INITIATED' },
     ]);
     const status = (id: string) =>
       (db.prepare(`SELECT status FROM activity WHERE id = ?`).get(id) as { status: string }).status;
@@ -119,22 +139,33 @@ describe('SQLite 迁移 0022：确认登记', () => {
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
-  test('种类、对象与结果要配对；一条登记只能被更正一次', () => {
+  test('新表约束：任务项结论根记录与更正链唯一，项目终止单项目唯一且不可撤销', () => {
     const db = migratedDb();
-    const insert = db.prepare(
-      `INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, supersedes_id, registered_by)
-       VALUES (?, ?, ?, ?, 'p2', ?, ?, 'u1')`,
+    const insConclusion = db.prepare(
+      `INSERT INTO task_item_conclusion (id, project_id, conclusion_kind, result, supersedes_id, registered_by)
+       VALUES (?, 'p2', ?, ?, ?, 'u1')`,
     );
-    expect(() => insert.run('x1', 'REVIEW_RESULT', 'PROJECT', 'p2', 'PASSED', null)).toThrow(
+    expect(() => insConclusion.run('x1', 'INVALID_KIND', 'PASSED', null)).toThrow(
       /CHECK constraint failed/,
     );
-    expect(() => insert.run('x2', 'RESEARCH_TERMINATION', 'PROJECT', 'p2', 'PASSED', null)).toThrow(
-      /CHECK constraint failed/,
+    insConclusion.run('c1', 'INCOME_AUDIT_CONFIRMATION', 'NOT_MET', null);
+    // 同一项目同一种结论不能并发插入两条根记录
+    expect(() => insConclusion.run('c1-dup', 'INCOME_AUDIT_CONFIRMATION', 'MET', null)).toThrow(
+      /UNIQUE constraint failed/,
     );
-    insert.run('t1', 'RESEARCH_TERMINATION', 'PROJECT', 'p2', 'TERMINATED', null);
-    insert.run('t2', 'RESEARCH_TERMINATION', 'PROJECT', 'p2', 'REVOKED', 't1');
-    expect(() =>
-      insert.run('t3', 'RESEARCH_TERMINATION', 'PROJECT', 'p2', 'REVOKED', 't1'),
-    ).toThrow(/UNIQUE constraint failed/);
+    // 更正链：一条结论只能被更正一次
+    insConclusion.run('c2', 'INCOME_AUDIT_CONFIRMATION', 'MET', 'c1');
+    expect(() => insConclusion.run('c3', 'INCOME_AUDIT_CONFIRMATION', 'NOT_MET', 'c1')).toThrow(
+      /UNIQUE constraint failed/,
+    );
+
+    const insTerm = db.prepare(
+      `INSERT INTO project_termination (id, project_id, termination_kind, reason, registered_by)
+       VALUES (?, ?, ?, '原因', 'u1')`,
+    );
+    expect(() => insTerm.run('t0', 'p2', 'INVALID_TERM')).toThrow(/CHECK constraint failed/);
+    insTerm.run('t1', 'p2', 'RESEARCH_TERMINATION');
+    // 不可撤销、单项目至多一条终止登记
+    expect(() => insTerm.run('t2', 'p2', 'INITIATION_RETURN')).toThrow(/UNIQUE constraint failed/);
   });
 });

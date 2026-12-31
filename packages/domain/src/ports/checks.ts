@@ -21,6 +21,7 @@ export interface CheckRepository {
     roundId: string,
     patch: { bulletinNote?: string | null; bulletinFile?: BulletinFileRef | null },
   ): Promise<void>;
+  confirmRound(roundId: string, confirmedBy: string, confirmedAt: string): Promise<void>;
 
   listRecordsByRound(roundId: string): Promise<CheckRecord[]>;
   listRecordsByTask(taskId: string): Promise<CheckRecord[]>;

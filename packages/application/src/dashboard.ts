@@ -173,10 +173,7 @@ export async function getProjectDashboard(ctx: UseCaseContext, input: { projectI
     repos.executions.listExecutionsByActivityIds(reviewActivityIds),
   ]);
   const reviewById = new Map(reviews.map((r) => [r.id, r]));
-  const confirmed = await confirmedExecutionIds(
-    repos,
-    allExecutions.map((e) => e.id),
-  );
+  const confirmed = confirmedExecutionIds(allExecutions);
   const seesUnconfirmed = seesUnconfirmedResults(actor);
 
   const execsByActivity = new Map<string, typeof allExecutions>();

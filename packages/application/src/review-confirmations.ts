@@ -10,12 +10,12 @@ import type { Material } from '../../domain/src/materials/materials.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { Activity } from '../../domain/src/research/types.ts';
 import { planReviewConfirmation } from '../../domain/src/review/confirm.ts';
-import type { Review, ReviewExecution } from '../../domain/src/review/types.ts';
-import {
-  assertProjectMaterials,
-  validConfirmation,
-  type Confirmation,
-} from '../../domain/src/tasks/confirmations.ts';
+import type {
+  Review,
+  ReviewExecution,
+  ReviewExecutionSummary,
+} from '../../domain/src/review/types.ts';
+import { assertProjectMaterials, type Confirmation } from '../../domain/src/tasks/confirmations.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { loadItemRule } from './review-rule.ts';
 import { loadReview, uniqueIds } from './review-shared.ts';
@@ -78,25 +78,43 @@ export async function confirmationOptions(
   };
 }
 
-/** 已确认的执行节点：有确认登记即已确认（更正也仍是确认） */
-export async function confirmedExecutionIds(
-  repos: RepositoryBundle,
-  executionIds: readonly string[],
-): Promise<Set<string>> {
-  const rows = await repos.confirmations.listByTargets('REVIEW_ROUND', executionIds);
-  return new Set(rows.map((r) => r.targetId));
+/** 由执行节点自持的确认列组装评审确认对象；未确认返回 null */
+export function executionConfirmationOf(
+  exec: ReviewExecutionSummary,
+  projectId = '',
+): Confirmation | null {
+  if (!exec.confirmedAt) return null;
+  return {
+    id: exec.id,
+    kind: 'REVIEW_RESULT',
+    targetType: 'REVIEW_ROUND',
+    targetId: exec.id,
+    projectId: projectId || null,
+    result: exec.outcome ?? 'PASSED',
+    basis: exec.confirmBasis ?? 'SCORE_RESULT',
+    materials: exec.confirmMaterials ?? [],
+    note: exec.confirmNote ?? null,
+    supersedesId: null,
+    registeredBy: exec.confirmedBy ?? '',
+    registeredAt: exec.confirmedAt,
+  };
+}
+
+/** 已确认的执行节点：confirmedAt 非空即已确认 */
+export function confirmedExecutionIds(
+  executions: readonly Pick<ReviewExecutionSummary, 'id' | 'confirmedAt'>[],
+): Set<string> {
+  return new Set(executions.filter((e) => Boolean(e.confirmedAt)).map((e) => e.id));
 }
 
 /** 这些执行节点各自的有效确认 */
-export async function validConfirmationsByExecution(
-  repos: RepositoryBundle,
-  executionIds: readonly string[],
-): Promise<Map<string, Confirmation>> {
-  const rows = await repos.confirmations.listByTargets('REVIEW_ROUND', executionIds);
+export function validConfirmationsByExecution(
+  executions: readonly ReviewExecutionSummary[],
+): Map<string, Confirmation> {
   const out = new Map<string, Confirmation>();
-  for (const id of new Set(rows.map((r) => r.targetId))) {
-    const valid = validConfirmation(rows.filter((r) => r.targetId === id));
-    if (valid) out.set(id, valid);
+  for (const e of executions) {
+    const conf = executionConfirmationOf(e);
+    if (conf) out.set(e.id, conf);
   }
   return out;
 }
@@ -172,12 +190,13 @@ async function confirmLocked(
   input: { materialIds: string[]; note?: unknown; supersedesId?: string | null },
 ): Promise<Confirmation> {
   const { exec, activity, review } = locked;
-  const [rule, materials, existing, signed] = await Promise.all([
+  const [rule, materials, signed] = await Promise.all([
     loadItemRule(tx, review),
     loadProjectMaterials(tx, activity.projectId, input.materialIds),
-    tx.confirmations.listByTargets('REVIEW_ROUND', [exec.id]),
     signedKindCodes(tx),
   ]);
+  const prev = executionConfirmationOf(exec, activity.projectId);
+  const existing = prev ? [prev] : [];
   const plan = planReviewConfirmation({
     execution: exec,
     rule,
@@ -188,13 +207,20 @@ async function confirmLocked(
     signedKindCodes: signed,
     note: input.note,
   });
+  const now = nowIso();
   const row: Confirmation = {
     ...plan,
-    id: crypto.randomUUID(),
+    id: exec.id,
     registeredBy: ctx.actor.id,
-    registeredAt: nowIso(),
+    registeredAt: now,
   };
-  await tx.confirmations.insertConfirmation(row);
+  await tx.executions.confirmExecution(exec.id, {
+    confirmBasis: plan.basis ?? 'SCORE_RESULT',
+    confirmMaterials: plan.materials,
+    confirmNote: plan.note,
+    confirmedBy: ctx.actor.id,
+    confirmedAt: now,
+  });
   await afterRoundConfirmed(tx, ctx, row, exec, activity, review);
   return row;
 }
@@ -234,8 +260,7 @@ export async function confirmReviewAll(ctx: UseCaseContext, input: { reviewId: s
       if (!activity.currentExecutionId) continue;
       const exec = await tx.executions.findExecutionByIdForUpdate(activity.currentExecutionId);
       if (!exec || exec.isRevoked || exec.lifecycleStatus !== 'COMPLETED') continue;
-      const existing = await tx.confirmations.listByTargets('REVIEW_ROUND', [exec.id]);
-      if (existing.length > 0) continue;
+      if (exec.confirmedAt) continue;
       out.push(
         await confirmLocked(tx, ctx, { exec, activity, review: lockedReview }, { materialIds: [] }),
       );

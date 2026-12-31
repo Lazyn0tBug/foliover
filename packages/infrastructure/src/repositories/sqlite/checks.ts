@@ -146,6 +146,14 @@ export function createCheckRepository(db: DbClient): CheckRepository {
       db.prepare(stmt.sql).run(...(stmt.args as any[]));
     },
 
+    async confirmRound(roundId, confirmedBy, confirmedAt) {
+      db.prepare(`UPDATE check_round SET confirmed_by = ?, confirmed_at = ? WHERE id = ?`).run(
+        confirmedBy,
+        confirmedAt,
+        roundId,
+      );
+    },
+
     async listRecordsByRound(roundId) {
       const rows = db
         .prepare(`SELECT * FROM check_record WHERE round_id = ? ORDER BY project_id ASC`)

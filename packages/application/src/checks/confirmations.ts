@@ -164,14 +164,29 @@ export async function confirmMonthlyRound(
     throw new DomainError('VALIDATION_ERROR', '只有月报检查按轮次确认');
   }
 
-  const existing = (await ctx.repos.confirmations.listByTargets('CHECK_ROUND', [round.id])).filter(
-    (c) => c.kind === 'MONTHLY_CHECK_CONFIRMATION',
-  );
+  const existing: Confirmation[] = round.confirmedAt
+    ? [
+        {
+          id: round.id,
+          kind: 'MONTHLY_CHECK_CONFIRMATION',
+          targetType: 'CHECK_ROUND',
+          targetId: round.id,
+          projectId: null,
+          result: 'CONFIRMED',
+          basis: null,
+          materials: [],
+          note: round.bulletinNote,
+          supersedesId: null,
+          registeredBy: round.confirmedBy ?? '',
+          registeredAt: round.confirmedAt,
+        },
+      ]
+    : [];
   const supersedesId = supersedesFor(existing, input.body.supersedesId, '本月月报检查');
   const note = normalizeConfirmationNote(input.body.note, '说明');
   const now = new Date().toISOString();
   const confirmation: Confirmation = {
-    id: crypto.randomUUID(),
+    id: round.id,
     kind: 'MONTHLY_CHECK_CONFIRMATION',
     targetType: 'CHECK_ROUND',
     targetId: round.id,
@@ -186,7 +201,10 @@ export async function confirmMonthlyRound(
   };
 
   await ctx.repos.runInTx(async (tx) => {
-    await tx.confirmations.insertConfirmation(confirmation);
+    await tx.checks.confirmRound(round.id, ctx.actor.id, now);
+    if (note !== null) {
+      await tx.checks.updateRoundBulletin(round.id, { bulletinNote: note });
+    }
     await tx.audit.recordAuditLog({
       traceId: ctx.traceId,
       actorId: ctx.actor.id,

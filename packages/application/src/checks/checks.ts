@@ -125,14 +125,24 @@ export async function getCheckDetail(ctx: UseCaseContext, input: { taskId: strin
   const roundConfirmations = new Map<string, Confirmation[]>();
   const projectConfirmations = new Map<string, Confirmation[]>();
   if (kind === 'MONTHLY_CHECK_CONFIRMATION') {
-    const rows = await ctx.repos.confirmations.listByTargets(
-      'CHECK_ROUND',
-      rounds.map((r) => r.id),
-    );
-    for (const c of rows.filter((r) => r.kind === kind)) {
-      const list = roundConfirmations.get(c.targetId) ?? [];
-      list.push(c);
-      roundConfirmations.set(c.targetId, list);
+    for (const r of rounds) {
+      if (!r.confirmedAt) continue;
+      roundConfirmations.set(r.id, [
+        {
+          id: r.id,
+          kind: 'MONTHLY_CHECK_CONFIRMATION',
+          targetType: 'CHECK_ROUND',
+          targetId: r.id,
+          projectId: null,
+          result: 'CONFIRMED',
+          basis: null,
+          materials: [],
+          note: r.bulletinNote,
+          supersedesId: null,
+          registeredBy: r.confirmedBy ?? '',
+          registeredAt: r.confirmedAt,
+        },
+      ]);
     }
   } else {
     const rows = await ctx.repos.confirmations.listByTargets(
@@ -294,6 +304,8 @@ export async function openCheckRound(
       month,
       bulletinNote,
       bulletinFile: null,
+      confirmedBy: null,
+      confirmedAt: null,
       openedBy: ctx.actor.id,
       openedAt: now,
     });
@@ -352,8 +364,8 @@ export async function recordCheckResult(
   if (!task || task.taskKind !== 'CHECK') throw new DomainError('NOT_FOUND', '检查任务不存在');
 
   if (task.checkKind === 'MONTHLY') {
-    const confs = await ctx.repos.confirmations.listByTargets('CHECK_ROUND', [record.roundId]);
-    if (validConfirmation(confs.filter((c) => c.kind === 'MONTHLY_CHECK_CONFIRMATION'))) {
+    const round = await ctx.repos.checks.findRound(record.roundId);
+    if (round?.confirmedAt) {
       throw new DomainError('INVALID_STATE_TRANSITION', '该月报轮次已确认，不能修改评价结果');
     }
   }

@@ -353,6 +353,19 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       `;
     },
 
+    async confirmExecution(executionId, p) {
+      await q`
+        UPDATE review_execution
+        SET confirm_basis = ${p.confirmBasis},
+            confirm_material_refs_json = ${q.json(p.confirmMaterials as any)},
+            confirm_note = ${p.confirmNote},
+            confirmed_by = ${p.confirmedBy},
+            confirmed_at = ${p.confirmedAt},
+            updated_at = NOW()
+        WHERE id = ${executionId}
+      `;
+    },
+
     async listMyScoringExecutions(userId) {
       const rows = await q<Record<string, any>[]>`
         SELECT e.id AS execution_id, e.activity_id, a.title AS activity_title,

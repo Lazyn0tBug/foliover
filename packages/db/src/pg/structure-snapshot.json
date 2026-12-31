@@ -162,6 +162,8 @@
   "check_round": {
     "bulletin_file_json": "NULL",
     "bulletin_note": "NULL",
+    "confirmed_at": "NULL",
+    "confirmed_by": "NULL",
     "id": "NOT NULL",
     "month": "NULL",
     "opened_at": "NOT NULL",
@@ -175,20 +177,6 @@
     "task_kind": "NOT NULL",
     "updated_at": "NOT NULL",
     "updated_by": "NULL"
-  },
-  "confirmation": {
-    "basis": "NULL",
-    "id": "NOT NULL",
-    "kind": "NOT NULL",
-    "material_refs_json": "NOT NULL",
-    "note": "NULL",
-    "project_id": "NULL",
-    "registered_at": "NOT NULL",
-    "registered_by": "NOT NULL",
-    "result": "NOT NULL",
-    "supersedes_id": "NULL",
-    "target_id": "NOT NULL",
-    "target_type": "NOT NULL"
   },
   "dashboard_analysis": {
     "created_at": "NOT NULL",
@@ -388,6 +376,15 @@
     "sort_order": "NOT NULL",
     "updated_at": "NOT NULL"
   },
+  "project_termination": {
+    "id": "NOT NULL",
+    "material_refs_json": "NOT NULL",
+    "project_id": "NOT NULL",
+    "reason": "NOT NULL",
+    "registered_at": "NOT NULL",
+    "registered_by": "NOT NULL",
+    "termination_kind": "NOT NULL"
+  },
   "review": {
     "created_at": "NOT NULL",
     "created_by": "NOT NULL",
@@ -437,6 +434,11 @@
     "activity_id": "NOT NULL",
     "completed_at": "NULL",
     "completed_by": "NULL",
+    "confirm_basis": "NULL",
+    "confirm_material_refs_json": "NOT NULL",
+    "confirm_note": "NULL",
+    "confirmed_at": "NULL",
+    "confirmed_by": "NULL",
     "created_at": "NOT NULL",
     "created_by": "NOT NULL",
     "depth": "NOT NULL",
@@ -660,6 +662,18 @@
     "removed_by": "NULL",
     "removed_reason": "NULL",
     "task_id": "NOT NULL"
+  },
+  "task_item_conclusion": {
+    "conclusion_kind": "NOT NULL",
+    "id": "NOT NULL",
+    "material_refs_json": "NOT NULL",
+    "note": "NULL",
+    "project_id": "NOT NULL",
+    "registered_at": "NOT NULL",
+    "registered_by": "NOT NULL",
+    "result": "NOT NULL",
+    "supersedes_id": "NULL",
+    "task_id": "NULL"
   },
   "task_template": {
     "check_kind": "NULL",

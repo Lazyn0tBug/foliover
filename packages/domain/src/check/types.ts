@@ -35,6 +35,8 @@ export interface CheckRound {
   month: string | null;
   bulletinNote: string | null;
   bulletinFile: BulletinFileRef | null;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
   openedBy: string;
   openedAt: string;
 }

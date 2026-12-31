@@ -15,7 +15,7 @@ describe('复制脚本用的表清单', () => {
   test('包含全部业务表，被引用的表排在引用它的表前面', () => {
     const db = migratedDb();
     const tables = listTablesInForeignKeyOrder(db);
-    expect(tables).toHaveLength(54);
+    expect(tables).toHaveLength(55);
     expect(new Set(tables).size).toBe(tables.length);
     for (const [position, table] of tables.entries()) {
       const refs = db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<{
@@ -51,7 +51,12 @@ describe('复制脚本用的表清单', () => {
           pgSql.includes(`RENAME TO ${table}`),
       ).toBe(true);
     }
-    for (const removed of ['capability_asset', 'entity_link', 'review_submission_item']) {
+    for (const removed of [
+      'capability_asset',
+      'entity_link',
+      'review_submission_item',
+      'confirmation',
+    ]) {
       expect(tables).not.toContain(removed);
     }
   });

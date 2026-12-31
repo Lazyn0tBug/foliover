@@ -223,10 +223,7 @@ export async function getProject(ctx: UseCaseContext, input: { projectId: string
     repos.executions.listExecutionSummariesByActivityIds(activityIds),
   ]);
   const specByActivity = new Map(specs.map((s) => [s.activityId, s]));
-  const confirmed = await confirmedExecutionIds(
-    repos,
-    allExecs.map((e) => e.id),
-  );
+  const confirmed = confirmedExecutionIds(allExecs);
   const execsByActivity = new Map<string, typeof allExecs>();
   for (const e of allExecs) {
     const list = execsByActivity.get(e.activityId);

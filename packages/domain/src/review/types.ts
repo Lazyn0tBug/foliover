@@ -6,6 +6,7 @@ import type {
   OverallScoreDTO,
 } from '../../../rubric-core/src/hybrid-types.ts';
 import type { MaterialRef } from '../research/types.ts';
+import type { ConfirmationBasis, ConfirmationMaterialRef } from '../tasks/confirmations.ts';
 import type { DispatchParams } from './assignments/types.ts';
 import type { ReviewRule } from './review-rules.ts';
 
@@ -119,6 +120,11 @@ export interface ReviewExecution {
   summaryComment?: string | null;
   completedBy?: string | null;
   completedAt?: string | null;
+  confirmBasis?: ConfirmationBasis | null;
+  confirmMaterials?: ConfirmationMaterialRef[];
+  confirmNote?: string | null;
+  confirmedBy?: string | null;
+  confirmedAt?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

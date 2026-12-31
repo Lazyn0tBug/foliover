@@ -20,6 +20,8 @@ import {
 } from './row-mappers.ts';
 import { selectByIds } from './select-by-ids.ts';
 
+type Row = Record<string, any>;
+
 /** 执行节点、专家分派、评分提交与客观项的 SQLite 实现，由 sqlite-repositories.ts 组装。 */
 export function createExecutionRepositories(db: DbClient): {
   executions: ReviewExecutionRepository;
@@ -28,7 +30,7 @@ export function createExecutionRepositories(db: DbClient): {
     async findReviewSpec(activityId) {
       const row = db
         .prepare(`SELECT * FROM review_activity_spec WHERE activity_id = ?`)
-        .get(activityId) as Record<string, any> | undefined;
+        .get(activityId) as Row | undefined;
       return row ? mapReviewSpecRow(row) : undefined;
     },
 
@@ -42,22 +44,17 @@ export function createExecutionRepositories(db: DbClient): {
 
     async upsertReviewSpec(spec) {
       db.prepare(
-        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at)
-         VALUES (?, ?, datetime('now'))
-         ON CONFLICT (activity_id) DO UPDATE SET
-           rubric_baseline_id = excluded.rubric_baseline_id,
-           updated_at = datetime('now')`,
+        `INSERT INTO review_activity_spec (activity_id, rubric_baseline_id, updated_at) VALUES (?, ?, datetime('now'))
+         ON CONFLICT (activity_id) DO UPDATE SET rubric_baseline_id = excluded.rubric_baseline_id, updated_at = datetime('now')`,
       ).run(spec.activityId, spec.rubricBaselineId ?? null);
     },
 
     async listExecutionsByActivity(activityId) {
       const rows = db
         .prepare(
-          `SELECT * FROM review_execution
-           WHERE activity_id = ?
-           ORDER BY sequence_no ASC, depth ASC, created_at ASC`,
+          `SELECT * FROM review_execution WHERE activity_id = ? ORDER BY sequence_no ASC, depth ASC, created_at ASC`,
         )
-        .all(activityId) as Array<Record<string, any>>;
+        .all(activityId) as Row[];
       return rows.map(mapExecutionRow);
     },
 
@@ -66,9 +63,7 @@ export function createExecutionRepositories(db: DbClient): {
         db,
         activityIds,
         (ph) =>
-          `SELECT * FROM review_execution
-           WHERE activity_id IN (${ph})
-           ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
+          `SELECT * FROM review_execution WHERE activity_id IN (${ph}) ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
       ).map(mapExecutionRow);
     },
 
@@ -77,15 +72,13 @@ export function createExecutionRepositories(db: DbClient): {
         db,
         activityIds,
         (ph) =>
-          `SELECT ${EXECUTION_SUMMARY_COLUMNS.join(', ')} FROM review_execution
-           WHERE activity_id IN (${ph})
-           ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
+          `SELECT ${EXECUTION_SUMMARY_COLUMNS.join(', ')} FROM review_execution WHERE activity_id IN (${ph}) ORDER BY activity_id ASC, sequence_no ASC, depth ASC, created_at ASC`,
       ).map(mapExecutionSummaryRow);
     },
 
     async findExecutionById(executionId) {
       const row = db.prepare(`SELECT * FROM review_execution WHERE id = ?`).get(executionId) as
-        | Record<string, any>
+        | Row
         | undefined;
       return row ? mapExecutionRow(row) : undefined;
     },
@@ -417,6 +410,19 @@ export function createExecutionRepositories(db: DbClient): {
         params.revokedBy,
         params.submittedExpertCount ?? null,
         abortedJson,
+        executionId,
+      );
+    },
+
+    async confirmExecution(executionId, p) {
+      db.prepare(
+        `UPDATE review_execution SET confirm_basis = ?, confirm_material_refs_json = ?, confirm_note = ?, confirmed_by = ?, confirmed_at = ?, updated_at = datetime('now') WHERE id = ?`,
+      ).run(
+        p.confirmBasis,
+        JSON.stringify(p.confirmMaterials),
+        p.confirmNote,
+        p.confirmedBy,
+        p.confirmedAt,
         executionId,
       );
     },

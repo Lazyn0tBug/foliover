@@ -408,15 +408,21 @@ async function main(): Promise<void> {
         `;
       }
 
-      // 确认登记（更正指向上一条，上一条先写）
+      // 任务项结论（更正指向上一条，上一条先写）与不可撤销的项目终止登记
       for (const r of parentsFirstBy(
-        allRows('confirmation'),
+        allRows('task_item_conclusion'),
         (r) => String(r.id),
         (r) => (r.supersedes_id ? String(r.supersedes_id) : null),
       )) {
         await tx`
-          INSERT INTO confirmation (id, kind, target_type, target_id, project_id, result, basis, material_refs_json, note, supersedes_id, registered_by, registered_at)
-          VALUES (${r.id}, ${r.kind}, ${r.target_type}, ${r.target_id}, ${r.project_id}, ${r.result}, ${r.basis ?? null}, ${tx.json(parseJsonSafe(r.material_refs_json, []) as any)}, ${r.note ?? null}, ${r.supersedes_id ?? null}, ${r.registered_by}, ${sqliteTextToPgTimestamp(r.registered_at)})
+          INSERT INTO task_item_conclusion (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, supersedes_id, registered_by, registered_at)
+          VALUES (${r.id}, ${r.task_id ?? null}, ${r.project_id}, ${r.conclusion_kind}, ${r.result}, ${tx.json(parseJsonSafe(r.material_refs_json, []) as any)}, ${r.note ?? null}, ${r.supersedes_id ?? null}, ${r.registered_by}, ${sqliteTextToPgTimestamp(r.registered_at)})
+        `;
+      }
+      for (const r of allRows('project_termination')) {
+        await tx`
+          INSERT INTO project_termination (id, project_id, termination_kind, reason, material_refs_json, registered_by, registered_at)
+          VALUES (${r.id}, ${r.project_id}, ${r.termination_kind}, ${r.reason}, ${tx.json(parseJsonSafe(r.material_refs_json, []) as any)}, ${r.registered_by}, ${sqliteTextToPgTimestamp(r.registered_at)})
         `;
       }
 

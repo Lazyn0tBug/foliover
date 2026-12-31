@@ -122,10 +122,7 @@ export async function getActivity(ctx: UseCaseContext, input: { activityId: stri
   const review = activity.reviewId
     ? await repos.reviews.findReviewById(activity.reviewId)
     : undefined;
-  const confirmed = await confirmedExecutionIds(
-    repos,
-    rawExecutions.map((e) => e.id),
-  );
+  const confirmed = confirmedExecutionIds(rawExecutions);
   const sanitizedExecutions = await Promise.all(
     rawExecutions.map(async (e) => {
       const experts = await repos.executions.listExecutionAssignmentsWithUsers(e.id);
