@@ -182,13 +182,13 @@
 | **R3b：用例/接口/前端收口与场次标记** | 已完成 | • 下线旧活动直建/编辑与 `dependsOnActivityId`；执行详情、结果页与时间线标出每轮所属评审会场次。 | 评审流程、日程与看板受影响测试通过。 |
 | **R4a：窄仓储端口与边界门禁升级** | 已完成 | • `ConfirmationRepository` 更名为 `TaskConclusionRepository`；`RepositoryBundle` 按 5 域切分为 7 组窄端口与 `ScopedUseCaseContext`；升级 `scripts/consistency/boundaries.ts`。 | 一致性门禁与全量类型检查、单测通过。 |
 
-### 阶段 U：本体语义能力底座、沉浸式 UI 重构与 P7.16 收尾（设计文档 `DOC-10` 与静态 H5 原型已定稿）
+### 阶段 U：本体语义能力底座、沉浸式 UI 重构与 P7.16 收尾（设计文档 `DOC-09` 与静态 H5 原型已定稿）
 
-依据 `DOC-10-UI-REDESIGN` 与已确认的静态 H5 原型（`docs/prototype/index.html`），承接并升级原 `R4b / P7.16`，拆分为 4 个纵向小步：
+依据 `DOC-09-UI-DESIGN` 与已确认的静态 H5 原型（`docs/prototype/index.html`），承接并升级原 `R4b / P7.16`，拆分为 4 个纵向小步：
 
 | 步骤 | 状态 | 内容 | 验收标准 |
 | :--- | :--- | :--- | :------- |
 | **U1：后端语义能力底座与轻量能力注册表** | 已完成 | • 领域层可查询 `Readiness` 纯函数（`evaluateReviewStartReadiness`）与环节推出解释（`explainProjectStage`）。<br>• 4 个本体语义聚合读模型：`GET /workspace/summary`、`GET /tasks/:taskId/context`、`GET /projects/:projectId/overview`、`GET /search/quick`。<br>• 轻量 `CapabilityRegistry`（`packages/application/src/capability-registry.ts`），接入上述读模型与核心流转动作，为未来 MCP / Skill 打底。 | `check:consistency`、`lint` 与新语义接口、Readiness、权限/盲视专项测试通过。 |
-| **U2：无侧栏毛玻璃顶栏、基础件与全局快速定位** | 已完成 | • 落地 `src/components/` 统一基础件（`StatusBadge`、`SideDrawer`、`CommandPalette`、`FlowSummaryBar`）。<br>• 按 `DOC-10` 重构无侧栏极简 56px 毛玻璃顶栏（左右统一胶囊组 + `⚙ 配置` 收纳 + 领导只读模式）、语义面包屑横跳与 `Ctrl+K` 接入 `/search/quick`。 | 路由表与角色权限单测、前端构建与 Helium 审查通过。 |
+| **U2：无侧栏毛玻璃顶栏、基础件与全局快速定位** | 已完成 | • 落地 `src/components/` 统一基础件（`StatusBadge`、`SideDrawer`、`CommandPalette`、`FlowSummaryBar`）。<br>• 按 `DOC-09` 重构无侧栏极简 56px 毛玻璃顶栏（左右统一胶囊组 + `⚙ 配置` 收纳 + 领导只读模式）、语义面包屑横跳与 `Ctrl+K` 接入 `/search/quick`。 | 路由表与角色权限单测、前端构建与 Helium 审查通过。 |
 | **U3：沉浸式主页、项目集全景矩阵、项目档案与决策中心** | 已完成 | • 按角色重塑沉浸式主页（业务管理员 Hub 含待确认/待组织、专家极简待打分、项目负责人我的项目）。<br>• 落地项目集「焦点卡片 + 项目 × 任务全景矩阵」、项目档案页（无冗余环节编号、研发中止下沉至 `···` 更多菜单）与研发决策支持中心（顶部预警条 + 质量对比 + 三栏决策简报 + 节制的能力资产摘要）。 | 角色待办、项目集矩阵与决策中心前端/接口回归通过。 |
 | **U4：配置区收口、文档状态同步与全量验收** | 已完成 | • 配置区与办理面板统一业务语言（清理剩余「元任务」运行时文案与长说明框）。<br>• 同步 `DOC-08` 实施状态并通过全量验证。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |

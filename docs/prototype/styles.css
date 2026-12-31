@@ -1,4 +1,4 @@
-/* foliover 沉浸式无侧栏 UI 样式（基于 DOC-09 OKLCH 令牌与 DOC-10 规范） */
+/* foliover 沉浸式无侧栏 UI 样式（基于 DOC-09-UI-DESIGN OKLCH 令牌与无侧栏规范） */
 :root {
   --color-primary: oklch(0.55 0.19 264);
   --color-primary-hover: oklch(0.49 0.19 264);

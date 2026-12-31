@@ -1,4 +1,4 @@
-/* 静态原型业务数据（严格对齐 DOC-01 / DOC-02 / DOC-10 本体概念） */
+/* 静态原型业务数据（严格对齐 DOC-01 / DOC-02 / DOC-09 本体概念） */
 window.PROTO_DATA = {
   roles: [
     {
