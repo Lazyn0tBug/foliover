@@ -123,4 +123,31 @@ export function checkConventions(failures: string[]): void {
       }
     }
   }
+
+  // 17b. 密码与加密原语统一（DOC-10-COMMON-CAPABILITIES §5.4）：
+  //      禁止弱散列（md5/sha1）；密码哈希（Bun.password）与对称加解密（createCipheriv/createDecipheriv）
+  //      只允许收口在 packages/infrastructure/src/security.ts，避免算法或参数漂移。
+  const securityModule = 'packages/infrastructure/src/security.ts';
+  for (const scanDir of ['apps', 'packages']) {
+    for (const file of walkTsFiles(path.join(ROOT, scanDir))) {
+      const relative = rel(file);
+      if (relative.includes('/tests/')) continue;
+      const content = fs.readFileSync(file, 'utf8');
+      if (/createHash\(\s*['"](?:md5|sha1)['"]\s*\)/i.test(content)) {
+        failures.push(`Weak hash algorithm (md5/sha1) in ${relative}; use sha256 or Argon2id`);
+      }
+      if (relative !== securityModule) {
+        if (/\bBun\.password\b/.test(content)) {
+          failures.push(
+            `Direct Bun.password usage in ${relative}; use hashPassword/verifyPassword from ${securityModule}`,
+          );
+        }
+        if (/\bcreate(?:Cipher|Decipher)iv\s*\(/.test(content)) {
+          failures.push(
+            `Direct cipher usage in ${relative}; use encryptSecret/decryptSecret from ${securityModule}`,
+          );
+        }
+      }
+    }
+  }
 }
