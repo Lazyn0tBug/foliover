@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Material } from '../src/materials/materials.ts';
 import type { ProjectProgress } from '../src/research/stages.ts';
-import {
-  isTerminated,
-  planTermination,
-  planTerminationRevocation,
-} from '../src/research/termination.ts';
+import { isTerminated, planTermination } from '../src/research/termination.ts';
 import { planReviewConfirmation } from '../src/review/confirm.ts';
 import type { ReviewExecution } from '../src/review/types.ts';
 import { validConfirmation, type Confirmation } from '../src/tasks/confirmations.ts';
@@ -160,7 +156,7 @@ describe('research termination', () => {
     expect(() => term({ hasScoring: true })).toThrow('打分');
   });
 
-  test('revocation corrects the registration; a revoked one can be registered again', () => {
+  test('termination is irreversible and cannot be registered twice', () => {
     const t1 = row({
       id: 't1',
       kind: 'RESEARCH_TERMINATION',
@@ -170,20 +166,5 @@ describe('research termination', () => {
     });
     expect(isTerminated([t1])).toBe(true);
     expect(() => term({ existing: [t1] })).toThrow('已登记');
-    expect(() =>
-      planTerminationRevocation({ projectId: 'p1', existing: [], reason: '错了' }),
-    ).toThrow();
-    const revocation = planTerminationRevocation({
-      projectId: 'p1',
-      existing: [t1],
-      reason: '错了',
-    });
-    expect(revocation).toMatchObject({ result: 'REVOKED', supersedesId: 't1', note: '错了' });
-    expect(() =>
-      planTerminationRevocation({ projectId: 'p1', existing: [t1], reason: '' }),
-    ).toThrow('撤销原因');
-    const r1 = row({ ...t1, id: 'r1', result: 'REVOKED', supersedesId: 't1' });
-    expect(isTerminated([t1, r1])).toBe(false);
-    expect(term({ existing: [t1, r1] }).supersedesId).toBe('r1');
   });
 });

@@ -1,4 +1,4 @@
-// 确认登记：评审确认（每一次出分后确认、一次确认整个评审）与研发中止的登记、撤销与记录。
+// 确认登记：评审确认（每一次出分后确认、一次确认整个评审）与研发中止登记（不可撤销）。
 import type * as reviewConfirmations from '../../packages/application/src/review-confirmations.ts';
 import type * as initiation from '../../packages/application/src/initiation.ts';
 import type * as termination from '../../packages/application/src/termination.ts';
@@ -40,18 +40,6 @@ export const registerTermination = (
   sendJson<UseCaseResult<typeof termination.registerTermination>>(
     'POST',
     `/projects/${seg(projectId)}/termination`,
-    body,
-    opts,
-  );
-
-export const revokeTermination = (
-  projectId: string,
-  body: Body<'revokeTermination'>,
-  opts?: CallOptions,
-) =>
-  sendJson<UseCaseResult<typeof termination.revokeTermination>>(
-    'POST',
-    `/projects/${seg(projectId)}/termination/revoke`,
     body,
     opts,
   );

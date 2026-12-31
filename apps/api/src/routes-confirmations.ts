@@ -14,7 +14,6 @@ import {
 import {
   listProjectTerminations,
   registerTermination,
-  revokeTermination,
 } from '../../../packages/application/src/termination.ts';
 import type { AppEnv } from './http/context.ts';
 import { sendError, sendOk } from './http/responses.ts';
@@ -23,7 +22,7 @@ import { authSessionMiddleware, requireCapability } from './http/session.ts';
 import { useCaseContext } from './http/use-case.ts';
 
 /**
- * 确认登记：评审确认（每一次出分后，业务管理员按评审规则的确认依据确认）与研发中止的登记、撤销。
+ * 确认登记：评审确认（每一次出分后，业务管理员按评审规则的确认依据确认）与研发中止登记（不可撤销）。
  */
 export function registerConfirmationRoutes(app: Hono<AppEnv>, repos: RepositoryContext): void {
   const requireAuth = authSessionMiddleware(repos);
@@ -72,21 +71,6 @@ export function registerConfirmationRoutes(app: Hono<AppEnv>, repos: RepositoryC
       return sendOk(
         c,
         await registerTermination(useCaseContext(c, repos), {
-          projectId: pathId(c, 'projectId'),
-          body,
-        }),
-      );
-    } catch (err) {
-      return sendError(c, err);
-    }
-  });
-
-  app.post('/projects/:projectId/termination/revoke', requireAuth, manageProject, async (c) => {
-    try {
-      const body = await parseJsonBody(c, Req.revokeTermination);
-      return sendOk(
-        c,
-        await revokeTermination(useCaseContext(c, repos), {
           projectId: pathId(c, 'projectId'),
           body,
         }),

@@ -121,13 +121,10 @@ export const projectRequests = {
   reason: z.object({
     reason: optionalText('原因'),
   }),
-  /** 登记研发中止：原因必填，可以附上本项目的资料 */
+  /** 登记研发中止（不可撤销）：原因必填，可以附上本项目的资料 */
   registerTermination: z.object({
     reason: required('中止原因'),
     materialIds: idList('依据资料').optional(),
-  }),
-  revokeTermination: z.object({
-    reason: required('撤销原因'),
   }),
   replaceExpert: z.object({
     newUserId: uuidId('替换专家'),

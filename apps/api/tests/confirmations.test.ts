@@ -214,7 +214,7 @@ describe('review confirmations and research termination', () => {
     expect(voided.status).toBe(409);
   });
 
-  test('research termination is registered on the project and can be revoked', async () => {
+  test('research termination is registered on the project and is irreversible', async () => {
     const path = `/projects/${SEED_PROJ1_ID}/termination`;
     // 还在立项的项目不能登记
     const early = await api.call(pmo, 'POST', `/projects/${SEED_PROJ2_ID}/termination`, {
@@ -284,25 +284,9 @@ describe('review confirmations and research termination', () => {
     expect(records.status).toBe(200);
     expect(records.json.data.terminated).toBe(true);
 
-    // 撤销：原因必填；没有结论的评审项按其轮次恢复
-    expect((await api.call(pmo, 'POST', `${path}/revoke`, {})).status).toBe(400);
-    const revoked = await api.call(pmo, 'POST', `${path}/revoke`, { reason: '登记错了项目' });
-    expect(revoked.status).toBe(200);
-    const restored = (await api.call(pmo, 'GET', `/projects/${SEED_PROJ1_ID}`)).json.data;
-    expect(restored.progress.outcome).toBe('ONGOING');
-    // 关闭的评审项恢复，移出的任务把本项目放回（评审里重新有本项目的评审项）
-    for (const a of open) {
-      const back = (restored.activities as any[]).find((x) => x.reviewId === a.reviewId);
-      expect(back.status).toBe('PENDING');
-    }
-    expect(removedFor(await board())).toEqual([]);
-    const history = (await api.call(pmo, 'GET', `/projects/${SEED_PROJ1_ID}/terminations`)).json
-      .data;
-    expect(history.terminated).toBe(false);
-    expect(history.records.map((r: any) => [r.result, r.superseded])).toEqual([
-      ['TERMINATED', true],
-      ['REVOKED', false],
-    ]);
-    expect((await api.call(pmo, 'POST', `${path}/revoke`, { reason: '又一次' })).status).toBe(409);
+    // 研发中止不可撤销：撤销接口已退役
+    expect((await api.call(pmo, 'POST', `${path}/revoke`, { reason: '登记错了项目' })).status).toBe(
+      404,
+    );
   });
 });

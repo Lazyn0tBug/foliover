@@ -2,7 +2,7 @@
  * 研发中止的登记（DOC-02 §6.1、§8.2）：评审结果不决定结局。评审次数用尽的项目停在所在环节，
  * 业务管理员根据评审意见与规则判断，决定中止的在项目上登记，写明原因，可以附上本项目的资料。
  * 只能在立项之后、交付之前登记；有一次评审正在打分时先不登记，等出分后再登记。
- * 登记错了可以撤销，须写原因；撤销是对原登记的更正，记录都保留。
+ * 研发中止登记不可撤销。
  */
 import { DomainError } from '../common/errors.ts';
 import type { Material } from '../materials/materials.ts';
@@ -82,29 +82,6 @@ export function planTermination(params: {
     basis: null,
     materials: materialRefsOf(params.materials),
     note: requiredReason(params.reason, '中止原因'),
-    supersedesId: validConfirmation(params.existing)?.id ?? null,
-  };
-}
-
-/** 撤销研发中止：对有效的中止登记做一次更正，结果为已撤销 */
-export function planTerminationRevocation(params: {
-  projectId: string;
-  existing: readonly Confirmation[];
-  reason: unknown;
-}): TerminationFields {
-  const current = validConfirmation(params.existing);
-  if (current?.result !== 'TERMINATED') {
-    throw new DomainError('INVALID_STATE_TRANSITION', '项目没有登记研发中止，不需要撤销');
-  }
-  return {
-    kind: 'RESEARCH_TERMINATION',
-    targetType: 'PROJECT',
-    targetId: params.projectId,
-    projectId: params.projectId,
-    result: 'REVOKED',
-    basis: null,
-    materials: [],
-    note: requiredReason(params.reason, '撤销原因'),
-    supersedesId: current.id,
+    supersedesId: null,
   };
 }

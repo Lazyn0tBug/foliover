@@ -135,7 +135,7 @@ export function duplicateCheckMonths(
   return dup;
 }
 
-/** 月报检查范围判定：已立项、未中止/未交付，且终验评审尚未确认（即处于日常管理、初验或终验） */
+/** 月报检查范围判定：已立项且处于运行中的有效项目（直到已交付或研发中止结束） */
 export function isInMonthlyCheckScope(progress: {
   outcome: string;
   stageCode: string | null;
@@ -144,6 +144,7 @@ export function isInMonthlyCheckScope(progress: {
   return (
     progress.stageCode === 'DAILY' ||
     progress.stageCode === 'INITIAL_ACCEPTANCE' ||
-    progress.stageCode === 'FINAL_ACCEPTANCE'
+    progress.stageCode === 'FINAL_ACCEPTANCE' ||
+    progress.stageCode === 'DELIVERY'
   );
 }

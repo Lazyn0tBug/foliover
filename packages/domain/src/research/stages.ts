@@ -76,7 +76,7 @@ export interface ProjectRecord {
   initialTestConfirmed: boolean;
   initialReviewConfirmed: boolean;
   finalReviewConfirmed: boolean;
-  /** 成果归集与能力入库都已完成 */
+  /** 成果归集确认已完成（与能力入库解耦） */
   deliveryCompleted: boolean;
 }
 
