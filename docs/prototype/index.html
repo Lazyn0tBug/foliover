@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>foliover · 研发管理与评审平台</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Single clean topbar -->
+      <header class="topbar" id="topbar"></header>
+
+      <!-- Full-width immersive content -->
+      <main class="content" id="content"></main>
+    </div>
+
+    <!-- Right Slide-over Panel -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden" onclick="closeDrawer()"></div>
+    <aside id="drawer" class="drawer hidden" aria-hidden="true"></aside>
+
+    <!-- Command Palette (Ctrl/Cmd + K) -->
+    <div id="cmdk-backdrop" class="cmdk-backdrop hidden" onclick="closeCmdK()">
+      <div class="cmdk-dialog" onclick="event.stopPropagation()">
+        <div class="cmdk-input-wrap">
+          <span class="cmdk-icon">🔍</span>
+          <input
+            id="cmdk-input"
+            type="text"
+            placeholder="快速定位：项目集、项目编号、任务、评审、能力、成果..."
+            autocomplete="off"
+          />
+          <kbd class="kbd">ESC</kbd>
+        </div>
+        <div id="cmdk-results" class="cmdk-results"></div>
+        <div class="cmdk-footer">
+          <span>↑↓ 选择</span>
+          <span>↵ 跳转</span>
+          <span>按当前权限范围实时检索</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="./data.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

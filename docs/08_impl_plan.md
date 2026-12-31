@@ -167,18 +167,28 @@
 - **设计变更（2026-12-28）**：原 P7.3~P7.12（2026-12-22 至 12-24 的设计：评审活动、评审会、评审项三层，文档基线，基础业务共识等）未实施，按 2026-12-28 确定的业务模型与本体改写为上表的 P7.3~P7.15；原 P7.12 Skill/MCP 移到不在本阶段。
 - **调整（2026-12-29，评审会之后）**：P7.10 完成后对照已做的与已讨论的，重排后续各步：原 P7.11 缩为专家与兼任冲突（选择专家是评审会的前置任务，正式评审会的专家在评审前挑选、各场共用）；原 P7.13 拆为立项确认与退回、撤回（P7.13）和检查类任务（P7.14）；交付改为 P7.15；看板已随 P7.9、P7.10 更新，原 P7.15 改为领导视角、主菜单与收尾（P7.16），并收入前面各步留下的小项。
 
-### 阶段 R：五域架构解耦重构与 P7.16 收尾（2026-12-31，R1a~R1b 已完成，R2a 起分步实施）
+### 阶段 R：五域架构解耦重构（2026-12-31，R1a~R4a 已全部完成）
 
-业务与本体依据见 `DOC-01-BUSINESS-MODEL`、`DOC-02-ONTOLOGY-DESIGN`；目标架构与持久化方案见 `DOC-04-ARCH` §1.1/§2.1/§2.4 与 `DOC-06-DB` §3.29。为控制单步改动面、便于每步独立审查与回退，将阶段 R 细分为 9 个纵向小步（DB 迁移与纯代码重构分离；受控 JSON 扩展列与 Zod 校验在 **R2a** 落地，确保在 R4 之前全部就位）：
+业务与本体依据见 `DOC-01-BUSINESS-MODEL`、`DOC-02-ONTOLOGY-DESIGN`；目标架构与持久化方案见 `DOC-04-ARCH` §1.1/§2.1/§2.4 与 `DOC-06-DB` §3.29。
 
 | 步骤 | 状态 | 内容 | 验收标准 |
 | :--- | :--- | :--- | :------- |
 | **R1a：行为对齐（无 DB 迁移）** | 已完成 | • 移除研发中止撤销 `revokeTermination`（领域/用例/接口/前端），全部终止登记统一不可撤销。<br>• 修正月报检查范围 `isInMonthlyCheckScope` 覆盖所有已立项且运行中的项目（含交付阶段），清理 `stages.ts` 过时注释。 | 一致性检查、lint 与受影响单测/接口测试通过。 |
 | **R1b：拆散 `confirmation` 表** | 已完成 | • SQLite `0029` + PG `0041`：新建 `task_item_conclusion`（含 `uq_task_item_conclusion_root`）与 `project_termination`（`UNIQUE(project_id)`），在 `review_execution`、`check_round` 上新增自持确认列；无损迁入 10 类存量数据后删除 `confirmation` 表。<br>• 同步 `structure-snapshot.json`、双栈仓储、互迁脚本与用例（评审确认读取改为零额外 DB 往返）。 | `column-parity`、`table-list`、`confirmation-migration`、`query-count` 及全部确认/检查/交付测试通过。 |
-| **R2a：`TaskKind` 收敛、`capability_list` 解耦与受控 JSON 扩展列** | 待实施 | • SQLite `0030` + PG `0042`：<br>&nbsp;&nbsp;1. `capability_list` 去掉 `task_id` 外键列，唯一约束改为 `UNIQUE(project_id)`；清理交付环节 `exit_task_ids_json` 后移除 `CAPABILITY_INTAKE` 模板与任务；<br>&nbsp;&nbsp;2. `task_template.task_kind` 与 `task.task_kind` 收敛为 5 类（`MANAGEMENT \| STAGE \| REVIEW \| CHECK \| AFFAIR`，合并 `GENERAL`+`CONFIRM`→`AFFAIR`）；<br>&nbsp;&nbsp;3. 按方案 A 新增受控 JSON 扩展列（默认 `{}`）：`task_template.config_json`、`task.config_json`、`task_item_conclusion.detail_json`、`capability.metadata_json`、`achievement.metadata_json`，并在 `domain`/`contracts` 补齐 Zod Schema 与类型映射。<br>• 同步 `structure-snapshot.json`、双栈仓储、互迁脚本、模板表单与相关测试。 | `column-parity`、`table-list`、`TaskKind` 与 `capability_list` 迁移测试、Zod 校验单测及受影响接口测试通过。 |
-| **R2b：`TaskExecutor` 契约与 `task_id` 透传** | 待实施 | • 在 `packages/domain/src/tasks/` 定义 `TaskExecutor` 契约（`onTaskCreated`、`onProjectJoined`、`onProjectRemoved`、`onProjectHalted`、`onTaskDiscarded`），挂载 `REVIEW`、`CHECK`、`AFFAIR` 执行器，收口 `termination` / `initiation` / `task-reviews` 的直接互调。<br>• 写入 `task_item_conclusion` 时透传对应 `taskId`（补齐 R1b 审查改进项）。 | `tasks/` 与执行器单向依赖由门禁守卫；任务生命周期与终止测试通过。 |
-| **R2c：`DomainEventBus` 通知解耦** | 待实施 | • 新增轻量 `DomainEventBus` 与 `notifications/` 订阅者，将 16 个用例中直接调用 `insertNotification` 的逻辑收敛为领域事件发布。 | 通知事件派发单测与受影响接口测试通过。 |
-| **R3a：DB 层 `activity` → `review_item`** | 待实施 | • SQLite `0031` + PG `0043`：新建 `review_item`（与 `task_item` 1:1，`ON DELETE RESTRICT`），迁 `review_execution` 与 `review_session_item` 外键至 `review_item_id`（保留分支链表 3 条部分唯一索引）；迁移非空旧 `MaterialRef` 后删除 `review_activity_spec` 与 `activity`。<br>• 更新双栈仓储、`structure-snapshot.json`、`seed` 与互迁脚本。 | `column-parity`、`table-list`、分支链表唯一索引与评审迁移测试通过。 |
-| **R3b：用例/接口/前端收口与场次标记** | 待实施 | • 清理应用层、路由与前端中的旧 `activity` 命名与透传，统一为 `review_item`；结果页与时间线标出每轮所属评审会场次。 | 评审流程、日程与看板受影响测试通过。 |
-| **R4a：窄仓储端口与边界门禁升级** | 待实施 | • 将 `RepositoryBundle` 按 5 域切分为窄端口子集（清理过渡期 `ConfirmationRepository` 命名）；升级 `scripts/consistency/boundaries.ts` 守卫跨应用域依赖。 | 一致性门禁与全量类型检查、单测通过。 |
-| **R4b：P7.16 收尾（菜单、领导视角、待办）** | 待实施 | • 领导只读视图、主菜单按 `DOC-03-PRD` §5 重组、业务管理员待办补充待组织与待确认；同步更新 `packages/ontology` `implementedBy` 与文档现状说明。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
+| **R2a：`TaskKind` 收敛、`capability_list` 解耦与受控 JSON 扩展列** | 已完成 | • SQLite `0030` + PG `0042`：`capability_list` 去掉 `task_id`、`UNIQUE(project_id)`；`task_kind` 收敛为 5 类；新增 5 处受控 JSON 扩展列与 Zod Schema。 | `column-parity`、`table-list`、Zod 校验与受影响接口测试通过。 |
+| **R2b：`TaskExecutor` 契约与 `task_id` 透传** | 已完成 | • 定义 `TaskExecutor` 契约并挂载 `REVIEW` / `CHECK` / `AFFAIR` 执行器；写入 `task_item_conclusion` 透传 `taskId`。 | 任务生命周期与终止测试通过。 |
+| **R2c：`DomainEventBus` 通知解耦** | 已完成 | • 新增轻量 `DomainEventBus` 与 `notifications/` 订阅者，16 处通知写入收敛为领域事件发布。 | 通知事件派发单测与受影响接口测试通过。 |
+| **R3a：DB 层 `activity` → `review_item`** | 已完成 | • SQLite `0031` + PG `0043`：新建 `review_item`、迁外键至 `review_item_id`、归档旧材料后删除 `review_activity_spec` 与 `activity`。 | `column-parity`、`table-list`、索引与评审迁移测试通过。 |
+| **R3b：用例/接口/前端收口与场次标记** | 已完成 | • 下线旧活动直建/编辑与 `dependsOnActivityId`；执行详情、结果页与时间线标出每轮所属评审会场次。 | 评审流程、日程与看板受影响测试通过。 |
+| **R4a：窄仓储端口与边界门禁升级** | 已完成 | • `ConfirmationRepository` 更名为 `TaskConclusionRepository`；`RepositoryBundle` 按 5 域切分为 7 组窄端口与 `ScopedUseCaseContext`；升级 `scripts/consistency/boundaries.ts`。 | 一致性门禁与全量类型检查、单测通过。 |
+
+### 阶段 U：本体语义能力底座、沉浸式 UI 重构与 P7.16 收尾（设计文档 `DOC-10` 与静态 H5 原型已定稿）
+
+依据 `DOC-10-UI-REDESIGN` 与已确认的静态 H5 原型（`docs/prototype/index.html`），承接并升级原 `R4b / P7.16`，拆分为 4 个纵向小步：
+
+| 步骤 | 状态 | 内容 | 验收标准 |
+| :--- | :--- | :--- | :------- |
+| **U1：后端语义能力底座与轻量能力注册表** | 进行中 | • 领域层可查询 `Readiness` 纯函数（`evaluateReviewStartReadiness`）与环节推出解释（`explainProjectStage`）。<br>• 4 个本体语义聚合读模型：`GET /workspace/summary`、`GET /tasks/:taskId/context`、`GET /projects/:projectId/overview`、`GET /search/quick`。<br>• 轻量 `CapabilityRegistry`（`packages/application/src/capability-registry.ts`），接入上述读模型与核心流转动作，为未来 MCP / Skill 打底。 | `check:consistency`、`lint` 与新语义接口、Readiness、权限/盲视专项测试通过。 |
+| **U2：无侧栏毛玻璃顶栏、基础件与全局快速定位** | 待实施 | • 落地 `src/components/` 统一基础件（`StatusBadge`、`SideDrawer`、`CommandPalette`、`FlowSummaryBar`）。<br>• 按 `DOC-10` 重构无侧栏极简 56px 毛玻璃顶栏（左右统一胶囊组 + `⚙ 配置` 收纳 + 领导只读模式）、语义面包屑横跳与 `Ctrl+K` 接入 `/search/quick`。 | 路由表与角色权限单测、前端构建与 Helium 审查通过。 |
+| **U3：沉浸式主页、项目集全景矩阵、项目档案与决策中心** | 待实施 | • 按角色重塑沉浸式主页（业务管理员 Hub 含待确认/待组织、专家极简待打分、项目负责人我的项目）。<br>• 落地项目集「焦点卡片 + 最近动态 + 项目 × 环节任务全景矩阵」、项目档案页（无冗余环节编号、研发中止下沉至 `···` 更多菜单）、评审/检查工作台侧滑办理与研发决策支持中心（顶部预警条 + 质量画像 + 优势/短板 + 决策简报）。 | 角色待办、项目集矩阵与决策中心前端/接口回归通过。 |
+| **U4：能力库与配置区对齐、文档合并与全量验收** | 待实施 | • 能力与成果库、配置区按 P8（克制文案与渐进披露）统一收口；清理剩余旧文案。<br>• 更新 `packages/ontology` `implementedBy`、`DOC-03`/`04`/`05`/`08` 状态（并按需收口 `DOC-09`/`DOC-10`）。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
