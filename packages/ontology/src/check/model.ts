@@ -120,7 +120,7 @@ export const checkActions: ActionDef<Facts>[] = [
       block('testAllPassed', '初验测试确认时最近一轮全部通过', 'IMPLEMENTED'),
       warn('reportsSubmitted', '月报都已提交，未提交的记为未提交', 'IMPLEMENTED'),
     ],
-    effects: ['检查轮次或检查项的确认登记'],
+    effects: ['检查轮次已确认，或记录检查项结论'],
     audit: '记录登记人、时间与对象',
     implementedBy: [at(APP_CONFIRM, 'confirmMonthlyRound'), at(APP_CONFIRM, 'confirmProjectCheck')],
   },
