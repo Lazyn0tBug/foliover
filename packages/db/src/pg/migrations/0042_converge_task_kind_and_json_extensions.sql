@@ -82,9 +82,17 @@ UPDATE task_template SET task_kind = 'AFFAIR' WHERE task_kind IN ('GENERAL', 'CO
 UPDATE task SET task_kind = 'AFFAIR' WHERE task_kind IN ('GENERAL', 'CONFIRM');
 
 ALTER TABLE task_template
+  DROP CONSTRAINT IF EXISTS ck_task_template_kind,
+  DROP CONSTRAINT IF EXISTS ck_task_template_check_kind,
+  DROP CONSTRAINT IF EXISTS ck_task_template_parent;
+
+ALTER TABLE task_template
   ADD CONSTRAINT ck_task_template_kind CHECK (task_kind IN ('MANAGEMENT', 'STAGE', 'REVIEW', 'CHECK', 'AFFAIR')),
   ADD CONSTRAINT ck_task_template_check_kind CHECK ((task_kind = 'CHECK') = (check_kind IS NOT NULL)),
   ADD CONSTRAINT ck_task_template_parent CHECK (task_kind = 'MANAGEMENT' OR parent_code IS NOT NULL);
+
+ALTER TABLE task
+  DROP CONSTRAINT IF EXISTS ck_task_kind;
 
 ALTER TABLE task
   ADD CONSTRAINT ck_task_kind CHECK (task_kind IN ('MANAGEMENT', 'STAGE', 'REVIEW', 'CHECK', 'AFFAIR'));
