@@ -17,8 +17,10 @@ function migratedDb(): DatabaseSync {
      INSERT INTO project_set (id, code, name) VALUES ('s1', 'S1', '项目集一');
      INSERT INTO project (id, project_code, name, dept_code, industry_code, owner_id, project_set_id)
      VALUES ('p1', 'P1', '项目一', 'D', 'I', 'u1', 's1');
-     INSERT INTO activity (id, project_id, stage_code, stage_name, stage_order, title, status, created_by)
-     VALUES ('a1', 'p1', 'INITIAL_ACCEPTANCE', '初验', 3, '初验评审', 'FAILED_FINAL', 'u1');`,
+     INSERT INTO review (id, review_code, title, kind_code, stage_code, status, created_by)
+     VALUES ('r1', 'RV-TEST-001', '初验评审', 'PRE_ACCEPT_REVIEW', 'INITIAL_ACCEPTANCE', 'IN_PROGRESS', 'u1');
+     INSERT INTO activity (id, review_id, project_id, stage_code, stage_name, stage_order, title, status, created_by)
+     VALUES ('a1', 'r1', 'p1', 'INITIAL_ACCEPTANCE', '初验', 3, '初验评审', 'FAILED_FINAL', 'u1');`,
   );
   const insert = db.prepare(
     `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no,
@@ -64,10 +66,10 @@ describe('SQLite 迁移 0021：每一次的结果只记通过或未通过', () =
       undefined,
     ]);
     expect(JSON.parse(rows[3]!.overall)).toEqual({ abortedBeforeCompletion: true, items: [] });
-    const activity = db.prepare(`SELECT status FROM activity WHERE id = 'a1'`).get() as {
+    const item = db.prepare(`SELECT status FROM review_item WHERE id = 'a1'`).get() as {
       status: string;
     };
-    expect(activity.status).toBe('FAILED_FINAL');
+    expect(item.status).toBe('FAILED_FINAL');
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
@@ -83,14 +85,14 @@ describe('SQLite 迁移 0021：每一次的结果只记通过或未通过', () =
       .filter((n) => !n.startsWith('sqlite_'))
       .sort();
     expect(indexes).toEqual([
-      'idx_exec_activity',
+      'idx_exec_review_item_order',
       'uq_exec_active_child',
       'uq_exec_active_root',
       'uq_exec_in_flight',
     ]);
     expect(() =>
       db.exec(
-        `INSERT INTO review_execution (id, activity_id, parent_execution_id, depth, sequence_no,
+        `INSERT INTO review_execution (id, review_item_id, parent_execution_id, depth, sequence_no,
            lifecycle_status, rubric_snapshot_json, created_by)
          VALUES ('e9', 'a1', 'e1', 2, 9, 'PREPARING', '{}', 'u1')`,
       ),

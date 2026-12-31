@@ -2,7 +2,7 @@
 
 > **文档编号**：DOC-08-IMPL-PLAN
 >
-> **文档版本**：P0~P6 与 P7.1~P7.15 已完成；已完成五域解耦的业务模型、本体设计与系统设计，下一步按阶段 R（R1~R4，含 P7.16 收尾）推进代码重构。
+> **文档版本**：P0~P7、阶段 R（五域解耦重构）与阶段 U（语义能力底座与沉浸式 UI 重构）已全部完成。
 >
 > **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。阶段 P5（v7）为 2026-12-15 确认的设计：P5.1、P5.2 已实现（升级后执行 `bun run db:reset -- --yes` 按种子重建数据库，SQLite 与 PostgreSQL 均适用；客观数据部分按 2026-12-16 的 v7.2 修订实现）；P5.3 按 v7.3 修订实现，旧库由迁移 `0010`（PostgreSQL）与启动时的 SQLite 迁移就地升级，不必重建。P5.4（v7.4）为 2026-12-16 设计审查后的修订，已实现，旧库由迁移 `0011`（PostgreSQL）与启动时的 SQLite 迁移就地升级，不必重建。
 >
@@ -188,7 +188,7 @@
 
 | 步骤 | 状态 | 内容 | 验收标准 |
 | :--- | :--- | :--- | :------- |
-| **U1：后端语义能力底座与轻量能力注册表** | 进行中 | • 领域层可查询 `Readiness` 纯函数（`evaluateReviewStartReadiness`）与环节推出解释（`explainProjectStage`）。<br>• 4 个本体语义聚合读模型：`GET /workspace/summary`、`GET /tasks/:taskId/context`、`GET /projects/:projectId/overview`、`GET /search/quick`。<br>• 轻量 `CapabilityRegistry`（`packages/application/src/capability-registry.ts`），接入上述读模型与核心流转动作，为未来 MCP / Skill 打底。 | `check:consistency`、`lint` 与新语义接口、Readiness、权限/盲视专项测试通过。 |
-| **U2：无侧栏毛玻璃顶栏、基础件与全局快速定位** | 待实施 | • 落地 `src/components/` 统一基础件（`StatusBadge`、`SideDrawer`、`CommandPalette`、`FlowSummaryBar`）。<br>• 按 `DOC-10` 重构无侧栏极简 56px 毛玻璃顶栏（左右统一胶囊组 + `⚙ 配置` 收纳 + 领导只读模式）、语义面包屑横跳与 `Ctrl+K` 接入 `/search/quick`。 | 路由表与角色权限单测、前端构建与 Helium 审查通过。 |
-| **U3：沉浸式主页、项目集全景矩阵、项目档案与决策中心** | 待实施 | • 按角色重塑沉浸式主页（业务管理员 Hub 含待确认/待组织、专家极简待打分、项目负责人我的项目）。<br>• 落地项目集「焦点卡片 + 最近动态 + 项目 × 环节任务全景矩阵」、项目档案页（无冗余环节编号、研发中止下沉至 `···` 更多菜单）、评审/检查工作台侧滑办理与研发决策支持中心（顶部预警条 + 质量画像 + 优势/短板 + 决策简报）。 | 角色待办、项目集矩阵与决策中心前端/接口回归通过。 |
-| **U4：能力库与配置区对齐、文档合并与全量验收** | 待实施 | • 能力与成果库、配置区按 P8（克制文案与渐进披露）统一收口；清理剩余旧文案。<br>• 更新 `packages/ontology` `implementedBy`、`DOC-03`/`04`/`05`/`08` 状态（并按需收口 `DOC-09`/`DOC-10`）。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
+| **U1：后端语义能力底座与轻量能力注册表** | 已完成 | • 领域层可查询 `Readiness` 纯函数（`evaluateReviewStartReadiness`）与环节推出解释（`explainProjectStage`）。<br>• 4 个本体语义聚合读模型：`GET /workspace/summary`、`GET /tasks/:taskId/context`、`GET /projects/:projectId/overview`、`GET /search/quick`。<br>• 轻量 `CapabilityRegistry`（`packages/application/src/capability-registry.ts`），接入上述读模型与核心流转动作，为未来 MCP / Skill 打底。 | `check:consistency`、`lint` 与新语义接口、Readiness、权限/盲视专项测试通过。 |
+| **U2：无侧栏毛玻璃顶栏、基础件与全局快速定位** | 已完成 | • 落地 `src/components/` 统一基础件（`StatusBadge`、`SideDrawer`、`CommandPalette`、`FlowSummaryBar`）。<br>• 按 `DOC-10` 重构无侧栏极简 56px 毛玻璃顶栏（左右统一胶囊组 + `⚙ 配置` 收纳 + 领导只读模式）、语义面包屑横跳与 `Ctrl+K` 接入 `/search/quick`。 | 路由表与角色权限单测、前端构建与 Helium 审查通过。 |
+| **U3：沉浸式主页、项目集全景矩阵、项目档案与决策中心** | 已完成 | • 按角色重塑沉浸式主页（业务管理员 Hub 含待确认/待组织、专家极简待打分、项目负责人我的项目）。<br>• 落地项目集「焦点卡片 + 项目 × 任务全景矩阵」、项目档案页（无冗余环节编号、研发中止下沉至 `···` 更多菜单）与研发决策支持中心（顶部预警条 + 质量对比 + 三栏决策简报 + 节制的能力资产摘要）。 | 角色待办、项目集矩阵与决策中心前端/接口回归通过。 |
+| **U4：配置区收口、文档状态同步与全量验收** | 已完成 | • 配置区与办理面板统一业务语言（清理剩余「元任务」运行时文案与长说明框）。<br>• 同步 `DOC-08` 实施状态并通过全量验证。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |

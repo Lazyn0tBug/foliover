@@ -64,9 +64,9 @@ describe('SQLite 迁移 0005：评分模型基线', () => {
           ref: string;
         }
       ).ref;
-    expect(refs('review_activity_spec', 'activity_id', L.act1)).toBe(L.a1);
+    expect(refs('review_item', 'id', L.act1)).toBe(L.a1);
     expect(refs('review_execution', 'id', L.exec1)).toBe(L.a1);
-    expect(refs('review_activity_spec', 'activity_id', L.act2)).toBe(r2Baseline);
+    expect(refs('review_item', 'id', L.act2)).toBe(r2Baseline);
     expect(refs('review_execution', 'id', L.exec2)).toBe(r2Baseline);
   });
 
@@ -89,7 +89,7 @@ describe('SQLite 迁移 0005：评分模型基线', () => {
     ).toBe(6);
     expect(
       (
-        db.prepare('SELECT review_id FROM activity WHERE id = ?').get(L.act2) as {
+        db.prepare('SELECT review_id FROM review_item WHERE id = ?').get(L.act2) as {
           review_id: string;
         }
       ).review_id,

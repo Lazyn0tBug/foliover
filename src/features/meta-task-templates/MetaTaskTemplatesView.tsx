@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Info } from 'lucide-react';
 import {
   listCommonFlows,
   listMetaTaskTemplates,
@@ -47,7 +46,7 @@ export function MetaTaskTemplatesView() {
       setTemplates(t.taskTemplates);
       setFlows(f.commonFlows);
     } catch (err) {
-      setBanner({ type: 'err', text: errorMessage(err, '加载元任务失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '加载办理步骤模板失败') });
     } finally {
       setLoading(false);
     }
@@ -67,28 +66,20 @@ export function MetaTaskTemplatesView() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="元任务"
-        description="元任务是定义好的一项工作，例如立项通知、会议室准备、选择专家、评审签字。每个元任务写明执行人员、提供与引用的资料、适用条件、完成方式与通知；任务由元任务搭建。"
+        title="办理步骤模板"
+        description="维护可复用的任务办理步骤（执行人、所需材料、完成方式与通知）；停用不影响已建任务"
         actions={
           canManage
-            ? [{ children: '新增元任务', variant: 'default', onClick: () => setEditing(null) }]
+            ? [{ children: '新增办理步骤', variant: 'default', onClick: () => setEditing(null) }]
             : undefined
         }
       />
-
-      <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
-        <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
-        <div>
-          元任务只停用不删除；修改与停用只影响模板与之后新建的任务，已经建立的任务保存的是建立时复制下来的元任务，不受影响。
-          各任务预设哪些元任务、分在准备、实施、确认哪一段，在任务模板页维护；评审共用评审通用流程。
-        </div>
-      </div>
 
       <FeedbackNotice feedback={banner} />
 
       <section className="card overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载元任务...</div>
+          <div className="p-8 text-center text-xs text-slate-400">正在加载办理步骤模板…</div>
         ) : (
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-500">
@@ -148,7 +139,7 @@ export function MetaTaskTemplatesView() {
           nextSort={nextSort}
           onClose={() => setEditing(undefined)}
           onSaved={async () => {
-            setBanner({ type: 'ok', text: editing ? '元任务已修改。' : '元任务已新增。' });
+            setBanner({ type: 'ok', text: editing ? '办理步骤已修改。' : '办理步骤已新增。' });
             setEditing(undefined);
             await load();
           }}

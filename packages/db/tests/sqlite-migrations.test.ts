@@ -107,11 +107,11 @@ describe('没有版本号的旧 SQLite 库', () => {
     const names = (
       db
         .prepare(
-          `SELECT name FROM sqlite_master WHERE name IN ('idx_exec_activity', 'dashboard_analysis')`,
+          `SELECT name FROM sqlite_master WHERE name IN ('idx_exec_review_item_order', 'dashboard_analysis')`,
         )
         .all() as Array<{ name: string }>
     ).map((r) => r.name);
-    expect(names.sort()).toEqual(['dashboard_analysis', 'idx_exec_activity']);
+    expect(names.sort()).toEqual(['dashboard_analysis', 'idx_exec_review_item_order']);
   });
 
   test('列与基线不一致：提示重建，库保持原样', () => {
@@ -450,7 +450,7 @@ describe('没有版本号的旧 SQLite 库', () => {
     expect(row('RD_MANAGEMENT')).toMatchObject({ task_kind: 'MANAGEMENT', parent_code: null });
     expect(
       db.prepare(`SELECT exit_codes_json FROM task_template WHERE code = 'DELIVERY'`).get(),
-    ).toEqual({ exit_codes_json: '["OUTCOME_COLLECTION","CAPABILITY_INTAKE"]' });
+    ).toEqual({ exit_codes_json: '["OUTCOME_COLLECTION"]' });
 
     // 0011 元任务：附录 B 的 41 个，预设写进业务模型中的任务；自定义种类不带预设
     expect(db.prepare('SELECT COUNT(*) AS n FROM meta_task_template').get()).toEqual({ n: 41 });
@@ -495,11 +495,9 @@ describe('没有版本号的旧 SQLite 库', () => {
     ).map((c) => c.name);
     expect(metaColumns).not.toContain('completion');
     expect(metaColumns).toContain('note');
-    expect(presetsOf('CAPABILITY_INTAKE').map((p) => p.metaTaskCode)).toEqual([
-      'UPLOAD_CAPABILITY_LIST',
-      'MATCH_CAPABILITY_CATALOG',
-      'RECORD_INTAKE',
-    ]);
+    expect(
+      db.prepare(`SELECT code FROM task_template WHERE code = 'CAPABILITY_INTAKE'`).get(),
+    ).toBeUndefined();
 
     // 0013：材料名录与材料集；任务模板的默认材料集（自定义种类不带）
     expect(db.prepare('SELECT COUNT(*) AS n FROM material_kind').get()).toEqual({ n: 16 });
@@ -614,7 +612,7 @@ describe('没有版本号的旧 SQLite 库', () => {
         .sort((a, b) => a.code.localeCompare(b.code));
     };
     expect(shape(migrated)).toEqual(shape(plan.tasks));
-    expect(migrated).toHaveLength(20);
+    expect(migrated).toHaveLength(19);
     const metaCount = (await tasks.listMetaTasks('ps1')).length;
     expect(metaCount).toBe(plan.metaTasks.length);
     const lists = await tasks.listMaterialLists('ps1');
@@ -653,8 +651,8 @@ describe('没有版本号的旧 SQLite 库', () => {
       )
       .all();
     expect(rows).toEqual([
-      { project_id: 'p1', n: 14, open: 14 },
-      { project_id: 'p2', n: 14, open: 14 },
+      { project_id: 'p1', n: 13, open: 13 },
+      { project_id: 'p2', n: 13, open: 13 },
     ]);
     expect(
       db
@@ -764,9 +762,7 @@ describe('没有版本号的旧 SQLite 库', () => {
     const fresh = db
       .prepare(
         `SELECT t.template_code AS code, r.title, r.status, r.review_code AS reviewCode,
-                (SELECT COUNT(*) FROM activity x WHERE x.review_id = r.id) AS items,
-                (SELECT COUNT(*) FROM review_activity_spec s JOIN activity x ON x.id = s.activity_id
-                  WHERE x.review_id = r.id) AS specs
+                (SELECT COUNT(*) FROM review_item x WHERE x.review_id = r.id) AS items
          FROM task t JOIN review r ON r.task_id = t.id
          WHERE t.task_kind = 'REVIEW' AND r.id NOT IN ('rA', 'rB', 'rC')
          ORDER BY t.sort_order, t.template_code`,
@@ -777,7 +773,6 @@ describe('没有版本号的旧 SQLite 库', () => {
       status: string;
       reviewCode: string;
       items: number;
-      specs: number;
     }>;
     expect(fresh.map((r) => r.code).sort()).toEqual([
       'FINAL_ACCEPT_REVIEW',
@@ -786,7 +781,7 @@ describe('没有版本号的旧 SQLite 库', () => {
       'PRE_ACCEPT_REVIEW',
     ]);
     for (const r of fresh) {
-      expect(r).toMatchObject({ status: 'PLANNING', items: 2, specs: 2 });
+      expect(r).toMatchObject({ status: 'PLANNING', items: 2 });
       expect(r.reviewCode).toMatch(/^RV-\d{4}-\d{3}$/);
     }
     const unlinked = db

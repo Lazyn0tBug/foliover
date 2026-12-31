@@ -65,15 +65,15 @@ export function TaskProgressPanel({
       {!structural && (
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-medium text-slate-600">元任务</span>
+            <span className="font-medium text-slate-600">办理步骤</span>
             {canManage && (
               <button type="button" className={LINK} onClick={() => onAction({ kind: 'addMeta' })}>
-                增加元任务
+                增加步骤
               </button>
             )}
           </div>
           {metas.length === 0 ? (
-            <p className="text-slate-400">没有元任务</p>
+            <p className="text-slate-400">暂无办理步骤</p>
           ) : (
             <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 bg-white">
               {metas.map((m) => {

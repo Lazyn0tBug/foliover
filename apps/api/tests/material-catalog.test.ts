@@ -47,7 +47,7 @@ describe('material catalog and material sets', () => {
         .filter((t) => t.defaultMaterialSetCode)
         .map((t) => [t.code, t.defaultMaterialSetCode]),
     );
-    expect(Object.keys(defaults)).toHaveLength(14);
+    expect(Object.keys(defaults)).toHaveLength(13);
     expect(defaults.INIT_TECH_REVIEW).toBe('INITIATION_SET');
     expect(defaults.INIT_REVIEW).toBe('INITIATION_SET');
     expect(defaults.DESIGN_REVIEW).toBe('DESIGN_REVIEW_SET');

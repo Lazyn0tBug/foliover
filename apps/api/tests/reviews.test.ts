@@ -74,7 +74,7 @@ describe('cross-project reviews', () => {
       stageCode: 'INITIATION',
       activityType: 'REVIEW',
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
   });
 
   test('a new review copies the chosen baseline and plans freely until it starts', async () => {
@@ -110,11 +110,11 @@ describe('cross-project reviews', () => {
     expect(patched.status).toBe(200);
     expect(patched.json.data.items[0].activity.title).toBe('第二批立项评审（改）');
 
-    // 评分模型只在评审层设：评审项与单次执行都不能另改
+    // 评分模型只在评审层设：旧的评审项修改入口已下线，单次执行也不能另改
     const itemRubric = await api.call(pmo, 'PATCH', `/activities/${itemId}`, {
       baselineId: SEED_BASELINE_DESIGN_ID,
     });
-    expect(itemRubric.status).toBe(409);
+    expect(itemRubric.status).toBe(404);
     const execOverride = await api.call(pmo, 'POST', `/activities/${itemId}/executions`, {
       startImmediately: false,
       baselineId: SEED_BASELINE_DESIGN_ID,

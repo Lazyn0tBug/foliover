@@ -54,6 +54,23 @@ SET exit_task_ids_json = COALESCE((
 WHERE task_kind = 'STAGE'
   AND exit_task_ids_json <> '[]';
 
+DELETE FROM meta_task_progress
+WHERE meta_task_id IN (
+  SELECT id FROM meta_task WHERE task_id IN (SELECT id FROM task WHERE task_kind = 'CAPABILITY_INTAKE')
+);
+DELETE FROM meta_task
+WHERE task_id IN (SELECT id FROM task WHERE task_kind = 'CAPABILITY_INTAKE');
+DELETE FROM material_list_entry
+WHERE list_id IN (
+  SELECT id FROM material_list WHERE task_id IN (SELECT id FROM task WHERE task_kind = 'CAPABILITY_INTAKE')
+);
+DELETE FROM material_list
+WHERE task_id IN (SELECT id FROM task WHERE task_kind = 'CAPABILITY_INTAKE');
+DELETE FROM task_item
+WHERE task_id IN (SELECT id FROM task WHERE task_kind = 'CAPABILITY_INTAKE');
+UPDATE task_item_conclusion
+SET task_id = NULL
+WHERE task_id IN (SELECT id FROM task WHERE task_kind = 'CAPABILITY_INTAKE');
 DELETE FROM task WHERE task_kind = 'CAPABILITY_INTAKE';
 
 -- 3. 清理 task_template.exit_codes_json 与 material_kind.suggested_task_kinds_json

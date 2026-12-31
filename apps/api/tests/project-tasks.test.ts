@@ -29,7 +29,7 @@ describe('task trees of project sets', () => {
     const res = await api.call(chen, 'GET', `/project-sets/${SEED_PROJECT_SET1_ID}/tasks`);
     expect(res.status).toBe(200);
     const { tasks, metaTasks, materialLists } = res.json.data;
-    expect(tasks).toHaveLength(20);
+    expect(tasks).toHaveLength(19);
     // 上级在前：研发管理第一个，立项及其下的任务依次排开
     expect(tasks[0].templateCode).toBe('RD_MANAGEMENT');
     expect(tasks.slice(1, 7).map((t: any) => t.templateCode)).toEqual([
@@ -71,7 +71,7 @@ describe('task trees of project sets', () => {
     expect(created.status).toBe(200);
     const id = created.json.data.id as string;
     const before = await treeOf(id);
-    expect(before.tasks).toHaveLength(20);
+    expect(before.tasks).toHaveLength(19);
 
     // 停用一个模板：已建的项目集不变，之后新建的不再复制它
     const off = await api.call(pmo, 'PATCH', '/task-templates/INCOME_AUDIT', { isActive: false });
@@ -83,13 +83,13 @@ describe('task trees of project sets', () => {
     expect(
       (await api.call(pmo, 'PATCH', '/task-templates/INCOME_AUDIT', { isActive: false })).status,
     ).toBe(200);
-    expect((await treeOf(id)).tasks).toHaveLength(20);
+    expect((await treeOf(id)).tasks).toHaveLength(19);
     const next = await api.call(pmo, 'POST', '/project-sets', {
       code: 'T_TREE2',
       name: '任务树二',
     });
     const after = await treeOf(next.json.data.id);
-    expect(after.tasks).toHaveLength(19);
+    expect(after.tasks).toHaveLength(18);
     expect(byCode(after.tasks, 'INCOME_AUDIT')).toBeUndefined();
     expect(byCode(after.tasks, 'FINAL_ACCEPT_REVIEW').predecessorIds).toEqual([
       byCode(after.tasks, 'OUTCOME_CHECK').id,
@@ -105,7 +105,7 @@ describe('task trees of project sets', () => {
       'GET',
       `/admin/audit-logs?action=PROJECT_SET_CREATED&targetId=${id}&pageSize=50`,
     );
-    expect(audit.json.data.items[0].diffSnapshot.taskCount).toBe(20);
+    expect(audit.json.data.items[0].diffSnapshot.taskCount).toBe(19);
   });
 
   test('business admins add, edit and discard tasks', async () => {
@@ -122,7 +122,7 @@ describe('task trees of project sets', () => {
     expect(added.status).toBe(200);
     const extra = added.json.data;
     let tasks = (await treeOf(id)).tasks;
-    expect(tasks).toHaveLength(21);
+    expect(tasks).toHaveLength(20);
     expect(extra).toMatchObject({
       name: '立项评审（补评）',
       parentId: byCode(tasks, 'INITIATION').id,
@@ -170,7 +170,7 @@ describe('task trees of project sets', () => {
     expect(discarded.json.data.discarded).toBe(1);
     const left = await treeOf(id);
     tasks = left.tasks;
-    expect(tasks).toHaveLength(20);
+    expect(tasks).toHaveLength(19);
     expect(left.metaTasks.some((m: any) => m.taskId === extra.id)).toBe(false);
 
     const audit = await api.call(
