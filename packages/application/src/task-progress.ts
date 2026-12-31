@@ -26,11 +26,8 @@ import type { MetaTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { afterUndoMaterialRole, checkMaterialRoleBeforeComplete } from './material-lists.ts';
 import { notify } from './task-notify.ts';
-import {
-  addProjectsToTaskReview,
-  loadReviewFacts,
-  removeProjectFromTaskReview,
-} from './task-reviews.ts';
+import { dispatchProjectJoined, dispatchProjectRemoved } from './task-executors.ts';
+import { loadReviewFacts } from './task-reviews.ts';
 
 /**
  * 任务按项目拆分后的执行（DOC-02 §8.2）：元任务的调整、完成与撤回，任务项的完成、撤回、
@@ -92,7 +89,7 @@ async function joinReviews(
   actorId: string,
 ) {
   for (const { task, projectIds } of pairs) {
-    await addProjectsToTaskReview(tx, task, projectIds, actorId);
+    await dispatchProjectJoined(tx, task, projectIds, actorId);
   }
 }
 
@@ -453,7 +450,7 @@ export async function removeProjectFromTask(
   assertCanRemoveProject(board, task, project.id);
   const reason = input.body.reason.trim();
   await ctx.repos.runInTx(async (tx) => {
-    await removeProjectFromTaskReview(tx, task, project.id);
+    await dispatchProjectRemoved(tx, task, project.id);
     await tx.tasks.updateTaskItem(task.id, project.id, {
       removedAt: nowIso(),
       removedBy: ctx.actor.id,
@@ -481,7 +478,7 @@ export async function restoreProjectToTask(
   const { task, board, project } = await taskItemContext(ctx, input);
   assertCanRestoreProject(board, task, project.id);
   await ctx.repos.runInTx(async (tx) => {
-    await addProjectsToTaskReview(tx, task, [project.id], ctx.actor.id);
+    await dispatchProjectJoined(tx, task, [project.id], ctx.actor.id);
     await tx.tasks.updateTaskItem(task.id, project.id, {
       removedAt: null,
       removedBy: null,

@@ -308,6 +308,7 @@ export async function confirmProjectCheck(
     targetType: 'PROJECT',
     targetId: projectId,
     projectId,
+    taskId,
     result,
     basis: materialIds.length > 0 ? 'SIGNED_MATERIAL' : null,
     materials: materialRefsOf(foundMaterials),

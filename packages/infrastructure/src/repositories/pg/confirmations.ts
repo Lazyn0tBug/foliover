@@ -53,7 +53,7 @@ export function createConfirmationRepository(q: Sql): ConfirmationRepository {
       await q`
         INSERT INTO task_item_conclusion
           (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, detail_json, supersedes_id, registered_by, registered_at)
-        VALUES (${c.id}, NULL, ${c.projectId ?? c.targetId}, ${c.kind}, ${c.result},
+        VALUES (${c.id}, ${c.taskId ?? null}, ${c.projectId ?? c.targetId}, ${c.kind}, ${c.result},
           ${q.json(c.materials as any)}, ${c.note}, ${q.json((c.detail ?? {}) as any)}, ${c.supersedesId}, ${c.registeredBy}, ${c.registeredAt})`;
     },
 

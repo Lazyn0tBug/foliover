@@ -116,33 +116,34 @@ export async function confirmOutcomeCollection(
   const note = normalizeConfirmationNote(input.body.note, '说明');
   const now = new Date().toISOString();
 
-  const confirmation: Confirmation = {
-    id: crypto.randomUUID(),
-    kind: 'OUTCOME_COLLECTION_CONFIRMATION',
-    targetType: 'PROJECT',
-    targetId: projectId,
-    projectId,
-    result: 'CONFIRMED',
-    basis: materialIds.length > 0 ? 'SIGNED_MATERIAL' : null,
-    materials: materialRefsOf(foundMaterials),
-    note,
-    supersedesId,
-    registeredBy: ctx.actor.id,
-    registeredAt: now,
-  };
-
-  await ctx.repos.runInTx(async (tx) => {
-    await tx.confirmations.insertConfirmation(confirmation);
-    if (project.projectSetId) {
-      const tasks = await tx.tasks.listTasks(project.projectSetId);
-      const collectionTask = tasks.find((t) => t.templateCode === 'OUTCOME_COLLECTION');
-      if (collectionTask) {
-        if (!collectionTask.startedAt) await tx.tasks.setTaskStartedAt(collectionTask.id, now);
-        await tx.tasks.updateTaskItem(collectionTask.id, projectId, {
-          completedAt: now,
-          completedBy: ctx.actor.id,
-        });
-      }
+  const confirmation = await ctx.repos.runInTx(async (tx) => {
+    const collectionTask = project.projectSetId
+      ? (await tx.tasks.listTasks(project.projectSetId)).find(
+          (t) => t.taskKind === 'AFFAIR' && t.templateCode === 'OUTCOME_COLLECTION',
+        )
+      : undefined;
+    const row: Confirmation = {
+      id: crypto.randomUUID(),
+      kind: 'OUTCOME_COLLECTION_CONFIRMATION',
+      targetType: 'PROJECT',
+      targetId: projectId,
+      projectId,
+      taskId: collectionTask?.id ?? null,
+      result: 'CONFIRMED',
+      basis: materialIds.length > 0 ? 'SIGNED_MATERIAL' : null,
+      materials: materialRefsOf(foundMaterials),
+      note,
+      supersedesId,
+      registeredBy: ctx.actor.id,
+      registeredAt: now,
+    };
+    await tx.confirmations.insertConfirmation(row);
+    if (collectionTask) {
+      if (!collectionTask.startedAt) await tx.tasks.setTaskStartedAt(collectionTask.id, now);
+      await tx.tasks.updateTaskItem(collectionTask.id, projectId, {
+        completedAt: now,
+        completedBy: ctx.actor.id,
+      });
     }
     await tx.audit.recordAuditLog({
       traceId: ctx.traceId,
@@ -154,6 +155,7 @@ export async function confirmOutcomeCollection(
       diffSnapshot: { materialCount: materialIds.length, supersedesId },
       clientIp: ctx.clientIp,
     });
+    return row;
   });
 
   const members = await ctx.repos.projects.getProjectMemberIds(projectId);

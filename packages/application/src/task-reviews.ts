@@ -6,8 +6,11 @@ import type { Activity } from '../../domain/src/research/types.ts';
 import {
   formatReviewCode,
   hasReviewItemStarted,
+  isTerminalReviewItemStatus,
   normalizeReviewTitle,
 } from '../../domain/src/review/reviews.ts';
+import { planRevokeOrAbortExecution } from '../../domain/src/review/execution/finish.ts';
+import { projectReviewActivityState } from '../../domain/src/review/execution/state.ts';
 import { assertReviewRubricEditable } from '../../domain/src/review/rubric-model.ts';
 import { assertReviewModelChangeable } from '../../domain/src/review/review-rules.ts';
 import type { Review, RubricBaseline } from '../../domain/src/review/types.ts';
@@ -17,9 +20,14 @@ import {
   ACTIVE_TASK_STATUSES,
   detachProjectsFromReviewTasks,
   groupBy,
+  refreshReviewTaskStatuses,
 } from './assignments/review-tasks.ts';
+import type { UseCaseContext } from './context.ts';
 import { copyIntoReviewBaseline, syncReviewRubricToItems } from './rubric-baselines.ts';
 import { validConfirmationsByExecution } from './review-confirmations.ts';
+import { loadItemRule } from './review-rule.ts';
+import { cancelOpenItemsForActivities } from './review-sessions.ts';
+import { lockActivityChain } from './reviews/locks.ts';
 
 /**
  * 评审任务与评审（DOC-02 §4.2、§8.2）：一个评审任务对应一个评审。
@@ -370,4 +378,58 @@ export async function loadReviewFacts(
     });
   }
   return out;
+}
+
+/** 项目终止时（研发中止/未立项）：作废准备中的评审轮次，关闭未终结评审项并取消待开评日程 */
+export async function closeOpenReviewItems(
+  tx: RepositoryBundle,
+  ctx: UseCaseContext,
+  projectId: string,
+  reason = '研发中止',
+): Promise<{ closed: number; voided: number }> {
+  let closed = 0;
+  let voided = 0;
+  for (const peek of await tx.activities.listActivitiesByProject(projectId)) {
+    if (peek.activityType !== 'REVIEW' || isTerminalReviewItemStatus(peek.status)) continue;
+    const { activity, review } = await lockActivityChain(tx, peek.id);
+    const rule = await loadItemRule(tx, review);
+    let executions = await tx.executions.listExecutionsByActivity(activity.id);
+    const preparing = executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'PREPARING');
+    if (preparing) {
+      const plan = planRevokeOrAbortExecution({
+        target: preparing,
+        allExecutions: executions,
+        rule,
+        reason,
+      });
+      await tx.executions.revokeOrAbortExecution(preparing.id, {
+        lifecycleStatus: plan.lifecycleStatus,
+        outcome: plan.outcome,
+        revokedBy: ctx.actor.id,
+        reason,
+        submittedExpertCount: 0,
+        overallScore: { abortedBeforeCompletion: true, items: [] },
+      });
+      voided += 1;
+      executions = await tx.executions.listExecutionsByActivity(activity.id);
+    }
+    const projected = projectReviewActivityState(executions, rule);
+    if (isTerminalReviewItemStatus(projected.status)) {
+      await tx.activities.updateActivityProjection(
+        activity.id,
+        projected.status,
+        projected.currentExecutionId,
+      );
+    } else {
+      await tx.activities.updateActivityProjection(
+        activity.id,
+        'CLOSED',
+        projected.currentExecutionId,
+      );
+      closed += 1;
+    }
+    await cancelOpenItemsForActivities(tx, ctx.actor.id, [activity.id], reason);
+    if (review) await refreshReviewTaskStatuses(tx, review.id);
+  }
+  return { closed, voided };
 }

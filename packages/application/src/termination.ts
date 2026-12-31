@@ -8,20 +8,13 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import { planTermination } from '../../domain/src/research/termination.ts';
-import { planRevokeOrAbortExecution } from '../../domain/src/review/execution/finish.ts';
-import { projectReviewActivityState } from '../../domain/src/review/execution/state.ts';
-import { isTerminalReviewItemStatus } from '../../domain/src/review/reviews.ts';
 import { isContainerTask } from '../../domain/src/tasks/progress.ts';
 import type { Confirmation } from '../../domain/src/tasks/confirmations.ts';
-import { refreshReviewTaskStatuses } from './assignments/review-tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
-import { cancelOpenItemsForActivities } from './review-sessions.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
-import { loadItemRule } from './review-rule.ts';
-import { lockActivityChain } from './reviews/locks.ts';
-import { removeProjectFromTaskReview } from './task-reviews.ts';
+import { dispatchProjectHalted, dispatchProjectRemoved } from './task-executors.ts';
 
 const TERMINATION_REASON = '研发中止';
 const nowIso = () => new Date().toISOString();
@@ -32,68 +25,12 @@ async function lockProject(tx: RepositoryBundle, projectId: string) {
   return project;
 }
 
-/** 登记研发中止之后：作废筹备中的那一次，关闭没有结论的评审项 */
-export async function closeOpenReviewItems(
-  tx: RepositoryBundle,
-  ctx: UseCaseContext,
-  projectId: string,
-  reason = TERMINATION_REASON,
-) {
-  let closed = 0;
-  let voided = 0;
-  for (const peek of await tx.activities.listActivitiesByProject(projectId)) {
-    if (peek.activityType !== 'REVIEW' || isTerminalReviewItemStatus(peek.status)) continue;
-    const { activity, review } = await lockActivityChain(tx, peek.id);
-    const rule = await loadItemRule(tx, review);
-    let executions = await tx.executions.listExecutionsByActivity(activity.id);
-    const preparing = executions.find((e) => !e.isRevoked && e.lifecycleStatus === 'PREPARING');
-    if (preparing) {
-      const plan = planRevokeOrAbortExecution({
-        target: preparing,
-        allExecutions: executions,
-        rule,
-        reason,
-      });
-      await tx.executions.revokeOrAbortExecution(preparing.id, {
-        lifecycleStatus: plan.lifecycleStatus,
-        outcome: plan.outcome,
-        revokedBy: ctx.actor.id,
-        reason,
-        submittedExpertCount: 0,
-        overallScore: { abortedBeforeCompletion: true, items: [] },
-      });
-      voided += 1;
-      executions = await tx.executions.listExecutionsByActivity(activity.id);
-    }
-    const projected = projectReviewActivityState(executions, rule);
-    if (isTerminalReviewItemStatus(projected.status)) {
-      await tx.activities.updateActivityProjection(
-        activity.id,
-        projected.status,
-        projected.currentExecutionId,
-      );
-    } else {
-      await tx.activities.updateActivityProjection(
-        activity.id,
-        'CLOSED',
-        projected.currentExecutionId,
-      );
-      closed += 1;
-    }
-    // 还在等开评的日程随之取消（日程保留，用于计划与实际对照）。
-    await cancelOpenItemsForActivities(tx, ctx.actor.id, [activity.id], reason);
-    if (review) await refreshReviewTaskStatuses(tx, review.id);
-  }
-  return { closed, voided };
-}
-
 /** 还没有开始的任务移出本项目，返回涉及的任务数 */
 export async function moveOutOfUnstartedTasks(
   tx: RepositoryBundle,
   ctx: UseCaseContext,
   projectSetId: string,
   projectId: string,
-  _direction: 'OUT' = 'OUT',
   reason = TERMINATION_REASON,
 ): Promise<number> {
   const [tasks, items] = await Promise.all([
@@ -106,7 +43,7 @@ export async function moveOutOfUnstartedTasks(
     const item = items.find((i) => i.taskId === task.id && i.projectId === projectId);
     if (!item) continue;
     if (task.startedAt || item.removedAt || item.completedAt) continue;
-    await removeProjectFromTaskReview(tx, task, projectId);
+    await dispatchProjectRemoved(tx, task, projectId);
     await tx.tasks.updateTaskItem(task.id, projectId, {
       removedAt: nowIso(),
       removedBy: ctx.actor.id,
@@ -195,9 +132,9 @@ export async function registerTermination(
       registeredAt: nowIso(),
     };
     await tx.confirmations.insertConfirmation(confirmation);
-    const effects = await closeOpenReviewItems(tx, ctx, projectId);
+    const effects = await dispatchProjectHalted(tx, ctx, projectId, TERMINATION_REASON);
     const tasksLeft = project.projectSetId
-      ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, 'OUT')
+      ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId)
       : 0;
     await notifyMembers(
       tx,

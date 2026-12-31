@@ -16,7 +16,8 @@ import type { ReqBody, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
-import { closeOpenReviewItems, moveOutOfUnstartedTasks } from './termination.ts';
+import { dispatchProjectHalted } from './task-executors.ts';
+import { moveOutOfUnstartedTasks } from './termination.ts';
 
 const nowIso = () => new Date().toISOString();
 
@@ -29,6 +30,17 @@ async function hasScoringExecution(tx: RepositoryBundle, projectId: string): Pro
   return execs.some((e) => !e.isRevoked && e.lifecycleStatus === 'SCORING');
 }
 
+/** 查找项目集任务树中的立项确认任务 */
+async function findInitiationConfirmTask(tx: RepositoryBundle, projectSetId: string | null) {
+  if (!projectSetId) return undefined;
+  const tasks = await tx.tasks.listTasks(projectSetId);
+  return tasks.find(
+    (t) =>
+      t.taskKind === 'AFFAIR' &&
+      (t.templateCode === 'INITIATION_CONFIRM' || t.name.includes('立项确认')),
+  );
+}
+
 /** 登记已立项后，如果项目集任务树中有立项确认任务，同步标记本项目的任务项完成 */
 async function completeInitiationConfirmTaskItem(
   tx: RepositoryBundle,
@@ -37,12 +49,7 @@ async function completeInitiationConfirmTaskItem(
   actorId: string,
 ): Promise<void> {
   if (!projectSetId) return;
-  const tasks = await tx.tasks.listTasks(projectSetId);
-  const confirmTask = tasks.find(
-    (t) =>
-      t.taskKind === 'AFFAIR' &&
-      (t.templateCode === 'INITIATION_CONFIRM' || t.name.includes('立项确认')),
-  );
+  const confirmTask = await findInitiationConfirmTask(tx, projectSetId);
   if (!confirmTask) return;
   const items = await tx.tasks.listTaskItems(projectSetId);
   const item = items.find((i) => i.taskId === confirmTask.id && i.projectId === projectId);
@@ -101,9 +108,11 @@ export async function registerInitiationConfirmation(
       materials,
       note: input.body.note,
     });
+    const initConfirmTask = await findInitiationConfirmTask(tx, project.projectSetId);
     const confirmation: Confirmation = {
       ...plan,
       id: crypto.randomUUID(),
+      taskId: initConfirmTask?.id ?? null,
       registeredBy: ctx.actor.id,
       registeredAt: nowIso(),
     };
@@ -121,9 +130,9 @@ export async function registerInitiationConfirmation(
         '项目已登记为已立项，进入日常管理环节。',
       );
     } else {
-      await closeOpenReviewItems(tx, ctx, projectId, '未立项');
+      await dispatchProjectHalted(tx, ctx, projectId, '未立项');
       if (project.projectSetId) {
-        await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, 'OUT', '未立项');
+        await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '未立项');
       }
       await notifyRecipients(
         tx,
@@ -185,9 +194,9 @@ export async function returnInitiationProject(
       registeredAt: nowIso(),
     };
     await tx.confirmations.insertConfirmation(confirmation);
-    const effects = await closeOpenReviewItems(tx, ctx, projectId, '立项退回');
+    const effects = await dispatchProjectHalted(tx, ctx, projectId, '立项退回');
     const tasksLeft = project.projectSetId
-      ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, 'OUT', '立项退回')
+      ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '立项退回')
       : 0;
     await notifyRecipients(
       tx,
@@ -246,16 +255,9 @@ export async function withdrawInitiationProject(
       registeredAt: nowIso(),
     };
     await tx.confirmations.insertConfirmation(confirmation);
-    const effects = await closeOpenReviewItems(tx, ctx, projectId, '项目负责人撤回');
+    const effects = await dispatchProjectHalted(tx, ctx, projectId, '项目负责人撤回');
     const tasksLeft = project.projectSetId
-      ? await moveOutOfUnstartedTasks(
-          tx,
-          ctx,
-          project.projectSetId,
-          projectId,
-          'OUT',
-          '项目负责人撤回',
-        )
+      ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '项目负责人撤回')
       : 0;
     const [memberIds, bizAdminIds] = await Promise.all([
       tx.projects.getProjectMemberIds(projectId),

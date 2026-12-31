@@ -60,7 +60,9 @@ export interface Confirmation {
   targetType: ConfirmationTargetType;
   targetId: string;
   projectId: string | null;
-  /** 评审确认：PASSED / FAILED；研发中止：TERMINATED / REVOKED（已撤销） */
+  /** 任务项结论对应的任务编号（可空） */
+  taskId?: string | null;
+  /** 评审确认：PASSED / FAILED；研发中止：TERMINATED */
   result: string;
   basis: ConfirmationBasis | null;
   materials: ConfirmationMaterialRef[];
