@@ -6,6 +6,7 @@ import {
   type EnginePolicy,
   type ImportPreview,
   type ImportRowError,
+  type SpreadsheetProgressReporter,
   type TabularColumnDef,
 } from './types.ts';
 
@@ -33,6 +34,8 @@ export interface ImportTabularOptions {
   enginePolicy?: EnginePolicy;
   aiHeaderMapper?: AiHeaderMapper;
   limits?: XlsxGuardLimits;
+  /** 可选阶段进度回调（可直接接入 LongJobReporter） */
+  onProgress?: SpreadsheetProgressReporter;
   /** 可选：判定某行是否视为空行跳过 */
   skipRow?: (mappedRaw: Record<string, string>) => boolean;
 }
@@ -48,7 +51,9 @@ export async function importTabularWorkbook<T extends Record<string, unknown>>(
   buffer: Buffer,
   opts: ImportTabularOptions,
 ): Promise<ImportPreview<T>> {
+  opts.onProgress?.('GUARDING', '正在校验工作簿安全与结构');
   const wb = await loadXlsxWorkbook(buffer, opts.limits);
+  opts.onProgress?.('PROFILING', '正在分析表头并选择解析引擎');
   const profile = profileWorkbook(wb, { columns: opts.columns });
   const decision = decideEngine(profile, opts.enginePolicy ?? 'AUTO');
 
@@ -79,6 +84,7 @@ export async function importTabularWorkbook<T extends Record<string, unknown>>(
     };
   }
 
+  opts.onProgress?.('PARSING', `正在通过 DuckDB 读取工作表「${sheetName}」`);
   const duckData = await readXlsxRowsWithDuckDb(buffer, {
     sheetName,
     headerRowNo: profile.headerRowNo,
@@ -96,6 +102,7 @@ export async function importTabularWorkbook<T extends Record<string, unknown>>(
         `表头与标准列未完全匹配，且当前未配置 AI 表头映射能力（${decision.reason}）`,
       );
     }
+    opts.onProgress?.('AI_MAPPING', '正在通过 AI 推断表头映射');
     const validKeys = new Set(opts.columns.map((c) => c.key));
     const aiRes = await opts.aiHeaderMapper({
       headers: duckData.headers,
@@ -123,6 +130,7 @@ export async function importTabularWorkbook<T extends Record<string, unknown>>(
     if (!sourceByKey.has(key)) sourceByKey.set(key, src);
   }
 
+  opts.onProgress?.('VALIDATING', `正在逐行校验 ${duckData.rows.length} 条记录`);
   const validRows: Array<{ rowNo: number; data: T }> = [];
   const errors: ImportRowError[] = [];
 

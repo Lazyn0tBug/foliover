@@ -1,7 +1,7 @@
 # foliover 公共能力设计规范
 
 > **文档编号**：DOC-10-COMMON-CAPABILITIES
-> **状态**：已实施（阶段 C1–C4 完成）
+> **状态**：已实施（P0 阶段 C1–C4 与 P1 阶段 P1.1–P1.3 均已完成）
 > **上游依据**：`DOC-04-ARCH`（四层依赖倒置与五应用域边界）、`DOC-06-DB`（受控 JSON 扩展列与双栈持久化）、`DOC-07-AI-HARNESS`（AI 编译与校验边界）
 > **范围**：零业务依赖的横向公共能力版图、依赖选型原则，以及近期重点落地的 **`packages/data-io/`（JSON + 表格三级路由双引擎）** 详细设计。
 
@@ -22,11 +22,11 @@
 
 | 公共能力域 | 职责定位 | 现有/目标依托 | 演进优先级 |
 | :--- | :--- | :--- | :--- |
-| **① 数据交换（JSON + 表格）** | 安全 JSON 读写与受控扩展列校验；Excel 安全防护、探针路由、DuckDB 批量清洗、AI 语义抽取与同源模板导出 | 新建 `packages/data-io/`（`zod` + `@duckdb/node-api` + `exceljs`） | **P0（阶段 C 立即实施）** |
-| **② 本体与能力注册内核** | 声明式本体建模与完整性校验；运行时统一能力注册表（鉴权/盲视/Zod 契约），支撑前端状态字典单一信源与未来 MCP / Skill 导出 | `packages/ontology/src/{kernel,define,render}.ts` + `packages/application/src/capability-registry.ts` | **P1（按需演进）** |
-| **③ 内容寻址文件托管** | SHA-256 内容寻址去重、路径穿越与扩展名/魔数校验、安全流式下载、引用计数与孤儿清理 | 统一收口 `storage.ts` / `material-storage.ts` / `backup-storage.ts` | **P1（按需合并去重）** |
-| **④ 异步长任务与领域事件** | 耗时任务提交、阶段进度回报、断线续接与自动清理；轻量进程内领域事件发布/订阅 | 现有 `long_job` + `DomainEventBus`（后续大表导入/导出直接复用） | **P1（按需接入）** |
-| **⑤ 基础原语（时间 / 数值 / 安全 / 日志 / 错误）** | UTC ISO 时间解析与本地自然日、十进制精确舍入、Argon2id/AES-256-GCM/SHA-256、事件式结构化日志、带追踪号错误 | `Bun.password`、`node:crypto`、`pathe`、`pino`、现有 `time.ts`/`security.ts`/`errors.ts`/`logger.ts` | **P2（立规约，靠门禁守卫）** |
+| **① 数据交换（JSON + 表格）** | 安全 JSON 读写与受控扩展列校验；Excel 安全防护、探针路由、DuckDB 批量清洗、AI 语义抽取与同源模板导出 | `packages/data-io/`（`zod` + `@duckdb/node-api` + `exceljs`） | **P0（已完成）** |
+| **② 本体与能力注册内核** | 声明式本体建模与完整性校验；本体字典单一信源提取与运行时能力注册表（MCP Tool 导出/安全调用） | `packages/ontology/src/{kernel,define,render,dictionary}.ts` + `packages/application/src/capability-registry.ts` | **P1（已完成）** |
+| **③ 内容寻址文件托管** | SHA-256 内容寻址去重、路径穿越与扩展名/魔数校验、安全流式下载、孤儿文件清理 | `packages/infrastructure/src/blob-storage.ts`（统一收口 `material-storage.ts` 与 `storage.ts`） | **P1（已完成）** |
+| **④ 异步长任务与领域事件** | 耗时任务提交、阶段进度回报、断线续接与自动清理；大表/AI 表格导入长任务桥接；轻量领域事件总线 | `long_job`（含 `SPREADSHEET_IMPORT`）+ `spreadsheet-import-job.ts` + `DomainEventBus` | **P1（已完成）** |
+| **⑤ 基础原语（时间 / 数值 / 安全 / 日志 / 错误）** | UTC ISO 时间解析与本地自然日、十进制精确舍入、Argon2id/AES-256-GCM/SHA-256、事件式结构化日志、带追踪号错误 | `Bun.password`、`node:crypto`、`pathe`、`pino`、现有 `time.ts`/`security.ts`/`errors.ts`/`logger.ts` | **P2（已就位，靠门禁守卫）** |
 
 ---
 

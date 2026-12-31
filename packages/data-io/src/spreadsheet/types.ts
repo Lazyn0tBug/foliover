@@ -81,6 +81,8 @@ export interface WorkbookProfile {
   reason: string;
 }
 
+export type SpreadsheetProgressReporter = (stage: string, detail?: string) => void;
+
 export interface EngineDecision {
   engine: SpreadsheetEngineKind;
   reason: string;

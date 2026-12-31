@@ -46,6 +46,7 @@ export {
   type ImportPreview,
   type ImportRowError,
   type SpreadsheetEngineKind,
+  type SpreadsheetProgressReporter,
   type TabularColumnDef,
   type WorkbookProfile,
 } from './types.ts';

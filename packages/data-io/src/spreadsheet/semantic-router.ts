@@ -6,6 +6,7 @@ import {
   SpreadsheetValidationError,
   type EnginePolicy,
   type SpreadsheetEngineKind,
+  type SpreadsheetProgressReporter,
   type WorkbookProfile,
 } from './types.ts';
 
@@ -91,6 +92,8 @@ export interface RouteSemanticImportOptions<TResult> {
   enginePolicy?: EnginePolicy;
   limits?: XlsxGuardLimits;
   gridLimits?: ExtractGridOptions;
+  /** 可选阶段进度回调（可直接接入 LongJobReporter） */
+  onProgress?: SpreadsheetProgressReporter;
   /** Tier 1：命中自描述元数据表时的确定性读取器 */
   metaReader?: (wb: ExcelJS.Workbook) => Promise<TResult> | TResult;
   /** Tier 3：无元数据或复杂外部表时的 AI 语义抽取器 */
@@ -114,7 +117,9 @@ export async function routeSemanticWorkbookImport<TResult>(
   buffer: Buffer,
   opts: RouteSemanticImportOptions<TResult>,
 ): Promise<RoutedSemanticResult<TResult>> {
+  opts.onProgress?.('GUARDING', '正在校验工作簿安全与结构');
   const wb = await loadXlsxWorkbook(buffer, opts.limits);
+  opts.onProgress?.('PROFILING', '正在识别表格元数据与布局特征');
   const profile = profileWorkbook(wb, { metaSheetName: opts.metaSheetName });
   const policy = opts.enginePolicy ?? 'AI_REQUIRED_REVIEW';
 
@@ -122,6 +127,7 @@ export async function routeSemanticWorkbookImport<TResult>(
     if (!opts.metaReader) {
       throw new SpreadsheetValidationError('检测到自描述元数据表，但未提供元数据读取器');
     }
+    opts.onProgress?.('PARSING', '正在按自描述元数据确定性读回');
     const data = await opts.metaReader(wb);
     return {
       engine: 'SELF_DESCRIBING_META',
@@ -149,14 +155,21 @@ export async function routeSemanticWorkbookImport<TResult>(
     throw new SpreadsheetValidationError('该文件不是系统导出的标准回传模板，且当前未启用 AI 解析');
   }
 
+  const maxRows = opts.gridLimits?.maxRows ?? 200;
+  const maxCols = opts.gridLimits?.maxCols ?? 40;
+  opts.onProgress?.('AI_MAPPING', '正在通过 AI 抽取复杂表格语义');
   const grid = extractWorkbookGrid(wb, {
     sheetName: profile.primarySheetName ?? undefined,
     ...opts.gridLimits,
+    maxRows,
+    maxCols,
   });
   const extracted = await opts.aiExtractor({ grid, profile: semanticProfile });
   const warnings = [...(extracted.warnings ?? [])];
   if (grid.truncated) {
-    warnings.push('原工作表超出单次语义抽取窗口，已截断前 200 行 × 40 列，请仔细核对');
+    warnings.push(
+      `原工作表超出单次语义抽取窗口，已截断前 ${maxRows} 行 × ${maxCols} 列，请仔细核对`,
+    );
   }
 
   return {

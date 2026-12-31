@@ -11,6 +11,7 @@ export const LONG_JOB_KINDS = [
   'RUBRIC_EXCEL_IMPORT',
   'DASHBOARD_ANALYSIS',
   'SYSTEM_BACKUP',
+  'SPREADSHEET_IMPORT',
 ] as const;
 export type LongJobKind = (typeof LONG_JOB_KINDS)[number];
 
@@ -29,6 +30,7 @@ export const LONG_JOB_TARGET_TYPE: Record<LongJobKind, string> = {
   RUBRIC_EXCEL_IMPORT: 'REVIEW',
   DASHBOARD_ANALYSIS: 'DASHBOARD_SCOPE',
   SYSTEM_BACKUP: 'SYSTEM',
+  SPREADSHEET_IMPORT: 'IMPORT_SCOPE',
 };
 
 /** RUNNING 执行中；SUCCEEDED 成功，结果在 result；FAILED 失败，原因在 errorMessage。 */
