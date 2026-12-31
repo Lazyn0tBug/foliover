@@ -5,6 +5,7 @@ import {
   EXECUTION_LIFECYCLE_META,
   EXECUTION_OUTCOME_META,
 } from '../../../lib/labels.ts';
+import { StatusBadge, type StatusTone } from '../../../components/StatusBadge.tsx';
 import {
   activityMaterials,
   currentExecutionActions,
@@ -12,7 +13,15 @@ import {
   type StageGroup,
 } from './project-detail.ts';
 
-/** 按五个环节分组的活动看板 */
+function activityTone(status: string): StatusTone {
+  if (status === 'PASSED') return 'success';
+  if (status === 'FAILED_FINAL') return 'danger';
+  if (status === 'FAILED_RETRYABLE') return 'warn';
+  if (status === 'IN_PROGRESS') return 'primary';
+  return 'neutral';
+}
+
+/** 按五个环节分组的评审项列表（DOC-10 P7/P8：去除「环节 1/2」序号与大段说明文字） */
 export function StageBoard({
   groups,
   activities,
@@ -22,54 +31,43 @@ export function StageBoard({
   onNavigate,
 }: {
   groups: StageGroup[];
-  /** 项目全部评审项：算总数 */
   activities: ProjectActivity[];
-  /** 项目的当前环节；项目已有结局时为空 */
   currentStageCode: string | null | undefined;
   canManageReviews: boolean;
   viewer: { scoreBlind: boolean; canOrchestrate: boolean };
   onNavigate: (route: string) => void;
 }) {
-  const activityCount = activities.length;
   return (
-    <section className="space-y-4">
+    <section className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">按环节分组的活动看板</h2>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            立项、日常管理、初验、终验、交付五个环节；当前环节由评审结果推出，不手工切换
-          </p>
-        </div>
-        <span className="text-xs font-mono tabular-nums text-slate-500">
-          {groups.length} 个环节 · {activityCount} 项活动
+        <h2 className="text-sm font-semibold text-slate-900">各环节评审项</h2>
+        <span className="text-xs font-mono tabular-nums text-slate-400">
+          共 {activities.length} 项
         </span>
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {groups.map(({ stage, activities: stageActs }) => {
           const isCurrentStage = currentStageCode === stage.stageCode;
           return (
             <div
               key={stage.stageCode}
-              className={`bg-white rounded-lg border overflow-hidden ${
+              className={`bg-white rounded-xl border overflow-hidden ${
                 isCurrentStage ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200'
               }`}
             >
-              <div className="px-5 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs tabular-nums text-slate-400">
-                    环节 {stage.sortOrder}
-                  </span>
+              <div className="px-5 py-2.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
                   <span className="text-sm font-semibold text-slate-900">{stage.name}</span>
-                  <span className="font-mono text-[11px] text-slate-500">{stage.stageCode}</span>
-                  {isCurrentStage && (
-                    <span className="text-xs font-medium text-blue-700">· 当前环节</span>
-                  )}
+                  {isCurrentStage && <StatusBadge tone="primary">当前</StatusBadge>}
                 </div>
+                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  {stageActs.length} 项
+                </span>
               </div>
 
               {stageActs.length === 0 ? (
-                <div className="px-5 py-4 text-xs text-slate-400">本环节暂无评审项。</div>
+                <div className="px-5 py-3.5 text-xs text-slate-400">暂无评审项</div>
               ) : (
                 <div className="divide-y divide-slate-100">
                   {stageActs.map((act) => (
@@ -113,10 +111,11 @@ function ActivityRow({
   const curExec = act.currentExecutionSummary;
   const execLifeMeta = curExec ? EXECUTION_LIFECYCLE_META[curExec.lifecycleStatus] : null;
   const execOutcomeMeta = curExec?.outcome ? EXECUTION_OUTCOME_META[curExec.outcome] : null;
+
   return (
-    <div className="p-4 px-5 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/70">
-      <div className="min-w-0 space-y-1.5 flex-1">
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/70">
+      <div className="min-w-0 space-y-1 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => onNavigate(`/activities/${act.id}`)}
@@ -124,37 +123,26 @@ function ActivityRow({
           >
             {act.title}
           </button>
-          <span className={`text-xs font-medium ${aMeta.tone}`}>{aMeta.label}</span>
+          <StatusBadge tone={activityTone(act.status)}>{aMeta.label}</StatusBadge>
           {act.reviewId && showReviewLink && (
             <button
               type="button"
               onClick={() => onNavigate(`/reviews/${act.reviewId}`)}
-              className="text-[11px] text-blue-700 hover:underline"
+              className="text-[11px] text-blue-600 hover:underline"
             >
               所属评审
             </button>
           )}
-          {act.executionCount > 0 && (
-            <span className="text-[11px] font-mono tabular-nums text-slate-500">
-              共 {act.executionCount} 节点（主链 {act.activeChainCount}）
-            </span>
-          )}
         </div>
 
-        {act.description && <p className="text-xs text-slate-600">{act.description}</p>}
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-          <span>
-            材料 {mats.total} 份
-            {mats.total > 0 ? `（线上 ${mats.online} / 线下说明 ${mats.offline}）` : ''}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+          <span>材料 {mats.total} 份</span>
           {curExec && (
-            <span className="font-mono tabular-nums text-slate-700">
-              当前分支：D{curExec.depth}#{curExec.sequenceNo} ·{' '}
-              {execLifeMeta?.label ?? curExec.lifecycleStatus}
-              {execOutcomeMeta ? ` (${execOutcomeMeta.label})` : ''}
+            <span className="tabular-nums">
+              第 {curExec.depth} 轮 · {execLifeMeta?.label ?? curExec.lifecycleStatus}
+              {execOutcomeMeta ? `（${execOutcomeMeta.label}）` : ''}
               {!scoreBlind && curExec.finalScore !== null && curExec.finalScore !== undefined
-                ? ` · 得分 ${curExec.finalScore}`
+                ? ` · ${curExec.finalScore} 分`
                 : ''}
             </span>
           )}
@@ -166,16 +154,16 @@ function ActivityRow({
           <button
             type="button"
             onClick={() => onNavigate(`/executions/${curExec.id}/manage`)}
-            className="px-2.5 py-1.5 rounded border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap"
           >
-            进度监控与出分
+            进度与出分
           </button>
         )}
         {actions.viewResult && curExec && (
           <button
             type="button"
             onClick={() => onNavigate(`/executions/${curExec.id}/result`)}
-            className="px-2.5 py-1.5 rounded border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
             查看结果
           </button>
@@ -183,11 +171,11 @@ function ActivityRow({
         <button
           type="button"
           onClick={() => onNavigate(`/activities/${act.id}`)}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
         >
           <GitBranch className="w-3.5 h-3.5" />
-          活动与分支时间线
-          <ArrowRight className="w-3.5 h-3.5" />
+          详情
+          <ArrowRight className="w-3 h-3" />
         </button>
       </div>
     </div>

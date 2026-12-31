@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-react';
 import {
   deleteMetaTask,
   listProjectSetTasks,
   publishMaterialList,
   taskItemAction,
   undoMetaTask,
+  type ProjectSetTask,
   type ProjectSetTaskTree,
 } from '../../api/project-tasks.ts';
 import { listRubrics, type RubricModel } from '../../api/rubrics.ts';
@@ -19,25 +20,26 @@ import {
   type ReviewModel,
   type TaskTemplate,
 } from '../../api/templates.ts';
-import type { ProjectSetTask } from '../../api/project-tasks.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
-import { PageHeader } from '../../components/ui/page-header.tsx';
+import { SideDrawer } from '../../components/SideDrawer.tsx';
 import { AddTaskModal, DiscardTaskModal, EditTaskModal } from './TaskModals.tsx';
 import { MetaTaskModal } from './MetaTaskModals.tsx';
 import { CompleteMetaTaskModal, ReasonModal } from './TaskActionModals.tsx';
 import { MaterialListModal } from './MaterialListModal.tsx';
+import { ProjectSetMatrix } from './ProjectSetMatrix.tsx';
 import { TaskProgressPanel, type PanelAction } from './TaskProgressPanel.tsx';
 import { progressText } from './progress-form.ts';
 import { TASK_KIND_LABELS, metaTasksOf, taskRows, taskSummary } from './task-tree-form.ts';
 
+type ViewMode = 'matrix' | 'tasks';
+
 /**
- * 项目集的任务树：建立项目集时按当时的模板复制，之后增加、修改、废弃；复制后与模板无关。
- * 每个任务在每个项目上各有一份，进度一栏显示完成数，例如「进行中 10/13」。
- * 点开一行看元任务（调整与办理）与各项目的任务项（标记完成、撤回、移出、放回）。
- * 评审任务对应一个评审，评审任务建立时评审同时建立；名称旁「评审」打开它。
+ * 项目集全景页（DOC-10 §5.3）：
+ * 默认以「项目 × 阶段任务」全景矩阵呈现，点击任意任务列或单元格在右侧抽屉办理步骤与各项目进度，
+ * 也可切换「任务列表」管理任务结构。
  */
 export function ProjectSetTasksView({
   projectSetId,
@@ -52,6 +54,8 @@ export function ProjectSetTasksView({
   const [reviewModels, setReviewModels] = useState<ReviewModel[]>([]);
   const [rubrics, setRubrics] = useState<RubricModel[]>([]);
   const [banner, setBanner] = useState<Feedback | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>('matrix');
+  const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ProjectSetTask | null>(null);
@@ -78,7 +82,7 @@ export function ProjectSetTasksView({
       setRubrics(r.items);
       if (canManage) setMetaTemplates((await listMetaTaskTemplates()).metaTaskTemplates);
     } catch (err) {
-      setBanner({ type: 'err', text: errorMessage(err, '加载任务树失败') });
+      setBanner({ type: 'err', text: errorMessage(err, '加载项目集失败') });
     }
   };
 
@@ -88,6 +92,12 @@ export function ProjectSetTasksView({
 
   const kindNames = useMemo(() => new Map(kinds.map((k) => [k.code, k.name])), [kinds]);
   const tasks = tree?.tasks ?? [];
+  const orderedRows = useMemo(() => taskRows(tasks), [tasks]);
+  const drawerTask = useMemo(
+    () => (drawerTaskId ? (tasks.find((t) => t.id === drawerTaskId) ?? null) : null),
+    [drawerTaskId, tasks],
+  );
+
   const toggle = (id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -95,6 +105,7 @@ export function ProjectSetTasksView({
       else next.add(id);
       return next;
     });
+
   const saved = async (text: string) => {
     setBanner({ type: 'ok', text });
     setAdding(false);
@@ -103,7 +114,9 @@ export function ProjectSetTasksView({
     setAction(null);
     await load();
   };
+
   const projectName = (id: string) => tree?.projects.find((p) => p.id === id)?.name ?? '';
+
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -113,10 +126,11 @@ export function ProjectSetTasksView({
       setAction(null);
     }
   };
+
   const onPanelAction = (task: ProjectSetTask, a: PanelAction) => {
     if (a.kind === 'deleteMeta') {
-      if (!window.confirm(`删除元任务「${a.meta.name}」？`)) return;
-      void run(() => deleteMetaTask(projectSetId, task.id, a.meta.id), '元任务已删除。');
+      if (!window.confirm(`删除办理步骤「${a.meta.name}」？`)) return;
+      void run(() => deleteMetaTask(projectSetId, task.id, a.meta.id), '办理步骤已删除。');
     } else if (a.kind === 'completeProject') {
       if (!window.confirm(`标记「${projectName(a.projectId)}」的${task.name}已完成？`)) return;
       void run(
@@ -124,7 +138,7 @@ export function ProjectSetTasksView({
         '已标记完成。',
       );
     } else if (a.kind === 'publishList') {
-      if (!window.confirm(`发布「${task.name}」的材料清单？发布后项目人员即可看到并按清单提交。`)) {
+      if (!window.confirm(`发布「${task.name}」的材料清单？发布后项目人员即可按清单提交。`)) {
         return;
       }
       void run(() => publishMaterialList(projectSetId, task.id), '材料清单已发布。');
@@ -137,52 +151,93 @@ export function ProjectSetTasksView({
   };
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title={tree ? `任务树 · ${tree.projectSet.name}` : '任务树'}
-        description="建立项目集时按当时的任务模板复制出任务树，连同元任务与材料清单；之后修改模板不影响这里。每个任务在每个项目上各有一份。"
-        actions={
-          canManage
-            ? [{ children: '增加任务', variant: 'default', onClick: () => setAdding(true) }]
-            : undefined
-        }
-      />
-
-      <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
-        <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          前置任务按项目判断：本项目的前置任务完成了，本项目的任务才能开始。业务管理员完成第一项元任务即开始任务，
-          项目人员的元任务在任务开始后按项目办理；各项目由业务管理员标记完成，全部项目完成任务才完成。
-          元任务之间不设前置，次序只作排列；必要的任务与元任务要先改为不必要才能废弃或删除。
+          <h1 className="text-xl font-semibold text-slate-900">
+            {tree ? tree.projectSet.name : '项目集'}
+          </h1>
+          {tree && (
+            <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              {tree.projects.length} 个项目 · {tasks.length} 项任务
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('matrix')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                viewMode === 'matrix'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              项目矩阵
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('tasks')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                viewMode === 'tasks'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              任务列表
+            </button>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+            >
+              增加任务
+            </button>
+          )}
         </div>
       </div>
 
       <FeedbackNotice feedback={banner} />
 
-      <section className="card overflow-x-auto">
-        {!tree ? (
-          <div className="p-8 text-center text-xs text-slate-400">正在加载任务树...</div>
-        ) : (
+      {!tree ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-400">
+          正在加载…
+        </div>
+      ) : viewMode === 'matrix' ? (
+        <ProjectSetMatrix
+          tree={tree}
+          orderedRows={orderedRows}
+          onOpenTask={setDrawerTaskId}
+          onNavigate={onNavigate}
+        />
+      ) : (
+        <section className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-500">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="text-left font-medium px-4 py-2">任务</th>
-                <th className="text-left font-medium px-3 py-2">种类</th>
-                <th className="text-left font-medium px-3 py-2">进度</th>
-                <th className="text-left font-medium px-3 py-2">说明</th>
-                <th className="text-left font-medium px-3 py-2">元任务</th>
-                {canManage && <th className="px-3 py-2" />}
+                <th className="text-left font-medium px-4 py-2.5">任务</th>
+                <th className="text-left font-medium px-3 py-2.5">种类</th>
+                <th className="text-left font-medium px-3 py-2.5">进度</th>
+                <th className="text-left font-medium px-3 py-2.5">说明</th>
+                <th className="text-left font-medium px-3 py-2.5">办理步骤</th>
+                {canManage && <th className="px-3 py-2.5" />}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {taskRows(tasks).map(({ task, depth }) => {
+              {orderedRows.map(({ task, depth }) => {
                 const metas = metaTasksOf(tree.metaTasks, task.id);
                 const list = tree.materialLists.find((l) => l.taskId === task.id);
                 const expanded = open.has(task.id);
                 return (
                   <Fragment key={task.id}>
-                    <tr>
-                      <td className="px-4 py-2">
+                    <tr className="hover:bg-slate-50/60">
+                      <td className="px-4 py-2.5">
                         <div
                           className="flex flex-wrap items-center gap-x-2"
                           style={{ paddingLeft: `${depth * 1.25}rem` }}
@@ -203,25 +258,27 @@ export function ProjectSetTasksView({
                             <button
                               type="button"
                               onClick={() => onNavigate(`/reviews/${tree.reviews[task.id]!.id}`)}
-                              className="text-xs font-medium text-blue-600 hover:text-blue-700"
+                              className="text-xs font-medium text-blue-600 hover:underline"
                             >
                               评审 {tree.reviews[task.id]!.reviewCode}
                             </button>
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-slate-600">
+                      <td className="px-3 py-2.5 text-slate-600">
                         {TASK_KIND_LABELS[task.taskKind]}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-slate-700">
+                      <td className="px-3 py-2.5 whitespace-nowrap text-slate-700 tabular-nums">
                         {progressText(tree.summaries[task.id])}
                       </td>
-                      <td className="px-3 py-2 text-slate-600">
+                      <td className="px-3 py-2.5 text-slate-500">
                         {taskSummary(task, tasks, list, kindNames) || '—'}
                       </td>
-                      <td className="px-3 py-2 text-slate-600">{metas.length || '—'}</td>
+                      <td className="px-3 py-2.5 text-slate-600 tabular-nums">
+                        {metas.length || '—'}
+                      </td>
                       {canManage && (
-                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setEditing(task)}
@@ -258,8 +315,63 @@ export function ProjectSetTasksView({
               })}
             </tbody>
           </table>
+        </section>
+      )}
+
+      <SideDrawer
+        open={Boolean(drawerTask && tree)}
+        title={drawerTask ? drawerTask.name : ''}
+        onClose={() => setDrawerTaskId(null)}
+        footer={
+          drawerTask && tree ? (
+            <div className="w-full flex items-center justify-between gap-2">
+              <div>
+                {tree.reviews[drawerTask.id] && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`/reviews/${tree.reviews[drawerTask.id]!.id}`)}
+                    className="text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    打开关联评审 {tree.reviews[drawerTask.id]!.reviewCode} →
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(drawerTask);
+                      setDrawerTaskId(null);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50"
+                  >
+                    修改任务
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDrawerTaskId(null)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+          ) : undefined
+        }
+      >
+        {drawerTask && tree && (
+          <TaskProgressPanel
+            tree={tree}
+            task={drawerTask}
+            canManage={canManage}
+            canRun={canRun}
+            kindNames={kindNames}
+            onAction={(a) => onPanelAction(drawerTask, a)}
+          />
         )}
-      </section>
+      </SideDrawer>
 
       {adding && tree && (
         <AddTaskModal
@@ -289,7 +401,7 @@ export function ProjectSetTasksView({
           templates={metaTemplates}
           admins={tree.admins}
           onClose={() => setAction(null)}
-          onSaved={() => void saved('元任务已保存。')}
+          onSaved={() => void saved('办理步骤已保存。')}
         />
       )}
       {action && tree && action.a.kind === 'editList' && (

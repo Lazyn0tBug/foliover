@@ -206,13 +206,12 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
   const isLatest = shown && state?.latest && shown.id === state.latest.id;
 
   return (
-    <section className="bg-white border border-slate-200 rounded-xl">
-      <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-800 inline-flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-violet-500" /> AI 分析
-          </h2>
-          {state && <div className="text-[11px] text-slate-500">{state.scopeLabel}</div>}
+    <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-violet-500" />
+          <h2 className="text-sm font-semibold text-slate-900">决策简报</h2>
+          {state && <span className="text-xs text-slate-400">· {state.scopeLabel}</span>}
         </div>
         <div className="flex items-center gap-2">
           {state && state.history.length > 0 && (
@@ -276,12 +275,27 @@ export function AnalysisPanel({ scope }: { scope: AnalysisScope }) {
                 正在查看历史分析。
               </div>
             )}
-            <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
-              {shown.output.summary}
-            </p>
-            <div className="grid md:grid-cols-2 gap-4">
-              <PointList title="问题或风险" points={shown.output.findings} tone="text-red-700" />
-              <PointList title="建议关注" points={shown.output.watchItems} tone="text-amber-700" />
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="rounded-lg bg-slate-50/80 border border-slate-100 p-3.5 space-y-1.5">
+                <h3 className="text-xs font-semibold text-slate-800">核心结论</h3>
+                <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                  {shown.output.summary}
+                </p>
+              </div>
+              <div className="rounded-lg bg-red-50/40 border border-red-100/80 p-3.5">
+                <PointList
+                  title="共性短板与风险"
+                  points={shown.output.findings}
+                  tone="text-red-700"
+                />
+              </div>
+              <div className="rounded-lg bg-amber-50/40 border border-amber-100/80 p-3.5">
+                <PointList
+                  title="管理决策建议"
+                  points={shown.output.watchItems}
+                  tone="text-amber-700"
+                />
+              </div>
             </div>
           </div>
         ) : (
