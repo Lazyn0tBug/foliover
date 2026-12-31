@@ -2,7 +2,7 @@
 
 > **文档编号**：DOC-08-IMPL-PLAN
 >
-> **文档版本**：P0~P6 已完成；P7 按业务模型与本体迁移，P7.1~P7.3 已完成，P7.4 起待实施。
+> **文档版本**：P0~P6 与 P7.1~P7.15 已完成；已完成五域解耦的业务模型、本体设计与系统设计，下一步按阶段 R（R1~R4，含 P7.16 收尾）推进代码重构。
 >
 > **实现状态**：标注「v6」的内容为 2026-12-13 业务对齐后的设计，已在 v6 第 1~6 步（P4.1~P4.6）全部实现。阶段 P5（v7）为 2026-12-15 确认的设计：P5.1、P5.2 已实现（升级后执行 `bun run db:reset -- --yes` 按种子重建数据库，SQLite 与 PostgreSQL 均适用；客观数据部分按 2026-12-16 的 v7.2 修订实现）；P5.3 按 v7.3 修订实现，旧库由迁移 `0010`（PostgreSQL）与启动时的 SQLite 迁移就地升级，不必重建。P5.4（v7.4）为 2026-12-16 设计审查后的修订，已实现，旧库由迁移 `0011`（PostgreSQL）与启动时的 SQLite 迁移就地升级，不必重建。
 >
@@ -132,7 +132,7 @@
 - **顺序理由**：先改存储与后端，前端两步共用同一组接口；P6.3 先做组件，P6.4 只是换选择入口。每步单独出补丁、单独可回退。
 - **之后**：界面用语整理与评审筹备总览（批量开评），再处理代码审查清单的其余项。
 
-### 阶段 P7：按业务模型与本体迁移（设计已定，P7.1~P7.7 已完成）
+### 阶段 P7：按业务模型与本体迁移（P7.1~P7.15 已完成；P7.16 并入阶段 R4 收尾）
 
 业务依据见 `DOC-01-BUSINESS-MODEL`、`DOC-02-ONTOLOGY-DESIGN` 与 `DOC-03-PRD`；目标架构见 `DOC-04-ARCH`，其中写明「现状」的地方就是本阶段要改的地方。起因：功能大多已完成，但各功能分散，看不到上一步的结果，也不知道下一步做什么，业务流程没有按研发管理的思路体现。讨论后确定：研发管理的对象是项目集，经立项、日常管理、初验、终验、交付五个环节；环节与环节下的业务都是任务，由元任务搭建；评审按评审模型进行、按评分模型打分，两者分开；角色放在人员上，系统管理员用管理账号。
 
@@ -166,3 +166,14 @@
 - **不在本阶段**：作废一次评审之后的处理、月报评价项的具体指标、立项能力查重、事务性元任务交给 agent、资料的在线预览、以 Skill 或 MCP 对外提供只读数据（见 `DOC-03-PRD` 第 6 节）。
 - **设计变更（2026-12-28）**：原 P7.3~P7.12（2026-12-22 至 12-24 的设计：评审活动、评审会、评审项三层，文档基线，基础业务共识等）未实施，按 2026-12-28 确定的业务模型与本体改写为上表的 P7.3~P7.15；原 P7.12 Skill/MCP 移到不在本阶段。
 - **调整（2026-12-29，评审会之后）**：P7.10 完成后对照已做的与已讨论的，重排后续各步：原 P7.11 缩为专家与兼任冲突（选择专家是评审会的前置任务，正式评审会的专家在评审前挑选、各场共用）；原 P7.13 拆为立项确认与退回、撤回（P7.13）和检查类任务（P7.14）；交付改为 P7.15；看板已随 P7.9、P7.10 更新，原 P7.15 改为领导视角、主菜单与收尾（P7.16），并收入前面各步留下的小项。
+
+### 阶段 R：五域架构解耦重构与 P7.16 收尾（2026-12-31，设计已定，待实施）
+
+业务与本体依据见 `DOC-01-BUSINESS-MODEL`、`DOC-02-ONTOLOGY-DESIGN`；目标架构与持久化方案见 `DOC-04-ARCH` §1.1/§2.1/§2.4 与 `DOC-06-DB` §3.29。在 P7.15 完成后暂缓 P7.16，先自顶向下完成业务模型（Step 1）→ 本体设计（Step 2）→ 系统设计（Step 3），再按以下 4 个可独立验证与提交的纵向工作包实施代码重构（Step 4）：
+
+| 步骤 | 内容 | 验收标准 |
+| :--- | :--- | :------- |
+| **R1：拆散 `confirmation`、不可撤销终止与月报范围修正** | • SQLite + PG 编号迁移：新建 `task_item_conclusion`（含根记录部分唯一索引 `uq_task_item_conclusion_root`）与 `project_termination`（`UNIQUE(project_id)`），在 `review_execution` 与 `check_round` 上新增确认列；按 `DOC-06-DB` §3.29 分类迁入全部 10 种存量 `confirmation.kind`（含 `CAPABILITY_INTAKE_CONFIRMATION` 归档审计与 `REVIEW_RESULT` 仅取有效记录）后删除 `confirmation` 表；同步更新 `structure-snapshot.json`。<br>• 移除研发中止撤销（领域层、用例层、接口与前端），全部终止登记统一不可撤销。<br>• 修正月报检查范围 `isInMonthlyCheck` 为 `initiation === 'INITIATED' && outcome === 'ONGOING'`（直至已交付或研发中止），并顺手更新 `research/stages.ts` 中 `deliveryCompleted` 的过时注释。 | 迁移测试覆盖全部 10 种存量 `confirmation.kind` 的无损拆分；`column-parity`、一致性检查、单测、接口测试、E2E 与构建全绿。 |
+| **R2：收敛 `TaskKind`、`TaskExecutor` 契约与事件驱动通知** | • SQLite + PG 编号迁移：`capability_list` 去掉 `task_id` 外键列并将唯一约束改为 `UNIQUE(project_id)`；清理交付环节任务 `exit_task_ids_json` 中对 `CAPABILITY_INTAKE` 的引用后再移除 `CAPABILITY_INTAKE` 模板与任务；`task_template.task_kind` 与 `task.task_kind` 收敛为 `MANAGEMENT \| STAGE \| REVIEW \| CHECK \| AFFAIR`（合并 `GENERAL`+`CONFIRM`→`AFFAIR`）。<br>• 在 `packages/domain/src/tasks/` 定义 `TaskExecutor` 接口（`onTaskCreated`、`onProjectJoined`、`onProjectRemoved`、`onProjectHalted`、`onTaskDiscarded`），将 `REVIEW`、`CHECK`、`AFFAIR` 挂载为执行器，收口任务用例与执行器用例之间的直接互调。<br>• 引入 `DomainEventBus`，将站内通知派发从业务用例解耦至独立通知订阅者。 | `TaskKind` 迁移、`exit_task_ids_json` 清理与 `capability_list` 解耦测试通过；`tasks/` 与执行器单向依赖由门禁守卫；通知事件派发单测与全量回归全绿。 |
+| **R3：消除 `activity` 双写，收口为 `review_item`** | • SQLite + PG 编号迁移：新建 `review_item`（与 `task_item` 1:1 关联，合并原 `activity` 与 `review_activity_spec`）；将 `review_execution` 与 `review_session_item` 外键迁至 `review_item_id`（保留三条分支链表部分唯一索引）；迁移非空旧 `MaterialRef` 后退役 `review_activity_spec` 与 `activity`。<br>• 更新评审仓储、用例、接口与前端（顺带在结果页与时间线标出每轮所属评审会场次）。 | 存量评审与日程迁移后数据无损；分支链表唯一索引与并发锁测试全绿；`activity` 表与旧 `MaterialRef` 彻底清理。 |
+| **R4：窄仓储端口、边界门禁升级与 P7.16 收尾** | • 将 `RepositoryBundle` 按 5 应用域切分为窄端口子集（`BasePorts` / `SchedulerPorts` / `ReviewPorts` / `CheckPorts` / `CapabilityPorts` / `NotificationPorts` / `DashboardReadPorts`），用例只声明最小端口集；升级 `scripts/consistency/boundaries.ts` 守卫跨应用域依赖。<br>• 完成 P7.16：领导只读视图、主菜单按 `DOC-03-PRD` §5 重组、业务管理员待办补充待组织与待确认。<br>• 同步更新 `packages/ontology` 的 `implementedBy` 与 `DOC-03`/`DOC-05`/`DOC-06` 现状说明。 | 跨域依赖门禁、角色菜单与领导只读权限测试、SQLite/PG 列一致、全量单测、E2E 与生产构建全部通过。 |
