@@ -4,6 +4,7 @@
     "created_at": "NOT NULL",
     "created_by": "NOT NULL",
     "id": "NOT NULL",
+    "metadata_json": "NOT NULL",
     "registered_at": "NULL",
     "registration_no": "NULL",
     "source_entry_id": "NULL",
@@ -104,6 +105,7 @@
     "created_by": "NOT NULL",
     "description": "NOT NULL",
     "id": "NOT NULL",
+    "metadata_json": "NOT NULL",
     "name": "NOT NULL",
     "previous_version_id": "NULL",
     "source_entry_id": "NULL",
@@ -117,7 +119,6 @@
     "material_id": "NULL",
     "note": "NULL",
     "project_id": "NOT NULL",
-    "task_id": "NOT NULL",
     "updated_at": "NOT NULL",
     "uploaded_at": "NULL",
     "uploaded_by": "NULL"
@@ -634,6 +635,7 @@
   },
   "task": {
     "check_kind": "NULL",
+    "config_json": "NOT NULL",
     "confirm_options_json": "NOT NULL",
     "created_at": "NOT NULL",
     "created_by": "NULL",
@@ -665,6 +667,7 @@
   },
   "task_item_conclusion": {
     "conclusion_kind": "NOT NULL",
+    "detail_json": "NOT NULL",
     "id": "NOT NULL",
     "material_refs_json": "NOT NULL",
     "note": "NULL",
@@ -678,6 +681,7 @@
   "task_template": {
     "check_kind": "NULL",
     "code": "NOT NULL",
+    "config_json": "NOT NULL",
     "confirm_options_json": "NOT NULL",
     "created_at": "NOT NULL",
     "default_material_set_code": "NULL",

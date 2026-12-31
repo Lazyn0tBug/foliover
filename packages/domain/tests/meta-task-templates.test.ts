@@ -121,14 +121,14 @@ describe('任务模板的预设元任务', () => {
     expect(
       normalizePresetMetaTasks(
         [{ metaTaskCode: 'SET_PARTICIPANTS', sortOrder: 2 }],
-        'GENERAL',
+        'AFFAIR',
         metas,
       ),
     ).toEqual([{ metaTaskCode: 'SET_PARTICIPANTS', phase: null, sortOrder: 2 }]);
     expect(() =>
       normalizePresetMetaTasks(
         [{ metaTaskCode: 'SET_PARTICIPANTS', phase: 'PREPARE' }],
-        'CONFIRM',
+        'AFFAIR',
         metas,
       ),
     ).toThrow('只有评审与检查');
@@ -138,21 +138,21 @@ describe('任务模板的预设元任务', () => {
   });
 
   test('元任务须存在、不重复；停用的不能新加入，已在列表中的可以留着', () => {
-    expect(() => normalizePresetMetaTasks([{ metaTaskCode: 'NOPE' }], 'GENERAL', metas)).toThrow(
+    expect(() => normalizePresetMetaTasks([{ metaTaskCode: 'NOPE' }], 'AFFAIR', metas)).toThrow(
       '不存在',
     );
     expect(() =>
       normalizePresetMetaTasks(
         [{ metaTaskCode: 'SET_PARTICIPANTS' }, { metaTaskCode: 'set_participants' }],
-        'GENERAL',
+        'AFFAIR',
         metas,
       ),
     ).toThrow('重复');
-    expect(() =>
-      normalizePresetMetaTasks([{ metaTaskCode: 'OLD_STEP' }], 'GENERAL', metas),
-    ).toThrow('已停用');
+    expect(() => normalizePresetMetaTasks([{ metaTaskCode: 'OLD_STEP' }], 'AFFAIR', metas)).toThrow(
+      '已停用',
+    );
     expect(
-      normalizePresetMetaTasks([{ metaTaskCode: 'OLD_STEP' }], 'GENERAL', metas, [
+      normalizePresetMetaTasks([{ metaTaskCode: 'OLD_STEP' }], 'AFFAIR', metas, [
         { metaTaskCode: 'OLD_STEP', phase: null, sortOrder: 1 },
       ]),
     ).toHaveLength(1);
@@ -188,12 +188,12 @@ describe('任务模板的预设元任务', () => {
     };
     const root = { ...daily, code: 'ROOT', taskKind: 'MANAGEMENT' as const, parentCode: null };
     const all = [root, daily, review];
-    expect(() => normalizeTaskTemplate({ taskKind: 'GENERAL' }, all, review, metas)).toThrow(
+    expect(() => normalizeTaskTemplate({ taskKind: 'AFFAIR' }, all, review, metas)).toThrow(
       '只有评审与检查',
     );
     const ok = normalizeTaskTemplate(
       {
-        taskKind: 'GENERAL',
+        taskKind: 'AFFAIR',
         presetMetaTasks: [{ metaTaskCode: 'SET_PARTICIPANTS', phase: null, sortOrder: 1 }],
       },
       all,
@@ -337,7 +337,7 @@ describe('元任务的完成方式、通知与适用条件', () => {
     // 一般任务不能沿用通用流程
     expect(
       normalizeTaskTemplate(
-        { code: 'G9', name: 'g', taskKind: 'GENERAL', parentCode: 'DAILY', usesCommonFlow: true },
+        { code: 'G9', name: 'g', taskKind: 'AFFAIR', parentCode: 'DAILY', usesCommonFlow: true },
         all,
         undefined,
         metas,

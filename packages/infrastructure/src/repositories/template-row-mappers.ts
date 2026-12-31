@@ -1,3 +1,4 @@
+import type { TaskConfig } from '../../../domain/src/common/extensions.ts';
 import type {
   MaterialKind,
   MaterialSubmitter,
@@ -80,6 +81,7 @@ export function createTemplateRowMappers(c: RowCodec) {
       predecessorCodes: strings('task_template.predecessor_codes_json', r.predecessor_codes_json),
       checkKind: (r.check_kind ?? null) as CheckKind | null,
       confirmOptions: strings('task_template.confirm_options_json', r.confirm_options_json),
+      config: c.json<TaskConfig>('task_template.config_json', r.config_json, {}),
       exitCodes: strings('task_template.exit_codes_json', r.exit_codes_json),
       defaultReviewModelId: r.default_review_model_id ?? null,
       defaultRubricId: r.default_rubric_id ?? null,

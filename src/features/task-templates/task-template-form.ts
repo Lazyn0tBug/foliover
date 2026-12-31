@@ -25,13 +25,7 @@ export {
 };
 
 /** 新增时可选的种类（研发管理与五个环节随系统提供） */
-export const CREATABLE_TASK_KINDS: readonly TaskKind[] = [
-  'GENERAL',
-  'REVIEW',
-  'CHECK',
-  'CONFIRM',
-  'CAPABILITY_INTAKE',
-];
+export const CREATABLE_TASK_KINDS: readonly TaskKind[] = ['AFFAIR', 'REVIEW', 'CHECK'];
 
 /** 编辑弹窗里的表单：次序以文字保存，登记项一行一个。 */
 export interface TaskTemplateDraft {
@@ -64,7 +58,7 @@ export function emptyDraft(parentCode = ''): TaskTemplateDraft {
   return {
     code: '',
     name: '',
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     parentCode,
     sortOrder: '1',
     isRequired: false,
@@ -115,7 +109,7 @@ export function draftToBody(d: TaskTemplateDraft): Omit<Body<'createTaskTemplate
     predecessorCodes: isFixedTemplate({ taskKind: d.taskKind }) ? [] : d.predecessorCodes,
     checkKind: d.taskKind === 'CHECK' && d.checkKind ? d.checkKind : null,
     confirmOptions:
-      d.taskKind === 'CONFIRM'
+      d.taskKind === 'AFFAIR'
         ? d.confirmOptionsText
             .split('\n')
             .map((s) => s.trim())

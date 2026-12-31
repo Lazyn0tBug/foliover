@@ -223,7 +223,7 @@ export function TaskTemplateEditModal({
           )}
         </div>
 
-        {draft.taskKind === 'CONFIRM' && (
+        {draft.taskKind === 'AFFAIR' && (
           <div>
             <label className={LABEL}>登记项（一行一个）</label>
             <textarea

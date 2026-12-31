@@ -12,9 +12,9 @@ type Row = Record<string, any>;
 /** 能力与成果库的 PostgreSQL 仓储实现。 */
 export function createCapabilityRepository(q: Sql): CapabilityRepository {
   return {
-    async findListByTaskAndProject(taskId, projectId) {
+    async findListByProject(projectId) {
       const rows = await q<Row[]>`
-        SELECT * FROM capability_list WHERE task_id = ${taskId} AND project_id = ${projectId}`;
+        SELECT * FROM capability_list WHERE project_id = ${projectId}`;
       return rows[0] ? mapListRow(rows[0]) : null;
     },
 
@@ -23,18 +23,12 @@ export function createCapabilityRepository(q: Sql): CapabilityRepository {
       return rows[0] ? mapListRow(rows[0]) : null;
     },
 
-    async listListsByTask(taskId) {
-      const rows = await q<Row[]>`
-        SELECT * FROM capability_list WHERE task_id = ${taskId} ORDER BY updated_at DESC`;
-      return rows.map(mapListRow);
-    },
-
     async upsertList(list) {
       await q`
-        INSERT INTO capability_list (id, task_id, project_id, material_id, note, uploaded_by, uploaded_at, created_at, updated_at)
-        VALUES (${list.id}, ${list.taskId}, ${list.projectId}, ${list.materialId}, ${list.note},
+        INSERT INTO capability_list (id, project_id, material_id, note, uploaded_by, uploaded_at, created_at, updated_at)
+        VALUES (${list.id}, ${list.projectId}, ${list.materialId}, ${list.note},
           ${list.uploadedBy}, ${list.uploadedAt}, ${list.createdAt}, ${list.updatedAt})
-        ON CONFLICT (task_id, project_id) DO UPDATE SET
+        ON CONFLICT (project_id) DO UPDATE SET
           material_id = EXCLUDED.material_id,
           note = EXCLUDED.note,
           uploaded_by = EXCLUDED.uploaded_by,
@@ -110,9 +104,10 @@ export function createCapabilityRepository(q: Sql): CapabilityRepository {
         await q`
           INSERT INTO capability
             (id, capability_type, name, description, version, previous_version_id,
-             source_project_id, source_entry_id, availability_override, created_by, created_at, updated_at)
+             source_project_id, source_entry_id, availability_override, metadata_json, created_by, created_at, updated_at)
           VALUES (${c.id}, ${c.capabilityType}, ${c.name}, ${c.description}, ${c.version},
             ${c.previousVersionId}, ${c.sourceProjectId}, ${c.sourceEntryId}, ${c.availabilityOverride},
+            ${q.json((c.metadata ?? {}) as any)},
             ${c.createdBy}, ${c.createdAt}, ${c.updatedAt})`;
       }
     },
@@ -124,6 +119,7 @@ export function createCapabilityRepository(q: Sql): CapabilityRepository {
       b.set('description', patch.description);
       b.set('version', patch.version);
       b.set('availability_override', patch.availabilityOverride);
+      if (patch.metadata !== undefined) b.setJson('metadata_json', patch.metadata);
       if (!b.hasChanges) return;
       const stmt = b.buildById(id);
       await q.unsafe(stmt.sql, stmt.args as any[]);
@@ -176,9 +172,9 @@ export function createCapabilityRepository(q: Sql): CapabilityRepository {
         await q`
           INSERT INTO achievement
             (id, achievement_type, title, status, registration_no, registered_at,
-             source_project_id, source_entry_id, created_by, created_at, updated_at)
+             source_project_id, source_entry_id, metadata_json, created_by, created_at, updated_at)
           VALUES (${a.id}, ${a.achievementType}, ${a.title}, ${a.status}, ${a.registrationNo},
-            ${a.registeredAt}, ${a.sourceProjectId}, ${a.sourceEntryId},
+            ${a.registeredAt}, ${a.sourceProjectId}, ${a.sourceEntryId}, ${q.json((a.metadata ?? {}) as any)},
             ${a.createdBy}, ${a.createdAt}, ${a.updatedAt})`;
       }
     },
@@ -190,6 +186,7 @@ export function createCapabilityRepository(q: Sql): CapabilityRepository {
       b.set('status', patch.status);
       b.set('registration_no', patch.registrationNo);
       b.set('registered_at', patch.registeredAt);
+      if (patch.metadata !== undefined) b.setJson('metadata_json', patch.metadata);
       if (!b.hasChanges) return;
       const stmt = b.buildById(id);
       await q.unsafe(stmt.sql, stmt.args as any[]);

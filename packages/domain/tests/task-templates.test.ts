@@ -11,7 +11,7 @@ function tpl(code: string, over: Partial<TaskTemplate> = {}): TaskTemplate {
   return {
     code,
     name: code,
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     parentCode: 'RD_MANAGEMENT',
     sortOrder: 1,
     checkKind: null,
@@ -43,7 +43,7 @@ const tree: TaskTemplate[] = [
   }),
   tpl('INIT_TECH_REVIEW', { taskKind: 'REVIEW', parentCode: 'INITIATION', sortOrder: 2 }),
   tpl('INIT_CONFIRM', {
-    taskKind: 'CONFIRM',
+    taskKind: 'AFFAIR',
     parentCode: 'INITIATION',
     sortOrder: 5,
     confirmOptions: ['已立项', '未立项'],
@@ -90,7 +90,7 @@ describe('任务模板的校验', () => {
       {
         code: 'tech_plan',
         name: ' 技术方案检查 ',
-        taskKind: 'GENERAL',
+        taskKind: 'AFFAIR',
         parentCode: 'daily',
         confirmOptions: ['x'],
       },
@@ -101,7 +101,7 @@ describe('任务模板的校验', () => {
       name: '技术方案检查',
       parentCode: 'DAILY',
       sortOrder: 1,
-      confirmOptions: [],
+      confirmOptions: ['x'],
       isActive: true,
     });
   });
@@ -109,13 +109,13 @@ describe('任务模板的校验', () => {
   test('编码重复、格式不对或改编码都不行', () => {
     expect(() =>
       normalizeTaskTemplate(
-        { code: 'INIT_REVIEW', name: 'a', taskKind: 'GENERAL', parentCode: 'DAILY' },
+        { code: 'INIT_REVIEW', name: 'a', taskKind: 'AFFAIR', parentCode: 'DAILY' },
         tree,
       ),
     ).toThrow('已存在');
     expect(() =>
       normalizeTaskTemplate(
-        { code: 'x', name: 'a', taskKind: 'GENERAL', parentCode: 'DAILY' },
+        { code: 'x', name: 'a', taskKind: 'AFFAIR', parentCode: 'DAILY' },
         tree,
       ),
     ).toThrow('大写字母');
@@ -190,18 +190,17 @@ describe('任务模板的校验', () => {
         tree,
       ),
     ).toThrow('检查种类');
-    expect(() =>
-      normalizeTaskTemplate(
-        { code: 'C2', name: 'a', taskKind: 'CONFIRM', parentCode: 'DAILY' },
-        tree,
-      ),
-    ).toThrow('登记项');
+    const affairWithNoOpts = normalizeTaskTemplate(
+      { code: 'C2', name: 'a', taskKind: 'AFFAIR', parentCode: 'DAILY' },
+      tree,
+    );
+    expect(affairWithNoOpts.confirmOptions).toEqual([]);
   });
 
   test('上级必须存在且不成环', () => {
     expect(() =>
       normalizeTaskTemplate(
-        { code: 'X1', name: 'a', taskKind: 'GENERAL', parentCode: 'NOPE' },
+        { code: 'X1', name: 'a', taskKind: 'AFFAIR', parentCode: 'NOPE' },
         tree,
       ),
     ).toThrow('不存在');
@@ -239,7 +238,7 @@ describe('任务模板的必要性与前置任务', () => {
   const input = (over: Record<string, unknown>) => ({
     code: 'NEW_TASK',
     name: '新任务',
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     parentCode: 'INITIATION',
     ...over,
   });

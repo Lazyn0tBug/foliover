@@ -9,9 +9,8 @@ import type {
 
 /** 能力与成果库仓储端口（与研发评审/检查解耦）。 */
 export interface CapabilityRepository {
-  findListByTaskAndProject(taskId: string, projectId: string): Promise<CapabilityList | null>;
+  findListByProject(projectId: string): Promise<CapabilityList | null>;
   findListById(listId: string): Promise<CapabilityList | null>;
-  listListsByTask(taskId: string): Promise<CapabilityList[]>;
   upsertList(list: CapabilityList): Promise<void>;
 
   listEntriesByList(listId: string): Promise<CapabilityListEntry[]>;
@@ -38,7 +37,7 @@ export interface CapabilityRepository {
     patch: Partial<
       Pick<
         Capability,
-        'name' | 'capabilityType' | 'description' | 'version' | 'availabilityOverride'
+        'name' | 'capabilityType' | 'description' | 'version' | 'availabilityOverride' | 'metadata'
       >
     >,
   ): Promise<void>;
@@ -60,7 +59,10 @@ export interface CapabilityRepository {
   updateAchievement(
     id: string,
     patch: Partial<
-      Pick<Achievement, 'title' | 'achievementType' | 'status' | 'registrationNo' | 'registeredAt'>
+      Pick<
+        Achievement,
+        'title' | 'achievementType' | 'status' | 'registrationNo' | 'registeredAt' | 'metadata'
+      >
     >,
   ): Promise<void>;
 }

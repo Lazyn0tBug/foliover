@@ -4,6 +4,7 @@
  * 现在登记两类：评审确认（登记对象是评审的一次）与研发中止（登记对象是项目）。
  */
 import { DomainError } from '../common/errors.ts';
+import type { ConclusionDetail } from '../common/extensions.ts';
 import type { Material } from '../materials/materials.ts';
 
 export type ConfirmationKind =
@@ -64,6 +65,7 @@ export interface Confirmation {
   basis: ConfirmationBasis | null;
   materials: ConfirmationMaterialRef[];
   note: string | null;
+  detail?: ConclusionDetail;
   supersedesId: string | null;
   registeredBy: string;
   registeredAt: string;

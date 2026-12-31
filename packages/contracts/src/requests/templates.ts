@@ -28,10 +28,26 @@ const reviewModelFields = {
   sortOrder: intField('次序').optional(),
 };
 
-const TaskKindSchema = z.enum(
-  ['MANAGEMENT', 'STAGE', 'GENERAL', 'REVIEW', 'CHECK', 'CONFIRM', 'CAPABILITY_INTAKE'],
-  { error: '无效的任务种类' },
-);
+const TaskKindSchema = z.enum(['MANAGEMENT', 'STAGE', 'REVIEW', 'CHECK', 'AFFAIR'], {
+  error: '无效的任务种类',
+});
+const JsonScalarSchema = z.union([z.string(), z.number().finite(), z.boolean(), z.null()]);
+const JsonValueSchema = z.union([JsonScalarSchema, z.array(z.string())]);
+const TaskConfigSchema = z
+  .object({
+    requireMaterial: z.boolean().optional(),
+    customFields: z
+      .array(
+        z.object({
+          key: z.string(),
+          label: z.string(),
+          required: z.boolean().optional(),
+        }),
+      )
+      .optional(),
+    extra: z.record(z.string(), JsonValueSchema).optional(),
+  })
+  .optional();
 const CheckKindSchema = z.enum(['MONTHLY', 'ACCEPTANCE_TEST', 'OUTCOME'], {
   error: '无效的检查种类',
 });
@@ -57,6 +73,7 @@ const taskTemplateFields = {
   predecessorCodes: codeList('前置任务').optional(),
   checkKind: CheckKindSchema.nullish(),
   confirmOptions: codeList('登记项').optional(),
+  config: TaskConfigSchema,
   exitCodes: codeList('结束点').optional(),
   defaultReviewModelId: optionalUuid('默认评审模型'),
   defaultRubricId: optionalUuid('默认评分模型'),

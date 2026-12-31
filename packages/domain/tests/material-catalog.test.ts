@@ -75,7 +75,7 @@ describe('材料名录', () => {
   test('适用建议只是提示：没有建议即不限', () => {
     const sheet = kind('SIGNED_SHEET', { suggestedTaskKinds: ['REVIEW'] });
     expect(materialKindSuggestedFor(sheet, { stage: 'INITIATION', taskKind: 'REVIEW' })).toBe(true);
-    expect(materialKindSuggestedFor(sheet, { stage: 'INITIATION', taskKind: 'CONFIRM' })).toBe(
+    expect(materialKindSuggestedFor(sheet, { stage: 'INITIATION', taskKind: 'AFFAIR' })).toBe(
       false,
     );
     expect(materialKindSuggestedFor(kind('ANY'), { stage: null, taskKind: 'CHECK' })).toBe(true);
@@ -140,7 +140,7 @@ describe('任务模板的默认材料集', () => {
   const base = (code: string, over: Partial<TaskTemplate> = {}): TaskTemplate => ({
     code,
     name: code,
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     parentCode: 'DAILY',
     sortOrder: 1,
     checkKind: null,
@@ -168,7 +168,7 @@ describe('任务模板的默认材料集', () => {
       {
         code: 'X_TASK',
         name: '甲',
-        taskKind: 'GENERAL',
+        taskKind: 'AFFAIR',
         parentCode: 'DAILY',
         defaultMaterialSetCode: 'design_set',
       },

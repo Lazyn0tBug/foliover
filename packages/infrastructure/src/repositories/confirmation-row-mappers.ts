@@ -1,3 +1,4 @@
+import type { ConclusionDetail } from '../../../domain/src/common/extensions.ts';
 import type {
   Confirmation,
   ConfirmationKind,
@@ -21,6 +22,7 @@ export function createConfirmationRowMappers(c: RowCodec) {
       basis: null,
       materials: c.json<ConfirmationMaterialRef[]>('material_refs_json', r.material_refs_json, []),
       note: r.note === null || r.note === undefined ? null : String(r.note),
+      detail: c.json<ConclusionDetail>('task_item_conclusion.detail_json', r.detail_json, {}),
       supersedesId: r.supersedes_id ? String(r.supersedes_id) : null,
       registeredBy: String(r.registered_by),
       registeredAt: c.timeRequired(r.registered_at),

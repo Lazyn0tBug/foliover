@@ -1,4 +1,5 @@
 import { DomainError } from '../common/errors.ts';
+import type { TaskConfig } from '../common/extensions.ts';
 import type { MaterialKind, MaterialSubmitter } from '../materials/material-kinds.ts';
 import type { MaterialSet } from '../materials/material-sets.ts';
 import {
@@ -41,8 +42,10 @@ export interface Task {
   checkKind: CheckKind | null;
   sortOrder: number;
   isRequired: boolean;
-  /** 确认任务登记可选的结果 */
+  /** 线下事务任务可选的登记项 */
   confirmOptions: string[];
+  /** 种类专属扩展配置（受控 JSON） */
+  config?: TaskConfig;
   /** 环节的结束点：这些下级任务 */
   exitTaskIds: string[];
   /** 前置任务：这些任务没有完成，本任务不能开始 */
@@ -162,7 +165,8 @@ function copyOne(
     checkKind: t.checkKind,
     sortOrder: t.sortOrder,
     isRequired: t.isRequired,
-    confirmOptions: t.taskKind === 'CONFIRM' ? [...t.confirmOptions] : [],
+    confirmOptions: t.taskKind === 'AFFAIR' ? [...t.confirmOptions] : [],
+    config: t.config ? { ...t.config } : {},
     exitTaskIds: [],
     predecessorIds: [],
     reviewModelId: isReview ? t.defaultReviewModelId : null,
@@ -300,9 +304,7 @@ export function planAddedTask(
     if (!parent) invalid('本项目集中找不到这个模板的上级任务，请选择上级任务');
   }
   const needsStage =
-    t.taskKind === 'REVIEW' ||
-    t.taskKind === 'CONFIRM' ||
-    (t.taskKind === 'CHECK' && t.checkKind !== 'MONTHLY');
+    t.taskKind === 'REVIEW' || (t.taskKind === 'CHECK' && t.checkKind !== 'MONTHLY');
   if (needsStage) {
     const chain = [parent.id, ...ancestorIds(inSet, parent.id)];
     if (!chain.some((id) => inSet.find((x) => x.id === id)?.taskKind === 'STAGE')) {

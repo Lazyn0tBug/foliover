@@ -36,12 +36,12 @@ export function createTemplateRepositories(q: Sql): {
     async createTaskTemplate(t) {
       await q`
         INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required,
-          predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id,
+          predecessor_codes_json, check_kind, confirm_options_json, config_json, exit_codes_json, default_review_model_id,
           default_rubric_id, default_material_set_code, uses_common_flow, preset_meta_tasks_json,
           is_active, updated_by)
         VALUES (${t.code}, ${t.name}, ${t.taskKind}, ${t.parentCode}, ${t.sortOrder}, ${t.isRequired},
           ${JSON.stringify(t.predecessorCodes)}::text::jsonb, ${t.checkKind},
-          ${JSON.stringify(t.confirmOptions)}::text::jsonb, ${JSON.stringify(t.exitCodes)}::text::jsonb,
+          ${JSON.stringify(t.confirmOptions)}::text::jsonb, ${JSON.stringify(t.config ?? {})}::text::jsonb, ${JSON.stringify(t.exitCodes)}::text::jsonb,
           ${t.defaultReviewModelId}, ${t.defaultRubricId}, ${t.defaultMaterialSetCode}, ${t.usesCommonFlow},
           ${JSON.stringify(t.presetMetaTasks)}::text::jsonb, ${t.isActive}, ${t.actorId})
       `;
@@ -57,6 +57,7 @@ export function createTemplateRepositories(q: Sql): {
         .setJson('predecessor_codes_json', f.predecessorCodes)
         .set('check_kind', f.checkKind)
         .setJson('confirm_options_json', f.confirmOptions)
+        .setJson('config_json', f.config ?? {})
         .setJson('exit_codes_json', f.exitCodes)
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)

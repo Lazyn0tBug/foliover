@@ -1,4 +1,5 @@
 import { DomainError } from '../common/errors.ts';
+import { normalizeTaskConfig, type TaskConfig } from '../common/extensions.ts';
 import { textList } from '../common/text-list.ts';
 import { isStageCode, type StageCode } from '../research/stages.ts';
 import {
@@ -16,35 +17,18 @@ import {
  * 不能新增、停用，也不能改种类与上级。
  */
 
-export type TaskKind =
-  | 'MANAGEMENT'
-  | 'STAGE'
-  | 'GENERAL'
-  | 'REVIEW'
-  | 'CHECK'
-  | 'CONFIRM'
-  | 'CAPABILITY_INTAKE';
+export type TaskKind = 'MANAGEMENT' | 'STAGE' | 'REVIEW' | 'CHECK' | 'AFFAIR';
 export type CheckKind = 'MONTHLY' | 'ACCEPTANCE_TEST' | 'OUTCOME';
 
-export const TASK_KINDS: readonly TaskKind[] = [
-  'MANAGEMENT',
-  'STAGE',
-  'GENERAL',
-  'REVIEW',
-  'CHECK',
-  'CONFIRM',
-  'CAPABILITY_INTAKE',
-];
+export const TASK_KINDS: readonly TaskKind[] = ['MANAGEMENT', 'STAGE', 'REVIEW', 'CHECK', 'AFFAIR'];
 export const CHECK_KINDS: readonly CheckKind[] = ['MONTHLY', 'ACCEPTANCE_TEST', 'OUTCOME'];
 
 export const TASK_KIND_LABELS: Record<TaskKind, string> = {
   MANAGEMENT: '研发管理',
   STAGE: '环节',
-  GENERAL: '一般任务',
   REVIEW: '评审',
   CHECK: '检查',
-  CONFIRM: '确认',
-  CAPABILITY_INTAKE: '能力入库',
+  AFFAIR: '线下事务',
 };
 export const CHECK_KIND_LABELS: Record<CheckKind, string> = {
   MONTHLY: '月报检查',
@@ -68,8 +52,10 @@ export interface TaskTemplate {
   /** 前置任务：这些任务没有完成，本任务不能开始 */
   predecessorCodes: string[];
   checkKind: CheckKind | null;
-  /** 确认任务登记可选的结果 */
+  /** 线下事务任务可选的结构化结论登记项 */
   confirmOptions: string[];
+  /** 种类专属扩展配置（受控 JSON） */
+  config?: TaskConfig;
   /** 环节的结束点：这些下级任务都完成，环节即完成 */
   exitCodes: string[];
   defaultReviewModelId: string | null;
@@ -97,6 +83,7 @@ export type TaskTemplateInput = Partial<{
   predecessorCodes: unknown;
   checkKind: unknown;
   confirmOptions: unknown;
+  config: unknown;
   exitCodes: unknown;
   defaultReviewModelId: unknown;
   defaultRubricId: unknown;
@@ -245,19 +232,14 @@ export function normalizeTaskTemplate(
   }
 
   const inStage = parentCode !== null && stageOfTemplate(byCode, parentCode) !== null;
-  const needsStage =
-    taskKind === 'REVIEW' ||
-    taskKind === 'CONFIRM' ||
-    (taskKind === 'CHECK' && checkKind !== 'MONTHLY');
+  const needsStage = taskKind === 'REVIEW' || (taskKind === 'CHECK' && checkKind !== 'MONTHLY');
   if (needsStage && !inStage) {
     invalid(`${TASK_KIND_LABELS[taskKind]}任务必须放在某个环节之下`);
   }
 
   const confirmOptions =
-    taskKind === 'CONFIRM' ? textList(take('confirmOptions'), '登记项', 10, 20) : [];
-  if (taskKind === 'CONFIRM' && confirmOptions.length === 0) {
-    invalid('确认任务至少要有一个登记项，例如「已立项、未立项」');
-  }
+    taskKind === 'AFFAIR' ? textList(take('confirmOptions'), '登记项', 10, 20) : [];
+  const config = normalizeTaskConfig(take('config'));
 
   const exitCodes =
     taskKind === 'STAGE'
@@ -344,6 +326,7 @@ export function normalizeTaskTemplate(
     predecessorCodes,
     checkKind,
     confirmOptions,
+    config,
     exitCodes,
     defaultReviewModelId,
     defaultRubricId,

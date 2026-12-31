@@ -75,10 +75,11 @@ export function createTaskRepository(q: Sql): TaskRepository {
       for (const t of plan.tasks) {
         await q`
           INSERT INTO task (id, project_set_id, template_code, parent_id, name, task_kind, check_kind,
-            sort_order, is_required, confirm_options_json, exit_task_ids_json, predecessor_ids_json,
+            sort_order, is_required, confirm_options_json, config_json, exit_task_ids_json, predecessor_ids_json,
             review_model_id, rubric_id, created_by, updated_by)
           VALUES (${t.id}, ${t.projectSetId}, ${t.templateCode}, ${t.parentId}, ${t.name}, ${t.taskKind},
             ${t.checkKind}, ${t.sortOrder}, ${t.isRequired}, ${json(t.confirmOptions)}::text::jsonb,
+            ${json(t.config ?? {})}::text::jsonb,
             ${json(t.exitTaskIds)}::text::jsonb, ${json(t.predecessorIds)}::text::jsonb,
             ${t.reviewModelId}, ${t.rubricId}, ${actorId}, ${actorId})`;
       }

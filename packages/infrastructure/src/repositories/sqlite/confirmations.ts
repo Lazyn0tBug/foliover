@@ -63,8 +63,8 @@ export function createConfirmationRepository(db: DbClient): ConfirmationReposito
       }
       db.prepare(
         `INSERT INTO task_item_conclusion
-           (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, supersedes_id, registered_by, registered_at)
-         VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, task_id, project_id, conclusion_kind, result, material_refs_json, note, detail_json, supersedes_id, registered_by, registered_at)
+         VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         c.id,
         c.projectId ?? c.targetId,
@@ -72,6 +72,7 @@ export function createConfirmationRepository(db: DbClient): ConfirmationReposito
         c.result,
         JSON.stringify(c.materials),
         c.note,
+        JSON.stringify(c.detail ?? {}),
         c.supersedesId,
         c.registeredBy,
         c.registeredAt,

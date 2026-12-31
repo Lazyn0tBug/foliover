@@ -13,10 +13,10 @@ const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 /** 能力与成果库的 SQLite 仓储实现。 */
 export function createCapabilityRepository(db: DbClient): CapabilityRepository {
   return {
-    async findListByTaskAndProject(taskId, projectId) {
+    async findListByProject(projectId) {
       const row = db
-        .prepare(`SELECT * FROM capability_list WHERE task_id = ? AND project_id = ?`)
-        .get(taskId, projectId) as Row | undefined;
+        .prepare(`SELECT * FROM capability_list WHERE project_id = ?`)
+        .get(projectId) as Row | undefined;
       return row ? mapListRow(row) : null;
     },
 
@@ -27,18 +27,11 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
       return row ? mapListRow(row) : null;
     },
 
-    async listListsByTask(taskId) {
-      const rows = db
-        .prepare(`SELECT * FROM capability_list WHERE task_id = ? ORDER BY updated_at DESC`)
-        .all(taskId) as Row[];
-      return rows.map(mapListRow);
-    },
-
     async upsertList(list) {
       db.prepare(
-        `INSERT INTO capability_list (id, task_id, project_id, material_id, note, uploaded_by, uploaded_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(task_id, project_id) DO UPDATE SET
+        `INSERT INTO capability_list (id, project_id, material_id, note, uploaded_by, uploaded_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(project_id) DO UPDATE SET
            material_id = excluded.material_id,
            note = excluded.note,
            uploaded_by = excluded.uploaded_by,
@@ -46,7 +39,6 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
            updated_at = excluded.updated_at`,
       ).run(
         list.id,
-        list.taskId,
         list.projectId,
         list.materialId,
         list.note,
@@ -169,8 +161,8 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
       const stmt = db.prepare(
         `INSERT INTO capability
            (id, capability_type, name, description, version, previous_version_id,
-            source_project_id, source_entry_id, availability_override, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            source_project_id, source_entry_id, availability_override, metadata_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const c of items) {
         stmt.run(
@@ -183,6 +175,7 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
           c.sourceProjectId,
           c.sourceEntryId,
           c.availabilityOverride,
+          JSON.stringify(c.metadata ?? {}),
           c.createdBy,
           c.createdAt,
           c.updatedAt,
@@ -197,6 +190,7 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
       b.set('description', patch.description);
       b.set('version', patch.version);
       b.set('availability_override', patch.availabilityOverride);
+      if (patch.metadata !== undefined) b.setJson('metadata_json', patch.metadata);
       if (!b.hasChanges) return;
       const stmt = b.buildById(id);
       db.prepare(stmt.sql).run(...(stmt.args as any[]));
@@ -282,8 +276,8 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
       const stmt = db.prepare(
         `INSERT INTO achievement
            (id, achievement_type, title, status, registration_no, registered_at,
-            source_project_id, source_entry_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            source_project_id, source_entry_id, metadata_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const a of items) {
         stmt.run(
@@ -295,6 +289,7 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
           a.registeredAt,
           a.sourceProjectId,
           a.sourceEntryId,
+          JSON.stringify(a.metadata ?? {}),
           a.createdBy,
           a.createdAt,
           a.updatedAt,
@@ -309,6 +304,7 @@ export function createCapabilityRepository(db: DbClient): CapabilityRepository {
       b.set('status', patch.status);
       b.set('registration_no', patch.registrationNo);
       b.set('registered_at', patch.registeredAt);
+      if (patch.metadata !== undefined) b.setJson('metadata_json', patch.metadata);
       if (!b.hasChanges) return;
       const stmt = b.buildById(id);
       db.prepare(stmt.sql).run(...(stmt.args as any[]));

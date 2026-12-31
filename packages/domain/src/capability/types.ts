@@ -2,6 +2,7 @@
  * 能力与成果领域模型（DOC-02 §4.8）：
  * 相对独立的能力与成果库域，仅通过 sourceProjectId 轻引用项目，与研发评审/检查主线解耦。
  */
+import type { AssetMetadata } from '../common/extensions.ts';
 
 export type CapabilityEntryKind = 'CAPABILITY' | 'ACHIEVEMENT';
 export type CapabilityType = 'MODULE' | 'AGENT' | 'BUSINESS_MODEL' | 'OTHER';
@@ -47,7 +48,6 @@ export const RELATION_TYPE_LABELS: Record<CapabilityRelationType, string> = {
 
 export interface CapabilityList {
   id: string;
-  taskId: string;
   projectId: string;
   materialId: string | null;
   note: string | null;
@@ -84,6 +84,7 @@ export interface Capability {
   sourceProjectId: string;
   sourceEntryId: string | null;
   availabilityOverride: CapabilityAvailabilityOverride | null;
+  metadata?: AssetMetadata;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -107,6 +108,7 @@ export interface Achievement {
   registeredAt: string | null;
   sourceProjectId: string;
   sourceEntryId: string | null;
+  metadata?: AssetMetadata;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

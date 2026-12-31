@@ -17,7 +17,7 @@ function tpl(code: string, over: Partial<TaskTemplate> = {}): TaskTemplate {
   return {
     code,
     name: code,
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     parentCode: 'RD_MANAGEMENT',
     sortOrder: 1,
     isRequired: false,
@@ -112,7 +112,7 @@ const catalog: TaskCatalog = {
       defaultReviewModelId: 'model-1',
     }),
     tpl('INIT_CONFIRM', {
-      taskKind: 'CONFIRM',
+      taskKind: 'AFFAIR',
       parentCode: 'INITIATION',
       sortOrder: 5,
       confirmOptions: ['已立项', '未立项'],

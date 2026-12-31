@@ -40,7 +40,7 @@ async function completeInitiationConfirmTaskItem(
   const tasks = await tx.tasks.listTasks(projectSetId);
   const confirmTask = tasks.find(
     (t) =>
-      t.taskKind === 'CONFIRM' &&
+      t.taskKind === 'AFFAIR' &&
       (t.templateCode === 'INITIATION_CONFIRM' || t.name.includes('立项确认')),
   );
   if (!confirmTask) return;

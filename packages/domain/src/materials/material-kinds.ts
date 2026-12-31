@@ -22,13 +22,7 @@ export const MATERIAL_SUBMITTER_LABELS: Record<MaterialSubmitter, string> = {
 };
 
 /** 适用建议里可选的任务种类：研发管理与环节是任务层次的结构，不要求材料 */
-export const MATERIAL_TASK_KINDS: readonly TaskKind[] = [
-  'GENERAL',
-  'REVIEW',
-  'CHECK',
-  'CONFIRM',
-  'CAPABILITY_INTAKE',
-];
+export const MATERIAL_TASK_KINDS: readonly TaskKind[] = ['REVIEW', 'CHECK', 'AFFAIR'];
 
 export interface MaterialKind {
   code: string;

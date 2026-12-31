@@ -1,3 +1,4 @@
+import type { AssetMetadata } from '../../../domain/src/common/extensions.ts';
 import type {
   Achievement,
   AchievementStatus,
@@ -21,7 +22,6 @@ export function createCapabilityRowMappers(c: RowCodec) {
   function mapListRow(r: Row): CapabilityList {
     return {
       id: String(r.id),
-      taskId: String(r.task_id),
       projectId: String(r.project_id),
       materialId: r.material_id ? String(r.material_id) : null,
       note: r.note === null || r.note === undefined ? null : String(r.note),
@@ -69,6 +69,7 @@ export function createCapabilityRowMappers(c: RowCodec) {
       availabilityOverride: r.availability_override
         ? (String(r.availability_override) as CapabilityAvailabilityOverride)
         : null,
+      metadata: c.json<AssetMetadata>('capability.metadata_json', r.metadata_json, {}),
       createdBy: String(r.created_by),
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),
@@ -100,6 +101,7 @@ export function createCapabilityRowMappers(c: RowCodec) {
         r.registered_at === null || r.registered_at === undefined ? null : String(r.registered_at),
       sourceProjectId: String(r.source_project_id),
       sourceEntryId: r.source_entry_id ? String(r.source_entry_id) : null,
+      metadata: c.json<AssetMetadata>('achievement.metadata_json', r.metadata_json, {}),
       createdBy: String(r.created_by),
       createdAt: c.timeRequired(r.created_at),
       updatedAt: c.timeRequired(r.updated_at),

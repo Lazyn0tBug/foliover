@@ -25,7 +25,7 @@ function task(id: string, over: Partial<Task> = {}): Task {
     templateCode: id,
     parentId: 'M',
     name: id,
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     checkKind: null,
     sortOrder: 1,
     isRequired: false,

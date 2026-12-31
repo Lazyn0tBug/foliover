@@ -47,7 +47,7 @@ describe('task templates', () => {
     const res = await api.call(chen, 'POST', '/task-templates', {
       code: 'X_TASK',
       name: 'x',
-      taskKind: 'GENERAL',
+      taskKind: 'AFFAIR',
       parentCode: 'DAILY',
     });
     expect(res.status).toBe(403);

@@ -15,7 +15,7 @@ function task(id: string, over: Partial<ProjectSetTask> = {}): ProjectSetTask {
     templateCode: id.toUpperCase(),
     parentId: null,
     name: id,
-    taskKind: 'GENERAL',
+    taskKind: 'AFFAIR',
     checkKind: null,
     sortOrder: 1,
     isRequired: false,

@@ -176,30 +176,11 @@ export async function confirmOutcomeCollection(
 /** 读取项目的拟入库能力清单与条目 */
 export async function getProjectCapabilityList(ctx: UseCaseContext, input: { projectId: string }) {
   const projectId = String(input.projectId);
-  const project = await assertCanViewProject(ctx.repos, ctx.actor, projectId);
-  if (!project.projectSetId) {
-    return {
-      list: null,
-      entries: [],
-      canUpload: false,
-      canManage: can(ctx.actor, 'PROJECT_MANAGE'),
-    };
-  }
-  const tasks = await ctx.repos.tasks.listTasks(project.projectSetId);
-  const intakeTask = tasks.find((t) => t.taskKind === 'CAPABILITY_INTAKE');
-  if (!intakeTask) {
-    return {
-      list: null,
-      entries: [],
-      canUpload: false,
-      canManage: can(ctx.actor, 'PROJECT_MANAGE'),
-    };
-  }
-  const list = await ctx.repos.capabilities.findListByTaskAndProject(intakeTask.id, projectId);
+  await assertCanViewProject(ctx.repos, ctx.actor, projectId);
+  const list = await ctx.repos.capabilities.findListByProject(projectId);
   const entries = list ? await ctx.repos.capabilities.listEntriesByList(list.id) : [];
   const memberRole = await ctx.repos.projects.getProjectMemberRole(projectId, ctx.actor.id);
   return {
-    taskId: intakeTask.id,
     list,
     entries,
     canUpload: can(ctx.actor, 'PROJECT_MANAGE') || Boolean(memberRole),
@@ -229,25 +210,21 @@ export async function uploadCapabilityList(
 ) {
   const projectId = String(input.projectId);
   const project = await ctx.repos.projects.findProjectById(projectId);
-  if (!project || !project.projectSetId) throw new DomainError('NOT_FOUND', '项目不存在');
+  if (!project) throw new DomainError('NOT_FOUND', '项目不存在');
   const memberRole = await ctx.repos.projects.getProjectMemberRole(projectId, ctx.actor.id);
   if (!can(ctx.actor, 'PROJECT_MANAGE') && !memberRole) {
     throw new DomainError('FORBIDDEN_ROLE', '只有本项目成员或业务管理员可以上传能力清单', 403);
   }
-  const tasks = await ctx.repos.tasks.listTasks(project.projectSetId);
-  const intakeTask = tasks.find((t) => t.taskKind === 'CAPABILITY_INTAKE');
-  if (!intakeTask) throw new DomainError('NOT_FOUND', '项目集任务树中未找到能力入库任务');
 
   if (input.body.materialId) {
     await loadProjectMaterials(ctx.repos, projectId, [input.body.materialId]);
   }
   const normalizedEntries = input.body.entries.map(normalizeListEntry);
-  const existing = await ctx.repos.capabilities.findListByTaskAndProject(intakeTask.id, projectId);
+  const existing = await ctx.repos.capabilities.findListByProject(projectId);
   const now = new Date().toISOString();
   const listId = existing?.id ?? crypto.randomUUID();
   const list = {
     id: listId,
-    taskId: intakeTask.id,
     projectId,
     materialId: input.body.materialId ?? null,
     note: normalizeConfirmationNote(input.body.note, '说明'),
@@ -401,10 +378,6 @@ export async function registerCapabilities(
       });
     }
     await tx.capabilities.markEntriesRegistered(pending.map((e) => e.id));
-    await tx.tasks.updateTaskItem(list.taskId, list.projectId, {
-      completedAt: now,
-      completedBy: ctx.actor.id,
-    });
     await tx.audit.recordAuditLog({
       traceId: ctx.traceId,
       actorId: ctx.actor.id,

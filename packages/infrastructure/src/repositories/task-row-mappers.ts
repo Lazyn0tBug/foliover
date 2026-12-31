@@ -1,3 +1,4 @@
+import type { TaskConfig } from '../../../domain/src/common/extensions.ts';
 import type { MaterialSubmitter } from '../../../domain/src/materials/material-kinds.ts';
 import type {
   CompletionMode,
@@ -40,6 +41,7 @@ export function createTaskRowMappers(c: RowCodec) {
       sortOrder: Number(r.sort_order ?? 1),
       isRequired: Boolean(r.is_required),
       confirmOptions: strings('task.confirm_options_json', r.confirm_options_json),
+      config: c.json<TaskConfig>('task.config_json', r.config_json, {}),
       exitTaskIds: strings('task.exit_task_ids_json', r.exit_task_ids_json),
       predecessorIds: strings('task.predecessor_ids_json', r.predecessor_ids_json),
       reviewModelId: r.review_model_id ? String(r.review_model_id) : null,

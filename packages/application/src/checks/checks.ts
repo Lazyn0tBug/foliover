@@ -59,7 +59,10 @@ export async function listChecks(
 
     for (const t of tasks) {
       if (!isSupportedCheckTask(t)) continue;
-      const effectiveKind = t.taskKind === 'CONFIRM' ? 'INCOME_AUDIT' : (t.checkKind ?? 'OUTCOME');
+      const effectiveKind =
+        t.taskKind === 'AFFAIR' && t.templateCode === 'INCOME_AUDIT'
+          ? 'INCOME_AUDIT'
+          : (t.checkKind ?? 'OUTCOME');
       if (input.checkKind && effectiveKind !== input.checkKind) continue;
       const rounds = await ctx.repos.checks.listRoundsByTask(t.id);
       const items = taskItems.filter((ti) => ti.taskId === t.id && !ti.removedAt);
@@ -208,7 +211,10 @@ export async function getCheckDetail(ctx: UseCaseContext, input: { taskId: strin
   return {
     task: {
       ...task,
-      effectiveKind: task.taskKind === 'CONFIRM' ? 'INCOME_AUDIT' : (task.checkKind ?? 'OUTCOME'),
+      effectiveKind:
+        task.taskKind === 'AFFAIR' && task.templateCode === 'INCOME_AUDIT'
+          ? 'INCOME_AUDIT'
+          : (task.checkKind ?? 'OUTCOME'),
     },
     projectSet,
     canManage: can(ctx.actor, 'PROJECT_MANAGE'),

@@ -38,10 +38,10 @@ export function createTemplateRepositories(db: DbClient): {
     async createTaskTemplate(t) {
       db.prepare(
         `INSERT INTO task_template (code, name, task_kind, parent_code, sort_order, is_required,
-           predecessor_codes_json, check_kind, confirm_options_json, exit_codes_json, default_review_model_id,
+           predecessor_codes_json, check_kind, confirm_options_json, config_json, exit_codes_json, default_review_model_id,
            default_rubric_id, default_material_set_code, uses_common_flow, preset_meta_tasks_json,
            is_active, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.code,
         t.name,
@@ -52,6 +52,7 @@ export function createTemplateRepositories(db: DbClient): {
         JSON.stringify(t.predecessorCodes),
         t.checkKind,
         JSON.stringify(t.confirmOptions),
+        JSON.stringify(t.config ?? {}),
         JSON.stringify(t.exitCodes),
         t.defaultReviewModelId,
         t.defaultRubricId,
@@ -73,6 +74,7 @@ export function createTemplateRepositories(db: DbClient): {
         .setJson('predecessor_codes_json', f.predecessorCodes)
         .set('check_kind', f.checkKind)
         .setJson('confirm_options_json', f.confirmOptions)
+        .setJson('config_json', f.config ?? {})
         .setJson('exit_codes_json', f.exitCodes)
         .set('default_review_model_id', f.defaultReviewModelId)
         .set('default_rubric_id', f.defaultRubricId)

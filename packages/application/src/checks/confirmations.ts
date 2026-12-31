@@ -23,11 +23,11 @@ function assertProjectManage(ctx: UseCaseContext, action: string) {
 }
 
 export function isSupportedCheckTask(t: Task): boolean {
-  return t.taskKind === 'CHECK' || (t.taskKind === 'CONFIRM' && t.templateCode === 'INCOME_AUDIT');
+  return t.taskKind === 'CHECK' || (t.taskKind === 'AFFAIR' && t.templateCode === 'INCOME_AUDIT');
 }
 
 export function confirmationKindForTask(t: Task): ConfirmationKind {
-  if (t.taskKind === 'CONFIRM' && t.templateCode === 'INCOME_AUDIT') {
+  if (t.taskKind === 'AFFAIR' && t.templateCode === 'INCOME_AUDIT') {
     return 'INCOME_AUDIT_CONFIRMATION';
   }
   if (t.checkKind === 'MONTHLY') return 'MONTHLY_CHECK_CONFIRMATION';

@@ -19,7 +19,7 @@ function tpl(
   return {
     code,
     name: code,
-    taskKind: parentCode ? 'GENERAL' : 'MANAGEMENT',
+    taskKind: parentCode ? 'AFFAIR' : 'MANAGEMENT',
     parentCode,
     sortOrder,
     checkKind: null,
@@ -65,7 +65,7 @@ describe('任务模板表单', () => {
     const d = {
       ...emptyDraft('A'),
       name: ' 立项确认 ',
-      taskKind: 'CONFIRM' as const,
+      taskKind: 'AFFAIR' as const,
       confirmOptionsText: '已立项\n\n 未立项 ',
       defaultReviewModelId: 'x',
     };
