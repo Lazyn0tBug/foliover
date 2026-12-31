@@ -230,11 +230,7 @@ export interface PlatformServices extends BackupStorage, MaterialFileStorage {
     expectedExecutionId: string;
     rubric: HybridRubricSchemaDTO;
   }): Promise<OfflineScoreSheetParseResult>;
-  saveScoreSheetFile(input: {
-    name: string;
-    content: Uint8Array;
-    maxSizeMb: number;
-  }): {
+  saveScoreSheetFile(input: { name: string; content: Uint8Array; maxSizeMb: number }): {
     fileName: string;
     fileSize: number;
     checksum: string;

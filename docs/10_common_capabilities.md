@@ -10,6 +10,7 @@
 ## 1. 公共能力版图与选型原则
 
 ### 1.1 依赖与实现原则
+
 1. **不重复造轮子，优先利用内置能力与成熟轻量库**：
    - 密码哈希、散列、加解密、路径、时间等通用基础设施，优先使用 **Bun / Node 原生标准 API**（如 `Bun.password` Argon2id、`node:crypto` SHA-256 / AES-256-GCM）或**单职责、轻量的成熟第三方库**（如 `zod`、`pathe`、`pino`、`exceljs`、`@duckdb/node-api`；若后续日历/时区运算变复杂，可直接选用轻量库而非手写）。
    - **严控依赖重量**：拒绝巨型全能框架、拒绝同一能力引入多个重复库、避免服务端引入笨重且受限的 WASM 包。
@@ -20,13 +21,13 @@
 
 ### 1.2 五大公共能力全景清单
 
-| 公共能力域 | 职责定位 | 现有/目标依托 | 演进优先级 |
-| :--- | :--- | :--- | :--- |
-| **① 数据交换（JSON + 表格）** | 安全 JSON 读写与受控扩展列校验；Excel 安全防护、探针路由、DuckDB 批量清洗、AI 语义抽取与同源模板导出 | `packages/data-io/`（`zod` + `@duckdb/node-api` + `exceljs`） | **P0（已完成）** |
-| **② 本体与能力注册内核** | 声明式本体建模与完整性校验；本体字典单一信源提取与运行时能力注册表（MCP Tool 导出/安全调用） | `packages/ontology/src/{kernel,define,render,dictionary}.ts` + `packages/application/src/capability-registry.ts` | **P1（已完成）** |
-| **③ 内容寻址文件托管** | SHA-256 内容寻址去重、路径穿越与扩展名/魔数校验、安全流式下载、孤儿文件清理 | `packages/infrastructure/src/blob-storage.ts`（统一收口 `material-storage.ts` 与 `storage.ts`） | **P1（已完成）** |
-| **④ 异步长任务与领域事件** | 耗时任务提交、阶段进度回报、断线续接与自动清理；大表/AI 表格导入长任务桥接；轻量领域事件总线 | `long_job`（含 `SPREADSHEET_IMPORT`）+ `spreadsheet-import-job.ts` + `DomainEventBus` | **P1（已完成）** |
-| **⑤ 基础原语（时间 / 数值 / 安全 / 日志 / 错误）** | UTC ISO 时间解析与本地自然日、十进制精确舍入、Argon2id/AES-256-GCM/SHA-256、事件式结构化日志、带追踪号错误 | `Bun.password`、`node:crypto`、`pathe`、`pino`、现有 `time.ts`/`security.ts`/`errors.ts`/`logger.ts` | **P2（已就位，靠门禁守卫）** |
+| 公共能力域                                         | 职责定位                                                                                                   | 现有/目标依托                                                                                                    | 演进优先级                   |
+| :------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- | :--------------------------- |
+| **① 数据交换（JSON + 表格）**                      | 安全 JSON 读写与受控扩展列校验；Excel 安全防护、探针路由、DuckDB 批量清洗、AI 语义抽取与同源模板导出       | `packages/data-io/`（`zod` + `@duckdb/node-api` + `exceljs`）                                                    | **P0（已完成）**             |
+| **② 本体与能力注册内核**                           | 声明式本体建模与完整性校验；本体字典单一信源提取与运行时能力注册表（MCP Tool 导出/安全调用）               | `packages/ontology/src/{kernel,define,render,dictionary}.ts` + `packages/application/src/capability-registry.ts` | **P1（已完成）**             |
+| **③ 内容寻址文件托管**                             | SHA-256 内容寻址去重、路径穿越与扩展名/魔数校验、安全流式下载、孤儿文件清理                                | `packages/infrastructure/src/blob-storage.ts`（统一收口 `material-storage.ts` 与 `storage.ts`）                  | **P1（已完成）**             |
+| **④ 异步长任务与领域事件**                         | 耗时任务提交、阶段进度回报、断线续接与自动清理；大表/AI 表格导入长任务桥接；轻量领域事件总线               | `long_job`（含 `SPREADSHEET_IMPORT`）+ `spreadsheet-import-job.ts` + `DomainEventBus`                            | **P1（已完成）**             |
+| **⑤ 基础原语（时间 / 数值 / 安全 / 日志 / 错误）** | UTC ISO 时间解析与本地自然日、十进制精确舍入、Argon2id/AES-256-GCM/SHA-256、事件式结构化日志、带追踪号错误 | `Bun.password`、`node:crypto`、`pathe`、`pino`、现有 `time.ts`/`security.ts`/`errors.ts`/`logger.ts`             | **P2（已就位，靠门禁守卫）** |
 
 ---
 
@@ -50,16 +51,17 @@ packages/infrastructure ─┴──▶ packages/data-io/spreadsheet (服务端�
 
 ### 3.1 核心原语清单
 
-| 函数 | 职责 | 适用场景 |
-| :--- | :--- | :--- |
-| `safeParseJson<T>(raw, fallback, opts?)` | 安全解析 JSON 字符串；空值返回 `fallback`，非法 JSON 触发可选限流告警钩子（`onCorrupt`）并返回 `fallback`，避免静默吞错或刷爆日志 | SQLite `TEXT` JSON 列读取、配置项读取、外部 JSON 导入 |
-| `readJsonb<T>(raw, fallback)` | 读取 PostgreSQL `jsonb` 列（已由驱动反序列化，不做二次 `JSON.parse`，避免顶层字符串误报损坏） | PG 仓储读取、跨库迁移转换 |
-| `parseJsonWithSchema<T>(raw, schema, opts?)` | 结合 Zod Schema 校验 JSON（支持字符串或已解析对象），失败返回结构化字段错误路径或受控默认值 | 受控 JSON 扩展列（`config_json`、`detail_json`、`metadata_json`）、API 请求扩展字段 |
-| `mergeJsonPatch<T>(base, patch, schema)` | 对受控扩展列做浅层/受控合并并经 Zod 校验（明确区分 `undefined` 跳过与 `null` 清空），防止局部更新覆盖未传字段 | 任务扩展配置、能力/成果元数据局部更新 |
-| `stableStringify(value)` | 按键名排序的确定性 JSON 序列化 | 内容摘要哈希、幂等比对、快照 diff |
-| `redactJson(value, sensitiveKeys)` | 递归脱敏敏感键（如 `apiKey`、`password`、`token`） | 审计日志、错误上报、AI Trace 落盘 |
+| 函数                                         | 职责                                                                                                                              | 适用场景                                                                            |
+| :------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
+| `safeParseJson<T>(raw, fallback, opts?)`     | 安全解析 JSON 字符串；空值返回 `fallback`，非法 JSON 触发可选限流告警钩子（`onCorrupt`）并返回 `fallback`，避免静默吞错或刷爆日志 | SQLite `TEXT` JSON 列读取、配置项读取、外部 JSON 导入                               |
+| `readJsonb<T>(raw, fallback)`                | 读取 PostgreSQL `jsonb` 列（已由驱动反序列化，不做二次 `JSON.parse`，避免顶层字符串误报损坏）                                     | PG 仓储读取、跨库迁移转换                                                           |
+| `parseJsonWithSchema<T>(raw, schema, opts?)` | 结合 Zod Schema 校验 JSON（支持字符串或已解析对象），失败返回结构化字段错误路径或受控默认值                                       | 受控 JSON 扩展列（`config_json`、`detail_json`、`metadata_json`）、API 请求扩展字段 |
+| `mergeJsonPatch<T>(base, patch, schema)`     | 对受控扩展列做浅层/受控合并并经 Zod 校验（明确区分 `undefined` 跳过与 `null` 清空），防止局部更新覆盖未传字段                     | 任务扩展配置、能力/成果元数据局部更新                                               |
+| `stableStringify(value)`                     | 按键名排序的确定性 JSON 序列化                                                                                                    | 内容摘要哈希、幂等比对、快照 diff                                                   |
+| `redactJson(value, sensitiveKeys)`           | 递归脱敏敏感键（如 `apiKey`、`password`、`token`）                                                                                | 审计日志、错误上报、AI Trace 落盘                                                   |
 
 ### 3.2 与现有实现的衔接
+
 - `packages/infrastructure/src/repositories/json-column.ts` 退化为薄包装：直接调用 `data-io/json` 的 `safeParseJson` / `readJsonb`，仅注入服务端 `log.warn('data.json_corrupt', ...)` 限流回调。
 - 5 处受控 JSON 扩展列（`task_template.config_json`、`task.config_json`、`task_item_conclusion.detail_json`、`capability.metadata_json`、`achievement.metadata_json`）统一走 `parseJsonWithSchema` 与 `mergeJsonPatch`。
 
@@ -90,17 +92,19 @@ flowchart LR
 
 探针（`profileWorkbook`）纯代码实现、毫秒级完成，输出表格特征并决定路由：
 
-| 级别 | 探针判定条件 | 执行引擎 | 典型业务场景 | 人工复核策略 |
-| :--- | :--- | :--- | :--- | :--- |
-| **Tier 1：自描述回传表** | 存在极隐藏工作表 `_foliover_meta` 且版本号/上下文匹配 | 元数据确定性引擎 | 系统导出的**线下统一打分表**、未来其他系统回填模板 | 零错误可直接确认提交 |
-| **Tier 2a：标准二维表** | 无元数据；单行表头；无数据区合并单元格；列名命中目标列别名表 | **DuckDB**（`read_xlsx` + SQL Staging） | 人员导入、项目批量导入、月报指标、收入稽核、客观数据、能力/成果清单 | 展示有效行数与报错行，确认入库 |
-| **Tier 2b：异名二维表** | 结构规整（单行表头、无复杂合并），但外部系统导出的列名与标准别名不匹配 | **混合模式：AI 表头映射 + DuckDB 跑全表** | 各部门自建台账、外部财务/工时导出表 | 展示 AI 推断的列映射关系（`warnings`），确认后入库 |
-| **Tier 3：复杂语义表** | 无元数据；存在多层合并表头、单元格批注、多块并排或键值对+明细混排 | **AI 语义抽取引擎**（传入目标 Schema 与必要业务上下文） | 外部**评分模型导入**、**外部自由格式线下打分表** | **强制人工预览逐项核对**后再落库 |
+| 级别                     | 探针判定条件                                                           | 执行引擎                                                | 典型业务场景                                                        | 人工复核策略                                       |
+| :----------------------- | :--------------------------------------------------------------------- | :------------------------------------------------------ | :------------------------------------------------------------------ | :------------------------------------------------- |
+| **Tier 1：自描述回传表** | 存在极隐藏工作表 `_foliover_meta` 且版本号/上下文匹配                  | 元数据确定性引擎                                        | 系统导出的**线下统一打分表**、未来其他系统回填模板                  | 零错误可直接确认提交                               |
+| **Tier 2a：标准二维表**  | 无元数据；单行表头；无数据区合并单元格；列名命中目标列别名表           | **DuckDB**（`read_xlsx` + SQL Staging）                 | 人员导入、项目批量导入、月报指标、收入稽核、客观数据、能力/成果清单 | 展示有效行数与报错行，确认入库                     |
+| **Tier 2b：异名二维表**  | 结构规整（单行表头、无复杂合并），但外部系统导出的列名与标准别名不匹配 | **混合模式：AI 表头映射 + DuckDB 跑全表**               | 各部门自建台账、外部财务/工时导出表                                 | 展示 AI 推断的列映射关系（`warnings`），确认后入库 |
+| **Tier 3：复杂语义表**   | 无元数据；存在多层合并表头、单元格批注、多块并排或键值对+明细混排      | **AI 语义抽取引擎**（传入目标 Schema 与必要业务上下文） | 外部**评分模型导入**、**外部自由格式线下打分表**                    | **强制人工预览逐项核对**后再落库                   |
 
 > **混合模式关键收益**：面对几千~几万行的外部台账，绝不把全表塞进大模型上下文。AI 只看「表头 + 前 5 行样例」输出 `{ sourceColumn -> targetField }` 映射 JSON，随后由 DuckDB 用 SQL 投影一次性清洗全表——兼顾 AI 容错力与 DuckDB 吞吐量、零幻觉。
 
 ### 4.3 引擎策略锁定（安全护栏）
+
 调用方按业务敏感度显式配置 `enginePolicy`：
+
 - `'AUTO'`（默认）：按探针自动在 Tier 1 / Tier 2 / Tier 3 间分流；
 - `'DETERMINISTIC_ONLY'`：仅允许 Tier 1 或 Tier 2a，拒绝 AI 介入；
 - `'AI_REQUIRED_REVIEW'`：允许走 Tier 2b / Tier 3，但强制 `requiresConfirmation = true`，接口层拒绝跳过预览直接静默落库（如**外部自由格式线下打分表**）。
@@ -115,22 +119,22 @@ export type SpreadsheetEngineKind =
   | 'AI_SEMANTIC';
 
 export interface ImportRowError {
-  rowNo: number;          // Excel 原始行号（1-based，方便用户回表定位）
-  column?: string;        // 列名或列字母
-  code: string;           // 如 REQUIRED_MISSING / TYPE_INVALID / DUPLICATE / REF_NOT_FOUND
+  rowNo: number; // Excel 原始行号（1-based，方便用户回表定位）
+  column?: string; // 列名或列字母
+  code: string; // 如 REQUIRED_MISSING / TYPE_INVALID / DUPLICATE / REF_NOT_FOUND
   message: string;
 }
 
 export interface ImportPreview<T> {
   engine: SpreadsheetEngineKind;
-  reason: string;                             // 透明说明命中该引擎的探针依据
-  requiresConfirmation: boolean;              // AI 参与时强制为 true
+  reason: string; // 透明说明命中该引擎的探针依据
+  requiresConfirmation: boolean; // AI 参与时强制为 true
   sheetName: string;
   totalRows: number;
-  columnMapping?: Record<string, string>;     // 源列名 -> 目标字段名
+  columnMapping?: Record<string, string>; // 源列名 -> 目标字段名
   validRows: Array<{ rowNo: number; data: T }>;
   errors: ImportRowError[];
-  warnings: string[];                         // 如 AI 推断说明、忽略的空行/多余列
+  warnings: string[]; // 如 AI 推断说明、忽略的空行/多余列
 }
 ```
 
@@ -140,11 +144,11 @@ export interface ImportPreview<T> {
 
 ```ts
 export interface TabularColumnDef<TValue = unknown> {
-  key: string;                    // 目标字段名
-  label: string;                  // 标准中文表头
-  aliases?: readonly string[];    // 常见别名（如 ['工号', '员工编号', 'username']）
+  key: string; // 目标字段名
+  label: string; // 标准中文表头
+  aliases?: readonly string[]; // 常见别名（如 ['工号', '员工编号', 'username']）
   required?: boolean;
-  example?: string;               // 模板示例行
+  example?: string; // 模板示例行
   enumValues?: readonly string[]; // 自动生成 Excel 下拉校验
   schema: z.ZodType<TValue>;
 }
@@ -165,16 +169,20 @@ export interface TabularColumnDef<TValue = unknown> {
 ## 5. 其他公共能力演进规范（P1 / P2）
 
 ### 5.1 本体与能力注册内核（P1）
+
 - `packages/ontology/src/{kernel,define,render}.ts` 保持零业务依赖；
 - 逐步打通 `packages/ontology` 状态定义与前端 `src/lib/labels.ts` 的单一信源，并基于 `CapabilityRegistry` 提供标准 MCP / Agent Skill Tool 清单导出。
 
 ### 5.2 内容寻址文件托管（P1）
+
 - 将附件（`storage.ts`）、项目资料（`material-storage.ts`）、备份（`backup-storage.ts`）中重复的 SHA-256 去重、路径穿越防护、魔数校验与流式下载逻辑，按需收口为统一的 `BlobStorage` 端口。
 
 ### 5.3 异步长任务与领域事件（P1）
+
 - 超过阈值（如 > 5,000 行或需调用 AI 引擎）的 Excel 导入/导出任务，直接接入现有 `long_job` 长任务机制，复用前端 `waitForJob` 进度轮询与断线续接。
 
 ### 5.4 基础原语（P2，保持现状并靠门禁守卫）
+
 - **密码与散列**：统一走 `Bun.password`（Argon2id）与 `node:crypto`（SHA-256、AES-256-GCM），禁止手写加密或弱散列。
 - **时间与精度**：服务端与接口一律 ISO 8601 UTC，本地自然日用 `local-date.ts`，分数与金额统一十进制舍入（`roundHalfUp2`）。
 - **路径与日志**：统一使用 `pathe` 与事件式 `log`（`pino`），由 `scripts/check-consistency.ts` 守卫。
@@ -185,9 +193,9 @@ export interface TabularColumnDef<TValue = unknown> {
 
 遵循小步纵向交付、每步「Neon 编码 + Helium 测试与审查」的节奏：
 
-| 步骤 | 内容 | 验收标准 |
-| :--- | :--- | :--- |
-| **C1：建立 `packages/data-io/json` 并收口 JSON 读写** | • 新建 `packages/data-io` 包与 `json/` 模块（`safeParseJson`、`readJsonb`、`parseJsonWithSchema`、`mergeJsonPatch`、`stableStringify`、`redactJson`）。<br>• 将 `infrastructure/repositories/json-column.ts` 与受控扩展列辅助逻辑迁至 `data-io/json`。<br>• 补充一致性门禁：`packages/data-io` 零业务依赖。 | 单元测试覆盖边界与脱敏；`check:consistency`、`lint` 与全量仓储/API 测试通过。 |
-| **C2：建立 `packages/data-io/spreadsheet` 底座与探针** | • 迁入 `xlsx-guard` 与 `cell-text`，实现 `profiler`（`_foliover_meta` 检测、合并单元格/批注扫描、表头匹配度打分）与 `TabularColumnDef` 声明式列定义 + `ImportPreview<T>` 契约。<br>• 落地同源模板生成器 `buildTabularTemplate`。 | 探针单测覆盖 Tier 1 / Tier 2a / Tier 2b / Tier 3 分流；现有 Excel 导出与读回零回归。 |
-| **C3：接入 DuckDB 运行时与混合表头映射引擎** | • 集成 `@duckdb/node-api`（`read_xlsx` + 内存实例 + 临时文件自动清理）与 `AI 表头映射 + DuckDB 全表清洗` 混合模式。<br>• 率先将**人员批量导入**迁移到新声明式流水线，验证预览纠错与入库闭环。 | DuckDB 实测通过（常规表 + 异名表头 + 大表性能 + 坏行报错定位）；`users-and-experts.test.ts` 全绿。 |
-| **C4：打通复杂语义表（含外部自由格式打分表）与文档同步** | • 将评分模型抽取与线下打分表纳入统一三级路由（系统导出表走 Tier 1，外部自由格式打分表走 Tier 3 AI 抽取 + 强制预览核对）。<br>• 同步 `DOC-04-ARCH` 与 `DOC-08-IMPL-PLAN`。 | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
+| 步骤                                                     | 内容                                                                                                                                                                                                                                                                                                        | 验收标准                                                                                           |
+| :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
+| **C1：建立 `packages/data-io/json` 并收口 JSON 读写**    | • 新建 `packages/data-io` 包与 `json/` 模块（`safeParseJson`、`readJsonb`、`parseJsonWithSchema`、`mergeJsonPatch`、`stableStringify`、`redactJson`）。<br>• 将 `infrastructure/repositories/json-column.ts` 与受控扩展列辅助逻辑迁至 `data-io/json`。<br>• 补充一致性门禁：`packages/data-io` 零业务依赖。 | 单元测试覆盖边界与脱敏；`check:consistency`、`lint` 与全量仓储/API 测试通过。                      |
+| **C2：建立 `packages/data-io/spreadsheet` 底座与探针**   | • 迁入 `xlsx-guard` 与 `cell-text`，实现 `profiler`（`_foliover_meta` 检测、合并单元格/批注扫描、表头匹配度打分）与 `TabularColumnDef` 声明式列定义 + `ImportPreview<T>` 契约。<br>• 落地同源模板生成器 `buildTabularTemplate`。                                                                            | 探针单测覆盖 Tier 1 / Tier 2a / Tier 2b / Tier 3 分流；现有 Excel 导出与读回零回归。               |
+| **C3：接入 DuckDB 运行时与混合表头映射引擎**             | • 集成 `@duckdb/node-api`（`read_xlsx` + 内存实例 + 临时文件自动清理）与 `AI 表头映射 + DuckDB 全表清洗` 混合模式。<br>• 率先将**人员批量导入**迁移到新声明式流水线，验证预览纠错与入库闭环。                                                                                                               | DuckDB 实测通过（常规表 + 异名表头 + 大表性能 + 坏行报错定位）；`users-and-experts.test.ts` 全绿。 |
+| **C4：打通复杂语义表（含外部自由格式打分表）与文档同步** | • 将评分模型抽取与线下打分表纳入统一三级路由（系统导出表走 Tier 1，外部自由格式打分表走 Tier 3 AI 抽取 + 强制预览核对）。<br>• 同步 `DOC-04-ARCH` 与 `DOC-08-IMPL-PLAN`。                                                                                                                                   | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。                             |

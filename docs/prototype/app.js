@@ -87,7 +87,8 @@
       )
       .join('');
 
-    const showConfigGear = role.id === 'biz_admin' || role.id === 'sys_admin' || role.id === 'expert';
+    const showConfigGear =
+      role.id === 'biz_admin' || role.id === 'sys_admin' || role.id === 'expert';
     const configMenuHtml =
       showConfigGear && state.openCrumb === 'cfg-gear'
         ? `<div class="crumb-menu right" onclick="event.stopPropagation()">
@@ -110,7 +111,9 @@
             <div class="crumb-menu-title">切换角色</div>
             ${D.roles
               .map(
-                (r) => `<button class="crumb-menu-item ${r.id === state.roleId ? 'active' : ''}" onclick="window.__switchRole('${r.id}')">
+                (
+                  r,
+                ) => `<button class="crumb-menu-item ${r.id === state.roleId ? 'active' : ''}" onclick="window.__switchRole('${r.id}')">
                   <span>${r.name}</span>
                   <span style="font-size:11.5px;color:var(--color-text-tertiary)">${r.roleLabel}</span>
                 </button>`,
@@ -248,7 +251,9 @@
                 <div class="crumb-menu-title">${c.menuTitle}</div>
                 ${c.items
                   .map(
-                    (it) => `<button class="crumb-menu-item ${it.active ? 'active' : ''}" onclick="window.__nav('${it.route}')">
+                    (
+                      it,
+                    ) => `<button class="crumb-menu-item ${it.active ? 'active' : ''}" onclick="window.__nav('${it.route}')">
                       <span>${it.label}</span>
                       ${it.meta ? `<span style="font-size:11.5px;color:var(--color-text-tertiary)">${it.meta}</span>` : ''}
                     </button>`,
@@ -602,7 +607,9 @@
               ${m.rows
                 .map((row) => {
                   const stageText =
-                    row.projectId === 'PRJ-2026-001' && state.designReviewConfirmed ? '初验' : row.stage;
+                    row.projectId === 'PRJ-2026-001' && state.designReviewConfirmed
+                      ? '初验'
+                      : row.stage;
                   return `<tr>
                     <td>
                       <button class="crumb-btn current" style="padding:0;text-align:left;white-space:normal" onclick="window.__nav('project-overview')">${row.name}</button>
@@ -612,10 +619,18 @@
                       .map((tk) => {
                         let cell = row.cells[tk.id] || { text: '—', tone: 'empty' };
                         if (cell.dynamicKey === 'designConfirm' && state.designReviewConfirmed) {
-                          cell = { text: '86.0 已确认', tone: 'success', route: 'task-design-review' };
+                          cell = {
+                            text: '86.0 已确认',
+                            tone: 'success',
+                            route: 'task-design-review',
+                          };
                         }
                         if (cell.dynamicKey === 'designDispatch' && state.designExpertDispatched) {
-                          cell = { text: '已排第 2 场', tone: 'primary', route: 'task-design-review' };
+                          cell = {
+                            text: '已排第 2 场',
+                            tone: 'primary',
+                            route: 'task-design-review',
+                          };
                         }
                         if (cell.tone === 'empty') return '<td class="matrix-cell empty">—</td>';
                         const badgeCls =
@@ -883,10 +898,13 @@
                     <tbody>
                       ${t.projectItems
                         .map((item) => {
-                          const isFirst = item.projectId === 'PRJ-2026-001' && taskId === 'task-design-review';
-                          const isSecond = item.projectId === 'PRJ-2026-002' && taskId === 'task-design-review';
+                          const isFirst =
+                            item.projectId === 'PRJ-2026-001' && taskId === 'task-design-review';
+                          const isSecond =
+                            item.projectId === 'PRJ-2026-002' && taskId === 'task-design-review';
                           const confirmed = isFirst ? state.designReviewConfirmed : item.confirmed;
-                          const sessionText = isSecond && state.designExpertDispatched ? '第 2 场' : item.session;
+                          const sessionText =
+                            isSecond && state.designExpertDispatched ? '第 2 场' : item.session;
                           return `<tr>
                             <td>
                               <button class="crumb-btn current" style="padding:0" onclick="window.__nav('project-overview')">${item.projectName}</button>
@@ -1223,7 +1241,10 @@
         ? '<div style="padding:20px;text-align:center;font-size:12.5px;color:var(--color-text-tertiary)">无匹配结果</div>'
         : items
             .map(
-              (it, i) => `<button class="cmdk-item ${i === state.cmdkIndex ? 'selected' : ''}" onclick="window.__pickCmdK('${it.route}')">
+              (
+                it,
+                i,
+              ) => `<button class="cmdk-item ${i === state.cmdkIndex ? 'selected' : ''}" onclick="window.__pickCmdK('${it.route}')">
                 <div style="display:flex;align-items:center;gap:8px;min-width:0">
                   <span style="font-size:11.5px;color:var(--color-text-tertiary)">${it.type}</span>
                   <span style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.title}</span>
@@ -1339,7 +1360,8 @@
       renderCmdK();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      state.cmdkIndex = (state.cmdkIndex - 1 + Math.max(1, items.length)) % Math.max(1, items.length);
+      state.cmdkIndex =
+        (state.cmdkIndex - 1 + Math.max(1, items.length)) % Math.max(1, items.length);
       renderCmdK();
     } else if (e.key === 'Enter' && items[state.cmdkIndex]) {
       e.preventDefault();

@@ -29,7 +29,12 @@ describe('offline unified score sheet export, atomic upload, and verdict parity'
     await api.close();
   });
 
-  const uploadBuffer = async (token: string, execId: string, buf: Buffer, fileName = 'filled.xlsx') => {
+  const uploadBuffer = async (
+    token: string,
+    execId: string,
+    buf: Buffer,
+    fileName = 'filled.xlsx',
+  ) => {
     const form = new FormData();
     form.set('file', new File([new Uint8Array(buf)], fileName));
     const res = await api.app.request(`${API_BASE}/executions/${execId}/score-sheet/upload`, {
@@ -130,9 +135,9 @@ describe('offline unified score sheet export, atomic upload, and verdict parity'
     expect(badUpload.json.code).toBe('VALIDATION_ERROR');
 
     const progressAfterBad = await api.call(pmo, 'GET', `/executions/${execId}/progress`);
-    expect(
-      (progressAfterBad.json.data.experts as any[]).filter((e) => e.submitted),
-    ).toHaveLength(0);
+    expect((progressAfterBad.json.data.experts as any[]).filter((e) => e.submitted)).toHaveLength(
+      0,
+    );
 
     // 3. 正确填写两位专家的列（含「分数（说明）」与综合意见）并上传
     const wbOk = new ExcelJS.Workbook();

@@ -147,8 +147,18 @@ window.PROTO_DATA = {
           state: 'pending',
           summary: '待解锁：需完成日常管理关键任务后推进',
           items: [
-            { kind: '检查', title: '初验测试（静态/动态测试）', status: '未开始', confirmed: false },
-            { kind: '评审', title: '上线初验红线门禁评审（RV-2026-003）', status: '筹备中', confirmed: false },
+            {
+              kind: '检查',
+              title: '初验测试（静态/动态测试）',
+              status: '未开始',
+              confirmed: false,
+            },
+            {
+              kind: '评审',
+              title: '上线初验红线门禁评审（RV-2026-003）',
+              status: '筹备中',
+              confirmed: false,
+            },
           ],
         },
         {
@@ -166,7 +176,9 @@ window.PROTO_DATA = {
           name: '交付',
           state: 'pending',
           summary: '未到达',
-          items: [{ kind: '事务', title: '成果归集与交付确认', status: '未开始', confirmed: false }],
+          items: [
+            { kind: '事务', title: '成果归集与交付确认', status: '未开始', confirmed: false },
+          ],
         },
       ],
       linkedCapabilities: ['实时设备数字孪生引擎 v2.0', '产线异常规则告警组件 v1.2'],
@@ -200,7 +212,12 @@ window.PROTO_DATA = {
       reviewModel: '正式评审会 · 最多 2 轮（分数上限 100 / 90）',
       rubricTag: '评分标准已锁定 · 混合评分模型',
       siblingTasks: [
-        { id: 'task-design-review', title: '系统设计评审（RV-2026-002）', kind: '评审', status: '进行中' },
+        {
+          id: 'task-design-review',
+          title: '系统设计评审（RV-2026-002）',
+          kind: '评审',
+          status: '进行中',
+        },
         { id: 'task-monthly-check', title: '月报检查（2026-12）', kind: '检查', status: '进行中' },
         { id: 'task-init-confirm', title: '立项确认（上一环节）', kind: '事务', status: '已完成' },
       ],
@@ -256,10 +273,38 @@ window.PROTO_DATA = {
         },
       ],
       steps: [
-        { id: 'mt1', phase: '准备', name: '发布材料清单', actor: '业务管理员', material: '系统设计材料清单', done: true },
-        { id: 'mt2', phase: '准备', name: '提交设计文档与预检材料', actor: '项目负责人', material: '2/3 项目已齐（PRJ-2026-001 缺 1 份）', done: true },
-        { id: 'mt3', phase: '实施', name: '分派专家并安排评审会', actor: '业务管理员', material: '已排 1 场，1 个项目待分派', done: false },
-        { id: 'mt4', phase: '确认', name: '上传签字材料并确认评审结果', actor: '业务管理员', material: '待确认 1 个项目', done: false },
+        {
+          id: 'mt1',
+          phase: '准备',
+          name: '发布材料清单',
+          actor: '业务管理员',
+          material: '系统设计材料清单',
+          done: true,
+        },
+        {
+          id: 'mt2',
+          phase: '准备',
+          name: '提交设计文档与预检材料',
+          actor: '项目负责人',
+          material: '2/3 项目已齐（PRJ-2026-001 缺 1 份）',
+          done: true,
+        },
+        {
+          id: 'mt3',
+          phase: '实施',
+          name: '分派专家并安排评审会',
+          actor: '业务管理员',
+          material: '已排 1 场，1 个项目待分派',
+          done: false,
+        },
+        {
+          id: 'mt4',
+          phase: '确认',
+          name: '上传签字材料并确认评审结果',
+          actor: '业务管理员',
+          material: '待确认 1 个项目',
+          done: false,
+        },
       ],
     },
     'task-monthly-check': {
@@ -271,7 +316,12 @@ window.PROTO_DATA = {
       reviewModel: '按项目集按月开启 · 覆盖所有已立项且运行中项目（含交付阶段）',
       rubricTag: '评价项：文档 / 代码 / 工时 / 工作量',
       siblingTasks: [
-        { id: 'task-design-review', title: '系统设计评审（RV-2026-002）', kind: '评审', status: '进行中' },
+        {
+          id: 'task-design-review',
+          title: '系统设计评审（RV-2026-002）',
+          kind: '评审',
+          status: '进行中',
+        },
         { id: 'task-monthly-check', title: '月报检查（2026-12）', kind: '检查', status: '进行中' },
         { id: 'task-init-confirm', title: '立项确认（上一环节）', kind: '事务', status: '已完成' },
       ],
@@ -310,9 +360,30 @@ window.PROTO_DATA = {
         },
       ],
       steps: [
-        { id: 'mt-c1', phase: '准备', name: '通知各项目提交 12 月月报', actor: '业务管理员', material: '月报提交清单', done: true },
-        { id: 'mt-c2', phase: '实施', name: '逐项目登记月报评价', actor: '业务管理员', material: '3/3 已登记', done: true },
-        { id: 'mt-c3', phase: '确认', name: '上传月报通报附件并确认轮次', actor: '业务管理员', material: '待上传月报通报', done: false },
+        {
+          id: 'mt-c1',
+          phase: '准备',
+          name: '通知各项目提交 12 月月报',
+          actor: '业务管理员',
+          material: '月报提交清单',
+          done: true,
+        },
+        {
+          id: 'mt-c2',
+          phase: '实施',
+          name: '逐项目登记月报评价',
+          actor: '业务管理员',
+          material: '3/3 已登记',
+          done: true,
+        },
+        {
+          id: 'mt-c3',
+          phase: '确认',
+          name: '上传月报通报附件并确认轮次',
+          actor: '业务管理员',
+          material: '待上传月报通报',
+          done: false,
+        },
       ],
     },
   },
@@ -333,8 +404,18 @@ window.PROTO_DATA = {
       {
         stage: '二、日常管理',
         tasks: [
-          { id: 'design-review', label: '系统设计评审', route: 'task-design-review', progress: '2/4' },
-          { id: 'monthly-check', label: '12月月报检查', route: 'task-monthly-check', progress: '待确认' },
+          {
+            id: 'design-review',
+            label: '系统设计评审',
+            route: 'task-design-review',
+            progress: '2/4',
+          },
+          {
+            id: 'monthly-check',
+            label: '12月月报检查',
+            route: 'task-monthly-check',
+            progress: '待确认',
+          },
         ],
       },
       {
@@ -346,7 +427,9 @@ window.PROTO_DATA = {
       },
       {
         stage: '四、终验',
-        tasks: [{ id: 'final-accept', label: '终验评审', route: 'task-design-review', progress: '1/1' }],
+        tasks: [
+          { id: 'final-accept', label: '终验评审', route: 'task-design-review', progress: '1/1' },
+        ],
       },
       {
         stage: '五、交付',
@@ -503,13 +586,61 @@ window.PROTO_DATA = {
   ],
 
   searchIndex: [
-    { type: '项目集', code: 'PS-2026-01', title: '2026 核心研发项目集（任务树）', status: '5 个项目', route: 'task-tree' },
-    { type: '项目', code: 'PRJ-2026-001', title: '智能制造数字孪生工厂底座平台', status: '日常管理 · 待确认', route: 'project-overview' },
-    { type: '项目', code: 'PRJ-2026-002', title: '新一代核心账务分布式改造项目', status: '立项 · 缺专家', route: 'project-overview' },
-    { type: '任务', code: 'RV-2026-002', title: '系统设计评审', status: '实施中 · 2 项待处理', route: 'task-design-review' },
-    { type: '任务', code: 'CHK-2026-12', title: '月报检查（2026-12）', status: '待确认轮次', route: 'task-monthly-check' },
-    { type: '能力', code: 'CAP-001', title: '实时设备数字孪生引擎 v2.0', status: '规划中', route: 'capabilities' },
-    { type: '能力', code: 'CAP-002', title: '内网统一身份认证中台 v1.4', status: '可用', route: 'capabilities' },
-    { type: '成果', code: 'ACH-002', title: 'Foliover 研发评审与治理平台 V3.0（软著）', status: '已获证', route: 'achievements' },
+    {
+      type: '项目集',
+      code: 'PS-2026-01',
+      title: '2026 核心研发项目集（任务树）',
+      status: '5 个项目',
+      route: 'task-tree',
+    },
+    {
+      type: '项目',
+      code: 'PRJ-2026-001',
+      title: '智能制造数字孪生工厂底座平台',
+      status: '日常管理 · 待确认',
+      route: 'project-overview',
+    },
+    {
+      type: '项目',
+      code: 'PRJ-2026-002',
+      title: '新一代核心账务分布式改造项目',
+      status: '立项 · 缺专家',
+      route: 'project-overview',
+    },
+    {
+      type: '任务',
+      code: 'RV-2026-002',
+      title: '系统设计评审',
+      status: '实施中 · 2 项待处理',
+      route: 'task-design-review',
+    },
+    {
+      type: '任务',
+      code: 'CHK-2026-12',
+      title: '月报检查（2026-12）',
+      status: '待确认轮次',
+      route: 'task-monthly-check',
+    },
+    {
+      type: '能力',
+      code: 'CAP-001',
+      title: '实时设备数字孪生引擎 v2.0',
+      status: '规划中',
+      route: 'capabilities',
+    },
+    {
+      type: '能力',
+      code: 'CAP-002',
+      title: '内网统一身份认证中台 v1.4',
+      status: '可用',
+      route: 'capabilities',
+    },
+    {
+      type: '成果',
+      code: 'ACH-002',
+      title: 'Foliover 研发评审与治理平台 V3.0（软著）',
+      status: '已获证',
+      route: 'achievements',
+    },
   ],
 };

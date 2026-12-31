@@ -42,7 +42,8 @@ export function ScoringProgressPanel({
       const form = new FormData();
       form.set('file', file);
       const res = await executionsApi.uploadScoreSheet(execId, form);
-      const overText = res.overwrittenCount > 0 ? `（覆盖 ${res.overwrittenCount} 位已有评分）` : '';
+      const overText =
+        res.overwrittenCount > 0 ? `（覆盖 ${res.overwrittenCount} 位已有评分）` : '';
       setUploadFeedback({
         type: 'ok',
         text: `线下打分表已上传并拆分为 ${res.uploadedCount} 位专家评分${overText}。`,
