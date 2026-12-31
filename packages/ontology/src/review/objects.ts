@@ -126,6 +126,23 @@ export const ReviewRound: ObjectDef = {
     revokeReason: p('作废的原因', str, false, 'BIZ_ADMIN'),
     startedAt: p('开评时间', time, false, 'SYSTEM', '文档基线由它推出'),
     completedAt: p('出分时间', time, false, 'SYSTEM'),
+    confirmBasis: p(
+      '确认依据',
+      oneOf('SIGNED_MATERIAL', 'SCORE_RESULT', 'MIGRATED'),
+      false,
+      'SYSTEM',
+      '按评审规则的确认依据记下',
+    ),
+    confirmMaterialIds: p('确认依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
+    confirmNote: p('确认说明', str, false, 'BIZ_ADMIN'),
+    confirmedBy: p('确认人', ref('Person'), false, 'SYSTEM'),
+    confirmedAt: p(
+      '确认时间',
+      time,
+      false,
+      'SYSTEM',
+      '提交签字材料或确认后写入；此时对项目人员可见且推动环节',
+    ),
   },
   states: [
     {

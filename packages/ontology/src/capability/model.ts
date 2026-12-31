@@ -51,12 +51,12 @@ export const capabilityLogic: LogicDef[] = [
   },
   {
     name: 'derivationAcyclic',
-    label: '能力的派生关系不成环',
+    label: '能力的派生关系与版本链不成环',
     kind: 'INVARIANT',
-    on: ['CapabilityRelation'],
+    on: ['Capability', 'CapabilityRelation'],
     docRef: 'DOC-02 §7.2 第 15 条',
     implStatus: 'IMPLEMENTED',
-    rule: '沿派生关系走不回到出发的能力。',
+    rule: '沿派生关系（DERIVED_FROM）或上一版本（previousVersionId）走均不回到出发的能力。',
     implementedBy: at(DOMAIN, 'findDerivationCycle'),
   },
 ];

@@ -52,7 +52,11 @@ export const CheckRound: ObjectDef = {
     seq: p('序号', int, true, 'SYSTEM', '首测为 1，复测依次递增'),
     month: p('月份', str, false, 'BIZ_ADMIN', '月报检查必填，如 2026-12'),
     openedAt: p('开始时间', time, true, 'SYSTEM'),
-    status: p('状态', oneOf('OPEN', 'CONFIRMED'), true, 'DERIVED', '由确认登记推出'),
+    bulletinNote: p('通报说明', str, false, 'BIZ_ADMIN', '月报通报说明'),
+    bulletinFile: p('通报附件', shape('文件信息'), false, 'BIZ_ADMIN', '月报轮次级通报附件'),
+    confirmedBy: p('确认人', ref('Person'), false, 'SYSTEM'),
+    confirmedAt: p('确认时间', time, false, 'SYSTEM'),
+    status: p('状态', oneOf('OPEN', 'CONFIRMED'), true, 'DERIVED', '有确认时间即为已确认'),
   },
   states: [
     {

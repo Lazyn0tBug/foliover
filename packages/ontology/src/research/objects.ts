@@ -117,7 +117,7 @@ export const ProjectMember: ObjectDef = {
 export const ProjectTermination: ObjectDef = {
   name: 'ProjectTermination',
   label: '项目终止登记',
-  description: '项目异常终止的登记记录：研发中止（可撤销）、立项退回、立项撤回',
+  description: '项目异常终止的登记记录：研发中止、立项退回、立项撤回（均不可撤销）',
   docRef: 'DOC-02 §4.1',
   implStatus: 'PARTIAL',
   properties: {
@@ -133,21 +133,7 @@ export const ProjectTermination: ObjectDef = {
     materialIds: p('依据资料', listOf(ref('Material')), false, 'BIZ_ADMIN'),
     registeredBy: p('登记人', ref('Person'), true, 'SYSTEM'),
     registeredAt: p('登记时间', time, true, 'SYSTEM'),
-    status: p('状态', oneOf('ACTIVE', 'REVOKED'), true, 'SYSTEM'),
   },
-  states: [
-    {
-      name: 'projectTerminationStatus',
-      label: '项目终止状态',
-      property: 'status',
-      states: [
-        { code: 'ACTIVE', label: '生效中' },
-        { code: 'REVOKED', label: '已撤销' },
-      ],
-      initial: 'ACTIVE',
-      transitions: [{ from: 'ACTIVE', to: 'REVOKED', by: '撤销研发中止' }],
-    },
-  ],
 };
 
 export const researchObjects: ObjectDef[] = [

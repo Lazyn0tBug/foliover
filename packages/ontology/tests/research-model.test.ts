@@ -44,11 +44,12 @@ describe('项目的环节与结局', () => {
     expect(currentStage({ ...fresh, researchTerminated: true })).toBeNull();
   });
 
-  test('已立项到终验评审确认之间在日常管理中，研发中止后不在', () => {
+  test('已立项且有效运行中即在月报检查范围内，交付或研发中止后结束', () => {
     expect(isInMonthlyCheck(fresh)).toBe(false);
     const initiated = { ...fresh, initiation: 'INITIATED' as const };
     expect(isInMonthlyCheck(initiated)).toBe(true);
-    expect(isInMonthlyCheck({ ...initiated, finalReviewConfirmed: true })).toBe(false);
+    expect(isInMonthlyCheck({ ...initiated, finalReviewConfirmed: true })).toBe(true);
+    expect(isInMonthlyCheck({ ...initiated, deliveryCompleted: true })).toBe(false);
     expect(isInMonthlyCheck({ ...initiated, researchTerminated: true })).toBe(false);
   });
 

@@ -20,9 +20,9 @@ export type { ProjectOutcome, ProjectRecord, StageCode };
 
 const STAGES_FILE = 'packages/domain/src/research/stages.ts';
 
-/** 已立项、终验评审确认未完成且结局为进行中，即在月报检查范围内 */
+/** 已立项且处于有效运行中（结局为进行中），即在月报检查范围内 */
 export function isInMonthlyCheck(r: ProjectRecord): boolean {
-  return projectOutcome(r) === 'ONGOING' && r.initiation === 'INITIATED' && !r.finalReviewConfirmed;
+  return projectOutcome(r) === 'ONGOING' && r.initiation === 'INITIATED';
 }
 
 /** 项目集里每个项目的结局都不是进行中，研发管理才结束；没有项目的项目集不算结束 */
@@ -117,7 +117,7 @@ export const researchLogic: LogicDef[] = [
     on: ['Project'],
     docRef: 'DOC-02 §7.1',
     implStatus: 'IMPLEMENTED',
-    rule: '已立项，且终验评审确认未完成，且结局为进行中。',
+    rule: '已立项且处于有效运行中（结局为进行中，交付完成或研发中止即结束）。',
     implementedBy: at(FILE, 'isInMonthlyCheck'),
   },
   {
