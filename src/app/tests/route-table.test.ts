@@ -52,6 +52,8 @@ describe('resolveRoute', () => {
       ['/project-sets/s1/tasks', 'projectSetTasks', { projectSetId: 's1' }],
       ['/reviews', 'reviews', {}],
       ['/reviews/r1', 'reviewDetail', { reviewId: 'r1' }],
+      ['/checks', 'checks', {}],
+      ['/checks/t1', 'checkDetail', { taskId: 't1' }],
       ['/dashboard', 'resultsDashboard', {}],
       ['/dashboard/projects/p1', 'projectDashboard', { projectId: 'p1' }],
       ['/activities/a1', 'activity', { activityId: 'a1' }],
@@ -76,7 +78,7 @@ describe('resolveRoute', () => {
   });
 
   test('路由表里的每一项都有测试覆盖到的网址', () => {
-    expect(ROUTES.length).toBe(22);
+    expect(ROUTES.length).toBe(24);
   });
 
   test('只有业务管理员能进的页面，其他角色看到工作台', () => {
@@ -150,12 +152,12 @@ describe('resolveRoute', () => {
 describe('navItemsFor', () => {
   const paths = (u: Parameters<typeof navItemsFor>[0]) => navItemsFor(u).map((i) => i.path);
 
-  test('普通用户只有工作台与项目', () => {
-    expect(paths(user)).toEqual(['/', '/projects']);
+  test('普通用户有工作台、项目与检查', () => {
+    expect(paths(user)).toEqual(['/', '/projects', '/checks']);
   });
 
   test('专家多一个评分模型', () => {
-    expect(paths(expert)).toEqual(['/', '/projects', '/rubrics']);
+    expect(paths(expert)).toEqual(['/', '/projects', '/rubrics', '/checks']);
   });
 
   test('业务管理员的完整菜单', () => {
@@ -164,6 +166,7 @@ describe('navItemsFor', () => {
       '/projects',
       '/rubrics',
       '/reviews',
+      '/checks',
       '/dashboard',
       '/task-templates',
       '/meta-task-templates',
@@ -176,14 +179,15 @@ describe('navItemsFor', () => {
     ]);
   });
 
-  test('领导：工作台、项目与结果看板', () => {
-    expect(paths(leader)).toEqual(['/', '/projects', '/dashboard']);
+  test('领导：工作台、项目、检查与结果看板', () => {
+    expect(paths(leader)).toEqual(['/', '/projects', '/checks', '/dashboard']);
   });
 
-  test('系统管理员：工作台、项目、系统管理', () => {
+  test('系统管理员：工作台、项目、检查、系统管理', () => {
     expect(navItemsFor(sys).map((i) => i.label)).toEqual([
       '工作台与待办',
       '项目与阶段治理',
+      '检查',
       '系统管理与运维',
     ]);
   });

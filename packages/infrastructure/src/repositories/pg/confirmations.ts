@@ -71,5 +71,16 @@ export function createConfirmationRepository(q: Sql): ConfirmationRepository {
       }
       return [...byProject.entries()].map(([projectId, s]) => ({ projectId, ...s }));
     },
+
+    async listInitialTestConfirmedProjectIds(projectIds) {
+      if (projectIds && projectIds.length === 0) return [];
+      const ids = projectIds ? [...new Set(projectIds)] : null;
+      const rows = await q<Array<{ project_id: string }>>`
+        SELECT DISTINCT c.project_id FROM confirmation c
+        WHERE c.kind = 'INITIAL_TEST_CONFIRMATION' AND c.result = 'PASSED' AND c.project_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM confirmation s WHERE s.supersedes_id = c.id)
+          AND (${ids}::uuid[] IS NULL OR c.project_id = ANY(${ids}::uuid[]))`;
+      return rows.map((r) => String(r.project_id));
+    },
   };
 }

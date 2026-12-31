@@ -162,6 +162,7 @@ export function ActivityBranchView({ activityId, onNavigate }: ActivityBranchVie
       {canOrchestrate && preparingExec && (
         <PreparingExecutionEditor
           key={preparingExec.id}
+          projectId={activity.projectId}
           execution={preparingExec}
           dependencyPassed={!dependencyActivity || dependencyActivity.status === 'PASSED'}
           rubricLocked={Boolean(activity.reviewId)}

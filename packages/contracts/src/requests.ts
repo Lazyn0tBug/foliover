@@ -10,6 +10,7 @@ import { templateRequests } from './requests/templates.ts';
 import { reviewRequests } from './requests/reviews.ts';
 import { taskRequests } from './requests/tasks.ts';
 import { projectTaskRequests } from './requests/project-tasks.ts';
+import { checkRequests } from './requests/checks.ts';
 import { dashboardRequests } from './requests/dashboard.ts';
 import { clientErrorRequests } from './requests/client-errors.ts';
 import {
@@ -44,6 +45,7 @@ export const Req = {
   ...reviewRequests,
   ...taskRequests,
   ...projectTaskRequests,
+  ...checkRequests,
   ...dashboardRequests,
   ...clientErrorRequests,
 } as const;
@@ -74,6 +76,10 @@ const queryPageSize = (fallback: number) =>
 
 export const Query = {
   includeInactive: z.object({ includeInactive: queryBool }),
+  listChecks: z.object({
+    projectSetId: queryId('项目集'),
+    checkKind: queryText,
+  }),
   listUsers: z.object({
     keyword: queryText,
     deptCode: queryText,
@@ -174,6 +180,9 @@ export const PathId = {
   analysisId: { label: '分析记录', schema: uuidId('分析记录') },
   jobId: { label: '任务', schema: uuidId('任务') },
   materialId: { label: '资料', schema: uuidId('资料') },
+  itemId: { label: '评价项', schema: uuidId('评价项') },
+  roundId: { label: '检查轮次', schema: uuidId('检查轮次') },
+  recordId: { label: '检查记录', schema: uuidId('检查记录') },
 } as const;
 
 /** 路径上的编码（不是编号）。 */

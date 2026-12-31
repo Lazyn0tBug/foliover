@@ -35,6 +35,40 @@ export async function loadTaskCatalog(repos: RepositoryBundle): Promise<TaskCata
   return { templates, flows, metaTemplates, materialSets, materialKinds };
 }
 
+/** 复制模板的评价项到新创建的检查类任务 */
+async function copyEvaluationItemsForTasks(
+  tx: RepositoryBundle,
+  tasks: ReadonlyArray<{ id: string; taskKind: string; templateCode: string }>,
+): Promise<void> {
+  const checkTasks = tasks.filter((t) => t.taskKind === 'CHECK');
+  if (checkTasks.length === 0) return;
+  const tplCodes = [...new Set(checkTasks.map((t) => t.templateCode))];
+  const tplItems = await tx.checks.listEvaluationItemsByTemplates(tplCodes);
+  if (tplItems.length === 0) return;
+  const now = new Date().toISOString();
+  const toCreate = [];
+  for (const task of checkTasks) {
+    const matched = tplItems.filter((e) => e.taskTemplateCode === task.templateCode);
+    for (const e of matched) {
+      toCreate.push({
+        id: crypto.randomUUID(),
+        taskTemplateCode: null,
+        taskId: task.id,
+        code: e.code,
+        name: e.name,
+        options: [...e.options],
+        sortOrder: e.sortOrder,
+        isActive: e.isActive,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+  if (toCreate.length > 0) {
+    await tx.checks.createEvaluationItems(toCreate);
+  }
+}
+
 /**
  * 按当前模板为新建的项目集复制任务树，在调用方的事务里写入，评审任务同时建立评审；
  * 返回复制出的内容。
@@ -46,6 +80,7 @@ export async function copyTaskTree(
 ): Promise<TaskTreePlan & { reviews: Array<{ taskId: string; reviewCode: string }> }> {
   const plan = planTaskTree(await loadTaskCatalog(tx), projectSetId, () => crypto.randomUUID());
   await tx.tasks.createTasks(plan, actorId);
+  await copyEvaluationItemsForTasks(tx, plan.tasks);
   const reviews = await createReviewsForTasks(tx, plan.tasks, actorId);
   return { ...plan, reviews };
 }
@@ -150,6 +185,7 @@ export async function addTask(
 
   await repos.runInTx(async (tx) => {
     await tx.tasks.createTasks(plan, actor.id);
+    await copyEvaluationItemsForTasks(tx, plan.tasks);
     const reviews = await createReviewsForTasks(tx, plan.tasks, actor.id);
     await joinProjectsToNewTasks(tx, projectSet.id, plan.tasks, actor.id);
     await tx.audit.recordAuditLog({

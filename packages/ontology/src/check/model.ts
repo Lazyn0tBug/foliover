@@ -4,7 +4,9 @@
 import type { ActionDef, LogicDef } from '../kernel.ts';
 import { at, block, listOf, p, ref, shape, str, warn, type Facts } from '../define.ts';
 
-const FILE = 'packages/ontology/src/check/model.ts';
+const DOMAIN = 'packages/domain/src/check/rules.ts';
+const APP = 'packages/application/src/checks/checks.ts';
+const APP_CONFIRM = 'packages/application/src/checks/confirmations.ts';
 
 export interface TestRoundRecord {
   seq: number;
@@ -45,9 +47,9 @@ export const checkLogic: LogicDef[] = [
     kind: 'DERIVED',
     on: ['CheckItem', 'CheckRecord', 'EvaluationItem'],
     docRef: 'DOC-02 §7.1',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     rule: '初验测试：最近一轮静态、动态都通过即全部通过；月报检查逐月列出；成果检查逐项列出约定数与完成数。',
-    implementedBy: at(FILE, 'acceptanceTestResult'),
+    implementedBy: at(DOMAIN, 'acceptanceTestProjectResult'),
   },
   {
     name: 'monthlyRoundUnique',
@@ -55,9 +57,9 @@ export const checkLogic: LogicDef[] = [
     kind: 'INVARIANT',
     on: ['CheckRound'],
     docRef: 'DOC-02 §7.2 第 13 条',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     rule: '同一个月报检查，同一月份只有一个检查轮次。',
-    implementedBy: at(FILE, 'duplicateMonths'),
+    implementedBy: at(DOMAIN, 'duplicateCheckMonths'),
   },
 ];
 
@@ -68,18 +70,19 @@ export const checkActions: ActionDef<Facts>[] = [
     on: 'CheckRound',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.4',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       checkId: p('检查', ref('Check'), true, 'BIZ_ADMIN'),
       month: p('月份', str, false, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('monthFree', '月报检查当月还没有轮次', 'PLANNED'),
-      block('retestNeeded', '复测时上一轮有未通过的项目', 'PLANNED'),
-      warn('hasDailyProjects', '当月有处在月报检查范围内的项目', 'PLANNED'),
+      block('monthFree', '月报检查当月还没有轮次', 'IMPLEMENTED'),
+      block('retestNeeded', '复测时上一轮有未通过的项目', 'IMPLEMENTED'),
+      warn('hasDailyProjects', '当月有处在月报检查范围内的项目', 'IMPLEMENTED'),
     ],
     effects: ['检查轮次，范围内每个项目一条检查记录'],
     audit: '记录发起人、时间与轮次',
+    implementedBy: [at(APP, 'openCheckRound')],
   },
   {
     name: 'recordCheck',
@@ -87,7 +90,7 @@ export const checkActions: ActionDef<Facts>[] = [
     on: 'CheckRecord',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.4',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       recordId: p('检查记录', ref('CheckRecord'), true, 'BIZ_ADMIN'),
       results: p('各评价项结果', shape('评价项编码与取值'), false, 'BIZ_ADMIN'),
@@ -95,11 +98,12 @@ export const checkActions: ActionDef<Facts>[] = [
       note: p('说明', str, false, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('roundOpen', '轮次进行中', 'PLANNED'),
-      block('valuesAllowed', '结果取评价项的值', 'PLANNED'),
+      block('roundOpen', '轮次进行中', 'IMPLEMENTED'),
+      block('valuesAllowed', '结果取评价项的值', 'IMPLEMENTED'),
     ],
     effects: ['检查记录已评价'],
     audit: '记录评价人、时间与结果',
+    implementedBy: [at(APP, 'recordCheckResult')],
   },
   {
     name: 'confirmCheck',
@@ -107,16 +111,20 @@ export const checkActions: ActionDef<Facts>[] = [
     on: 'Confirmation',
     actor: 'BIZ_ADMIN',
     docRef: 'DOC-02 §8.4',
-    implStatus: 'PLANNED',
+    implStatus: 'IMPLEMENTED',
     params: {
       targetId: p('检查轮次或检查项', str, true, 'BIZ_ADMIN'),
       materialIds: p('依据材料', listOf(ref('Material')), true, 'BIZ_ADMIN'),
     },
     preconditions: [
-      block('testAllPassed', '初验测试确认时最近一轮全部通过', 'PLANNED'),
-      warn('reportsSubmitted', '月报都已提交，未提交的记为未提交', 'PLANNED'),
+      block('testAllPassed', '初验测试确认时最近一轮全部通过', 'IMPLEMENTED'),
+      warn('reportsSubmitted', '月报都已提交，未提交的记为未提交', 'IMPLEMENTED'),
     ],
     effects: ['检查轮次或检查项的确认登记'],
     audit: '记录登记人、时间与对象',
+    implementedBy: [
+      at(APP_CONFIRM, 'confirmMonthlyRound'),
+      at(APP_CONFIRM, 'confirmProjectCheck'),
+    ],
   },
 ];

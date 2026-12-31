@@ -11,6 +11,7 @@ import { registerExpertGroupRoutes } from './routes-expert-groups.ts';
 import { registerProjectSetsAndKindsRoutes } from './routes-project-sets-kinds.ts';
 import { registerClientErrorRoutes } from './routes-client-errors.ts';
 import { registerConfirmationRoutes } from './routes-confirmations.ts';
+import { registerCheckRoutes } from './routes-checks.ts';
 import { registerReviewSessionRoutes } from './routes-review-sessions.ts';
 import { registerScoreSheetRoutes } from './routes-score-sheets.ts';
 import { registerDashboardRoutes } from './routes-dashboard.ts';
@@ -49,6 +50,7 @@ export function createApiApp(repos: RepositoryContext): Hono<AppEnv> {
   registerMaterialRoutes(app, repos);
   registerReviewsRoutes(app, repos);
   registerConfirmationRoutes(app, repos);
+  registerCheckRoutes(app, repos);
   registerReviewSessionRoutes(app, repos);
   registerScoreSheetRoutes(app, repos);
   registerTasksRoutes(app, repos);

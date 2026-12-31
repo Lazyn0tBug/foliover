@@ -17,7 +17,7 @@ export function createConfirmationRowMappers(c: RowCodec) {
       kind: String(r.kind) as ConfirmationKind,
       targetType: String(r.target_type) as ConfirmationTargetType,
       targetId: String(r.target_id),
-      projectId: String(r.project_id),
+      projectId: r.project_id ? String(r.project_id) : null,
       result: String(r.result),
       basis: r.basis ? (String(r.basis) as ConfirmationBasis) : null,
       materials: c.json<ConfirmationMaterialRef[]>('material_refs_json', r.material_refs_json, []),

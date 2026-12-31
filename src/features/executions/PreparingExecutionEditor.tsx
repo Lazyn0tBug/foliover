@@ -11,10 +11,12 @@ import {
   withCurrentBaseline,
   type RubricBaselineChoice,
 } from '../../lib/rubric-options.ts';
+import { CheckReferenceCard } from './CheckReferenceCard.tsx';
 import { ObjectiveEntryPanel } from './ObjectiveEntryPanel.tsx';
 import { errorMessage } from '../../lib/errors.ts';
 
 export function PreparingExecutionEditor({
+  projectId,
   execution,
   dependencyPassed,
   rubricLocked,
@@ -25,6 +27,7 @@ export function PreparingExecutionEditor({
   onUpdated,
   onError,
 }: {
+  projectId: string;
   execution: ActivityExecution;
   /** 评审项的评分模型在评审中统一设置，执行层只读。 */
   rubricLocked: boolean;
@@ -169,6 +172,8 @@ export function PreparingExecutionEditor({
           项未录完，全部录完后才能正式发起打分。
         </div>
       )}
+
+      <CheckReferenceCard projectId={projectId} />
 
       <ObjectiveEntryPanel
         execId={execution.id}

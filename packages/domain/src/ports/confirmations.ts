@@ -20,4 +20,6 @@ export interface ConfirmationRepository {
   listTerminatedProjectIds(projectIds?: readonly string[]): Promise<string[]>;
   /** 项目的立项确认与立项终止（退回/撤回）状态；不传 projectIds 表示全部项目 */
   listProjectInitiationStates(projectIds?: readonly string[]): Promise<ProjectInitiationStateRow[]>;
+  /** 有效登记为初验测试确认通过的项目；不传 projectIds 表示全部项目 */
+  listInitialTestConfirmedProjectIds(projectIds?: readonly string[]): Promise<string[]>;
 }

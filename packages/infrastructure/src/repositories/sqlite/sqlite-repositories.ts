@@ -13,6 +13,7 @@ import { createCatalogRepositories } from './catalog.ts';
 import { createTaskRepository } from './tasks.ts';
 import { createMaterialCatalogRepositories } from './material-catalog.ts';
 import { createMaterialRepository } from './materials.ts';
+import { createCheckRepository } from './checks.ts';
 import { createConfirmationRepository } from './confirmations.ts';
 import { createReviewSessionRepository } from './review-sessions.ts';
 import { createTemplateRepositories } from './templates.ts';
@@ -97,6 +98,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
   const { materialKinds, materialSets } = createMaterialCatalogRepositories(db);
   const materials = createMaterialRepository(db);
   const confirmations = createConfirmationRepository(db);
+  const checks = createCheckRepository(db);
   const reviewSessions = createReviewSessionRepository(db);
   const { projects } = createProjectRepositories(db);
   const { reviews, reviewAssignments } = createReviewRepositories(db);
@@ -148,6 +150,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     materialSets,
     materials,
     confirmations,
+    checks,
     reviewSessions,
     reviews,
     reviewAssignments,
@@ -180,6 +183,7 @@ export function createSqliteRepositoryContext(db: DbClient): RepositoryContext {
     materialSets: guardRepository(materialSets),
     materials: guardRepository(materials),
     confirmations: guardRepository(confirmations),
+    checks: guardRepository(checks),
     reviewSessions: guardRepository(reviewSessions),
     reviews: guardRepository(reviews),
     reviewAssignments: guardRepository(reviewAssignments),

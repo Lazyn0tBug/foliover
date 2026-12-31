@@ -29,6 +29,7 @@ const progressOf = (
     researchTerminated?: boolean;
     initiation?: 'INITIATED' | 'NOT_INITIATED' | null;
     initiationTerminated?: boolean;
+    initialTestConfirmed?: boolean;
   },
 ) => projectProgressOf(projectRecordFromReviewItems(items, registered));
 
@@ -89,6 +90,7 @@ describe('until the confirmations exist, review item results stand in for them',
       'INITIATION',
     );
     expect(progressOf([], { initiation: 'INITIATED' }).stageCode).toBe('DAILY');
+    // 仅初验评审通过不进入终验，须同时完成初验测试确认
     expect(
       progressOf(
         [
@@ -96,6 +98,15 @@ describe('until the confirmations exist, review item results stand in for them',
           { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
         ],
         { initiation: 'INITIATED' },
+      ).stageCode,
+    ).toBe('INITIAL_ACCEPTANCE');
+    expect(
+      progressOf(
+        [
+          { stageCode: 'DAILY', status: 'PASSED' },
+          { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
+        ],
+        { initiation: 'INITIATED', initialTestConfirmed: true },
       ).stageCode,
     ).toBe('FINAL_ACCEPTANCE');
     expect(
@@ -105,7 +116,7 @@ describe('until the confirmations exist, review item results stand in for them',
           { stageCode: 'INITIAL_ACCEPTANCE', status: 'PASSED' },
           { stageCode: 'FINAL_ACCEPTANCE', status: 'PASSED' },
         ],
-        { initiation: 'INITIATED' },
+        { initiation: 'INITIATED', initialTestConfirmed: true },
       ).label,
     ).toBe('交付');
     // 系统设计评审没有通过时，初验评审通过也不会越过日常管理
@@ -163,7 +174,7 @@ describe('until the confirmations exist, review item results stand in for them',
   test('delivery is never derived from review items', () => {
     const p = progressOf(
       STAGES.map((s) => ({ stageCode: s.stageCode, status: 'PASSED' as const })),
-      { initiation: 'INITIATED' },
+      { initiation: 'INITIATED', initialTestConfirmed: true },
     );
     expect(p.outcome).toBe('ONGOING');
     expect(p.stageCode).toBe('DELIVERY');

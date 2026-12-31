@@ -19,6 +19,8 @@ export type RouteId =
   | 'resultsDashboard'
   | 'reviews'
   | 'reviewDetail'
+  | 'checks'
+  | 'checkDetail'
   | 'activity'
   | 'executionScore'
   | 'executionManage'
@@ -63,6 +65,8 @@ export const ROUTES: readonly RouteDef[] = [
     title: '评审详情',
     allow: needs('REVIEW_MANAGE'),
   },
+  { id: 'checks', pattern: '/checks', title: '检查与稽核' },
+  { id: 'checkDetail', pattern: '/checks/:taskId', title: '检查详情' },
   {
     id: 'resultsDashboard',
     pattern: '/dashboard',
@@ -165,6 +169,7 @@ export type NavIconKey =
   | 'projects'
   | 'rubrics'
   | 'reviews'
+  | 'checks'
   | 'dashboard'
   | 'taskTemplates'
   | 'metaTaskTemplates'
@@ -201,6 +206,7 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   if (can(user, 'REVIEW_MANAGE')) {
     items.push({ path: '/reviews', label: '评审', icon: 'reviews' });
   }
+  items.push({ path: '/checks', label: '检查', icon: 'checks' });
   if (can(user, 'DASHBOARD_VIEW')) {
     items.push({ path: '/dashboard', label: '结果看板', icon: 'dashboard' });
   }

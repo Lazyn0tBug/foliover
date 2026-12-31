@@ -75,6 +75,11 @@ const ReviewDetailView = lazyPage(
   () => import('../features/reviews/ReviewDetailView.tsx'),
   'ReviewDetailView',
 );
+const ChecksView = lazyPage(() => import('../features/checks/ChecksView.tsx'), 'ChecksView');
+const CheckDetailView = lazyPage(
+  () => import('../features/checks/CheckDetailView.tsx'),
+  'CheckDetailView',
+);
 
 export interface PageContext {
   navigate: (route: string) => void;
@@ -126,6 +131,10 @@ export function renderPage(match: RouteMatch, ctx: PageContext): ReactNode {
       return <ReviewsView onNavigate={navigate} />;
     case 'reviewDetail':
       return <ReviewDetailView reviewId={p.reviewId!} onNavigate={navigate} />;
+    case 'checks':
+      return <ChecksView onNavigate={navigate} />;
+    case 'checkDetail':
+      return <CheckDetailView taskId={p.taskId!} onNavigate={navigate} />;
     case 'activity':
       return <ActivityBranchView activityId={p.activityId!} onNavigate={navigate} />;
     case 'executionScore':

@@ -84,6 +84,29 @@
     "target_type": "NOT NULL",
     "trace_id": "NOT NULL"
   },
+  "check_record": {
+    "evaluated_at": "NULL",
+    "evaluated_by": "NULL",
+    "id": "NOT NULL",
+    "note": "NULL",
+    "outcome_entries_json": "NOT NULL",
+    "project_id": "NOT NULL",
+    "results_json": "NOT NULL",
+    "round_id": "NOT NULL",
+    "status": "NOT NULL",
+    "task_id": "NOT NULL",
+    "updated_at": "NOT NULL"
+  },
+  "check_round": {
+    "bulletin_file_json": "NULL",
+    "bulletin_note": "NULL",
+    "id": "NOT NULL",
+    "month": "NULL",
+    "opened_at": "NOT NULL",
+    "opened_by": "NOT NULL",
+    "seq": "NOT NULL",
+    "task_id": "NOT NULL"
+  },
   "common_flow": {
     "created_at": "NOT NULL",
     "preset_meta_tasks_json": "NOT NULL",
@@ -97,7 +120,7 @@
     "kind": "NOT NULL",
     "material_refs_json": "NOT NULL",
     "note": "NULL",
-    "project_id": "NOT NULL",
+    "project_id": "NULL",
     "registered_at": "NOT NULL",
     "registered_by": "NOT NULL",
     "result": "NOT NULL",
@@ -117,6 +140,18 @@
     "scope_key": "NOT NULL",
     "scope_type": "NOT NULL",
     "trace_record_id": "NULL"
+  },
+  "evaluation_item": {
+    "code": "NOT NULL",
+    "created_at": "NOT NULL",
+    "id": "NOT NULL",
+    "is_active": "NOT NULL",
+    "name": "NOT NULL",
+    "options_json": "NOT NULL",
+    "sort_order": "NOT NULL",
+    "task_id": "NULL",
+    "task_template_code": "NULL",
+    "updated_at": "NOT NULL"
   },
   "expert_group": {
     "created_at": "NOT NULL",

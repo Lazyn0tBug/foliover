@@ -189,7 +189,7 @@ async function auditTermination(
     actorRole: actorRoleOf(ctx.actor),
     action,
     targetType: 'PROJECT',
-    targetId: row.projectId,
+    targetId: row.projectId!,
     reason: row.note ?? undefined,
     diffSnapshot: {
       confirmationId: row.id,

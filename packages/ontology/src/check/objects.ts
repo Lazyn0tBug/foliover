@@ -9,7 +9,7 @@ export const Check: ObjectDef = {
   label: '检查',
   description: '细化任务：月报检查、初验测试、成果检查',
   docRef: 'DOC-02 §4.4',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   specializes: 'Task',
   properties: {
     checkKind: p(
@@ -27,7 +27,7 @@ export const EvaluationItem: ObjectDef = {
   label: '评价项',
   description: '检查逐项给出结果的项目及取值',
   docRef: 'DOC-02 §4.4',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     taskTemplateId: p('任务模板', ref('TaskTemplate'), false, 'BIZ_ADMIN', '与任务二者填一'),
@@ -45,7 +45,7 @@ export const CheckRound: ObjectDef = {
   label: '检查轮次',
   description: '检查的一次进行：月报检查的一个月份；初验测试的首测与每一次复测；成果检查的一次核对',
   docRef: 'DOC-02 §4.4',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     checkId: p('检查', ref('Check'), true, 'SYSTEM'),
@@ -74,7 +74,7 @@ export const CheckItem: ObjectDef = {
   label: '检查项',
   description: '细化任务项：项目在一个检查中的那一份',
   docRef: 'DOC-02 §4.4',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   specializes: 'TaskItem',
   properties: {
     result: p('结果', oneOf('FAILED', 'PASSED'), false, 'DERIVED', '初验测试才有'),
@@ -99,7 +99,7 @@ export const CheckRecord: ObjectDef = {
   label: '检查记录',
   description: '检查项在一个检查轮次中的结果：每个评价项一个结果；月报检查中即这个项目当月的月报',
   docRef: 'DOC-02 §4.4',
-  implStatus: 'PLANNED',
+  implStatus: 'IMPLEMENTED',
   properties: {
     id: p('标识', str, true, 'SYSTEM'),
     checkItemId: p('检查项', ref('CheckItem'), true, 'SYSTEM'),
