@@ -129,6 +129,7 @@ export function profileWorkbook(
 
   let headerRowNo: number | null = null;
   let headers: string[] = [];
+  let fallbackRow1: string[] | null = null;
   const headerScanLimit = Math.min(primary.rowCount, 5);
   for (let r = 1; r <= headerScanLimit; r++) {
     const row = primary.getRow(r);
@@ -137,20 +138,32 @@ export function profileWorkbook(
       cells.push(cellText(row.getCell(c).value));
     }
     const nonEmpty = cells.filter(Boolean);
-    if (nonEmpty.length >= 2 || (r === 1 && nonEmpty.length >= 1)) {
+    if (nonEmpty.length >= 2) {
       headerRowNo = r;
       headers = cells;
       break;
     }
+    if (r === 1 && nonEmpty.length === 1) {
+      fallbackRow1 = cells;
+    }
+  }
+  if (headerRowNo === null && fallbackRow1) {
+    headerRowNo = 1;
+    headers = fallbackRow1;
   }
 
   const columnMatch =
-    opts.columns && opts.columns.length > 0 ? matchTabularColumns(headers, opts.columns) : null;
+    headerRowNo !== null && opts.columns && opts.columns.length > 0
+      ? matchTabularColumns(headers, opts.columns)
+      : null;
 
   let recommendedEngine: SpreadsheetEngineKind = 'DUCKDB';
   let reason = '单行规整二维表，走 DuckDB 引擎批量处理';
 
-  if (mergedCellCount > 0 || noteCount > 0) {
+  if (primary.rowCount === 0 || headerRowNo === null) {
+    recommendedEngine = 'DUCKDB';
+    reason = '工作表为空，无需 AI 解析';
+  } else if (mergedCellCount > 0 || noteCount > 0) {
     recommendedEngine = 'AI_SEMANTIC';
     reason = `检测到非规则结构（合并单元格 ${mergedCellCount} 处、批注 ${noteCount} 处），走 AI 语义抽取`;
   } else if (columnMatch) {

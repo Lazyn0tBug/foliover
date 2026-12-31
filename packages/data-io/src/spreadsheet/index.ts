@@ -1,10 +1,24 @@
 export { cellText, extractCellNote } from './cell-text.ts';
 export {
+  exportRowsViaDuckDb,
+  readXlsxRowsWithDuckDb,
+  type DuckDbRawRow,
+  type DuckDbReadResult,
+  type DuckDbReadXlsxOptions,
+} from './duckdb-engine.ts';
+export {
   XLSX_LIMITS,
   inspectZipDirectory,
   loadXlsxWorkbook,
   type XlsxGuardLimits,
 } from './guard.ts';
+export {
+  importTabularWorkbook,
+  type AiHeaderMapper,
+  type AiHeaderMapperInput,
+  type AiHeaderMapperResult,
+  type ImportTabularOptions,
+} from './importer.ts';
 export {
   FOLIOVER_META_SHEET,
   decideEngine,
