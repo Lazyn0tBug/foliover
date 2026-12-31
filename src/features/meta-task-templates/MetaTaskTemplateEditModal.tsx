@@ -54,7 +54,7 @@ export function MetaTaskTemplateEditModal({
       else await createMetaTaskTemplate({ code: draft.code.trim().toUpperCase(), ...body });
       onSaved();
     } catch (err) {
-      setError(errorMessage(err, '保存元任务失败'));
+      setError(errorMessage(err, '保存办理步骤失败'));
     } finally {
       setSaving(false);
     }
@@ -62,7 +62,7 @@ export function MetaTaskTemplateEditModal({
 
   return (
     <Modal
-      title={metaTask ? `修改元任务 · ${metaTask.code}` : '新增元任务'}
+      title={metaTask ? `修改办理步骤 · ${metaTask.code}` : '新增办理步骤'}
       size="lg"
       onClose={onClose}
       closeDisabled={saving}

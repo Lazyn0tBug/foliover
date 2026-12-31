@@ -111,7 +111,7 @@ export function TaskTemplatesView() {
           <div>
             <h2 className="text-sm font-semibold text-slate-900">评审通用流程</h2>
             <p className="text-xs text-slate-500">
-              各评审共用的元任务，分准备、实施、确认三段；评审模板默认沿用。会议室准备、评审签字、录入客观数据按评审所选的评审模型与评分模型决定是否适用。
+              各评审共用的办理步骤，评审模板默认沿用；部分步骤按所选评审模型与评分模型决定是否适用。
             </p>
           </div>
           {canManage && (

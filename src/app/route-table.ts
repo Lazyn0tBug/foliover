@@ -230,7 +230,7 @@ export function navItemsFor(user: UserForRoute): NavItem[] {
   }
   if (can(user, 'TEMPLATE_MANAGE')) {
     items.push({ path: '/task-templates', label: '任务模板', icon: 'taskTemplates' });
-    items.push({ path: '/meta-task-templates', label: '元任务', icon: 'metaTaskTemplates' });
+    items.push({ path: '/meta-task-templates', label: '办理步骤模板', icon: 'metaTaskTemplates' });
     items.push({ path: '/review-models', label: '评审模型', icon: 'reviewModels' });
     items.push({ path: '/material-sets', label: '材料集', icon: 'materialSets' });
     items.push({ path: '/material-kinds', label: '材料名录', icon: 'materialKinds' });

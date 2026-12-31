@@ -83,7 +83,7 @@ export function MetaTaskModal({
       } else await addMetaTask(projectSetId, task.id, body);
       onSaved();
     } catch (err) {
-      setError(errorMessage(err, '保存元任务失败'));
+      setError(errorMessage(err, '保存办理步骤失败'));
     } finally {
       setSaving(false);
     }
@@ -93,7 +93,7 @@ export function MetaTaskModal({
   const showFields = Boolean(meta) || !fromTemplate;
   return (
     <Modal
-      title={meta ? `修改元任务 · ${meta.name}` : `增加元任务 · ${task.name}`}
+      title={meta ? `修改办理步骤 · ${meta.name}` : `增加办理步骤 · ${task.name}`}
       size="lg"
       onClose={onClose}
       closeDisabled={saving}
@@ -104,7 +104,7 @@ export function MetaTaskModal({
           <div className="flex gap-4 text-sm">
             <label className="flex items-center gap-1.5">
               <input type="radio" checked={fromTemplate} onChange={() => setFromTemplate(true)} />
-              从元任务模板复制
+              从办理步骤模板复制
             </label>
             <label className="flex items-center gap-1.5">
               <input type="radio" checked={!fromTemplate} onChange={() => setFromTemplate(false)} />
@@ -114,7 +114,7 @@ export function MetaTaskModal({
         )}
         {!meta && fromTemplate && (
           <div>
-            <label className={LABEL}>元任务模板</label>
+            <label className={LABEL}>办理步骤模板</label>
             <select
               required
               value={draft.templateCode}
@@ -328,7 +328,7 @@ export function MetaTaskModal({
             checked={draft.isRequired}
             onChange={(e) => set('isRequired', e.target.checked)}
           />
-          必要（必要的元任务不能删除，只为防止误删）
+          必要（必要步骤不能删除，防止误删）
         </label>
         <Footer saving={saving} onClose={onClose} label="保存" />
       </form>

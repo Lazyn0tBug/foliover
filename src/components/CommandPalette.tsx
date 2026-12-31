@@ -28,14 +28,21 @@ export function CommandPalette({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setError(null);
     setSelected(0);
+    const dialogId = sharedDialogStack.push();
+    dialogIdRef.current = dialogId;
     const id = window.setTimeout(() => inputRef.current?.focus(), 20);
-    return () => window.clearTimeout(id);
+    return () => {
+      window.clearTimeout(id);
+      sharedDialogStack.pop(dialogId);
+      if (dialogIdRef.current === dialogId) dialogIdRef.current = null;
+    };
   }, [open]);
 
   useEffect(() => {
@@ -66,9 +73,9 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
-    const dialogId = sharedDialogStack.push();
     const onKey = (e: KeyboardEvent) => {
-      if (!sharedDialogStack.isTop(dialogId)) return;
+      const dialogId = dialogIdRef.current;
+      if (dialogId === null || !sharedDialogStack.isTop(dialogId)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -85,10 +92,7 @@ export function CommandPalette({
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => {
-      sharedDialogStack.pop(dialogId);
-      window.removeEventListener('keydown', onKey);
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [open, items, selected, onClose, onNavigate]);
 
   if (!open) return null;

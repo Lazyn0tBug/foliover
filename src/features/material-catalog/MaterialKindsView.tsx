@@ -67,7 +67,7 @@ export function MaterialKindsView() {
       <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
         <Info className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
         <div>
-          默认提交方提示材料由谁提供；适用建议只作提示，不限制选用；适用条件与元任务的相同，例如签字材料只在评审的确认依据为签字材料时要求。
+          默认提交方提示材料由谁提供；适用建议仅作提示，不限制选用；例如签字材料仅在确认依据为签字材料时要求。
           名录改了对全部项目集生效；只停用不删除，停用后不能再加入材料集，已在集里的照旧。
         </div>
       </div>

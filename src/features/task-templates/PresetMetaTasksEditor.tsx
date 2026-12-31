@@ -41,7 +41,7 @@ export function PresetMetaTasksEditor({
   return (
     <div>
       {rows.length === 0 ? (
-        <p className="text-xs text-slate-400 mb-2">还没有预设元任务</p>
+        <p className="text-xs text-slate-400 mb-2">还没有预设办理步骤</p>
       ) : (
         <table className="w-full text-xs mb-2">
           <tbody className="divide-y divide-slate-100">
@@ -118,9 +118,9 @@ export function PresetMetaTasksEditor({
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
             className={`${INPUT} bg-white`}
-            aria-label="加入元任务"
+            aria-label="加入办理步骤"
           >
-            <option value="">选择要加入的元任务</option>
+            <option value="">选择要加入的办理步骤</option>
             {addable.map((m) => (
               <option key={m.code} value={m.code}>
                 {m.name}（{META_TASK_ACTOR_LABELS[m.actor]}）

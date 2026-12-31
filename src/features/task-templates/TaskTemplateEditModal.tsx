@@ -352,7 +352,7 @@ export function TaskTemplateEditModal({
         {carriesMetaTasks(draft.taskKind) && (
           <div>
             <label className={LABEL}>
-              预设元任务{phased ? '（评审与检查分准备、实施、确认三段，次序相同的同时进行）' : ''}
+              预设办理步骤{phased ? '（按顺序分阶段配置，次序相同的可并行办理）' : ''}
             </label>
             {draft.taskKind === 'REVIEW' && (
               <label className="flex items-center gap-2 text-sm mb-2">
