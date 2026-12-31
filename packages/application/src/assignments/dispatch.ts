@@ -26,6 +26,7 @@ import type {
   ReviewAssignment,
 } from '../../../domain/src/review/assignments/types.ts';
 import type { ReqBody, UseCaseContext } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { loadItemRule } from '../review-rule.ts';
 import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import {
@@ -341,14 +342,16 @@ export async function confirmDispatch(
         });
       }
       touchedTaskIds.push(taskId);
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId: t.assigneeUserId,
-        category: 'SYSTEM',
-        title: `新的评审任务：${review.title}（${t.projectIds.length} 个项目）`,
-        content: '您被分派参与本次评审，开评后请在待办中完成任务内各项目的打分。',
-        targetUrl: '/',
-        refEntityId: taskId,
+      await publishDomainEvent(tx, {
+        type: 'EXPERT_DISPATCHED',
+        notification: {
+          recipientIds: [t.assigneeUserId],
+          category: 'SYSTEM',
+          title: `新的评审任务：${review.title}（${t.projectIds.length} 个项目）`,
+          content: '您被分派参与本次评审，开评后请在待办中完成任务内各项目的打分。',
+          targetUrl: '/',
+          refEntityId: taskId,
+        },
       });
     }
 

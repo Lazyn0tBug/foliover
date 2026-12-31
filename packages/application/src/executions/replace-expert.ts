@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { assertCanReplaceExecutionExpert } from '../../../domain/src/review/execution/replace-expert.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import {
   moveProjectOnReplacement,
   refreshReviewTaskStatuses,
@@ -95,23 +96,27 @@ export async function replaceExecutionExpert(
       await refreshReviewTaskStatuses(tx, review.id);
     }
 
-    await tx.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId: oldUserId,
-      category: 'EXPERT_REPLACED',
-      title: `评审分配已调整：${project.name} · ${activity.title}`,
-      content: `调离原因：${reason}`,
-      targetUrl: `/projects/${project.id}`,
-      refEntityId: execId,
+    await publishDomainEvent(tx, {
+      type: 'REVIEW_EXPERT_REPLACED',
+      notification: {
+        recipientIds: [oldUserId],
+        category: 'EXPERT_REPLACED',
+        title: `评审分配已调整：${project.name} · ${activity.title}`,
+        content: `调离原因：${reason}`,
+        targetUrl: `/projects/${project.id}`,
+        refEntityId: execId,
+      },
     });
-    await tx.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId: newUserId,
-      category: 'TODO_SCORE',
-      title: `待打分（替补分配）：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-      content: '您已被替补分配参与本次评审，请查收材料并完成打分。',
-      targetUrl: `/executions/${execId}/score`,
-      refEntityId: execId,
+    await publishDomainEvent(tx, {
+      type: 'REVIEW_EXPERT_REPLACED',
+      notification: {
+        recipientIds: [newUserId],
+        category: 'TODO_SCORE',
+        title: `待打分（替补分配）：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+        content: '您已被替补分配参与本次评审，请查收材料并完成打分。',
+        targetUrl: `/executions/${execId}/score`,
+        refEntityId: execId,
+      },
     });
 
     await tx.audit.recordAuditLog({

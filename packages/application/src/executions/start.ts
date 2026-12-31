@@ -15,6 +15,7 @@ import { validateMaterialRefs } from '../../../domain/src/research/actions.ts';
 import type { MaterialRef } from '../../../domain/src/research/types.ts';
 import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { assertNoManualExperts } from './create.ts';
 import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
 import { attachExecutionToSchedule } from '../review-sessions.ts';
@@ -200,17 +201,17 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     if (review) await attachExecutionToSchedule(tx, activity.id, execId, new Date().toISOString());
     await markReviewStarted(tx, activity, ctx);
 
-    for (const exp of experts) {
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId: exp.id,
+    await publishDomainEvent(tx, {
+      type: 'REVIEW_SCORING_STARTED',
+      notification: {
+        recipientIds: experts.map((exp) => exp.id),
         category: 'TODO_SCORE',
         title: `待打分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
         content: '评审已正式启动，请核对材料与评分标准并完成独立打分。',
         targetUrl: `/executions/${execId}/score`,
         refEntityId: execId,
-      });
-    }
+      },
+    });
 
     await tx.audit.recordAuditLog({
       traceId,

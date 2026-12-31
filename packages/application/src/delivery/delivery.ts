@@ -33,6 +33,7 @@ import {
 import type { UseCaseContext } from '../context.ts';
 import { loadProjectProgress } from '../projects.ts';
 import { loadProjectMaterials } from '../review-confirmations.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { assertCanViewProject } from '../review-shared.ts';
 
 function assertBizAdmin(ctx: UseCaseContext, action: string) {
@@ -158,19 +159,18 @@ export async function confirmOutcomeCollection(
     return row;
   });
 
-  const members = await ctx.repos.projects.getProjectMemberIds(projectId);
-  for (const uid of new Set(members)) {
-    if (uid === ctx.actor.id) continue;
-    await ctx.repos.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId: uid,
+  await publishDomainEvent(ctx.repos, {
+    type: 'PROJECT_DELIVERED',
+    notification: {
+      recipientIds: await ctx.repos.projects.getProjectMemberIds(projectId),
+      excludeActorId: ctx.actor.id,
       category: 'SYSTEM',
       title: `${project.name}：成果归集已确认并交付`,
       content: `项目「${project.name}」的成果归集已确认，项目状态已更新为已交付。`,
       targetUrl: `/projects/${projectId}`,
       refEntityId: projectId,
-    });
-  }
+    },
+  });
 
   return { confirmation };
 }

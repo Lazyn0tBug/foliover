@@ -14,6 +14,7 @@ import type { ReqBody, UseCaseContext } from './context.ts';
 import { loadProjectProgress } from './projects.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
+import { publishDomainEvent } from './domain-events.ts';
 import { dispatchProjectHalted, dispatchProjectRemoved } from './task-executors.ts';
 
 const TERMINATION_REASON = '研发中止';
@@ -61,17 +62,17 @@ async function notifyMembers(
   title: string,
   content: string,
 ) {
-  for (const uid of await tx.projects.getProjectMemberIds(projectId)) {
-    await tx.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId: uid,
+  await publishDomainEvent(tx, {
+    type: 'PROJECT_TERMINATED',
+    notification: {
+      recipientIds: await tx.projects.getProjectMemberIds(projectId),
       category,
       title,
       content,
       targetUrl: `/projects/${projectId}`,
       refEntityId: projectId,
-    });
-  }
+    },
+  });
 }
 
 async function auditTermination(

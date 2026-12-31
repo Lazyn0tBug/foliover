@@ -7,6 +7,7 @@ import { buildObjectiveEntryView } from '../../../domain/src/review/objective.ts
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { ExpertScoreDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { actorRoleOf, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 
 export async function getMySubmission(ctx: UseCaseContext, input: { execId: string }) {
@@ -113,17 +114,17 @@ export async function submitMySubmission(
     const resubmitted = Boolean(existingSub);
 
     if (allSubmitted && !resubmitted && project && activity) {
-      for (const admId of await tx.projects.listActiveBizAdminIds()) {
-        await tx.notifications.insertNotification({
-          id: crypto.randomUUID(),
-          recipientId: admId,
+      await publishDomainEvent(tx, {
+        type: 'REVIEW_ALL_SUBMITTED',
+        notification: {
+          recipientIds: await tx.projects.listActiveBizAdminIds(),
           category: 'TODO_COMPLETE',
           title: `待出分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
           content: '所有有效分配专家均已提交评分，可以汇总出分（客观数据已在开评前录齐）。',
           targetUrl: `/activities/${activity.id}`,
           refEntityId: execId,
-        });
-      }
+        },
+      });
     }
 
     await tx.audit.recordAuditLog({

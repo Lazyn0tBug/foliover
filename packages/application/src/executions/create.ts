@@ -15,6 +15,7 @@ import type { HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import { emptyPreparingSchema } from '../review-shared.ts';
 import { loadItemRule, requireReviewRuleForStart } from '../review-rule.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { attachExecutionToSchedule } from '../review-sessions.ts';
 import { findItemReview, lockActivityChain } from '../reviews/locks.ts';
 import { markReviewStarted } from '../reviews/lifecycle.ts';
@@ -169,17 +170,17 @@ export async function createExecution(
     if (startImmediately) await markReviewStarted(tx, activity, ctx);
 
     if (startImmediately) {
-      for (const exp of experts) {
-        await tx.notifications.insertNotification({
-          id: crypto.randomUUID(),
-          recipientId: exp.id,
+      await publishDomainEvent(tx, {
+        type: 'REVIEW_SCORING_STARTED',
+        notification: {
+          recipientIds: experts.map((exp) => exp.id),
           category: 'TODO_SCORE',
           title: `待打分：${project.name} · ${activity.title}（第 ${plan.depth} 次）`,
           content: '您已被分配参与本次评审，请查看材料并独立完成填报打分。',
           targetUrl: `/executions/${executionId}/score`,
           refEntityId: executionId,
-        });
-      }
+        },
+      });
     }
 
     await tx.audit.recordAuditLog({

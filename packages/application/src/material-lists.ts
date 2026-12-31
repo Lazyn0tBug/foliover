@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { MaterialKind } from '../../domain/src/materials/material-kinds.ts';
@@ -15,6 +14,7 @@ import type { ReviewFacts } from '../../domain/src/tasks/meta-task-templates.ts'
 import type { TaskItem } from '../../domain/src/tasks/progress.ts';
 import type { MaterialList, MetaTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { publishDomainEvent } from './domain-events.ts';
 
 /**
  * 任务的材料清单（DOC-02 §8.2 editMaterialList、publishMaterialList）：业务管理员调整与发布；
@@ -146,18 +146,18 @@ async function notifyMembers(
     .filter((p) => projectIds.includes(p.id));
   const ids = new Set(projects.map((p) => p.ownerId));
   for (const r of await tx.projects.listProjectMemberIdsByProjectIds(projectIds)) ids.add(r.userId);
-  ids.delete(ctx.actor.id);
-  for (const recipientId of ids) {
-    await tx.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId,
+  await publishDomainEvent(tx, {
+    type: 'MATERIAL_LIST_UPDATED',
+    notification: {
+      recipientIds: [...ids],
+      excludeActorId: ctx.actor.id,
       category: 'TODO_COMPLETE',
       title,
       content,
       targetUrl: '/',
       refEntityId: task.id,
-    });
-  }
+    },
+  });
 }
 
 async function audit(

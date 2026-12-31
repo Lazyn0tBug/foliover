@@ -2,7 +2,6 @@
  * 评审会的查看与通知：业务管理员在评审页看全部场次与日程（计划与实际对照）；
  * 项目人员在项目页、专家在待办里只看到与自己有关的日程。发出通知给日程里的项目人员与专家。
  */
-import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
@@ -17,6 +16,7 @@ import {
 import type { ReviewExecutionSummary } from '../../domain/src/review/types.ts';
 import { ACTIVE_TASK_STATUSES, resolveItemExpertIds } from './assignments/review-tasks.ts';
 import type { UseCaseContext } from './context.ts';
+import { publishDomainEvent } from './domain-events.ts';
 import { assertCanViewProject, loadReview } from './review-shared.ts';
 
 const MODE_LABELS = { OFFLINE: '线下', ONLINE: '线上' } as const;
@@ -245,20 +245,22 @@ export async function sendSessionNotice(ctx: UseCaseContext, input: { sessionId:
     }
     const resend = !!session.noticeSentAt;
     for (const [recipientId, lines] of recipients) {
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId,
-        category: 'SYSTEM',
-        title: `${resend ? '评审会通知（更新）' : '评审会通知'}：${head}`.slice(0, 200),
-        content: [
-          `时间：${fmt(session.scheduledAt)}${where ? `；${where}` : ''}`,
-          ...new Set(lines),
-          session.note ?? '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        targetUrl: '/',
-        refEntityId: session.id,
+      await publishDomainEvent(tx, {
+        type: 'REVIEW_SESSION_NOTIFIED',
+        notification: {
+          recipientIds: [recipientId],
+          category: 'SYSTEM',
+          title: `${resend ? '评审会通知（更新）' : '评审会通知'}：${head}`.slice(0, 200),
+          content: [
+            `时间：${fmt(session.scheduledAt)}${where ? `；${where}` : ''}`,
+            ...new Set(lines),
+            session.note ?? '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          targetUrl: '/',
+          refEntityId: session.id,
+        },
       });
     }
     const at = new Date().toISOString();

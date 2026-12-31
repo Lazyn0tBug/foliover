@@ -17,6 +17,7 @@ import { loadProjectProgress } from './projects.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
 import { dispatchProjectHalted } from './task-executors.ts';
+import { publishDomainEvent } from './domain-events.ts';
 import { moveOutOfUnstartedTasks } from './termination.ts';
 
 const nowIso = () => new Date().toISOString();
@@ -70,17 +71,17 @@ async function notifyRecipients(
   title: string,
   content: string,
 ) {
-  for (const uid of new Set(recipientIds)) {
-    await tx.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId: uid,
+  await publishDomainEvent(tx, {
+    type: 'INITIATION_DECIDED',
+    notification: {
+      recipientIds,
       category,
       title,
       content,
       targetUrl: `/projects/${projectId}`,
       refEntityId: projectId,
-    });
-  }
+    },
+  });
 }
 
 /** 业务管理员登记立项确认（已立项 / 未立项） */

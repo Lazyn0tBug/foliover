@@ -15,6 +15,7 @@ import {
 import type { Task } from '../../../domain/src/tasks/tasks.ts';
 import type { UseCaseContext } from '../context.ts';
 import { loadProjectMaterials } from '../review-confirmations.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 
 function assertProjectManage(ctx: UseCaseContext, action: string) {
   if (!can(ctx.actor, 'PROJECT_MANAGE')) {
@@ -43,12 +44,11 @@ export async function notifyProjectMembers(
 ) {
   if (projectIds.length === 0) return;
   const rows = await ctx.repos.projects.listProjectMemberIdsByProjectIds(projectIds);
-  const recipients = new Set(rows.map((r) => r.userId));
-  recipients.delete(ctx.actor.id);
-  for (const recipientId of recipients) {
-    await ctx.repos.notifications.insertNotification({
-      id: crypto.randomUUID(),
-      recipientId,
+  await publishDomainEvent(ctx.repos, {
+    type: 'CHECK_CONFIRMED',
+    notification: {
+      recipientIds: rows.map((r) => r.userId),
+      excludeActorId: ctx.actor.id,
       category: 'SYSTEM',
       title: input.title,
       content: input.body,
@@ -57,8 +57,8 @@ export async function notifyProjectMembers(
           ? `/projects/${input.targetId}`
           : `/checks/${input.targetId}`,
       refEntityId: input.targetId,
-    });
-  }
+    },
+  });
 }
 
 /** 上传或更新月报检查轮次的通报文件/说明 */

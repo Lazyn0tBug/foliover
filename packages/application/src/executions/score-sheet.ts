@@ -11,6 +11,7 @@ import { validateExpertScoreSubmission } from '../../../domain/src/review/execut
 import type { ScoreSheetFileRef } from '../../../domain/src/review/types.ts';
 import type { ExpertScoreDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { lockExecutionChain } from '../reviews/locks.ts';
 import { assertXlsxUpload, type UploadedFile } from '../uploads.ts';
 
@@ -43,7 +44,11 @@ export async function exportScoreSheetTemplate(
     .filter((a) => a.status === 'ASSIGNED')
     .map((a) => ({ userId: a.userId, displayName: a.displayName }));
   if (activeExperts.length === 0) {
-    throw new DomainError('EXECUTION_NOT_READY', '本轮尚未分派有效专家，请先分派后再导出打分表', 409);
+    throw new DomainError(
+      'EXECUTION_NOT_READY',
+      '本轮尚未分派有效专家，请先分派后再导出打分表',
+      409,
+    );
   }
 
   const workbook = await services.buildOfflineScoreSheetWorkbook({
@@ -198,17 +203,17 @@ export async function uploadScoreSheet(
       activeByUser.size > 0 && [...activeByUser.keys()].every((id) => submittedIds.has(id));
 
     if (allSubmitted && !wasAllSubmitted && project) {
-      for (const admId of await tx.projects.listActiveBizAdminIds()) {
-        await tx.notifications.insertNotification({
-          id: crypto.randomUUID(),
-          recipientId: admId,
+      await publishDomainEvent(tx, {
+        type: 'REVIEW_ALL_SUBMITTED',
+        notification: {
+          recipientIds: await tx.projects.listActiveBizAdminIds(),
           category: 'TODO_COMPLETE',
           title: `待出分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
           content: '所有有效分配专家的评分已通过线下打分表/在线提交收齐，可以汇总出分。',
           targetUrl: `/activities/${activity.id}`,
           refEntityId: execId,
-        });
-      }
+        },
+      });
     }
 
     await tx.audit.recordAuditLog({
@@ -246,7 +251,10 @@ export async function downloadScoreSheetFile(
   input: { execId: string },
 ): Promise<{ fileName: string; content: Uint8Array }> {
   const { repos, services, actor } = ctx;
-  if (isScoreBlind(actor) || (!can(actor, 'EXECUTION_ORCHESTRATE') && !can(actor, 'DASHBOARD_VIEW'))) {
+  if (
+    isScoreBlind(actor) ||
+    (!can(actor, 'EXECUTION_ORCHESTRATE') && !can(actor, 'DASHBOARD_VIEW'))
+  ) {
     throw new DomainError('FORBIDDEN_ROLE', '仅业务管理员与领导可查看线下打分表原件');
   }
   const execId = String(input.execId);

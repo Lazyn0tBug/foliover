@@ -1,7 +1,6 @@
 /**
  * 结束评审执行：完成（汇总出分、推进评审状态），以及作废。
  */
-import crypto from 'node:crypto';
 import {
   completeReviewExecution,
   planRevokeOrAbortExecution,
@@ -9,6 +8,7 @@ import {
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { loadItemRule } from '../review-rule.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { refreshReviewTaskStatuses } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { resumeReviewAfterRevoke } from '../reviews/lifecycle.ts';
@@ -142,21 +142,20 @@ export async function revokeExecution(
     const reviewResumed = review ? await resumeReviewAfterRevoke(tx, review, itemStatus) : false;
     if (review) await refreshReviewTaskStatuses(tx, review.id);
 
-    const recipientSet = new Set<string>([
-      ...(await tx.projects.getProjectMemberIds(project.id)),
-      ...assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
-    ]);
-    for (const uid of recipientSet) {
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId: uid,
+    await publishDomainEvent(tx, {
+      type: 'REVIEW_ROUND_REVOKED',
+      notification: {
+        recipientIds: [
+          ...(await tx.projects.getProjectMemberIds(project.id)),
+          ...assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
+        ],
         category: 'EXECUTION_REVOKED',
         title: `评审已作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
         content: `原因：${reason}（不占评审次数，可在上一次的基础上重新发起）`,
         targetUrl: `/activities/${activity.id}`,
         refEntityId: execId,
-      });
-    }
+      },
+    });
 
     await tx.audit.recordAuditLog({
       traceId,

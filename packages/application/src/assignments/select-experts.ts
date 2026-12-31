@@ -15,6 +15,7 @@ import {
 import { assertReviewNotClosed } from '../../../domain/src/review/reviews.ts';
 import type { ReviewAssignment } from '../../../domain/src/review/assignments/types.ts';
 import type { ReqBody, UseCaseContext } from '../context.ts';
+import { publishDomainEvent } from '../domain-events.ts';
 import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { loadReview, uniqueIds } from '../review-shared.ts';
 import {
@@ -149,14 +150,16 @@ export async function selectFormalExperts(
         });
       }
       touchedTaskIds.push(taskId);
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId: exp.id,
-        category: 'SYSTEM',
-        title: `新的评审分派：${review.title}（${assignProjectIds.length} 个项目）`,
-        content: '您已被选为本次正式评审会专家，开评后请在待办中完成各参评项目的打分。',
-        targetUrl: '/',
-        refEntityId: taskId,
+      await publishDomainEvent(tx, {
+        type: 'EXPERT_DISPATCHED',
+        notification: {
+          recipientIds: [exp.id],
+          category: 'SYSTEM',
+          title: `新的评审分派：${review.title}（${assignProjectIds.length} 个项目）`,
+          content: '您已被选为本次正式评审会专家，开评后请在待办中完成各参评项目的打分。',
+          targetUrl: '/',
+          refEntityId: taskId,
+        },
       });
     }
 

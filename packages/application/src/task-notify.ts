@@ -1,9 +1,9 @@
-import crypto from 'node:crypto';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { SkeletonProject } from '../../domain/src/research/types.ts';
 import { buildTaskBoard, type TaskBoardInput } from '../../domain/src/tasks/progress.ts';
 import type { MetaTask } from '../../domain/src/tasks/tasks.ts';
 import type { UseCaseContext } from './context.ts';
+import { publishDomainEvent } from './domain-events.ts';
 import type { BoardInput } from './task-progress.ts';
 
 /**
@@ -76,12 +76,12 @@ export async function notify(
     const project = projectId ? projectsById.get(projectId) : undefined;
     const scope = project ? [project] : activeProjectsOf(task.id);
     const experts = after.reviewFacts.find((f) => f.taskId === task.id)?.experts ?? [];
-    const ids = (await recipientsOf(tx, meta, scope, experts)).filter((id) => id !== ctx.actor.id);
     const where = project ? `（${project.name}）` : '';
-    for (const recipientId of ids) {
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId,
+    await publishDomainEvent(tx, {
+      type: 'META_TASK_NOTIFIED',
+      notification: {
+        recipientIds: await recipientsOf(tx, meta, scope, experts),
+        excludeActorId: ctx.actor.id,
         category: at === 'START' ? 'TODO_COMPLETE' : 'NODE_COMPLETED',
         title:
           at === 'START'
@@ -93,8 +93,8 @@ export async function notify(
             : `「${meta.name}」已经完成。`,
         targetUrl: at === 'START' ? '/' : `/project-sets/${task.projectSetId}/tasks`,
         refEntityId: meta.id,
-      });
-    }
+      },
+    });
   };
   if (completed) await send(completed.meta, completed.projectId, 'DONE');
   const was = doableKeys(before);

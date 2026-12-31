@@ -3,7 +3,6 @@
  * 确认后项目人员收到通知、才看到这一次的结果与意见；决定性评审确认通过后项目进入下一个环节（推出）。
  * 评审项有结论（通过或次数用尽）的一次确认后，本项目在评审任务上的那一份随之完成。
  */
-import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
 import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { Material } from '../../domain/src/materials/materials.ts';
@@ -19,6 +18,7 @@ import { assertProjectMaterials, type Confirmation } from '../../domain/src/task
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { loadItemRule } from './review-rule.ts';
 import { loadReview, uniqueIds } from './review-shared.ts';
+import { publishDomainEvent } from './domain-events.ts';
 import { lockActivityChain, lockExecutionChain } from './reviews/locks.ts';
 
 const nowIso = () => new Date().toISOString();
@@ -132,17 +132,17 @@ async function afterRoundConfirmed(
   if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
   const outcomeText = row.result === 'PASSED' ? '通过' : '未通过';
   if (!row.supersedesId) {
-    for (const uid of await tx.projects.getProjectMemberIds(project.id)) {
-      await tx.notifications.insertNotification({
-        id: crypto.randomUUID(),
-        recipientId: uid,
+    await publishDomainEvent(tx, {
+      type: 'REVIEW_ROUND_CONFIRMED',
+      notification: {
+        recipientIds: await tx.projects.getProjectMemberIds(project.id),
         category: 'EXECUTION_COMPLETED',
         title: `评审结果已确认：${project.name} · ${activity.title}（第 ${exec.depth} 次，${outcomeText}）`,
         content: '可以查看这一次的结论与专家意见',
         targetUrl: `/executions/${exec.id}/result`,
         refEntityId: exec.id,
-      });
-    }
+      },
+    });
   }
   let taskItemCompleted = false;
   const concluded = activity.status === 'PASSED' || activity.status === 'FAILED_FINAL';
