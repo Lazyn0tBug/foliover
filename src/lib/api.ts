@@ -26,9 +26,26 @@ export class ApiError extends Error {
   }
 }
 
-/** 每次请求在前端生成的追踪号，经 X-Trace-Id 发给服务端；服务端沿用它写日志。 */
+/** 每次请求在前端生成的追踪号，经 X-Trace-Id 发给服务端；服务端沿用它写日志。
+ * 内网通过 HTTP + IP 访问时浏览器不暴露 crypto.randomUUID，故退回 getRandomValues / Math.random 生成 UUID v4。
+ */
 export function newTraceId(): string {
-  return crypto.randomUUID();
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') {
+    return c.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === 'function') {
+    c.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** 网络不通、服务未启动、被代理挡下等拿不到响应的情况。 */
