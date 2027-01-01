@@ -23,11 +23,8 @@ CREATE TABLE IF NOT EXISTS review_item (
 
 -- 归档旧 activity 中非空的 materials_json（若有）
 INSERT INTO business_audit_log
-  (id, trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, created_at)
+  (trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, created_at)
 SELECT
-  lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
-  substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) ||
-  substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))),
   'migration-0031',
   a.created_by,
   'SYSTEM',

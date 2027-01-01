@@ -193,11 +193,8 @@ WHERE EXISTS (
 
 -- 存量 CAPABILITY_INTAKE_CONFIRMATION 随能力入库脱离主线，写入归档审计说明
 INSERT INTO business_audit_log
-  (id, trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, created_at)
+  (trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, created_at)
 SELECT
-  lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
-  substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) ||
-  substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))),
   'migration-0029',
   c.registered_by,
   'SYSTEM',
