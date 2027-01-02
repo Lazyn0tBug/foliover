@@ -9,6 +9,11 @@
 import type { z } from 'zod';
 import type { Query, Req } from '../../packages/contracts/src/requests.ts';
 import { apiFetch, apiUpload } from '../lib/api.ts';
+import {
+  appDataCache,
+  invalidateCacheForMutation,
+  resolveCacheTtlMs,
+} from '../lib/data-engine/cache.ts';
 
 /** 请求体：与服务端入口检查用的 zod 结构相同（取输入形状）。 */
 export type Body<K extends keyof typeof Req> = z.input<(typeof Req)[K]>;
@@ -25,11 +30,13 @@ export type UseCaseResult<F extends (...args: never[]) => Promise<unknown>> = Aw
   ReturnType<F>
 >;
 
-/** 每个接口函数最后一个参数：取消信号（配合 useLatestQuery）与 keepalive。 */
+/** 每个接口函数最后一个参数：取消信号（配合 useLatestQuery）、keepalive 与跳过缓存。 */
 export interface CallOptions {
   signal?: AbortSignal;
   /** 页面关闭时也要发出的请求（如释放修改锁）。 */
   keepalive?: boolean;
+  /** 手动刷新时跳过前端只读缓存，直接向服务端取最新数据。 */
+  bypassCache?: boolean;
 }
 
 /** 路径里的一段（编号、字典类型、配置键）一律编码。 */
@@ -51,27 +58,39 @@ export function withQuery(path: string, params: Readonly<Record<string, QueryVal
   return text ? `${path}?${text}` : path;
 }
 
-/** GET，返回 data。 */
+/** GET，返回 data；命中声明式 TTL 规则时自动走前端 DataCache（含 in-flight 去重）。 */
 export function getJson<T>(path: string, opts: CallOptions = {}): Promise<T> {
+  const ttlMs = resolveCacheTtlMs(path);
+  if (ttlMs > 0 && !opts.keepalive) {
+    return appDataCache.fetch(path, () => apiFetch<T>(path), {
+      ttlMs,
+      bypassCache: opts.bypassCache,
+      signal: opts.signal,
+    });
+  }
   return apiFetch<T>(path, { signal: opts.signal, keepalive: opts.keepalive });
 }
 
-/** POST / PUT / PATCH / DELETE；有请求体时按 JSON 发送。 */
-export function sendJson<T>(
+/** POST / PUT / PATCH / DELETE；成功后按声明式规则自动失效关联只读缓存。 */
+export async function sendJson<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   opts: CallOptions = {},
 ): Promise<T> {
-  return apiFetch<T>(path, {
+  const res = await apiFetch<T>(path, {
     method,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: opts.signal,
     keepalive: opts.keepalive,
   });
+  invalidateCacheForMutation(appDataCache, path);
+  return res;
 }
 
-/** 上传表单（含文件）。 */
-export function sendForm<T>(path: string, form: FormData): Promise<T> {
-  return apiUpload<T>(path, form);
+/** 上传表单（含文件）；成功后同步失效关联只读缓存。 */
+export async function sendForm<T>(path: string, form: FormData): Promise<T> {
+  const res = await apiUpload<T>(path, form);
+  invalidateCacheForMutation(appDataCache, path);
+  return res;
 }

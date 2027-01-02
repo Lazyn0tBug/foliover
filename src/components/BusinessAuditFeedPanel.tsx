@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, History, RefreshCw } from 'lucide-react';
-import {
-  getBusinessAuditFeed,
-  type BusinessAuditEvent,
-  type BusinessAuditFeedResult,
-} from '../api/views.ts';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, History, RefreshCw, Search } from 'lucide-react';
+import { getBusinessAuditFeed, type BusinessAuditEvent } from '../api/views.ts';
 import { formatDateTime } from '../lib/api.ts';
-import { errorMessage } from '../lib/errors.ts';
+import { useDataView, type DataPipelineSpec } from '../lib/data-engine/index.ts';
 import { Notice } from './Notice.tsx';
 
 export type AuditTierFilter = '' | 'MILESTONE' | 'OPERATION' | 'GOVERNANCE';
@@ -55,8 +51,9 @@ export interface BusinessAuditFeedPanelProps {
 }
 
 /**
- * 业务进展审计语义流面板（DOC-09 §5.6）：
- * 同源复用 `GET /audit/feed`，支持看板多粒度视图与项目集/项目页上下文履历嵌入。
+ * 业务进展审计语义流面板（DOC-09 §5.6、DOC-10 §5.5）：
+ * 基于 `useDataView` + `DataPipeline`：服务端按 scope 一次返回脱敏批次并自动缓存，
+ * 事件级别（tier）与关键词筛选均在前端内存 0ms 完成，切换筛选不触发任何额外 SQL。
  */
 export function BusinessAuditFeedPanel({
   scope,
@@ -64,72 +61,50 @@ export function BusinessAuditFeedPanel({
   projectId,
   title,
   defaultExpanded = false,
-  pageSize = 20,
+  pageSize = 30,
   onNavigate,
 }: BusinessAuditFeedPanelProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [tier, setTier] = useState<AuditTierFilter>('');
-  const [items, setItems] = useState<BusinessAuditEvent[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [keyword, setKeyword] = useState('');
   const [openDetailId, setOpenDetailId] = useState<number | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
-  const seqRef = useRef(0);
-
-  const loadPage = useCallback(
-    async (cursor?: number) => {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const reqSeq = ++seqRef.current;
-
-      setLoading(true);
-      setError(null);
-      if (cursor === undefined) {
-        setItems([]);
-        setNextCursor(null);
-        setOpenDetailId(null);
-      }
-
-      try {
-        const res: BusinessAuditFeedResult = await getBusinessAuditFeed(
-          {
-            scope,
-            projectSetId,
-            projectId,
-            tier: tier || undefined,
-            cursor,
-            pageSize,
-          },
-          { signal: controller.signal },
-        );
-        if (controller.signal.aborted || reqSeq !== seqRef.current) return;
-        setItems((prev) => (cursor !== undefined ? mergeAuditEvents(prev, res.items) : res.items));
-        setNextCursor(res.nextCursor);
-      } catch (err) {
-        if (controller.signal.aborted || reqSeq !== seqRef.current) return;
-        setError(errorMessage(err, '加载业务进展日志失败'));
-      } finally {
-        if (!controller.signal.aborted && reqSeq === seqRef.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [scope, projectSetId, projectId, tier, pageSize],
-  );
+  const loadKey = `${scope}:${projectSetId ?? ''}:${projectId ?? ''}:${pageSize}`;
 
   useEffect(() => {
-    if (!expanded) {
-      abortRef.current?.abort();
-      return;
-    }
-    void loadPage();
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [expanded, loadPage]);
+    setOpenDetailId(null);
+  }, [loadKey, tier, keyword]);
+
+  const pipeline = useMemo<DataPipelineSpec<BusinessAuditEvent>>(
+    () => ({
+      filters: tier ? [(row) => row.tier === tier] : undefined,
+      search: keyword.trim()
+        ? {
+            query: keyword,
+            fields: [
+              (r) => r.headline,
+              (r) => r.summary,
+              (r) => r.actorLabel,
+              (r) => r.target?.label,
+            ],
+          }
+        : undefined,
+    }),
+    [tier, keyword],
+  );
+
+  const view = useDataView<BusinessAuditEvent>({
+    enabled: expanded,
+    loadKey,
+    fetchPage: ({ cursor, bypassCache, signal }) =>
+      getBusinessAuditFeed(
+        { scope, projectSetId, projectId, cursor, pageSize },
+        { bypassCache, signal },
+      ),
+    mergeItems: mergeAuditEvents,
+    pipeline,
+    errorText: '加载业务进展日志失败',
+  });
 
   const tierTabs: Array<{ value: AuditTierFilter; label: string }> = [
     { value: '', label: '全部' },
@@ -154,15 +129,25 @@ export function BusinessAuditFeedPanel({
           )}
           <History className="w-4 h-4 text-slate-500" />
           <span>{title}</span>
-          {expanded && !loading && (
+          {expanded && !view.loading && (
             <span className="text-[11px] font-normal text-slate-400">
-              （已加载 {items.length} 条）
+              （{view.filteredTotal}/{view.loadedTotal} 条）
             </span>
           )}
         </button>
 
         {expanded && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative">
+              <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="筛选当前动态…"
+                className="pl-7 pr-2.5 py-1 w-36 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-blue-400"
+              />
+            </div>
             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
               {tierTabs.map((t) => (
                 <button
@@ -182,11 +167,11 @@ export function BusinessAuditFeedPanel({
             </div>
             <button
               type="button"
-              disabled={loading}
-              onClick={() => void loadPage()}
+              disabled={view.loading}
+              onClick={() => void view.reload()}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3 h-3 ${view.loading ? 'animate-spin' : ''}`} />
               刷新
             </button>
           </div>
@@ -195,17 +180,17 @@ export function BusinessAuditFeedPanel({
 
       {expanded && (
         <div className="border-t border-slate-100 px-5 py-3 space-y-2.5">
-          {error && <Notice>{error}</Notice>}
+          {view.error && <Notice>{view.error}</Notice>}
 
-          {!loading && items.length === 0 ? (
+          {!view.loading && view.rows.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              {nextCursor !== null
-                ? '当前批次暂无符合条件的记录，可继续加载更早动态'
+              {view.nextCursor !== null
+                ? '当前已加载批次暂无符合条件的记录，可继续加载更早动态'
                 : '暂无符合条件的业务进展记录'}
             </div>
           ) : (
             <ol className="divide-y divide-slate-100">
-              {items.map((item) => {
+              {view.rows.map((item) => {
                 const meta = AUDIT_TIER_META[item.tier];
                 const showDetail = openDetailId === item.id;
                 return (
@@ -259,15 +244,15 @@ export function BusinessAuditFeedPanel({
             </ol>
           )}
 
-          {nextCursor !== null && (
+          {view.nextCursor !== null && (
             <div className="pt-2 text-center">
               <button
                 type="button"
-                disabled={loading}
-                onClick={() => void loadPage(nextCursor)}
+                disabled={view.loading}
+                onClick={() => void view.loadMore()}
                 className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
               >
-                {loading ? '正在加载…' : '加载更早动态'}
+                {view.loading ? '正在加载…' : '加载更早动态'}
               </button>
             </div>
           )}

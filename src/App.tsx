@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ForceChangePasswordView, LoginView } from './features/auth/LoginView.tsx';
 import * as account from './api/account.ts';
 import { onSessionExpired, setMemorySessionToken } from './lib/api.ts';
+import { appDataCache } from './lib/data-engine/cache.ts';
 import { clearScoringDrafts, sessionDraftStore } from './lib/scoring-draft.ts';
 import { sessionExpiredNotice } from './app/session-expiry.ts';
 import { AppShell } from './app/AppShell.tsx';
@@ -41,6 +42,7 @@ export default function App() {
         userRef.current = null;
         expiredUserId.current = user.id;
         setMemorySessionToken(null);
+        appDataCache.clear();
         setCurrentUser(null);
         setUnreadCount(0);
         setExpiredUsername(user.username);
@@ -73,6 +75,7 @@ export default function App() {
       // Ignore logout network error
     }
     setMemorySessionToken(null);
+    appDataCache.clear();
     clearScoringDrafts(sessionDraftStore());
     expiredUserId.current = null;
     setExpiredNotice(null);
