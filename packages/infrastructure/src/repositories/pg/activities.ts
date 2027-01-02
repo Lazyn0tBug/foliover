@@ -71,6 +71,22 @@ export function createActivityRepositories(q: Sql): { activities: ActivityReposi
       return rows.map(mapActivityRow);
     },
 
+    async listActivitiesByReviews(reviewIds) {
+      const unique = [...new Set(reviewIds)];
+      if (unique.length === 0) return [];
+      const rows = await q<Row[]>`
+        SELECT ri.*, r.title AS title, r.stage_code AS stage_code,
+               sd.name AS stage_name, sd.sort_order AS stage_order
+        FROM review_item ri
+        JOIN review r ON r.id = ri.review_id
+        JOIN stage_definition sd ON sd.stage_code = r.stage_code
+        JOIN project p ON p.id = ri.project_id
+        WHERE ri.review_id = ANY(${unique}::uuid[])
+        ORDER BY ri.review_id ASC, p.project_code ASC
+      `;
+      return rows.map(mapActivityRow);
+    },
+
     async deleteUnstartedActivity(activityId) {
       await q`
         DELETE FROM review_execution_expert

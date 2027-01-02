@@ -81,6 +81,8 @@ export interface ReviewExecutionRepository {
   ): Promise<ReviewExecutionSummary[]>;
   findExecutionById(executionId: string): Promise<ReviewExecution | undefined>;
   findExecutionByIdForUpdate(executionId: string): Promise<ReviewExecution | undefined>;
+  /** 批量查询给定执行 ID 中已完成评审确认的 ID 列表（单次 IN 查询，避免 N+1） */
+  listConfirmedExecutionIds(executionIds: readonly string[]): Promise<string[]>;
   createExecutionWithExperts(input: {
     execution: Omit<ReviewExecution, 'createdAt' | 'updatedAt'>;
     experts: Array<{

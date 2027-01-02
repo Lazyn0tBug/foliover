@@ -89,6 +89,16 @@ export function createExecutionRepositories(q: Sql): { executions: ReviewExecuti
       return rows[0] ? mapExecutionRow(rows[0]) : undefined;
     },
 
+    async listConfirmedExecutionIds(executionIds) {
+      const unique = [...new Set(executionIds)];
+      if (unique.length === 0) return [];
+      const rows = await q<Array<{ id: string }>>`
+        SELECT id::text AS id FROM review_execution
+        WHERE id::text = ANY(${unique}::text[]) AND confirmed_at IS NOT NULL
+      `;
+      return rows.map((r) => r.id);
+    },
+
     async createExecutionWithExperts(input) {
       const e = input.execution;
       await q`

@@ -22,6 +22,8 @@ export interface ActivityRepository {
   }): Promise<void>;
   /** 某次评审的全部评审项。 */
   listActivitiesByReview(reviewId: string): Promise<Activity[]>;
+  /** 批量查询多次评审的全部评审项（避免 N+1）。 */
+  listActivitiesByReviews(reviewIds: readonly string[]): Promise<Activity[]>;
   /** 删除尚未开评的评审项，连同其筹备中的执行与专家安排。调用方先检查。 */
   deleteUnstartedActivity(activityId: string): Promise<void>;
   updateActivityProjection(

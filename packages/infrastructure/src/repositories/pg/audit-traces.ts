@@ -208,10 +208,16 @@ export function createAuditTraceRepositories(q: Sql): {
         conditions.push(`a.id < $${args.length}`);
       }
       const whereSql = conditions.join(' AND ');
-      const countRows = await q.unsafe<{ c: number }[]>(
-        `SELECT COUNT(*)::int AS c FROM business_audit_log a WHERE ${whereSql}`,
-        args,
-      );
+      const total = filter.skipCount
+        ? 0
+        : Number(
+            (
+              await q.unsafe<{ c: number }[]>(
+                `SELECT COUNT(*)::int AS c FROM business_audit_log a WHERE ${whereSql}`,
+                args,
+              )
+            )[0]?.c ?? 0,
+          );
       const limitIdx = args.length + 1;
       const offsetIdx = args.length + 2;
       const rows = await q.unsafe<Record<string, any>[]>(
@@ -240,7 +246,7 @@ export function createAuditTraceRepositories(q: Sql): {
           clientIp: r.client_ip ?? null,
           createdAt: toIsoStringRequired(r.created_at),
         })),
-        total: Number(countRows[0]?.c ?? 0),
+        total,
       };
     },
   };

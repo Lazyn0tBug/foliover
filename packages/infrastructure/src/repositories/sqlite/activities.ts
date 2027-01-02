@@ -1,6 +1,7 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { ActivityRepository } from '../../../../domain/src/ports/activities.ts';
 import { mapActivityRow } from './row-mappers.ts';
+import { selectByIds } from './select-by-ids.ts';
 
 type Row = Record<string, any>;
 
@@ -60,6 +61,18 @@ export function createActivityRepositories(db: DbClient): { activities: Activity
         )
         .all(reviewId) as Row[];
       return rows.map(mapActivityRow);
+    },
+
+    async listActivitiesByReviews(reviewIds) {
+      return selectByIds(
+        db,
+        reviewIds,
+        (ph) =>
+          `${SELECT_REVIEW_ITEM}
+           JOIN project p ON p.id = ri.project_id
+           WHERE ri.review_id IN (${ph})
+           ORDER BY ri.review_id ASC, p.project_code ASC`,
+      ).map(mapActivityRow);
     },
 
     async deleteUnstartedActivity(activityId) {

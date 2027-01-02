@@ -52,11 +52,13 @@ export function createAuditTraceRepositories(db: DbClient): {
         args.push(filter.beforeId);
       }
       const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const total = (
-        db.prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`).get(...args) as {
-          c: number;
-        }
-      ).c;
+      const total = filter.skipCount
+        ? 0
+        : (
+            db
+              .prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`)
+              .get(...args) as { c: number }
+          ).c;
       const rows = db
         .prepare(
           `SELECT a.*, u.display_name AS actor_name

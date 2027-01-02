@@ -42,6 +42,8 @@ export interface AuditRepository {
     projectId?: string;
     projectIds?: readonly string[];
     beforeId?: number;
+    /** 游标分页无需总条数时跳过 SELECT COUNT(*) */
+    skipCount?: boolean;
     page: number;
     pageSize: number;
   }): Promise<{ items: AuditLogItemRecord[]; total: number }>;

@@ -5,6 +5,7 @@
 import { can, isScoreBlind } from '../../../domain/src/common/permissions.ts';
 import { explainProjectStage, STAGES } from '../../../domain/src/research/stages.ts';
 import type { UseCaseContext } from '../context.ts';
+import { createEntityLoader } from '../data-access/index.ts';
 import { loadProjectRecords } from '../projects.ts';
 
 export type WorkspaceRoleMode = 'SYS_ADMIN' | 'LEADER' | 'BIZ_ADMIN' | 'EXPERT' | 'MEMBER';
@@ -99,12 +100,12 @@ export async function getWorkspaceSummary(ctx: UseCaseContext) {
       reviewIds.length > 0 ? await repos.rubrics.listReviewBaselineSummaries(reviewIds) : [];
     const baselineByReview = new Map(baselines.map((b) => [b.reviewId, b]));
 
-    const allReviewItems = await Promise.all(
-      openReviews.map(async (r) => ({
-        review: r,
-        items: await repos.activities.listActivitiesByReview(r.id),
-      })),
-    );
+    const loader = createEntityLoader(repos);
+    const activitiesByReview = await loader.loadActivitiesByReviews(reviewIds);
+    const allReviewItems = openReviews.map((r) => ({
+      review: r,
+      items: activitiesByReview.get(r.id) ?? [],
+    }));
     const allActivityIds = allReviewItems.flatMap((x) => x.items.map((a) => a.id));
     const allExecSummaries =
       allActivityIds.length > 0
