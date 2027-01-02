@@ -327,11 +327,14 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
   - `business_audit_log` 直接按本体坐标与 `{ public, sensitive }` 结构不可篡改落盘，彻底淘汰历史别名（如 `PROJECT_SET_TASK` / `REVIEW_EXECUTION`）与 SQLite/PG 双栈 17 表反查代码；
   - `sys_notification` 通过 `event_id` 挂靠触发它的同一条事务事实，自身仅维护个人收件箱状态（接收人、已读/未读、分类），消除通知与审计两套文案和路由维护。
 - **极薄的统一投影与确定性脱敏**：
-  - 统一策略守卫按观看者角色确定性裁剪 `sensitive` 分区（无需正则猜字段名），并按「主语 + 本体动作 + 客体 + 结论」轻量渲染，同一份事实同时驱动项目集动态、单项目履历、个人通知收件箱、治理看板与未来 AI/MCP 查询。
+  - 统一策略守卫（`packages/domain/src/common/audit-policy.ts`）按观看者角色确定性裁剪 `sensitive` 分区（无需正则猜字段名），并按「主语 + 本体动作 + 客体 + 结论」轻量渲染，同一份事实同时驱动项目集动态、单项目履历、个人通知收件箱、治理看板与未来 AI/MCP 查询。
+- **实施边界（现状）**：双栈存储结构、零 SQL 坐标提取（`extractAuditCoordinates`）、`emitWorkflowFact` 发射器与核心项目/确认/终止/资料用例已落地；其余主流程写入按需增量迁入（不强求一次性重写纯治理类写入），具体演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
 
 ## 修订记录
 
 本文正文写目标架构，与现有实现不同处写明「现状」，不标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-08-IMPL-PLAN` 与 git 记录。
+
+- **2027-01-02（数据引擎与本体事实存储）**：新增 §5.3 本体对齐的事务事实存储（`WorkflowFact`、`{ public, sensitive }` 显式分区、`sys_notification.event_id` 挂靠、零 SQL 坐标提取与确定性脱敏内核）；配套服务端 `data-access` 与前端 `data-engine` 规范及演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.5–§5.6。
 
 - **2026-12-31（五域解耦架构设计）**：§1.1 与 §1.2 确立五个解耦应用域（① 项目与组织底座、② 研发过程任务调度引擎 + `REVIEW`/`CHECK`/`AFFAIR` 挂载执行器、③ 能力与成果资产库、④ 事件驱动通知与待办中心、⑤ 只读看板与 AI 决策分析），引入 `TaskExecutor` 契约、窄仓储端口与 `DomainEventBus`；§2.1 更新不可撤销的 `ProjectTermination`、成果归集即交付及月报检查覆盖全部已立项且进行中的项目；§2.3/§2.4 明确评审确认归属 `ReviewRound` 自身及 `review_item` 取代旧 `activity` 的目标方案，统一「评审准备 / 准备中」术语；§5.1 同步月报范围、Barrier 与交付解耦。
 - **2026-12-29（评审会）**：新增 §2.4a 评审会与日程：开评须先排日程，日程与评审会的状态由那一次推出，通知与须重发，研发中止取消等开评的日程；§2.5 正式评审会的专家改为评审前挑选、各场共用。
