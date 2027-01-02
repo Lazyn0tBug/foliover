@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { actorRoleOf, can } from '../../domain/src/common/permissions.ts';
+import { can } from '../../domain/src/common/permissions.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import {
   assertDiscardable,
@@ -21,6 +21,7 @@ import {
   dispatchTaskUpdated,
 } from './task-executors.ts';
 import { requireSelectableReviewModel } from './review-rule.ts';
+import { emitWorkflowFact } from './workflow-fact.ts';
 
 /**
  * 项目集的任务树（DOC-02 §8.2）：创建项目集时按当时的模板复制，之后增加、修改、废弃。
@@ -136,7 +137,7 @@ export async function addTask(
   ctx: UseCaseContext,
   input: { projectSetId: string; body: ReqBody<'addProjectSetTask'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const projectSet = await requireProjectSet(ctx, input.projectSetId);
   const existing = await repos.tasks.listTasks(projectSet.id);
   const plan = planAddedTask(
@@ -156,14 +157,14 @@ export async function addTask(
     await tx.tasks.createTasks(plan, actor.id);
     const { reviews } = await dispatchTasksCreated(tx, plan.tasks, actor.id);
     await joinProjectsToNewTasks(tx, projectSet.id, plan.tasks, actor.id);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'addTask',
+      objectType: 'Task',
+      objectId: task.id,
       action: 'PROJECT_SET_TASK_ADDED',
       targetType: 'PROJECT_SET_TASK',
-      targetId: task.id,
-      diffSnapshot: {
+      coordinates: { projectSetId: projectSet.id, taskId: task.id },
+      publicFact: {
         projectSetId: projectSet.id,
         templateCode: task.templateCode,
         name: task.name,
@@ -171,7 +172,6 @@ export async function addTask(
         metaTaskCount: plan.metaTasks.length,
         ...(reviews.length > 0 ? { reviewCodes: reviews.map((r) => r.reviewCode) } : {}),
       },
-      clientIp,
     });
   });
 
@@ -186,7 +186,7 @@ export async function updateTask(
   ctx: UseCaseContext,
   input: { projectSetId: string; taskId: string; body: ReqBody<'updateProjectSetTask'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const task = await requireTask(ctx, input.projectSetId, input.taskId);
   const all = await repos.tasks.listTasks(task.projectSetId);
   const patch = normalizeTaskEdit(task, input.body, all);
@@ -203,15 +203,14 @@ export async function updateTask(
   await repos.runInTx(async (tx) => {
     await tx.tasks.updateTask(task.id, patch, actor.id);
     await dispatchTaskUpdated(tx, task, patch, actor.id);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'updateTask',
+      objectType: 'Task',
+      objectId: task.id,
       action: 'PROJECT_SET_TASK_UPDATED',
       targetType: 'PROJECT_SET_TASK',
-      targetId: task.id,
-      diffSnapshot: { before, after: patch },
-      clientIp,
+      coordinates: { projectSetId: task.projectSetId, taskId: task.id },
+      publicFact: { before, after: patch },
     });
   });
 
@@ -226,7 +225,7 @@ export async function discardTask(
   ctx: UseCaseContext,
   input: { projectSetId: string; taskId: string; body: ReqBody<'discardProjectSetTask'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos } = ctx;
   const task = await requireTask(ctx, input.projectSetId, input.taskId);
   const reason = String(input.body.reason ?? '').trim();
   if (!reason) throw new DomainError('VALIDATION_ERROR', '请填写废弃的原因');
@@ -237,20 +236,19 @@ export async function discardTask(
   await repos.runInTx(async (tx) => {
     const { reviews } = await dispatchTasksDiscarded(tx, doomed);
     await tx.tasks.deleteTasks(doomed.map((t) => t.id));
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'discardTask',
+      objectType: 'Task',
+      objectId: task.id,
       action: 'PROJECT_SET_TASK_DISCARDED',
       targetType: 'PROJECT_SET_TASK',
-      targetId: task.id,
+      coordinates: { projectSetId: task.projectSetId, taskId: task.id },
       reason,
-      diffSnapshot: {
+      publicFact: {
         projectSetId: task.projectSetId,
         tasks: doomed.map((t) => ({ id: t.id, name: t.name, templateCode: t.templateCode })),
         ...(reviews.length > 0 ? { reviewCodes: reviews.map((r) => r.reviewCode) } : {}),
       },
-      clientIp,
     });
   });
 

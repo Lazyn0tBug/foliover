@@ -7,8 +7,8 @@ import { buildObjectiveEntryView } from '../../../domain/src/review/objective.ts
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import type { ExpertScoreDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { publishDomainEvent } from '../domain-events.ts';
-import { actorRoleOf, isScoreBlind } from '../../../domain/src/common/permissions.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
+import { isScoreBlind } from '../../../domain/src/common/permissions.ts';
 
 export async function getMySubmission(ctx: UseCaseContext, input: { execId: string }) {
   const { repos, actor } = ctx;
@@ -69,7 +69,7 @@ export async function submitMySubmission(
   ctx: UseCaseContext,
   input: { execId: string; body: ReqBody<'submission'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   if (isScoreBlind(actor)) {
     throw new DomainError('FORBIDDEN_ROLE', '系统管理员禁止提交评审评分');
   }
@@ -113,29 +113,32 @@ export async function submitMySubmission(
       activeExpertIds.length > 0 && activeExpertIds.every((id) => submittedExpertIds.has(id));
     const resubmitted = Boolean(existingSub);
 
-    if (allSubmitted && !resubmitted && project && activity) {
-      await publishDomainEvent(tx, {
-        type: 'REVIEW_ALL_SUBMITTED',
-        notification: {
-          recipientIds: await tx.projects.listActiveBizAdminIds(),
-          category: 'TODO_COMPLETE',
-          title: `待出分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-          content: '所有有效分配专家均已提交评分，可以汇总出分（客观数据已在开评前录齐）。',
-          targetUrl: `/activities/${activity.id}`,
-          refEntityId: execId,
-        },
-      });
-    }
+    const notify =
+      allSubmitted && !resubmitted && project && activity
+        ? {
+            eventType: 'REVIEW_ALL_SUBMITTED' as const,
+            recipientIds: await tx.projects.listActiveBizAdminIds(),
+            includeActor: true,
+            category: 'TODO_COMPLETE',
+            title: `待出分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+            content: '所有有效分配专家均已提交评分，可以汇总出分（客观数据已在开评前录齐）。',
+            targetUrl: `/activities/${activity.id}`,
+            refEntityId: execId,
+          }
+        : undefined;
 
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'submitScore',
+      objectType: 'Score',
+      objectId: subId,
       action: resubmitted ? 'SUBMISSION_RESUBMITTED' : 'SUBMISSION_SUBMITTED',
       targetType: 'REVIEW_SUBMISSION',
-      targetId: subId,
-      diffSnapshot: { executionId: execId, allSubmitted },
-      clientIp: clientIp,
+      coordinates: {
+        projectSetId: project?.projectSetId ?? null,
+        projectId: project?.id ?? activity?.projectId ?? null,
+      },
+      publicFact: { executionId: execId, allSubmitted },
+      notify,
     });
 
     return (await tx.executions.findExecutionSubmission(execId, actor.id))!;

@@ -5,7 +5,6 @@
  */
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import {
   planInitiationConfirmation,
@@ -17,8 +16,8 @@ import { loadProjectProgress } from './projects.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
 import { dispatchProjectHalted } from './task-executors.ts';
-import { publishDomainEvent } from './domain-events.ts';
 import { moveOutOfUnstartedTasks } from './termination.ts';
+import { emitWorkflowFact } from './workflow-fact.ts';
 
 const nowIso = () => new Date().toISOString();
 
@@ -63,27 +62,6 @@ async function completeInitiationConfirmTaskItem(
   });
 }
 
-async function notifyRecipients(
-  tx: RepositoryBundle,
-  recipientIds: readonly string[],
-  projectId: string,
-  category: 'SYSTEM' | 'PROJECT_SUSPENDED',
-  title: string,
-  content: string,
-) {
-  await publishDomainEvent(tx, {
-    type: 'INITIATION_DECIDED',
-    notification: {
-      recipientIds,
-      category,
-      title,
-      content,
-      targetUrl: `/projects/${projectId}`,
-      refEntityId: projectId,
-    },
-  });
-}
-
 /** 业务管理员登记立项确认（已立项 / 未立项） */
 export async function registerInitiationConfirmation(
   ctx: UseCaseContext,
@@ -120,46 +98,41 @@ export async function registerInitiationConfirmation(
     await tx.taskConclusions.insertConfirmation(confirmation);
 
     const memberIds = await tx.projects.getProjectMemberIds(projectId);
-    if (confirmation.result === 'INITIATED') {
+    const initiated = confirmation.result === 'INITIATED';
+    if (initiated) {
       await completeInitiationConfirmTaskItem(tx, project.projectSetId, projectId, ctx.actor.id);
-      await notifyRecipients(
-        tx,
-        memberIds,
-        projectId,
-        'SYSTEM',
-        `立项确认通过：${project.name}`,
-        '项目已登记为已立项，进入日常管理环节。',
-      );
     } else {
       await dispatchProjectHalted(tx, ctx, projectId, '未立项');
       if (project.projectSetId) {
         await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '未立项');
       }
-      await notifyRecipients(
-        tx,
-        memberIds,
-        projectId,
-        'PROJECT_SUSPENDED',
-        `立项确认为未立项：${project.name}`,
-        `说明：${confirmation.note}`,
-      );
     }
 
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
-      action:
-        confirmation.result === 'INITIATED' ? 'INITIATION_CONFIRMED' : 'INITIATION_NOT_INITIATED',
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: initiated ? 'confirmInitiation' : 'rejectInitiation',
+      objectType: 'Project',
+      objectId: projectId,
+      action: initiated ? 'INITIATION_CONFIRMED' : 'INITIATION_NOT_INITIATED',
       targetType: 'PROJECT',
-      targetId: projectId,
+      coordinates: { projectSetId: project.projectSetId, projectId },
       reason: confirmation.note ?? undefined,
-      diffSnapshot: {
+      publicFact: {
         confirmationId: confirmation.id,
         result: confirmation.result,
         materials: confirmation.materials,
       },
-      clientIp: ctx.clientIp,
+      notify: {
+        eventType: 'INITIATION_DECIDED',
+        recipientIds: memberIds,
+        includeActor: true,
+        category: initiated ? 'SYSTEM' : 'PROJECT_SUSPENDED',
+        title: initiated ? `立项确认通过：${project.name}` : `立项确认为未立项：${project.name}`,
+        content: initiated
+          ? '项目已登记为已立项，进入日常管理环节。'
+          : `说明：${confirmation.note}`,
+        targetUrl: `/projects/${projectId}`,
+        refEntityId: projectId,
+      },
     });
     return confirmation;
   });
@@ -199,24 +172,26 @@ export async function returnInitiationProject(
     const tasksLeft = project.projectSetId
       ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId, '立项退回')
       : 0;
-    await notifyRecipients(
-      tx,
-      await tx.projects.getProjectMemberIds(projectId),
-      projectId,
-      'PROJECT_SUSPENDED',
-      `立项已退回：${project.name}`,
-      `原因：${confirmation.note}`,
-    );
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    const memberIds = await tx.projects.getProjectMemberIds(projectId);
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'returnInitiationProject',
+      objectType: 'Project',
+      objectId: projectId,
       action: 'INITIATION_RETURNED',
       targetType: 'PROJECT',
-      targetId: projectId,
+      coordinates: { projectSetId: project.projectSetId, projectId },
       reason: confirmation.note ?? undefined,
-      diffSnapshot: { confirmationId: confirmation.id, ...effects, tasksLeft },
-      clientIp: ctx.clientIp,
+      publicFact: { confirmationId: confirmation.id, ...effects, tasksLeft },
+      notify: {
+        eventType: 'INITIATION_DECIDED',
+        recipientIds: memberIds,
+        includeActor: true,
+        category: 'PROJECT_SUSPENDED',
+        title: `立项已退回：${project.name}`,
+        content: `原因：${confirmation.note}`,
+        targetUrl: `/projects/${projectId}`,
+        refEntityId: projectId,
+      },
     });
     return confirmation;
   });
@@ -264,24 +239,25 @@ export async function withdrawInitiationProject(
       tx.projects.getProjectMemberIds(projectId),
       tx.projects.listActiveBizAdminIds(),
     ]);
-    await notifyRecipients(
-      tx,
-      [...memberIds, ...bizAdminIds],
-      projectId,
-      'PROJECT_SUSPENDED',
-      `项目负责人撤回立项：${project.name}`,
-      `原因：${confirmation.note}`,
-    );
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'withdrawInitiationProject',
+      objectType: 'Project',
+      objectId: projectId,
       action: 'INITIATION_WITHDRAWN',
       targetType: 'PROJECT',
-      targetId: projectId,
+      coordinates: { projectSetId: project.projectSetId, projectId },
       reason: confirmation.note ?? undefined,
-      diffSnapshot: { confirmationId: confirmation.id, ...effects, tasksLeft },
-      clientIp: ctx.clientIp,
+      publicFact: { confirmationId: confirmation.id, ...effects, tasksLeft },
+      notify: {
+        eventType: 'INITIATION_DECIDED',
+        recipientIds: [...memberIds, ...bizAdminIds],
+        includeActor: true,
+        category: 'PROJECT_SUSPENDED',
+        title: `项目负责人撤回立项：${project.name}`,
+        content: `原因：${confirmation.note}`,
+        targetUrl: `/projects/${projectId}`,
+        refEntityId: projectId,
+      },
     });
     return confirmation;
   });

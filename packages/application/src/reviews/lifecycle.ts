@@ -14,11 +14,11 @@ import { freezeReviewRule } from '../review-rule.ts';
 import { loadReview } from '../review-shared.ts';
 import { markReviewTaskStarted } from '../task-reviews.ts';
 import { getReview } from './queries.ts';
-import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 
 /** 全部评审项进入终态（通过或次数用尽）后关闭评审。 */
 export async function closeReview(ctx: UseCaseContext, input: { reviewId: string }) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos } = ctx;
   const reviewId = String(input.reviewId);
   await loadReview(repos, reviewId);
 
@@ -27,15 +27,18 @@ export async function closeReview(ctx: UseCaseContext, input: { reviewId: string
     const items = await tx.activities.listActivitiesByReview(reviewId);
     assertCanCloseReview(review, items);
     await tx.reviews.updateReview(reviewId, { status: 'CLOSED' });
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    const reviewTask = review.taskId ? await tx.tasks.findTask(review.taskId) : undefined;
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'closeReview',
+      objectType: 'Review',
+      objectId: reviewId,
       action: 'REVIEW_CLOSED',
       targetType: 'REVIEW',
-      targetId: reviewId,
-      diffSnapshot: { itemCount: items.length },
-      clientIp,
+      coordinates: {
+        projectSetId: reviewTask?.projectSetId ?? null,
+        taskId: review.taskId ?? null,
+      },
+      publicFact: { itemCount: items.length },
     });
   });
 

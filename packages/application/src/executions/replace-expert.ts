@@ -13,13 +13,13 @@ import {
 import { lockExecutionChain } from '../reviews/locks.ts';
 import { loadItemRule } from '../review-rule.ts';
 import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
-import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 
 export async function replaceExecutionExpert(
   ctx: UseCaseContext,
   input: { execId: string; userId: string; body: ReqBody<'replaceExpert'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const execId = String(input.execId);
   const oldUserId = String(input.userId);
   const body = input.body;
@@ -96,10 +96,23 @@ export async function replaceExecutionExpert(
       await refreshReviewTaskStatuses(tx, review.id);
     }
 
-    await publishDomainEvent(tx, {
-      type: 'REVIEW_EXPERT_REPLACED',
-      notification: {
+    const eventId = await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'replaceExpert',
+      objectType: 'ReviewRound',
+      objectId: execId,
+      action: 'EXPERT_REPLACED',
+      targetType: 'REVIEW_EXECUTION',
+      coordinates: {
+        projectSetId: project.projectSetId,
+        projectId: project.id,
+        taskId: review?.taskId ?? null,
+      },
+      reason,
+      publicFact: { oldUserId, newUserId },
+      notify: {
+        eventType: 'REVIEW_EXPERT_REPLACED',
         recipientIds: [oldUserId],
+        includeActor: true,
         category: 'EXPERT_REPLACED',
         title: `评审分配已调整：${project.name} · ${activity.title}`,
         content: `调离原因：${reason}`,
@@ -116,19 +129,8 @@ export async function replaceExecutionExpert(
         content: '您已被替补分配参与本次评审，请查收材料并完成打分。',
         targetUrl: `/executions/${execId}/score`,
         refEntityId: execId,
+        eventId,
       },
-    });
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
-      action: 'EXPERT_REPLACED',
-      targetType: 'REVIEW_EXECUTION',
-      targetId: execId,
-      reason,
-      diffSnapshot: { oldUserId, newUserId },
-      clientIp: clientIp,
     });
   });
 

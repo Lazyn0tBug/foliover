@@ -19,7 +19,7 @@ import { getReview } from './queries.ts';
 import { requireSelectableReviewModel } from '../review-rule.ts';
 import { assertReviewBizAdminNoConflict } from '../role-conflicts.ts';
 import { assertReviewModelChangeable } from '../../../domain/src/review/review-rules.ts';
-import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 
 /** 选用基线：初始基线，或已冻结的评审基线（临时基线不能选）。 */
 async function loadSelectableBaseline(repos: RepositoryBundle, baselineId: string) {
@@ -33,7 +33,7 @@ export async function updateReview(
   ctx: UseCaseContext,
   input: { reviewId: string; body: ReqBody<'updateReview'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const reviewId = String(input.reviewId);
   const body = input.body;
   const existing = await loadReview(repos, reviewId);
@@ -114,14 +114,18 @@ export async function updateReview(
       await tx.tasks.updateTask(review.taskId, taskPatch, actor.id);
     }
 
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    const reviewTask = review.taskId ? await tx.tasks.findTask(review.taskId) : undefined;
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'updateReview',
+      objectType: 'Review',
+      objectId: reviewId,
       action: 'REVIEW_UPDATED',
       targetType: 'REVIEW',
-      targetId: reviewId,
-      diffSnapshot: {
+      coordinates: {
+        projectSetId: reviewTask?.projectSetId ?? null,
+        taskId: review.taskId ?? null,
+      },
+      publicFact: {
         title: title ?? review.title,
         baselineId: reviewBaseline?.id ?? null,
         rubricChanged: reselect,
@@ -131,7 +135,6 @@ export async function updateReview(
         ...(unboundRubricIds.length > 0 ? { unboundRubricIds } : {}),
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
-      clientIp,
     });
   });
 

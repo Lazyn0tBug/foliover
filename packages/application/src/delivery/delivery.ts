@@ -23,7 +23,7 @@ import type {
   EntryResolution,
 } from '../../../domain/src/capability/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
+import { can } from '../../../domain/src/common/permissions.ts';
 import {
   materialRefsOf,
   normalizeConfirmationNote,
@@ -34,8 +34,8 @@ import {
 import type { UseCaseContext } from '../context.ts';
 import { loadProjectProgress } from '../projects.ts';
 import { loadProjectMaterials } from '../review-confirmations.ts';
-import { publishDomainEvent } from '../domain-events.ts';
 import { assertCanViewProject } from '../review-shared.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 
 function assertBizAdmin(ctx: UseCaseContext, action: string) {
   if (!can(ctx.actor, 'PROJECT_MANAGE')) {
@@ -145,30 +145,30 @@ export async function confirmOutcomeCollection(
         completedBy: ctx.actor.id,
       });
     }
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    const memberIds = await tx.projects.getProjectMemberIds(projectId);
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'confirmOutcomeCollection',
+      objectType: 'Project',
+      objectId: projectId,
       action: 'OUTCOME_COLLECTION_CONFIRMED',
       targetType: 'PROJECT',
-      targetId: projectId,
-      diffSnapshot: { materialCount: materialIds.length, supersedesId },
-      clientIp: ctx.clientIp,
+      coordinates: {
+        projectSetId: project.projectSetId,
+        projectId,
+        taskId: collectionTask?.id ?? null,
+      },
+      publicFact: { materialCount: materialIds.length, supersedesId },
+      notify: {
+        eventType: 'PROJECT_DELIVERED',
+        recipientIds: memberIds,
+        category: 'SYSTEM',
+        title: `${project.name}：成果归集已确认并交付`,
+        content: `项目「${project.name}」的成果归集已确认，项目状态已更新为已交付。`,
+        targetUrl: `/projects/${projectId}`,
+        refEntityId: projectId,
+      },
     });
     return row;
-  });
-
-  await publishDomainEvent(ctx.repos, {
-    type: 'PROJECT_DELIVERED',
-    notification: {
-      recipientIds: await ctx.repos.projects.getProjectMemberIds(projectId),
-      excludeActorId: ctx.actor.id,
-      category: 'SYSTEM',
-      title: `${project.name}：成果归集已确认并交付`,
-      content: `项目「${project.name}」的成果归集已确认，项目状态已更新为已交付。`,
-      targetUrl: `/projects/${projectId}`,
-      refEntityId: projectId,
-    },
   });
 
   return { confirmation };
@@ -248,15 +248,14 @@ export async function uploadCapabilityList(
   await ctx.repos.runInTx(async (tx) => {
     await tx.capabilities.upsertList(list);
     await tx.capabilities.replacePendingEntries(listId, entries);
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'uploadCapabilityList',
+      objectType: 'Capability',
+      objectId: listId,
       action: 'CAPABILITY_LIST_UPLOADED',
       targetType: 'CAPABILITY_LIST',
-      targetId: listId,
-      diffSnapshot: { projectId, entryCount: entries.length },
-      clientIp: ctx.clientIp,
+      coordinates: { projectSetId: project.projectSetId, projectId },
+      publicFact: { projectId, entryCount: entries.length },
     });
   });
 
@@ -283,15 +282,21 @@ export async function resolveEntry(
   }
   await ctx.repos.runInTx(async (tx) => {
     await tx.capabilities.updateEntryResolution(entry.id, input.body.resolution, targetId);
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    const parentList = await tx.capabilities.findListById(entry.listId);
+    const parentProject = parentList
+      ? await tx.projects.findProjectById(parentList.projectId)
+      : undefined;
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'resolveCapabilityEntry',
+      objectType: 'Capability',
+      objectId: entry.id,
       action: 'CAPABILITY_ENTRY_RESOLVED',
       targetType: 'CAPABILITY_LIST_ENTRY',
-      targetId: entry.id,
-      diffSnapshot: { resolution: input.body.resolution, targetCapabilityId: targetId },
-      clientIp: ctx.clientIp,
+      coordinates: {
+        projectSetId: parentProject?.projectSetId ?? null,
+        projectId: parentList?.projectId ?? null,
+      },
+      publicFact: { resolution: input.body.resolution, targetCapabilityId: targetId },
     });
   });
   const updated = await ctx.repos.capabilities.findEntry(entry.id);
@@ -379,20 +384,23 @@ export async function registerCapabilities(
       });
     }
     await tx.capabilities.markEntriesRegistered(pending.map((e) => e.id));
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    const sourceProject = await tx.projects.findProjectById(list.projectId);
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'registerCapabilities',
+      objectType: 'Capability',
+      objectId: list.id,
       action: 'CAPABILITIES_REGISTERED',
       targetType: 'CAPABILITY_LIST',
-      targetId: list.id,
-      diffSnapshot: {
+      coordinates: {
+        projectSetId: sourceProject?.projectSetId ?? null,
+        projectId: list.projectId,
+      },
+      publicFact: {
         projectId: list.projectId,
         capabilitiesCreated: newCaps.length,
         achievementsCreated: newAchs.length,
         linkedCount: pending.filter((e) => e.resolution === 'LINK').length,
       },
-      clientIp: ctx.clientIp,
     });
   });
 

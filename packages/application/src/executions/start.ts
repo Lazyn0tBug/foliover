@@ -15,7 +15,7 @@ import { validateMaterialRefs } from '../../../domain/src/research/actions.ts';
 import type { MaterialRef } from '../../../domain/src/research/types.ts';
 import { HybridRubricSchema, type HybridRubricSchemaDTO } from '../../../rubric-core/src/index.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { publishDomainEvent } from '../domain-events.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 import { assertNoManualExperts } from './create.ts';
 import { resolveItemExpertIds } from '../assignments/review-tasks.ts';
 import { attachExecutionToSchedule } from '../review-sessions.ts';
@@ -29,13 +29,12 @@ import {
   assertBaselineSelectable,
   assertReviewRubricReady,
 } from '../../../domain/src/review/rubric-model.ts';
-import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function updateExecution(
   ctx: UseCaseContext,
   input: { execId: string; body: ReqBody<'updateExecution'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos } = ctx;
   const execId = String(input.execId);
   const body = input.body;
   assertNoManualExperts(body.expertUserIds);
@@ -106,18 +105,20 @@ export async function updateExecution(
         ? await recomputeExecutionObjective(tx, execId, nextRubricSnapshot)
         : [];
 
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'updateReviewRound',
+      objectType: 'ReviewRound',
+      objectId: execId,
       action: 'EXECUTION_UPDATED',
       targetType: 'REVIEW_EXECUTION',
-      targetId: execId,
-      diffSnapshot: {
+      coordinates: {
+        projectSetId: project?.projectSetId ?? null,
+        projectId: activity.projectId,
+      },
+      publicFact: {
         baselineId: nextBaselineId,
         ...(clearedObjectiveItemIds.length > 0 ? { clearedObjectiveItemIds } : {}),
       },
-      clientIp: clientIp,
     });
 
     const updated = await tx.executions.findExecutionById(execId);
@@ -129,7 +130,7 @@ export async function updateExecution(
 }
 
 export async function startExecution(ctx: UseCaseContext, input: { execId: string }) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const execId = String(input.execId);
 
   const started = await repos.runInTx(async (tx) => {
@@ -197,31 +198,33 @@ export async function startExecution(ctx: UseCaseContext, input: { execId: strin
     if (review) await attachExecutionToSchedule(tx, activity.id, execId, new Date().toISOString());
     await markReviewStarted(tx, activity, ctx);
 
-    await publishDomainEvent(tx, {
-      type: 'REVIEW_SCORING_STARTED',
-      notification: {
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'startReviewRound',
+      objectType: 'ReviewRound',
+      objectId: execId,
+      action: 'EXECUTION_STARTED',
+      targetType: 'REVIEW_EXECUTION',
+      coordinates: {
+        projectSetId: project.projectSetId,
+        projectId: project.id,
+        taskId: review?.taskId ?? null,
+      },
+      publicFact: {
+        activityId: activity.id,
+        reviewId: review?.id ?? null,
+        depth: exec.depth,
+        expertCount: experts.length,
+      },
+      notify: {
+        eventType: 'REVIEW_SCORING_STARTED',
         recipientIds: experts.map((exp) => exp.id),
+        includeActor: true,
         category: 'TODO_SCORE',
         title: `待打分：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
         content: '评审已正式启动，请核对材料与评分标准并完成独立打分。',
         targetUrl: `/executions/${execId}/score`,
         refEntityId: execId,
       },
-    });
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
-      action: 'EXECUTION_STARTED',
-      targetType: 'REVIEW_EXECUTION',
-      targetId: execId,
-      diffSnapshot: {
-        activityId: activity.id,
-        depth: exec.depth,
-        expertCount: experts.length,
-      },
-      clientIp: clientIp,
     });
 
     return (await tx.executions.findExecutionById(execId))!;

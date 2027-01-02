@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { acceptanceTestProjectResult } from '../../../domain/src/check/rules.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
-import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
+import { can } from '../../../domain/src/common/permissions.ts';
 import {
   materialRefsOf,
   normalizeConfirmationNote,
@@ -17,6 +17,7 @@ import type { Task } from '../../../domain/src/tasks/tasks.ts';
 import type { UseCaseContext } from '../context.ts';
 import { loadProjectMaterials } from '../review-confirmations.ts';
 import { publishDomainEvent } from '../domain-events.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 
 function assertProjectManage(ctx: UseCaseContext, action: string) {
   if (!can(ctx.actor, 'PROJECT_MANAGE')) {
@@ -119,19 +120,19 @@ export async function uploadRoundBulletin(
   }
 
   await ctx.repos.runInTx(async (tx) => {
+    const task = await tx.tasks.findTask(round.taskId);
     await tx.checks.updateRoundBulletin(round.id, {
       ...(bulletinNote !== undefined ? { bulletinNote } : {}),
       ...(bulletinFile !== undefined ? { bulletinFile } : {}),
     });
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'updateCheckRoundBulletin',
+      objectType: 'CheckRound',
+      objectId: round.id,
       action: 'CHECK_ROUND_BULLETIN_UPDATED',
       targetType: 'CHECK_ROUND',
-      targetId: round.id,
-      diffSnapshot: { fileName: bulletinFile?.fileName ?? null },
-      clientIp: ctx.clientIp,
+      coordinates: { projectSetId: task?.projectSetId ?? null, taskId: round.taskId },
+      publicFact: { fileName: bulletinFile?.fileName ?? null },
     });
   });
 
@@ -206,15 +207,14 @@ export async function confirmMonthlyRound(
     if (note !== null) {
       await tx.checks.updateRoundBulletin(round.id, { bulletinNote: note });
     }
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'confirmCheckRound',
+      objectType: 'CheckRound',
+      objectId: round.id,
       action: 'CHECK_CONFIRMED',
       targetType: 'CHECK_ROUND',
-      targetId: round.id,
-      diffSnapshot: { kind: confirmation.kind, month: round.month, supersedesId },
-      clientIp: ctx.clientIp,
+      coordinates: { projectSetId: task.projectSetId, taskId: task.id },
+      publicFact: { kind: confirmation.kind, month: round.month, supersedesId },
     });
   });
 
@@ -328,15 +328,15 @@ export async function confirmProjectCheck(
       completedAt: now,
       completedBy: ctx.actor.id,
     });
-    await tx.audit.recordAuditLog({
-      traceId: ctx.traceId,
-      actorId: ctx.actor.id,
-      actorRole: actorRoleOf(ctx.actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'confirmProjectCheck',
+      objectType: 'CheckRecord',
+      objectId: projectId,
       action: 'CHECK_CONFIRMED',
       targetType: 'PROJECT',
-      targetId: projectId,
-      diffSnapshot: { taskId, kind, result, materialCount: materialIds.length, supersedesId },
-      clientIp: ctx.clientIp,
+      coordinates: { projectSetId: project.projectSetId, projectId, taskId },
+      publicFact: { taskId, kind, materialCount: materialIds.length, supersedesId },
+      sensitiveFact: { result },
     });
   });
 

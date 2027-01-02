@@ -8,17 +8,16 @@ import {
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { loadItemRule } from '../review-rule.ts';
 import type { UseCaseContext, ReqBody } from '../context.ts';
-import { publishDomainEvent } from '../domain-events.ts';
+import { emitWorkflowFact } from '../workflow-fact.ts';
 import { refreshReviewTaskStatuses } from '../assignments/review-tasks.ts';
 import { findItemReview, lockExecutionChain } from '../reviews/locks.ts';
 import { resumeReviewAfterRevoke } from '../reviews/lifecycle.ts';
-import { actorRoleOf } from '../../../domain/src/common/permissions.ts';
 
 export async function completeExecution(
   ctx: UseCaseContext,
   input: { execId: string; body: ReqBody<'completeExecution'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const execId = String(input.execId);
   const body = input.body;
   const summaryComment =
@@ -64,22 +63,26 @@ export async function completeExecution(
     if (activity.reviewId) await refreshReviewTaskStatuses(tx, activity.reviewId);
 
     // 项目人员在评审确认后才收到通知、看到结果（review-confirmations.ts）
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'completeReviewRound',
+      objectType: 'ReviewRound',
+      objectId: execId,
       action: 'EXECUTION_COMPLETED',
       targetType: 'REVIEW_EXECUTION',
-      targetId: execId,
-      diffSnapshot: {
+      coordinates: {
+        projectSetId: project.projectSetId,
+        projectId: project.id,
+      },
+      publicFact: {
         activityId: activity.id,
+        reviewId: activity.reviewId ?? null,
+        projectedActivityStatus: plan.projectedActivityState.status,
+      },
+      sensitiveFact: {
         outcome: plan.outcome,
         finalScore: overall.finalScore,
         failedPassItemIds: overall.failedPassItemIds,
-        projectedActivityStatus: plan.projectedActivityState.status,
       },
-      clientIp: clientIp,
     });
 
     return {
@@ -96,7 +99,7 @@ export async function revokeExecution(
   ctx: UseCaseContext,
   input: { execId: string; body: ReqBody<'reason'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const execId = String(input.execId);
   const body = input.body;
   const reason = String(body.reason ?? '').trim();
@@ -142,37 +145,37 @@ export async function revokeExecution(
     const reviewResumed = review ? await resumeReviewAfterRevoke(tx, review, itemStatus) : false;
     if (review) await refreshReviewTaskStatuses(tx, review.id);
 
-    await publishDomainEvent(tx, {
-      type: 'REVIEW_ROUND_REVOKED',
-      notification: {
-        recipientIds: [
-          ...(await tx.projects.getProjectMemberIds(project.id)),
-          ...assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
-        ],
-        category: 'EXECUTION_REVOKED',
-        title: `评审已作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
-        content: `原因：${reason}（不占评审次数，可在上一次的基础上重新发起）`,
-        targetUrl: `/activities/${activity.id}`,
-        refEntityId: execId,
-      },
-    });
-
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'revokeReviewRound',
+      objectType: 'ReviewRound',
+      objectId: execId,
       action: 'EXECUTION_REVOKED',
       targetType: 'REVIEW_EXECUTION',
-      targetId: execId,
+      coordinates: {
+        projectSetId: project.projectSetId,
+        projectId: project.id,
+      },
       reason,
-      diffSnapshot: {
+      publicFact: {
         mode: plan.mode,
         activityId: activity.id,
         projectedActivityStatus: plan.projectedActivityState.status,
         newCurrentExecutionId: plan.projectedActivityState.currentExecutionId,
         ...(reviewResumed ? { reviewResumedId: review?.id } : {}),
       },
-      clientIp: clientIp,
+      notify: {
+        eventType: 'REVIEW_ROUND_REVOKED',
+        recipientIds: [
+          ...(await tx.projects.getProjectMemberIds(project.id)),
+          ...assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.userId),
+        ],
+        includeActor: true,
+        category: 'EXECUTION_REVOKED',
+        title: `评审已作废：${project.name} · ${activity.title}（第 ${exec.depth} 次）`,
+        content: `原因：${reason}（不占评审次数，可在上一次的基础上重新发起）`,
+        targetUrl: `/activities/${activity.id}`,
+        refEntityId: execId,
+      },
     });
 
     return {
