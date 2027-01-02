@@ -8,6 +8,7 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import { can, isScoreBlind, type GateCapability } from '../../domain/src/common/permissions.ts';
 import type { UserRecord } from '../../domain/src/common/types.ts';
 import type { UseCaseContext } from './context.ts';
+import { getBusinessAuditFeed } from './views/audit-feed.ts';
 import { getProjectOverview } from './views/project-overview.ts';
 import { quickSearch } from './views/quick-search.ts';
 import { getTaskContext } from './views/task-context.ts';
@@ -181,4 +182,23 @@ registerCapability({
   inputSchema: z.object({ q: z.string().optional() }),
   scoreBlindSafe: true,
   handler: (ctx, input) => quickSearch(ctx, input),
+});
+
+registerCapability({
+  id: 'audit.feed',
+  ontologyRef: 'audit.feed',
+  domain: 'dashboard',
+  kind: 'query',
+  title: '业务进展审计语义流',
+  description: '按全局/项目集/单项目粒度返回经角色权限隔离脱敏并转译后的业务进展日志',
+  inputSchema: z.object({
+    scope: z.enum(['global', 'project_set', 'project']).optional(),
+    projectSetId: z.string().optional(),
+    projectId: z.string().optional(),
+    tier: z.enum(['MILESTONE', 'OPERATION', 'GOVERNANCE']).optional(),
+    cursor: z.number().int().positive().optional(),
+    pageSize: z.number().int().min(1).max(100).optional(),
+  }),
+  scoreBlindSafe: true,
+  handler: (ctx, input) => getBusinessAuditFeed(ctx, input),
 });

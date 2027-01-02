@@ -122,6 +122,14 @@ export const Query = {
     page: queryPage,
     pageSize: queryPageSize(20),
   }),
+  auditFeed: z.object({
+    scope: z.enum(['global', 'project_set', 'project']).optional(),
+    projectSetId: queryId('项目集'),
+    projectId: queryId('项目'),
+    tier: z.enum(['MILESTONE', 'OPERATION', 'GOVERNANCE']).optional(),
+    cursor: z.coerce.number().int().positive().optional(),
+    pageSize: queryPageSize(30),
+  }),
   listProjects: z.object({
     /** 按项目进展筛选：环节编码（进行中且处于该环节），或结局编码 DELIVERED / NOT_INITIATED / TERMINATED。 */
     progress: queryText,

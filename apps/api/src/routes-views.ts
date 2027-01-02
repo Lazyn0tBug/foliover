@@ -4,6 +4,7 @@
  */
 import type { Hono } from 'hono';
 import type { RepositoryContext } from '../../../packages/domain/src/ports/repository-context.ts';
+import { getBusinessAuditFeed } from '../../../packages/application/src/views/audit-feed.ts';
 import { getProjectOverview } from '../../../packages/application/src/views/project-overview.ts';
 import { quickSearch } from '../../../packages/application/src/views/quick-search.ts';
 import { getTaskContext } from '../../../packages/application/src/views/task-context.ts';
@@ -52,6 +53,15 @@ export function registerSemanticViewRoutes(app: Hono<AppEnv>, repos: RepositoryC
     try {
       const query = parseQuery(c, Query.quickSearch);
       return sendOk(c, await quickSearch(useCaseContext(c, repos), query));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
+
+  app.get('/audit/feed', requireAuth, async (c) => {
+    try {
+      const query = parseQuery(c, Query.auditFeed);
+      return sendOk(c, await getBusinessAuditFeed(useCaseContext(c, repos), query));
     } catch (err) {
       return sendError(c, err);
     }

@@ -28,7 +28,7 @@ export function maskScoresRecursively(obj: unknown): any {
   if (!obj || typeof obj !== 'object') return obj;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (/score|avg|final|pass|comment|verdict|metric/i.test(k)) {
+    if (/score|avg|final|pass|comment|verdict|metric|outcome|result|grade|rank/i.test(k)) {
       out[k] = '[MASKED_FOR_SYS_ADMIN]';
     } else {
       out[k] = maskScoresRecursively(v);
