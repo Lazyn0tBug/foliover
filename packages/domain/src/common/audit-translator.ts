@@ -38,6 +38,8 @@ export interface BusinessAuditEvent {
   id: number;
   createdAt: string;
   action: string;
+  ontologyAction: string | null;
+  objectType: string | null;
   tier: AuditEventTier;
   category: AuditEventCategory;
   headline: string;
@@ -46,6 +48,7 @@ export interface BusinessAuditEvent {
   target: AuditTargetLink | null;
   projectSetId: string | null;
   projectId: string | null;
+  taskId: string | null;
   /** 仅业务管理员与系统管理员（脱敏后）可见；项目人员不返回原始明细 */
   rawDetail?: Record<string, unknown>;
 }
@@ -80,6 +83,22 @@ function targetLinkOf(
   return null;
 }
 
+const OBJECT_TYPE_CATEGORY: Record<string, AuditEventCategory> = {
+  Project: 'PROJECT',
+  ProjectSet: 'PROJECT',
+  Task: 'TASK',
+  MetaTask: 'TASK',
+  Review: 'REVIEW',
+  ReviewRound: 'REVIEW',
+  ReviewItem: 'REVIEW',
+  Score: 'REVIEW',
+  CheckRound: 'CHECK',
+  CheckRecord: 'CHECK',
+  Material: 'MATERIAL',
+  Capability: 'DELIVERY',
+  Achievement: 'DELIVERY',
+};
+
 function defaultRuleFor(entry: AuditLogItemRecord): AuditRuleDescriptor {
   const isGovernance =
     entry.targetType.startsWith('SYS_') ||
@@ -89,19 +108,26 @@ function defaultRuleFor(entry: AuditLogItemRecord): AuditRuleDescriptor {
     entry.targetType === 'AI_MODEL_CONFIG' ||
     entry.targetType === 'EXPERT_GROUP' ||
     entry.targetType === 'COMMON_FLOW';
+  const category: AuditEventCategory = isGovernance
+    ? 'GOVERNANCE'
+    : ((entry.objectType ? OBJECT_TYPE_CATEGORY[entry.objectType] : undefined) ?? 'TASK');
   return {
     tier: isGovernance ? 'GOVERNANCE' : 'OPERATION',
-    category: isGovernance ? 'GOVERNANCE' : 'TASK',
+    category,
     visibility: 'BIZ_ADMIN_ONLY',
-    label: entry.action,
+    label: entry.ontologyAction ?? entry.action,
   };
 }
 
 function executionIdOf(entry: AuditLogItemRecord): string | null {
-  if (entry.targetType === 'REVIEW_EXECUTION' || entry.targetType === 'REVIEW_ROUND') {
+  if (
+    entry.objectType === 'ReviewRound' ||
+    entry.targetType === 'REVIEW_EXECUTION' ||
+    entry.targetType === 'REVIEW_ROUND'
+  ) {
     return entry.targetId;
   }
-  return snapStr(entry.diffSnapshot, 'executionId');
+  return snapStr(entry.fact?.public, 'executionId') ?? snapStr(entry.diffSnapshot, 'executionId');
 }
 
 function isVisibleToViewer(
@@ -160,6 +186,8 @@ export function filterAndTranslateAuditLogs(
       id: entry.id,
       createdAt: entry.createdAt,
       action: entry.action,
+      ontologyAction: entry.ontologyAction ?? null,
+      objectType: entry.objectType ?? null,
       tier: rule.tier,
       category: rule.category,
       headline,
@@ -168,6 +196,7 @@ export function filterAndTranslateAuditLogs(
       target: targetLinkOf(entry, lookup),
       projectSetId: entry.projectSetId ?? null,
       projectId: entry.projectId ?? null,
+      taskId: entry.taskId ?? null,
       ...(rawDetail !== undefined ? { rawDetail } : {}),
     });
   }

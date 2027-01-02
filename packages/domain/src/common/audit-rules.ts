@@ -318,7 +318,12 @@ export const AUDIT_TRANSLATOR_RULES: Readonly<Record<string, AuditRuleDescriptor
       const outcome =
         viewer === 'SYS_ADMIN'
           ? ''
-          : outcomeLabel(snapStr(e.diffSnapshot, 'result') ?? snapStr(e.diffSnapshot, 'outcome'));
+          : outcomeLabel(
+              snapStr(e.fact?.sensitive, 'result') ??
+                snapStr(e.fact?.sensitive, 'outcome') ??
+                snapStr(e.diffSnapshot, 'result') ??
+                snapStr(e.diffSnapshot, 'outcome'),
+            );
       return {
         headline: `项目「${pName ?? e.targetId}」评审结果已确认${outcome ? `（${outcome}）` : ''}`,
         summary: e.reason ?? null,

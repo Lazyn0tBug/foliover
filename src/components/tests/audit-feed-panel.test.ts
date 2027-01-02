@@ -7,6 +7,8 @@ function evt(id: number): BusinessAuditEvent {
     id,
     createdAt: '2026-12-30T10:00:00.000Z',
     action: 'PROJECT_UPDATED',
+    ontologyAction: 'updateProject',
+    objectType: 'Project',
     tier: 'OPERATION',
     category: 'PROJECT',
     headline: `事件 ${id}`,
@@ -15,6 +17,7 @@ function evt(id: number): BusinessAuditEvent {
     target: null,
     projectSetId: null,
     projectId: null,
+    taskId: null,
   };
 }
 

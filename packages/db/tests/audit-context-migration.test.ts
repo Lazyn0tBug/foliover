@@ -71,7 +71,7 @@ describe('0032 审计归属上下文迁移与自动补全', () => {
     ).toThrow(/append-only/);
   });
 
-  test('recordAuditLog 自动解析归属上下文，listAuditLogs 支持多粒度与游标过滤', async () => {
+  test('recordAuditLog 零 SQL 提取坐标，listAuditLogs 支持多粒度与游标过滤', async () => {
     const db = new DatabaseSync(':memory:');
     db.exec('PRAGMA foreign_keys = ON;');
     runMigrations(db);
@@ -90,6 +90,7 @@ describe('0032 审计归属上下文迁移与自动补全', () => {
       action: 'PROJECT_UPDATED',
       targetType: 'PROJECT',
       targetId: project.id,
+      projectSetId: project.project_set_id,
       diffSnapshot: {},
     });
     await audit.recordAuditLog({
@@ -98,6 +99,16 @@ describe('0032 审计归属上下文迁移与自动补全', () => {
       action: 'REVIEW_UPDATED',
       targetType: 'REVIEW',
       targetId: review.id,
+      projectSetId: project.project_set_id,
+      diffSnapshot: {},
+    });
+    await audit.recordAuditLog({
+      traceId: 'auto-3',
+      actorRole: 'BIZ_ADMIN',
+      action: 'TASK_ITEM_COMPLETED',
+      targetType: 'TASK_ITEM',
+      targetId: `task-coord-1:${project.id}`,
+      fact: { public: { projectSetId: project.project_set_id } },
       diffSnapshot: {},
     });
 
@@ -107,6 +118,9 @@ describe('0032 审计归属上下文迁移与自动补全', () => {
       pageSize: 20,
     });
     expect(byProject.items.some((r) => r.traceId === 'auto-1')).toBe(true);
+    expect(byProject.items.some((r) => r.traceId === 'auto-3' && r.taskId === 'task-coord-1')).toBe(
+      true,
+    );
     expect(byProject.items.every((r) => r.projectId === project.id)).toBe(true);
 
     const byProjectSet = await audit.listAuditLogs({

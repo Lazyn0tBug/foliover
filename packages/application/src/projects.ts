@@ -316,7 +316,7 @@ export async function updateProject(
       visibilityScope: nextVis,
     });
     await emitWorkflowFact(tx, ctx, {
-      ontologyAction: 'createProject',
+      ontologyAction: 'updateProject',
       objectType: 'Project',
       objectId: projectId,
       action: 'PROJECT_UPDATED',
@@ -373,7 +373,7 @@ export async function setProjectMembers(
   await repos.runInTx(async (tx) => {
     await tx.projects.replaceProjectMembers(projectId, normalized, primaryOwner.userId);
     await emitWorkflowFact(tx, ctx, {
-      ontologyAction: 'createProject',
+      ontologyAction: 'setProjectMembers',
       objectType: 'Project',
       objectId: projectId,
       action: 'PROJECT_MEMBERS_UPDATED',

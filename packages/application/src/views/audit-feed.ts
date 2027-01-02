@@ -117,19 +117,28 @@ export async function getBusinessAuditFeed(
       for (const row of rows) {
         if (row.projectId) neededProjectIds.push(row.projectId);
         if (row.projectSetId) neededProjectSetIds.push(row.projectSetId);
-        if (row.targetType === 'REVIEW') neededReviewIds.push(row.targetId);
-        else if (typeof row.diffSnapshot.reviewId === 'string' && row.diffSnapshot.reviewId) {
-          neededReviewIds.push(row.diffSnapshot.reviewId);
-        }
+        const pub = row.fact?.public;
+        const reviewId =
+          row.targetType === 'REVIEW' || row.objectType === 'Review'
+            ? row.targetId
+            : typeof pub?.reviewId === 'string' && pub.reviewId
+              ? pub.reviewId
+              : typeof row.diffSnapshot.reviewId === 'string' && row.diffSnapshot.reviewId
+                ? row.diffSnapshot.reviewId
+                : null;
+        if (reviewId) neededReviewIds.push(reviewId);
         if (needsConfirmationCheck) {
-          if (row.targetType === 'REVIEW_EXECUTION' || row.targetType === 'REVIEW_ROUND') {
-            neededExecIds.push(row.targetId);
-          } else if (
-            typeof row.diffSnapshot.executionId === 'string' &&
-            row.diffSnapshot.executionId
-          ) {
-            neededExecIds.push(row.diffSnapshot.executionId);
-          }
+          const execId =
+            row.objectType === 'ReviewRound' ||
+            row.targetType === 'REVIEW_EXECUTION' ||
+            row.targetType === 'REVIEW_ROUND'
+              ? row.targetId
+              : typeof pub?.executionId === 'string' && pub.executionId
+                ? pub.executionId
+                : typeof row.diffSnapshot.executionId === 'string' && row.diffSnapshot.executionId
+                  ? row.diffSnapshot.executionId
+                  : null;
+          if (execId) neededExecIds.push(execId);
         }
       }
 
