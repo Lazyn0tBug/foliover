@@ -26,7 +26,8 @@ describe('本体模型的完整性', () => {
       expect(fs.existsSync(file), `${owner}：找不到 ${ref.file}`).toBe(true);
       const source = fs.readFileSync(file, 'utf8');
       const exported = new RegExp(
-        `export\\s+(?:async\\s+)?(?:function|const)\\s+${ref.exportName}\\b`,
+        `^export\\s+(?:async\\s+)?(?:function\\*?|const|let|class|type|interface|enum)\\s+${ref.exportName}\\b|^export\\s*\\{[^}]*\\b${ref.exportName}\\b(?!\\s+as\\b)`,
+        'm',
       );
       expect(exported.test(source), `${owner}：${ref.file} 没有导出 ${ref.exportName}`).toBe(true);
     }

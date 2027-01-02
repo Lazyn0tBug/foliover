@@ -245,6 +245,7 @@ export const reviewLogic: LogicDef[] = [
     docRef: 'DOC-02 §7.2 第 5 条',
     implStatus: 'IMPLEMENTED',
     rule: '评审内任一评审项开评后，评审基线不再改变，作废也不解冻。',
+    implementedBy: at('packages/domain/src/review/rubric-model.ts', 'assertReviewRubricEditable'),
   },
   {
     name: 'taskLocked',
@@ -263,5 +264,9 @@ export const reviewLogic: LogicDef[] = [
     docRef: 'DOC-02 §7.2 第 8 条',
     implStatus: 'IMPLEMENTED',
     rule: '专家组评审的评审分派不命中回避；正式评审会的专家选择不做回避校验。',
+    implementedBy: at(
+      'packages/domain/src/review/assignments/avoidance.ts',
+      'reasonsForReviewMode',
+    ),
   },
 ];

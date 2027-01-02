@@ -3,7 +3,14 @@
  */
 import fs from 'node:fs';
 import path from 'pathe';
-import { ontology, type PropertyType } from '../../packages/ontology/src/index.ts';
+import {
+  listCodeRefs,
+  ONTOLOGY_DRIFT_LEDGER,
+  ontology,
+  validateDriftLedger,
+  validateOntology,
+  type PropertyType,
+} from '../../packages/ontology/src/index.ts';
 import { ROOT } from './shared.ts';
 
 const DOC = 'docs/02_ontology_design.md';
@@ -172,5 +179,49 @@ export function checkOntologyModel(failures: string[]): void {
       failures.push(
         `${DOC} §7.1 lists \`${name}\`, but packages/ontology has no such derived logic`,
       );
+  }
+
+  // (e) 本体模型内部结构自洽与 implementedBy 指向真实文件/导出（在 pre-commit 阶段即拦截悬空引用）
+  for (const problem of validateOntology(ontology)) {
+    failures.push(`Ontology model validation failed: ${problem}`);
+  }
+  const sourceCache = new Map<string, string>();
+  for (const { owner, ref } of listCodeRefs(ontology)) {
+    const abs = path.join(ROOT, ref.file);
+    if (!fs.existsSync(abs)) {
+      failures.push(`Ontology ${owner} implementedBy missing file: ${ref.file}`);
+      continue;
+    }
+    let src = sourceCache.get(abs);
+    if (src === undefined) {
+      src = fs.readFileSync(abs, 'utf8');
+      sourceCache.set(abs, src);
+    }
+    const exported = new RegExp(
+      `^export\\s+(?:async\\s+)?(?:function\\*?|const|let|class|type|interface|enum)\\s+${ref.exportName}\\b|^export\\s*\\{[^}]*\\b${ref.exportName}\\b(?!\\s+as\\b)`,
+      'm',
+    );
+    if (!exported.test(src)) {
+      failures.push(
+        `Ontology ${owner} implementedBy missing export \`${ref.exportName}\` in ${ref.file}`,
+      );
+    }
+  }
+
+  // (f) 标为 IMPLEMENTED 的逻辑与动作必须声明 implementedBy
+  for (const l of ontology.logic) {
+    if (l.implStatus === 'IMPLEMENTED' && !l.implementedBy) {
+      failures.push(`Implemented ontology logic \`${l.name}\` must declare implementedBy`);
+    }
+  }
+  for (const a of ontology.actions) {
+    if (a.implStatus === 'IMPLEMENTED' && (!a.implementedBy || a.implementedBy.length === 0)) {
+      failures.push(`Implemented ontology action \`${a.name}\` must declare implementedBy`);
+    }
+  }
+
+  // (g) 受控差异清单双向校验：所有 PARTIAL / PLANNED 必须显式登记，收口翻绿后必须移除
+  for (const problem of validateDriftLedger(ontology, ONTOLOGY_DRIFT_LEDGER)) {
+    failures.push(problem);
   }
 }

@@ -29,6 +29,7 @@ import {
 
 export * from './kernel.ts';
 export * from './dictionary.ts';
+export * from './drift-ledger.ts';
 export * from './research/logic.ts';
 export * from './review/logic.ts';
 export { startScoring } from './review/start-scoring.ts';
