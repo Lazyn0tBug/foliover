@@ -1,5 +1,10 @@
 import type { AuditLogItemRecord } from '../ports/audit.ts';
 import {
+  anonymizeActorLabel,
+  isScoreBlindSensitiveEvent,
+  projectFactDetailForViewer,
+} from './audit-policy.ts';
+import {
   AUDIT_TRANSLATOR_RULES,
   projectNameOf,
   snapStr,
@@ -120,19 +125,6 @@ function isVisibleToViewer(
   return rule.visibility !== 'BIZ_ADMIN_ONLY';
 }
 
-function actorLabelOf(
-  entry: AuditLogItemRecord,
-  rule: AuditRuleDescriptor,
-  viewer: AuditViewerMode,
-): string {
-  if (!entry.actorId || entry.actorName === 'SYSTEM') return '系统';
-  const roles = entry.actorRole.split('+');
-  const isExpertActor =
-    rule.anonymizeExpert === true || (roles.includes('EXPERT') && !roles.includes('BIZ_ADMIN'));
-  if (isExpertActor && viewer !== 'BIZ_ADMIN') return '评审专家';
-  return entry.actorName;
-}
-
 export function filterAndTranslateAuditLogs(
   entries: readonly AuditLogItemRecord[],
   viewer: AuditViewerMode,
@@ -151,14 +143,7 @@ export function filterAndTranslateAuditLogs(
     const formatted = rule.format?.(entry, lookup, viewer);
     const pName = projectNameOf(entry, lookup);
     const headline = formatted?.headline ?? `${pName ? `项目「${pName}」` : ''}${rule.label}`;
-    const isScoreBlindSensitive =
-      rule.category === 'REVIEW' ||
-      rule.category === 'CHECK' ||
-      entry.targetType.startsWith('REVIEW_') ||
-      entry.targetType.startsWith('CHECK_') ||
-      entry.action.startsWith('ROUND_') ||
-      entry.action.startsWith('EXECUTION_') ||
-      entry.action.startsWith('SUBMISSION_');
+    const isScoreBlindSensitive = isScoreBlindSensitiveEvent(entry, rule);
     const summary =
       viewer === 'SYS_ADMIN' && isScoreBlindSensitive
         ? null
@@ -166,18 +151,10 @@ export function filterAndTranslateAuditLogs(
           ? formatted.summary
           : (entry.reason ?? null);
 
-    let rawDetail: Record<string, unknown> | undefined;
-    if (viewer === 'BIZ_ADMIN') {
-      rawDetail = entry.diffSnapshot;
-    } else if (viewer === 'SYS_ADMIN') {
-      if (isScoreBlindSensitive) {
-        rawDetail = options?.redactScoreDetail
-          ? options.redactScoreDetail(entry.diffSnapshot)
-          : undefined;
-      } else {
-        rawDetail = entry.diffSnapshot;
-      }
-    }
+    const rawDetail = projectFactDetailForViewer(entry, viewer, {
+      isScoreBlindSensitive,
+      redactLegacyDetail: options?.redactScoreDetail,
+    });
 
     out.push({
       id: entry.id,
@@ -187,7 +164,7 @@ export function filterAndTranslateAuditLogs(
       category: rule.category,
       headline,
       summary,
-      actorLabel: actorLabelOf(entry, rule, viewer),
+      actorLabel: anonymizeActorLabel(entry, rule, viewer),
       target: targetLinkOf(entry, lookup),
       projectSetId: entry.projectSetId ?? null,
       projectId: entry.projectId ?? null,

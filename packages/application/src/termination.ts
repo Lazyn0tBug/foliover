@@ -5,12 +5,12 @@
  */
 import crypto from 'node:crypto';
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import { planTermination } from '../../domain/src/research/termination.ts';
 import { isContainerTask } from '../../domain/src/tasks/progress.ts';
 import type { Confirmation } from '../../domain/src/tasks/confirmations.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { emitWorkflowFact } from './workflow-fact.ts';
 import { loadProjectProgress } from './projects.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
@@ -82,21 +82,20 @@ async function auditTermination(
   row: Confirmation,
   extra: Record<string, unknown>,
 ) {
-  await tx.audit.recordAuditLog({
-    traceId: ctx.traceId,
-    actorId: ctx.actor.id,
-    actorRole: actorRoleOf(ctx.actor),
+  await emitWorkflowFact(tx, ctx, {
+    ontologyAction: 'registerTermination',
+    objectType: 'ProjectTermination',
+    objectId: row.projectId!,
     action,
     targetType: 'PROJECT',
-    targetId: row.projectId!,
+    coordinates: { projectId: row.projectId! },
     reason: row.note ?? undefined,
-    diffSnapshot: {
+    publicFact: {
       confirmationId: row.id,
       supersedesId: row.supersedesId,
       materials: row.materials,
       ...extra,
     },
-    clientIp: ctx.clientIp,
   });
 }
 

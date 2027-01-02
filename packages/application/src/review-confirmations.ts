@@ -4,7 +4,6 @@
  * 评审项有结论（通过或次数用尽）的一次确认后，本项目在评审任务上的那一份随之完成。
  */
 import { DomainError } from '../../domain/src/common/errors.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
 import type { Material } from '../../domain/src/materials/materials.ts';
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { Activity } from '../../domain/src/research/types.ts';
@@ -16,6 +15,7 @@ import type {
 } from '../../domain/src/review/types.ts';
 import { assertProjectMaterials, type Confirmation } from '../../domain/src/tasks/confirmations.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
+import { emitWorkflowFact } from './workflow-fact.ts';
 import { loadItemRule } from './review-rule.ts';
 import { loadReview, uniqueIds } from './review-shared.ts';
 import { publishDomainEvent } from './domain-events.ts';
@@ -162,24 +162,30 @@ async function afterRoundConfirmed(
       taskItemCompleted = true;
     }
   }
-  await tx.audit.recordAuditLog({
-    traceId: ctx.traceId,
-    actorId: ctx.actor.id,
-    actorRole: actorRoleOf(ctx.actor),
+  await emitWorkflowFact(tx, ctx, {
+    ontologyAction: 'confirmReview',
+    objectType: 'ReviewRound',
+    objectId: exec.id,
     action: row.supersedesId ? 'REVIEW_CONFIRMATION_CORRECTED' : 'REVIEW_CONFIRMED',
     targetType: 'REVIEW_EXECUTION',
-    targetId: exec.id,
-    diffSnapshot: {
-      confirmationId: row.id,
+    coordinates: {
+      projectSetId: project.projectSetId,
+      projectId: project.id,
+      taskId: review?.taskId ?? null,
+    },
+    reason: row.note ?? null,
+    publicFact: {
       projectId: project.id,
       activityId: activity.id,
-      result: row.result,
       basis: row.basis,
       materials: row.materials,
-      supersedesId: row.supersedesId,
       taskItemCompleted,
     },
-    clientIp: ctx.clientIp,
+    sensitiveFact: {
+      confirmationId: row.id,
+      result: row.result,
+      supersedesId: row.supersedesId,
+    },
   });
 }
 

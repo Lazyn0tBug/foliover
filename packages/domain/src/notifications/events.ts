@@ -17,7 +17,8 @@ export type DomainEventType =
   | 'REVIEW_ALL_SUBMITTED'
   | 'REVIEW_EXPERT_REPLACED'
   | 'REVIEW_ROUND_REVOKED'
-  | 'REVIEW_ROUND_CONFIRMED';
+  | 'REVIEW_ROUND_CONFIRMED'
+  | 'WORKFLOW_FACT_EMITTED';
 
 export interface NotificationPayload {
   recipientIds: readonly string[];
@@ -28,6 +29,8 @@ export interface NotificationPayload {
   content: string;
   targetUrl: string;
   refEntityId?: string | null;
+  /** 触发该通知的本体事务事实 ID（business_audit_log.id） */
+  eventId?: number | null;
 }
 
 export interface DomainEvent {

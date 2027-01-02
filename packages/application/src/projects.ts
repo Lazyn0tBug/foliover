@@ -22,13 +22,10 @@ import {
 } from './review-shared.ts';
 import { confirmedExecutionIds } from './review-confirmations.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import {
-  actorRoleOf,
-  assertLeaderNotProjectMember,
-  can,
-} from '../../domain/src/common/permissions.ts';
+import { assertLeaderNotProjectMember, can } from '../../domain/src/common/permissions.ts';
 import { STAGES } from '../../domain/src/research/stages.ts';
 import { joinNewProjectToTasks } from './task-progress.ts';
+import { emitWorkflowFact } from './workflow-fact.ts';
 
 export async function listProjects(
   ctx: UseCaseContext,
@@ -134,7 +131,7 @@ export async function createProject(
   ctx: UseCaseContext,
   input: { body: ReqBody<'createProject'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const body = input.body;
   const projectCode = String(body.projectCode ?? '').trim();
   const name = String(body.name ?? '').trim();
@@ -189,14 +186,14 @@ export async function createProject(
     });
     // 新项目加入项目集里还没有完成的任务
     await joinNewProjectToTasks(tx, projectSetId, projectId, actor.id);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'createProject',
+      objectType: 'Project',
+      objectId: projectId,
       action: 'PROJECT_CREATED',
       targetType: 'PROJECT',
-      targetId: projectId,
-      diffSnapshot: {
+      coordinates: { projectSetId, projectId },
+      publicFact: {
         projectCode,
         name,
         deptCode,
@@ -204,7 +201,6 @@ export async function createProject(
         visibilityScope,
         projectSetId,
       },
-      clientIp: clientIp,
     });
   });
 
@@ -288,7 +284,7 @@ export async function updateProject(
   ctx: UseCaseContext,
   input: { projectId: string; body: ReqBody<'updateProject'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const projectId = String(input.projectId);
   const project = await repos.projects.findProjectById(projectId);
   if (!project) {
@@ -319,15 +315,14 @@ export async function updateProject(
           : undefined,
       visibilityScope: nextVis,
     });
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'createProject',
+      objectType: 'Project',
+      objectId: projectId,
       action: 'PROJECT_UPDATED',
       targetType: 'PROJECT',
-      targetId: projectId,
-      diffSnapshot: nextVis !== undefined ? { visibilityScope: nextVis } : {},
-      clientIp: clientIp,
+      coordinates: { projectSetId: project.projectSetId, projectId },
+      publicFact: nextVis !== undefined ? { visibilityScope: nextVis } : {},
     });
   });
 
@@ -339,7 +334,7 @@ export async function setProjectMembers(
   ctx: UseCaseContext,
   input: { projectId: string; body: ReqBody<'setProjectMembers'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const projectId = String(input.projectId);
   const project = await repos.projects.findProjectById(projectId);
   if (!project) {
@@ -377,15 +372,14 @@ export async function setProjectMembers(
 
   await repos.runInTx(async (tx) => {
     await tx.projects.replaceProjectMembers(projectId, normalized, primaryOwner.userId);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'createProject',
+      objectType: 'Project',
+      objectId: projectId,
       action: 'PROJECT_MEMBERS_UPDATED',
       targetType: 'PROJECT',
-      targetId: projectId,
-      diffSnapshot: { memberCount: normalized.length, primaryOwnerId: primaryOwner.userId },
-      clientIp: clientIp,
+      coordinates: { projectSetId: project.projectSetId, projectId },
+      publicFact: { memberCount: normalized.length, primaryOwnerId: primaryOwner.userId },
     });
   });
 

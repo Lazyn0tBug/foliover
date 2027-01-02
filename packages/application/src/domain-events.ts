@@ -24,6 +24,7 @@ domainEventBus.subscribe(async (tx, event) => {
       content: n.content,
       targetUrl: n.targetUrl,
       refEntityId: n.refEntityId ?? null,
+      eventId: n.eventId ?? null,
     });
   }
 });

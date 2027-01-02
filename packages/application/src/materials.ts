@@ -19,6 +19,7 @@ import {
 import type { RepositoryBundle } from '../../domain/src/ports/repository-context.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import type { UploadedFile } from './uploads.ts';
+import { emitWorkflowFact } from './workflow-fact.ts';
 
 export const DEFAULT_MATERIAL_MAX_MB = 50;
 export const DEFAULT_MATERIAL_EXTS = [
@@ -246,14 +247,14 @@ export async function provideMaterial(
   try {
     await repos.runInTx(async (tx) => {
       await tx.materials.createMaterial(material);
-      await tx.audit.recordAuditLog({
-        traceId: ctx.traceId,
-        actorId: actor.id,
-        actorRole: actorRoleOf(actor),
+      await emitWorkflowFact(tx, ctx, {
+        ontologyAction: 'provideMaterial',
+        objectType: 'Material',
+        objectId: id,
         action: 'MATERIAL_PROVIDED',
         targetType: 'MATERIAL',
-        targetId: id,
-        diffSnapshot: {
+        coordinates: { projectId },
+        publicFact: {
           projectId,
           materialKindCode: kind.code,
           seriesId: material.seriesId,
@@ -264,7 +265,6 @@ export async function provideMaterial(
           fileSize: material.fileSize,
           checksum: material.checksum,
         },
-        clientIp: ctx.clientIp,
       });
     });
   } catch (err) {
