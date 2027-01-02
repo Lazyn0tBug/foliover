@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[pre-commit] Running check:consistency..."
+bun run check:consistency
+
+echo "[pre-commit] Running format:check..."
+bun run format:check
