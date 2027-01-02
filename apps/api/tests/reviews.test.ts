@@ -32,15 +32,15 @@ describe('cross-project reviews', () => {
     const list = await api.call(pmo, 'GET', '/reviews');
     expect(list.status).toBe(200);
     const reviews = list.json.data.reviews as any[];
-    // 三个种子评审接在同种的评审任务上，其余三个评审任务建立时同时建了评审
-    expect(reviews.map((r) => r.reviewCode).sort()).toEqual([
-      'RV-2026-001',
-      'RV-2026-002',
-      'RV-2026-003',
-      'RV-2026-004',
-      'RV-2026-005',
-      'RV-2026-006',
-    ]);
+    // 三个种子评审接在同种的评审任务上，其余三个评审任务建立时按当年年份自动建了评审
+    const year = new Date().getFullYear();
+    const autoCodes =
+      year === 2026
+        ? ['RV-2026-004', 'RV-2026-005', 'RV-2026-006']
+        : [`RV-${year}-001`, `RV-${year}-002`, `RV-${year}-003`];
+    expect(reviews.map((r) => r.reviewCode).sort()).toEqual(
+      ['RV-2026-001', 'RV-2026-002', 'RV-2026-003', ...autoCodes].sort(),
+    );
     expect(reviews.every((r) => r.taskId)).toBe(true);
     const init = reviews.find((r) => r.id === SEED_REVIEW_INIT_ID);
     expect(init.itemCount).toBe(2);
@@ -53,12 +53,9 @@ describe('cross-project reviews', () => {
     );
     expect((byProjectSet.json.data.reviews as any[]).length).toBe(6);
     const byStatus = await api.call(pmo, 'GET', '/reviews?status=PLANNING');
-    expect((byStatus.json.data.reviews as any[]).map((r) => r.reviewCode).sort()).toEqual([
-      'RV-2026-003',
-      'RV-2026-004',
-      'RV-2026-005',
-      'RV-2026-006',
-    ]);
+    expect((byStatus.json.data.reviews as any[]).map((r) => r.reviewCode).sort()).toEqual(
+      ['RV-2026-003', ...autoCodes].sort(),
+    );
   });
 
   test('only business admins work with reviews', async () => {
