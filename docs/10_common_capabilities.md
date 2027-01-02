@@ -187,6 +187,30 @@ export interface TabularColumnDef<TValue = unknown> {
 - **时间与精度**：服务端与接口一律 ISO 8601 UTC，本地自然日用 `local-date.ts`，分数与金额统一十进制舍入（`roundHalfUp2`）。
 - **路径与日志**：统一使用 `pathe` 与事件式 `log`（`pino`），由 `scripts/check-consistency.ts` 守卫。
 
+### 5.5 数据访问、前端数据处理与缓存组件（阶段 D）
+
+为避免业务用例和页面组件各自手写 N+1 查询、全表拉取、竞态控制与重复 `useMemo`，将数据装载与客户端数据处理提升为前后端成对的独立公共组件：
+
+#### 服务端：`packages/application/src/data-access/`（轻量批量装载与流式访问层）
+
+- **`EntityLoader`（请求级批量装载器）**：在单次请求生命周期内按需收集 ID、去重并走单次 `IN (...)` 批量查表缓存到请求内 `Map`（覆盖 `projects`、`projectSets`、`reviews`、`confirmedExecutions`、`reviewItemsByReview` 等），消除全表拉取与 N+1。
+- **`CursorFeedLoader`（通用游标流分页器）**：统一封装「跳过无用 `COUNT(*)` 的游标分批读取 → 权限/脱敏过滤 → 精准计算 `nextCursor`」，供 `/audit/feed`、通知流、任务历史等无限增长流复用。
+- **索引对齐**：游标查询统一按 `(project_set_id, id DESC)` / `(project_id, id DESC)` 对齐索引，减少额外排序扫描。
+
+#### 前端：`src/lib/data-engine/`（客户端数据处理与分级缓存引擎）
+
+- **`DataCache`（请求去重 + 分级 TTL + 写后精准失效）**：
+  - 同一只读 URL 的并发请求合并为 1 次 HTTP（in-flight 去重）；
+  - 分级 TTL：静态/低频目录（`stages`、`dicts`、模板、评审模型、材料名录）5 分钟；业务聚合视图与语义流（`workspace/summary`、`audit/feed`、`dashboard`）30 秒；
+  - 写后精准失效：挂钩 `src/api/http.ts` 的 `postJson / putJson / patchJson / deleteJson`，按声明式 `INVALIDATION_RULES` 自动清理关联前缀缓存，杜绝脏读。
+- **`DataPipeline`（纯函数本地数据引擎）**：`runDataPipeline(rows, { filters, search, sort, groupBy, page })`，在前端内存完成已加载安全数据的多维筛选、搜索、稳定排序、分组统计与本地分页，使筛选切换达到 **0 次 SQL、0ms 响应**。
+- **`useDataView`（统一视图消费 Hook）**：整合 `DataCache` + `AbortController` 竞态保护 + 游标 `loadMore` + `DataPipeline`，取代各页面散落的样板状态代码。
+
+#### 安全与职责边界
+
+- 权限范围粗筛、未确认评审屏蔽、专家匿名化与系统管理员成绩盲视 **100% 留在服务端**；
+- 前端 `DataPipeline` 与 `DataCache` 仅处理服务端已裁决脱敏后的安全数据，且在登出/切换账号时全量清空缓存。
+
 ---
 
 ## 6. 分步演进规划（阶段 C：数据交换公共库落地）
