@@ -138,23 +138,30 @@ function resolveAuditContextSqlite(
   return { projectSetId: projectSetId ?? null, projectId: projectId ?? null };
 }
 
-export function recordAuditLog(db: DbClient, entry: AuditEntryInput): void {
+export function recordAuditLog(db: DbClient, entry: AuditEntryInput): number {
   const ctx = resolveAuditContextSqlite(db, entry);
-  db.prepare(
-    `INSERT INTO business_audit_log
-      (trace_id, actor_id, actor_role, action, target_type, target_id, project_set_id, project_id, reason, diff_snapshot, client_ip)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    entry.traceId,
-    entry.actorId ?? null,
-    entry.actorRole,
-    entry.action,
-    entry.targetType,
-    entry.targetId,
-    ctx.projectSetId,
-    ctx.projectId,
-    entry.reason ?? null,
-    JSON.stringify(entry.diffSnapshot ?? {}),
-    entry.clientIp ?? null,
-  );
+  const res = db
+    .prepare(
+      `INSERT INTO business_audit_log
+        (trace_id, actor_id, actor_role, action, target_type, target_id, ontology_action, object_type, project_set_id, project_id, task_id, reason, diff_snapshot, fact_json, client_ip)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      entry.traceId,
+      entry.actorId ?? null,
+      entry.actorRole,
+      entry.action,
+      entry.targetType,
+      entry.targetId,
+      entry.ontologyAction ?? null,
+      entry.objectType ?? null,
+      ctx.projectSetId,
+      ctx.projectId,
+      entry.taskId ?? null,
+      entry.reason ?? null,
+      JSON.stringify(entry.diffSnapshot ?? {}),
+      JSON.stringify(entry.fact ?? {}),
+      entry.clientIp ?? null,
+    );
+  return Number(res.lastInsertRowid);
 }

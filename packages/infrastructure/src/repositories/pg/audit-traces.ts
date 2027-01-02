@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import type { AgentTraceRepository } from '../../../../domain/src/ports/agent-traces.ts';
 import type {
   AuditEntryInput,
+  AuditFactPayload,
   AuditLogItemRecord,
   AuditRepository,
 } from '../../../../domain/src/ports/audit.ts';
@@ -166,11 +167,13 @@ export function createAuditTraceRepositories(q: Sql): {
   const audit: AuditRepository = {
     async recordAuditLog(entry) {
       const ctx = await resolveAuditContextPg(q, entry);
-      await q`
+      const inserted = await q<Array<{ id: string | number }>>`
         INSERT INTO business_audit_log
-          (trace_id, actor_id, actor_role, action, target_type, target_id, project_set_id, project_id, reason, diff_snapshot, client_ip)
-        VALUES (${entry.traceId}, ${entry.actorId ?? null}, ${entry.actorRole}, ${entry.action}, ${entry.targetType}, ${entry.targetId}, ${ctx.projectSetId}, ${ctx.projectId}, ${entry.reason ?? null}, ${q.json((entry.diffSnapshot ?? {}) as any)}, ${entry.clientIp ?? null})
+          (trace_id, actor_id, actor_role, action, target_type, target_id, ontology_action, object_type, project_set_id, project_id, task_id, reason, diff_snapshot, fact_json, client_ip)
+        VALUES (${entry.traceId}, ${entry.actorId ?? null}, ${entry.actorRole}, ${entry.action}, ${entry.targetType}, ${entry.targetId}, ${entry.ontologyAction ?? null}, ${entry.objectType ?? null}, ${ctx.projectSetId}, ${ctx.projectId}, ${entry.taskId ?? null}, ${entry.reason ?? null}, ${q.json((entry.diffSnapshot ?? {}) as any)}, ${q.json((entry.fact ?? {}) as any)}, ${entry.clientIp ?? null})
+        RETURNING id
       `;
+      return Number(inserted[0]?.id ?? 0);
     },
 
     async listAuditLogs(filter) {
@@ -239,10 +242,14 @@ export function createAuditTraceRepositories(q: Sql): {
           action: r.action,
           targetType: r.target_type,
           targetId: r.target_id,
+          ontologyAction: r.ontology_action ?? null,
+          objectType: r.object_type ?? null,
           projectSetId: r.project_set_id ?? null,
           projectId: r.project_id ?? null,
+          taskId: r.task_id ?? null,
           reason: r.reason ?? null,
           diffSnapshot: readJsonbColumn<Record<string, unknown>>(r.diff_snapshot, {}),
+          fact: readJsonbColumn<AuditFactPayload>(r.fact_json, {}),
           clientIp: r.client_ip ?? null,
           createdAt: toIsoStringRequired(r.created_at),
         })),

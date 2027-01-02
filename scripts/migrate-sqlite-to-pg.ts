@@ -136,15 +136,15 @@ async function main(): Promise<void> {
 
       for (const r of allRows('sys_notification')) {
         await tx`
-          INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id, is_read, created_at)
-          VALUES (${r.id}, ${r.recipient_id}, ${r.category}, ${r.title}, ${r.content}, ${r.target_url}, ${r.ref_entity_id}, ${sqliteIntToBoolean(r.is_read)}, ${sqliteTextToPgTimestamp(r.created_at)})
+          INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id, event_id, is_read, created_at)
+          VALUES (${r.id}, ${r.recipient_id}, ${r.category}, ${r.title}, ${r.content}, ${r.target_url}, ${r.ref_entity_id}, ${r.event_id ?? null}, ${sqliteIntToBoolean(r.is_read)}, ${sqliteTextToPgTimestamp(r.created_at)})
         `;
       }
 
       for (const r of allRows('business_audit_log')) {
         await tx`
-          INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, project_set_id, project_id, reason, diff_snapshot, client_ip, created_at)
-          VALUES (${r.id}, ${r.trace_id}, ${r.actor_id}, ${r.actor_role}, ${r.action}, ${r.target_type}, ${r.target_id}, ${r.project_set_id ?? null}, ${r.project_id ?? null}, ${r.reason}, ${tx.json(parseJsonSafe(r.diff_snapshot, {}) as any)}, ${r.client_ip}, ${sqliteTextToPgTimestamp(r.created_at)})
+          INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, ontology_action, object_type, project_set_id, project_id, task_id, reason, diff_snapshot, fact_json, client_ip, created_at)
+          VALUES (${r.id}, ${r.trace_id}, ${r.actor_id}, ${r.actor_role}, ${r.action}, ${r.target_type}, ${r.target_id}, ${r.ontology_action ?? null}, ${r.object_type ?? null}, ${r.project_set_id ?? null}, ${r.project_id ?? null}, ${r.task_id ?? null}, ${r.reason}, ${tx.json(parseJsonSafe(r.diff_snapshot, {}) as any)}, ${tx.json(parseJsonSafe(r.fact_json, {}) as any)}, ${r.client_ip}, ${sqliteTextToPgTimestamp(r.created_at)})
         `;
       }
 

@@ -7,6 +7,7 @@ export interface NotificationRecord {
   content?: string | null;
   targetUrl?: string | null;
   refEntityId?: string | null;
+  eventId?: number | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -20,6 +21,7 @@ export interface NotificationRepository {
     content: string;
     targetUrl: string;
     refEntityId?: string | null;
+    eventId?: number | null;
   }): Promise<void>;
   listNotifications(
     recipientId: string,

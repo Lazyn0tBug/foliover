@@ -136,8 +136,8 @@ async function main(): Promise<void> {
       }
 
       const insNotif = sqliteDb.prepare(
-        `INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id, is_read, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id, event_id, is_read, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('sys_notification')) {
         insNotif.run(
@@ -148,14 +148,15 @@ async function main(): Promise<void> {
           r.content ?? null,
           r.target_url ?? null,
           r.ref_entity_id ?? null,
+          r.event_id === null || r.event_id === undefined ? null : Number(r.event_id),
           booleanToSqliteInt(r.is_read),
           pgTimestampToSqliteUtc(r.created_at),
         );
       }
 
       const insAudit = sqliteDb.prepare(
-        `INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, project_set_id, project_id, reason, diff_snapshot, client_ip, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, ontology_action, object_type, project_set_id, project_id, task_id, reason, diff_snapshot, fact_json, client_ip, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('business_audit_log')) {
         insAudit.run(
@@ -166,10 +167,14 @@ async function main(): Promise<void> {
           r.action,
           r.target_type,
           r.target_id,
+          r.ontology_action ?? null,
+          r.object_type ?? null,
           r.project_set_id ?? null,
           r.project_id ?? null,
+          r.task_id ?? null,
           r.reason ?? null,
           jsonValueToSqliteText(r.diff_snapshot, '{}'),
+          jsonValueToSqliteText(r.fact_json, '{}'),
           r.client_ip ?? null,
           pgTimestampToSqliteUtc(r.created_at),
         );

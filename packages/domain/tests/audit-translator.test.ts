@@ -27,6 +27,7 @@ function entry(overrides: Partial<AuditLogItemRecord>): AuditLogItemRecord {
     projectId: 'p1',
     reason: null,
     diffSnapshot: {},
+    fact: {},
     clientIp: null,
     createdAt: '2026-12-30T10:00:00.000Z',
     ...overrides,

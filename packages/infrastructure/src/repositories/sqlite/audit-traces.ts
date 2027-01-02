@@ -1,6 +1,10 @@
 import type { DbClient } from '../../../../db/src/sqlite/connection.ts';
 import type { AgentTraceRepository } from '../../../../domain/src/ports/agent-traces.ts';
-import type { AuditLogItemRecord, AuditRepository } from '../../../../domain/src/ports/audit.ts';
+import type {
+  AuditFactPayload,
+  AuditLogItemRecord,
+  AuditRepository,
+} from '../../../../domain/src/ports/audit.ts';
 import { recordAuditLog } from '../../audit.ts';
 import { IN_CHUNK_SIZE } from './select-by-ids.ts';
 import { sqliteTimeToIso } from '../../../../db/src/pg/converters.ts';
@@ -13,7 +17,7 @@ export function createAuditTraceRepositories(db: DbClient): {
 } {
   const audit: AuditRepository = {
     async recordAuditLog(entry) {
-      recordAuditLog(db, entry);
+      return recordAuditLog(db, entry);
     },
 
     async listAuditLogs(filter) {
@@ -81,14 +85,18 @@ export function createAuditTraceRepositories(db: DbClient): {
           action: r.action,
           targetType: r.target_type,
           targetId: r.target_id,
+          ontologyAction: r.ontology_action ?? null,
+          objectType: r.object_type ?? null,
           projectSetId: r.project_set_id ?? null,
           projectId: r.project_id ?? null,
+          taskId: r.task_id ?? null,
           reason: r.reason ?? null,
           diffSnapshot: parseJsonColumn<Record<string, unknown>>(
             'diff_snapshot',
             r.diff_snapshot,
             {},
           ),
+          fact: parseJsonColumn<AuditFactPayload>('fact_json', r.fact_json, {}),
           clientIp: r.client_ip ?? null,
           createdAt: sqliteTimeToIso(r.created_at),
         })),

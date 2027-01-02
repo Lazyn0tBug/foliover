@@ -10,8 +10,8 @@ export function createNotificationRepositories(q: Sql): { notifications: Notific
   const notifications: NotificationRepository = {
     async insertNotification(input) {
       await q`
-        INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id)
-        VALUES (${input.id}, ${input.recipientId}, ${input.category}, ${input.title}, ${input.content}, ${input.targetUrl}, ${input.refEntityId ?? null})
+        INSERT INTO sys_notification (id, recipient_id, category, title, content, target_url, ref_entity_id, event_id)
+        VALUES (${input.id}, ${input.recipientId}, ${input.category}, ${input.title}, ${input.content}, ${input.targetUrl}, ${input.refEntityId ?? null}, ${input.eventId ?? null})
       `;
     },
 
@@ -37,6 +37,7 @@ export function createNotificationRepositories(q: Sql): { notifications: Notific
           content: n.content ?? null,
           targetUrl: n.target_url ?? null,
           refEntityId: n.ref_entity_id ?? null,
+          eventId: n.event_id === null || n.event_id === undefined ? null : Number(n.event_id),
           isRead: Boolean(n.is_read),
           createdAt: toIsoStringRequired(n.created_at),
         })),

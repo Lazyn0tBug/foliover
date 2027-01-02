@@ -7,7 +7,13 @@ import type { RepositoryBundle } from '../../domain/src/ports/repository-context
 import { isContainerTask } from '../../domain/src/tasks/progress.ts';
 import { planTaskTree } from '../../domain/src/tasks/tasks.ts';
 import { ruleFromModel } from '../../domain/src/review/review-rules.ts';
-import { SEED_PROJ1_ID, SEED_PROJ2_ID, SEED_PROJECT_SET1_ID } from './seed-data.ts';
+import {
+  SEED_PROJ1_ID,
+  SEED_PROJ2_ID,
+  SEED_PROJECT_SET1_ID,
+  SEED_REVIEW_INIT_ID,
+  SEED_USERS,
+} from './seed-data.ts';
 
 /** 种子项目所在的项目集 */
 const SEED_PROJECTS_BY_SET: Record<string, readonly string[]> = {
@@ -80,5 +86,70 @@ export async function seedTaskTrees(
     for (const task of fresh) {
       await addProjectsToTaskReview(tx, task, [...projectIds], actorId);
     }
+  }
+
+  // 引导一组本体对齐的标准事务事实与关联站内通知（便于审计看板与脱敏验证，幂等）
+  const existing = await tx.audit.listAuditLogs({
+    projectSetId: SEED_PROJECT_SET1_ID,
+    skipCount: true,
+    page: 1,
+    pageSize: 5,
+  });
+  if (existing.items.some((e) => e.ontologyAction)) return;
+
+  const chenId = SEED_USERS.find((u) => u.username === 'chen_dev')?.id;
+  await tx.audit.recordAuditLog({
+    traceId: 'seed-ontology-evt-1',
+    actorId,
+    actorRole: 'BIZ_ADMIN',
+    action: 'PROJECT_SET_CREATED',
+    targetType: 'PROJECT_SET',
+    targetId: SEED_PROJECT_SET1_ID,
+    ontologyAction: 'createProjectSet',
+    objectType: 'ProjectSet',
+    projectSetId: SEED_PROJECT_SET1_ID,
+    fact: { public: { name: '2026 核心研发项目集' } },
+  });
+  await tx.audit.recordAuditLog({
+    traceId: 'seed-ontology-evt-2',
+    actorId,
+    actorRole: 'BIZ_ADMIN',
+    action: 'PROJECT_CREATED',
+    targetType: 'PROJECT',
+    targetId: SEED_PROJ1_ID,
+    ontologyAction: 'createProject',
+    objectType: 'Project',
+    projectSetId: SEED_PROJECT_SET1_ID,
+    projectId: SEED_PROJ1_ID,
+    fact: { public: { projectCode: 'PRJ-2026-001', name: '智能制造数字孪生工厂底座平台' } },
+  });
+  const confirmEvtId = await tx.audit.recordAuditLog({
+    traceId: 'seed-ontology-evt-3',
+    actorId,
+    actorRole: 'BIZ_ADMIN',
+    action: 'REVIEW_CONFIRMED',
+    targetType: 'REVIEW',
+    targetId: SEED_REVIEW_INIT_ID,
+    ontologyAction: 'confirmReview',
+    objectType: 'ReviewRound',
+    projectSetId: SEED_PROJECT_SET1_ID,
+    projectId: SEED_PROJ1_ID,
+    diffSnapshot: { result: 'PASSED' },
+    fact: {
+      public: { reviewCode: 'RV-2026-001', stageCode: 'INITIATION' },
+      sensitive: { result: 'PASSED', finalScore: 88.5 },
+    },
+  });
+  if (chenId) {
+    await tx.notifications.insertNotification({
+      id: crypto.randomUUID(),
+      recipientId: chenId,
+      category: 'EXECUTION_COMPLETED',
+      title: '项目「智能制造数字孪生工厂底座平台」立项评审结果已确认',
+      content: '立项评审已确认通过，项目已进入日常管理环节。',
+      targetUrl: `/projects/${SEED_PROJ1_ID}`,
+      refEntityId: SEED_PROJ1_ID,
+      eventId: confirmEvtId,
+    });
   }
 }

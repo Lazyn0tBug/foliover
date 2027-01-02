@@ -72,6 +72,7 @@ export function fakeUseCaseContext(options: { actor: UserRecord; repos?: Partial
     audit: {
       recordAuditLog: async (entry) => {
         recorded.audits.push(entry as Record<string, any>);
+        return recorded.audits.length;
       },
     },
     notifications: {

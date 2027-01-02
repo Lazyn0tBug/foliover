@@ -123,5 +123,37 @@ describe('0032 审计归属上下文迁移与自动补全', () => {
       pageSize: 20,
     });
     expect(emptyScope).toEqual({ items: [], total: 0 });
+
+    // 验证 E1：recordAuditLog 返回自增事件 ID、保存本体坐标与 { public, sensitive } 结构，种子含同源通知
+    const evtId = await audit.recordAuditLog({
+      traceId: 'e1-fact-1',
+      actorRole: 'BIZ_ADMIN',
+      action: 'REVIEW_CONFIRMED',
+      targetType: 'REVIEW',
+      targetId: review.id,
+      ontologyAction: 'confirmReview',
+      objectType: 'ReviewRound',
+      projectSetId: project.project_set_id,
+      projectId: project.id,
+      fact: {
+        public: { stageCode: 'INITIATION' },
+        sensitive: { result: 'PASSED', finalScore: 91 },
+      },
+    });
+    expect(evtId).toBeGreaterThan(0);
+    const loaded = (await audit.listAuditLogs({ projectId: project.id, page: 1, pageSize: 5 }))
+      .items;
+    const found = loaded.find((x) => x.id === evtId);
+    expect(found?.ontologyAction).toBe('confirmReview');
+    expect(found?.objectType).toBe('ReviewRound');
+    expect(found?.fact).toEqual({
+      public: { stageCode: 'INITIATION' },
+      sensitive: { result: 'PASSED', finalScore: 91 },
+    });
+
+    const linkedNotif = db
+      .prepare(`SELECT event_id FROM sys_notification WHERE event_id IS NOT NULL LIMIT 1`)
+      .get() as { event_id: number } | undefined;
+    expect(linkedNotif?.event_id).toBeGreaterThan(0);
   });
 });
