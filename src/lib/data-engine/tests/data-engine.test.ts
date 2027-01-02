@@ -88,6 +88,44 @@ describe('data-engine 前端数据处理与缓存独立组件', () => {
     expect(cache.get('/workspace/summary')).toBeUndefined();
   });
 
+  test('invalidatePrefixes 与 bypassCache 递增 epoch，阻止并发陈旧响应回写', async () => {
+    const cache = new DataCache();
+    let resolveA!: (v: string) => void;
+    const reqA = cache.fetch(
+      '/audit/feed?scope=global',
+      () =>
+        new Promise<string>((resolve) => {
+          resolveA = resolve;
+        }),
+      { ttlMs: 30_000 },
+    );
+
+    // 写操作触发前缀失效后，较早发出的慢请求不得回写旧数据
+    invalidateCacheForMutation(cache, '/executions/ex-1/complete');
+    resolveA('stale-before-mutation');
+    await reqA;
+    expect(cache.get('/audit/feed?scope=global')).toBeUndefined();
+
+    // bypassCache 强制刷新期间，旧 in-flight 请求同样不得覆盖新结果
+    let resolveOld!: (v: string) => void;
+    const oldReq = cache.fetch(
+      '/dashboard/overview',
+      () =>
+        new Promise<string>((resolve) => {
+          resolveOld = resolve;
+        }),
+      { ttlMs: 30_000 },
+    );
+    const fresh = await cache.fetch('/dashboard/overview', async () => 'fresh-data', {
+      ttlMs: 30_000,
+      bypassCache: true,
+    });
+    expect(fresh).toBe('fresh-data');
+    resolveOld('stale-after-bypass');
+    await oldReq;
+    expect(cache.get('/dashboard/overview')).toBe('fresh-data');
+  });
+
   test('runDataPipeline 与 groupAndCount：纯内存过滤、搜索、排序与分页', () => {
     const rows = [
       { id: 1, tier: 'MILESTONE', title: '数字孪生立项确认', score: 90 },

@@ -77,8 +77,8 @@
 
 ### 代码质量与安全加固（独立评审建议）
 
-- [ ] **`emitWorkflowFact` 的 `publicFact` 编译期敏感键防呆**：在类型层禁止把 `finalScore` / `totalScore` / `score` / `outcome` / `overallScore` 等敏感键误写入 `publicFact`，并补 `SYS_ADMIN` 盲视集成测试
-- [ ] **前端 `data-engine` 写后失效与 `epoch` 防陈旧回写硬单测**：覆盖核心写操作关联前缀失效路径与并发 in-flight 请求遇 `epoch` 递增不回写旧数据
+- [x] **`emitWorkflowFact` 的 `publicFact` 编译期敏感键防呆与 `SYS_ADMIN` fail-closed 脱敏**：在类型层禁止把 `finalScore` / `totalScore` / `score` / `outcome` / `overallScore` 等敏感键误写入 `publicFact`，且 `audit-policy.ts` 对 `SYS_ADMIN` 默认永不透出 `sensitive`
+- [x] **前端 `data-engine` 写后失效与 `epoch` 防陈旧回写硬单测**：已覆盖 `clear`、`invalidatePrefixes`、`bypassCache` 并发防回写路径
 
 ### 公共能力与底座接入（按需推进）
 

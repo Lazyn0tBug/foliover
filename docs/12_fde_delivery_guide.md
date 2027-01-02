@@ -120,7 +120,7 @@ flowchart TB
 
 系统前后端全链路贯穿 `X-Trace-Id`：
 
-1. 页面出现服务端故障（5xx）、网络异常或长任务失败时，错误提示末尾会自动附上 **8 位追踪号前缀**（如 `[a1b2c3d4]`）；
+1. 页面出现服务端故障（5xx）、网络异常或长任务失败时，错误提示末尾会自动附上 **8 位追踪号前缀**（如 `（追踪号 a1b2c3d4）`）；
 2. 登录应用主机，在 `LOG_DIR`（默认 `./data/logs`）按日期日志文件检索该前缀，即可串联查看 `http.request`、`model.call_failed`、`long_job.failed` 或 `client.render_failed` 完整堆栈（口令与密钥已自动 `[REDACTED]`）。
 
 ### 3.2 常见线上问题速查
@@ -143,7 +143,7 @@ flowchart TB
 2. **版本升级标准步骤**：
    1. 触发一次全量数据库备份并备份 `STORAGE_ROOT`；
    2. 拉取新版本代码并执行 `bun install && bun run build`；
-   3. PostgreSQL 环境执行 `bun run db:migrate` 并核对 `bun run db:structure:write -- --check`；
+   3. PostgreSQL 环境执行 `bun run db:migrate` 并核对 `bun run db:structure:check`；
    4. 重启服务，核对登录、工作台、`/audit/feed` 与最近一次长任务正常；
    5. 若需双栈互迁或紧急回退，按 [`migration-rollback.md`](../migration-rollback.md) 执行。
 

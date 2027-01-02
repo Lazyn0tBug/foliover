@@ -9,7 +9,7 @@ import type { UseCaseContext } from './context.ts';
 import { publishDomainEvent } from './domain-events.ts';
 
 /**
- * 统一事件事实发射器（DOC-04 §5.3、DOC-10 §5.6）：
+ * 统一事件事实发射器（DOC-04 §3.4、DOC-10 §5.6）：
  * 按「业务域 vs 技术/配置域」严格分轨，用 TypeScript 类型系统在编译期直接约束，不靠事后脚本补救：
  * 1. `emitWorkflowFact`（业务域）：按本体对象判别联合类型强制提供对应层级的坐标（如项目级对象必填
  *    `projectId`，任务/评审级必填 `projectSetId`），单事务原子写审计事实并经 `publishDomainEvent`
@@ -81,6 +81,20 @@ export type WorkflowFactScope =
       };
     };
 
+/** 禁止误放入公开分区的评审分数与判定敏感键（编译期防呆） */
+export type ForbiddenPublicFactKey =
+  | 'score'
+  | 'scores'
+  | 'totalScore'
+  | 'finalScore'
+  | 'overallScore'
+  | 'outcome'
+  | 'failedPassItemIds';
+
+export type PublicFactPayload = Record<string, unknown> & {
+  [K in ForbiddenPublicFactKey]?: never;
+};
+
 export type WorkflowFactInput = WorkflowFactScope & {
   /** 标准本体动作名（对齐 packages/ontology，如 confirmReview / createProject） */
   ontologyAction: string;
@@ -91,8 +105,8 @@ export type WorkflowFactInput = WorkflowFactScope & {
   /** 兼容展示的目标类型（默认等于 objectType） */
   targetType?: string;
   reason?: string | null;
-  /** 公开事实字段（对所有有权限观看者安全） */
-  publicFact?: Record<string, unknown>;
+  /** 公开事实字段（对所有有权限观看者安全；编译期禁止放入分值与评审结论键） */
+  publicFact?: PublicFactPayload;
   /** 敏感事实字段（分值、评审结论等，SYS_ADMIN 盲视时确定性裁剪） */
   sensitiveFact?: Record<string, unknown>;
   /** 可选：兼容旧 diffSnapshot 消费方 */

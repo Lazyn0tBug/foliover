@@ -18,7 +18,6 @@ import type { ReqBody, UseCaseContext } from './context.ts';
 import { emitWorkflowFact } from './workflow-fact.ts';
 import { loadItemRule } from './review-rule.ts';
 import { loadReview, uniqueIds } from './review-shared.ts';
-import { publishDomainEvent } from './domain-events.ts';
 import { lockActivityChain, lockExecutionChain } from './reviews/locks.ts';
 
 const nowIso = () => new Date().toISOString();
@@ -131,19 +130,6 @@ async function afterRoundConfirmed(
   const project = await tx.projects.findProjectById(activity.projectId);
   if (!project) throw new DomainError('NOT_FOUND', '所属项目不存在');
   const outcomeText = row.result === 'PASSED' ? '通过' : '未通过';
-  if (!row.supersedesId) {
-    await publishDomainEvent(tx, {
-      type: 'REVIEW_ROUND_CONFIRMED',
-      notification: {
-        recipientIds: await tx.projects.getProjectMemberIds(project.id),
-        category: 'EXECUTION_COMPLETED',
-        title: `评审结果已确认：${project.name} · ${activity.title}（第 ${exec.depth} 次，${outcomeText}）`,
-        content: '可以查看这一次的结论与专家意见',
-        targetUrl: `/executions/${exec.id}/result`,
-        refEntityId: exec.id,
-      },
-    });
-  }
   let taskItemCompleted = false;
   const concluded = activity.status === 'PASSED' || activity.status === 'FAILED_FINAL';
   if (concluded && activity.currentExecutionId === exec.id && review?.taskId) {
@@ -162,6 +148,7 @@ async function afterRoundConfirmed(
       taskItemCompleted = true;
     }
   }
+  const memberIds = !row.supersedesId ? await tx.projects.getProjectMemberIds(project.id) : [];
   await emitWorkflowFact(tx, ctx, {
     ontologyAction: 'confirmReview',
     objectType: 'ReviewRound',
@@ -186,6 +173,19 @@ async function afterRoundConfirmed(
       result: row.result,
       supersedesId: row.supersedesId,
     },
+    notify:
+      memberIds.length > 0
+        ? {
+            eventType: 'REVIEW_ROUND_CONFIRMED',
+            recipientIds: memberIds,
+            includeActor: true,
+            category: 'EXECUTION_COMPLETED',
+            title: `评审结果已确认：${project.name} · ${activity.title}（第 ${exec.depth} 次，${outcomeText}）`,
+            content: '可以查看这一次的结论与专家意见',
+            targetUrl: `/executions/${exec.id}/result`,
+            refEntityId: exec.id,
+          }
+        : undefined,
   });
 }
 

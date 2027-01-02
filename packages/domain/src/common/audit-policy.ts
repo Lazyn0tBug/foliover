@@ -3,9 +3,9 @@ import type { AuditRuleDescriptor } from './audit-rules.ts';
 import type { AuditViewerMode } from './audit-translator.ts';
 
 /**
- * 统一审计权限与确定性脱敏策略内核（DOC-04 §5.3、DOC-10 §5.5）：
+ * 统一审计权限与确定性脱敏策略内核（DOC-04 §3.4、DOC-10 §5.5）：
  * 优先按受控结构化事实 `{ public, sensitive? }` 确定性裁剪敏感分区，
- * 避免散落在多处用正则猜测字段名。
+ * 避免散落在多处用正则猜测字段名；对 `SYS_ADMIN` 采用 fail-closed（默认永不透出 `sensitive`）。
  */
 
 export function hasStructuredFact(fact: AuditFactPayload | undefined): boolean {
@@ -70,7 +70,8 @@ export function projectFactDetailForViewer(
 
   if (hasStructuredFact(entry.fact)) {
     const pub = entry.fact.public ?? {};
-    if (viewer === 'SYS_ADMIN' && opts.isScoreBlindSensitive) {
+    // Fail-closed：SYS_ADMIN 永不透出任何结构化事实的 sensitive 分区
+    if (viewer === 'SYS_ADMIN') {
       return { ...pub };
     }
     return { ...pub, ...entry.fact.sensitive };

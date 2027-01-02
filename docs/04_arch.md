@@ -163,8 +163,8 @@ flowchart LR
    - **共享目录表（按 ID 引用、全局生效）**：人员与账号、专家组、材料名录、能力与成果目录；跨项目集直接引用，修改后立即对全局可见。
    - **项目集事务表（按 5 域物理隔离）**：项目集、项目、任务树、评审轮次、检查轮次与记录、任务项结论、项目终止登记；外键边界严格对齐应用域，禁止跨项目集耦合。
 2. **「正式列 + 受控 JSON 扩展列 + 只追加事实表」混合范式与取舍**：
-   - **为什么不把所有属性塞进 JSON，也不全做成 EAV 键值对**：凡用于过滤、排序、聚合统计或唯一约束的字段（如 `project_set_id`、`project_id`、`final_score`、`outcome`、`lifecycle_status`）必须做成**正式列并建索引**；**严禁在 SQL 中查 JSON 内部**（不用 `->>` / `json_extract` / GIN），避免 SQLite 与 PostgreSQL 出现两套方言。
-   - **受控 JSON 扩展列（Schema-on-Write）**：`task_template.config_json`、`task.config_json`、`task_item_conclusion.detail_json`、`capability.metadata_json`、`achievement.metadata_json` 等低频扩展结构，写入前必须经 Zod Schema 校验与受控补丁合并，读取整份反序列化。
+   - **为什么不把所有属性塞进 JSON，也不全做成 EAV 键值对**：凡用于过滤、排序、聚合统计或唯一约束的字段（如 `project_set_id`、`project_id`、`final_score`、`outcome`、`lifecycle_status`）必须做成**正式列并建索引**；新增查询**禁止在 SQL 中查 JSON 内部**（避免 SQLite 与 PostgreSQL 出现两套方言；历史遗留的 `dashboard` / `projects` 4 处 `review_rule_json` `nature` 查询视作待收敛例外）。
+   - **受控 JSON 扩展列（Schema-on-Write）**：`task_template.config_json`、`task.config_json`、`task_item_conclusion.detail_json`、`capability.metadata_json`、`achievement.metadata_json` 等低频扩展结构，读写基元（`parseJsonWithSchema` / `mergeJsonPatch`）已收口在 `packages/data-io/json`，供业务写点按需逐步接入强 Schema 校验。
    - **大快照列与列表摘要物理分离**：评审执行的评分模型快照、SOP 与材料快照单份可达数十 KB，列表与看板查询一律走不含快照列的摘要查询，仅在详情页按单节点读取。
 3. **去多态化设计（为什么拆散 `confirmation` 与 `activity` 万能表）**：
    - 早期通用 `confirmation` 与 `activity` 表通过 `(target_type, target_id)` 多态关联，导致数据库外键失效、单表承担 10 种业务语义、查询充斥分支判断；

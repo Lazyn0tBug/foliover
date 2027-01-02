@@ -207,6 +207,10 @@ export async function confirmMonthlyRound(
     if (note !== null) {
       await tx.checks.updateRoundBulletin(round.id, { bulletinNote: note });
     }
+    const records = await tx.checks.listRecordsByRound(round.id);
+    const projectIds = records.map((r) => r.projectId);
+    const members =
+      projectIds.length > 0 ? await tx.projects.listProjectMemberIdsByProjectIds(projectIds) : [];
     await emitWorkflowFact(tx, ctx, {
       ontologyAction: 'confirmCheckRound',
       objectType: 'CheckRound',
@@ -215,21 +219,20 @@ export async function confirmMonthlyRound(
       targetType: 'CHECK_ROUND',
       coordinates: { projectSetId: task.projectSetId, taskId: task.id },
       publicFact: { kind: confirmation.kind, month: round.month, supersedesId },
+      notify:
+        members.length > 0
+          ? {
+              eventType: 'CHECK_CONFIRMED',
+              recipientIds: members.map((m) => m.userId),
+              category: 'SYSTEM',
+              title: `${round.month} 月报通报已确认`,
+              content: `${round.month} 月报检查结果与通报已确认发布，请查看本项目评价结果。`,
+              targetUrl: `/checks/${task.id}`,
+              refEntityId: task.id,
+            }
+          : undefined,
     });
   });
-
-  const records = await ctx.repos.checks.listRecordsByRound(round.id);
-  await notifyProjectMembers(
-    ctx,
-    records.map((r) => r.projectId),
-    {
-      kind: 'CHECK_CONFIRMED',
-      title: `${round.month} 月报通报已确认`,
-      body: `${round.month} 月报检查结果与通报已确认发布，请查看本项目评价结果。`,
-      targetType: 'CHECK_TASK',
-      targetId: task.id,
-    },
-  );
 
   return { confirmation };
 }
@@ -328,6 +331,7 @@ export async function confirmProjectCheck(
       completedAt: now,
       completedBy: ctx.actor.id,
     });
+    const memberIds = await tx.projects.getProjectMemberIds(projectId);
     await emitWorkflowFact(tx, ctx, {
       ontologyAction: 'confirmProjectCheck',
       objectType: 'CheckRecord',
@@ -337,18 +341,22 @@ export async function confirmProjectCheck(
       coordinates: { projectSetId: project.projectSetId, projectId, taskId },
       publicFact: { taskId, kind, materialCount: materialIds.length, supersedesId },
       sensitiveFact: { result },
+      notify:
+        memberIds.length > 0
+          ? {
+              eventType: 'CHECK_CONFIRMED',
+              recipientIds: memberIds,
+              category: 'SYSTEM',
+              title: `${project.name}：${task.name}已确认`,
+              content:
+                kind === 'INCOME_AUDIT_CONFIRMATION'
+                  ? `项目「${project.name}」的收入稽核已登记：${result === 'MET' ? '达到约定' : '未达到约定'}。`
+                  : `项目「${project.name}」的${task.name}已确认完成。`,
+              targetUrl: `/projects/${projectId}`,
+              refEntityId: projectId,
+            }
+          : undefined,
     });
-  });
-
-  await notifyProjectMembers(ctx, [projectId], {
-    kind: 'CHECK_CONFIRMED',
-    title: `${project.name}：${task.name}已确认`,
-    body:
-      kind === 'INCOME_AUDIT_CONFIRMATION'
-        ? `项目「${project.name}」的收入稽核已登记：${result === 'MET' ? '达到约定' : '未达到约定'}。`
-        : `项目「${project.name}」的${task.name}已确认完成。`,
-    targetType: 'PROJECT',
-    targetId: projectId,
   });
 
   return { confirmation };

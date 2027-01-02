@@ -52,13 +52,19 @@ describe('audit-policy 统一权限与确定性脱敏策略内核', () => {
       },
     );
 
-    // 系统管理员确定性丢弃 sensitive 分区，仅保留 public
+    // 系统管理员确定性丢弃 sensitive 分区，仅保留 public（即使 isScoreBlindSensitive=false 也 fail-closed）
     expect(projectFactDetailForViewer(entry, 'SYS_ADMIN', { isScoreBlindSensitive: true })).toEqual(
       {
         stageCode: 'INITIATION',
         basis: 'SCORE_RESULT',
       },
     );
+    expect(
+      projectFactDetailForViewer(entry, 'SYS_ADMIN', { isScoreBlindSensitive: false }),
+    ).toEqual({
+      stageCode: 'INITIATION',
+      basis: 'SCORE_RESULT',
+    });
 
     // 项目人员与领导不返回原始明细
     expect(

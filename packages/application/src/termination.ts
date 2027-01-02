@@ -14,7 +14,6 @@ import { emitWorkflowFact } from './workflow-fact.ts';
 import { loadProjectProgress } from './projects.ts';
 import { assertCanViewProject, uniqueIds } from './review-shared.ts';
 import { loadProjectMaterials } from './review-confirmations.ts';
-import { publishDomainEvent } from './domain-events.ts';
 import { dispatchProjectHalted, dispatchProjectRemoved } from './task-executors.ts';
 
 const TERMINATION_REASON = '研发中止';
@@ -55,50 +54,6 @@ export async function moveOutOfUnstartedTasks(
   return count;
 }
 
-async function notifyMembers(
-  tx: RepositoryBundle,
-  projectId: string,
-  category: 'PROJECT_SUSPENDED',
-  title: string,
-  content: string,
-) {
-  await publishDomainEvent(tx, {
-    type: 'PROJECT_TERMINATED',
-    notification: {
-      recipientIds: await tx.projects.getProjectMemberIds(projectId),
-      category,
-      title,
-      content,
-      targetUrl: `/projects/${projectId}`,
-      refEntityId: projectId,
-    },
-  });
-}
-
-async function auditTermination(
-  tx: RepositoryBundle,
-  ctx: UseCaseContext,
-  action: string,
-  row: Confirmation,
-  extra: Record<string, unknown>,
-) {
-  await emitWorkflowFact(tx, ctx, {
-    ontologyAction: 'registerTermination',
-    objectType: 'ProjectTermination',
-    objectId: row.projectId!,
-    action,
-    targetType: 'PROJECT',
-    coordinates: { projectId: row.projectId! },
-    reason: row.note ?? undefined,
-    publicFact: {
-      confirmationId: row.id,
-      supersedesId: row.supersedesId,
-      materials: row.materials,
-      ...extra,
-    },
-  });
-}
-
 /** 登记研发中止 */
 export async function registerTermination(
   ctx: UseCaseContext,
@@ -136,16 +91,35 @@ export async function registerTermination(
     const tasksLeft = project.projectSetId
       ? await moveOutOfUnstartedTasks(tx, ctx, project.projectSetId, projectId)
       : 0;
-    await notifyMembers(
-      tx,
-      projectId,
-      'PROJECT_SUSPENDED',
-      `项目研发中止：${project.name}`,
-      `原因：${confirmation.note}`,
-    );
-    await auditTermination(tx, ctx, 'RESEARCH_TERMINATED', confirmation, {
-      ...effects,
-      tasksLeft,
+    const memberIds = await tx.projects.getProjectMemberIds(projectId);
+    await emitWorkflowFact(tx, ctx, {
+      ontologyAction: 'registerTermination',
+      objectType: 'ProjectTermination',
+      objectId: projectId,
+      action: 'RESEARCH_TERMINATED',
+      targetType: 'PROJECT',
+      coordinates: { projectSetId: project.projectSetId, projectId },
+      reason: confirmation.note ?? undefined,
+      publicFact: {
+        confirmationId: confirmation.id,
+        supersedesId: confirmation.supersedesId,
+        materials: confirmation.materials,
+        ...effects,
+        tasksLeft,
+      },
+      notify:
+        memberIds.length > 0
+          ? {
+              eventType: 'PROJECT_TERMINATED',
+              recipientIds: memberIds,
+              includeActor: true,
+              category: 'PROJECT_SUSPENDED',
+              title: `项目研发中止：${project.name}`,
+              content: `原因：${confirmation.note}`,
+              targetUrl: `/projects/${projectId}`,
+              refEntityId: projectId,
+            }
+          : undefined,
     });
     return confirmation;
   });
