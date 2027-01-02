@@ -6,7 +6,7 @@
 >
 > **下游承接**：接口契约 `DOC-05-API` $\cdot$ 数据持久化 `DOC-06-DB` $\cdot$ 智能体与规则编译 `DOC-07-AI-HARNESS` $\cdot$ 界面设计 `DOC-09-UI-DESIGN` $\cdot$ 公共能力 `DOC-10-COMMON-CAPABILITIES` $\cdot$ 实施排期 `DOC-08-IMPL-PLAN`
 >
-> **文档定位**：分为**第一部分「系统设计」**（阐述设计思路、设计原则与系统要求）与**第二部分「架构设计与关键机制」**（阐述架构边界、核心运行流程、部署拓扑以及一致性、确定性计算、安全脱敏与数据访问机制）。业务规则以 `DOC-01` / `DOC-02` 为准，SQL DDL 见 `DOC-06`，HTTP 细节见 `DOC-05`，界面交互见 `DOC-09`。
+> **文档定位**：分为**第一部分「系统设计」**（阐述设计思路、设计原则与系统要求）与**第二部分「架构设计与关键机制」**（阐述架构边界、核心运行流程以及逐一承接设计原则的关键技术机制）。业务规则以 `DOC-01` / `DOC-02` 为准，SQL DDL 见 `DOC-06`，HTTP 细节见 `DOC-05`，界面交互见 `DOC-09`，部署与运行指南见 `tutorial.md` 与 `README.md`。
 
 ---
 
@@ -177,12 +177,20 @@ flowchart LR
   Notif --> Inbox["个人通知收件箱"]
 ```
 
-### 2.3 部署与运行拓扑
-
-- **单机与原型模式（默认开箱即用）**：`bun run dev` 启动 Vite（`WEB_PORT` 默认 `3000`）与 Bun Hono API（`API_PORT` 默认 `3001`，SQLite WAL + 嵌入式 Worker）；生产由 `bun run start` 单进程托管静态资源 `dist/` 与 `/api/v1`，无需外部消息队列或独立缓存服务。
-- **PostgreSQL 生产模式**：切换 `DB_DRIVER=postgres` 连接 PostgreSQL 17，API 与独立 Worker 进程共享同一份 `RepositoryContext` 抽象与迁移体系；部署端口遵循四层同源约定（`docker-compose.yml`、`docker/Dockerfile`、`env.ts`、`.env.example`）。
-
 ---
+
+## 3. 关键系统机制（与第一部分原则/要求对照）
+
+下表列出第一部分确立的设计思路、设计原则与系统要求分别由哪项关键机制落地：
+
+| 对应的设计思路 / 原则 / 要求                    | 落地的系统机制                                                                              |
+| :---------------------------------------------- | :------------------------------------------------------------------------------------------ |
+| 编译期 AI 与执行期确定性分离 + 推出值不落派生列 | **§3.1 确定性评分计算内核**（无 `eval` 公式引擎、十进制舍入、乐观并发基线）                 |
+| 五应用域解耦 + 事务一致性要求                   | **§3.2 并发一致性、锁顺序与任务执行器**（分支链表部分唯一索引、固定锁顺序、`TaskExecutor`） |
+| 以本体与业务事实为中心 + 三域分层约束           | **§3.3 业务事实存储、同源通知与确定性脱敏**（双轨发射、零 SQL 坐标、`event_id` 挂靠）       |
+| 服务端裁决安全、前端轻量计算 + 性能与缓存要求   | **§3.4 数据交换、批量装载与前端缓存**（`data-io`、`data-access`、`data-engine` 边界）       |
+| 安全与盲评 + 不可篡改要求                       | **§3.5 安全、盲评与内容寻址基线**（认证/CSRF/代理头、双层权限、`BlobStorage`）              |
+| 双栈同构 + 工程可维护要求                       | **§3.6 长任务、双栈持久化与前端类型边界**（`long_job`、UTC/PG `jsonb`、`src/api/` 推导）    |
 
 ### 3.1 确定性评分计算内核（`packages/rubric-core`）
 
@@ -232,7 +240,7 @@ flowchart LR
    - `DataCache` 提供同 URL 并发去重（in-flight dedup）、`epoch` 防陈旧回写、分级 TTL、写后按前缀自动失效与 401/登出全量清空；`DataPipeline` 在本地内存完成已脱敏安全数据的多维筛选与搜索（0 次 SQL）；`useDataView` 整合缓存、`AbortController` 竞态取消与游标分页；
    - **缓存克制原则**：浏览器内存缓存与服务端实时推出状态存在天然张力，因此仅缓存低频静态目录与允许短延迟的动态流/摘要（配手动刷新），评审打分、结果确认、任务树等强状态流转页面默认不进 TTL 缓存；写后失效与 `epoch` 防陈旧回写须由单元测试硬验收。
 
-### 3.5 安全基线、长任务与双栈持久化约定
+### 3.5 安全、盲评与内容寻址基线
 
 1. **认证、CSRF 与代理头**：
    - Argon2id（`Bun.password`）密码哈希；登录按来源 IP 限流（30 次/分钟）、连续 5 次错密锁定 15 分钟且统一错误提示；`HttpOnly; SameSite=Lax` Cookie 搭配内存 Bearer 降级通道，Cookie 写请求强制校验同源 `Origin` / `Referer`；禁用或改密即时吊销会话；
@@ -243,21 +251,19 @@ flowchart LR
 3. **内容寻址文件托管与 IO 边界**：
    - 项目资料与附件经统一 `BlobStorage` 按 SHA-256 去重存于 `STORAGE_ROOT`，存盘前校验扩展名、大小与魔数，支持孤儿文件扫描清理；
    - 非上传请求体上限 5 MB，上传上限由 `MAX_REQUEST_BODY_MB`（默认 60 MB）与 `upload.maxSizeMb`（默认 50 MB）联合约束；生产静态资源流式输出并对带哈希资源设长缓存。
-4. **异步长任务（`long_job`）**：
+
+### 3.6 长任务、双栈持久化与前端类型边界
+
+1. **异步长任务（`long_job`）**：
    - 评分模型 AI 调整、大表/AI Excel 导入、看板 AI 分析与手动备份统一走 `startLongJob`：同步前置检查后落库立即返回，后台脱离请求执行并每 20 秒刷新心跳，超时 90 秒判为中断（多实例安全），同对象同类型由部分唯一索引互斥（`409 JOB_IN_PROGRESS`），页面刷新可经 `GET /jobs/latest` 续接，已结束任务保留 7 天。
-5. **可观测性、跨平台与双栈持久化**：
+2. **可观测性、跨平台与双栈持久化**：
    - 全链路 `X-Trace-Id` 贯穿事件式 `pino` 日志（敏感字段自动 `[REDACTED]`、反复告警按键限流）与前端错误边界回报（`POST /api/v1/client-errors`）；
    - 路径一律用 `pathe` 与 `isInside` / `resolveInside` 防穿越；所有接口时间统一 ISO 8601 UTC（SQLite 读出经 `sqliteTimeToIso` 补齐，前端统一经 `parseServerTime` 转本地时区）；
    - SQLite 与 PostgreSQL 仓储目录文件一一对应，共享 `row-mappers.ts` 与 `UpdateBuilder`；JSON 列整份存取，PostgreSQL `jsonb` 读用 `readJsonbColumn`、写用 `q.json`（只编码一次），由双库测试与结构快照守卫一致性。
-
-### 3.6 前端架构边界与类型单一信源
-
-页面布局、视觉令牌与组件交互详见 `DOC-09-UI-DESIGN`，架构层仅守卫四条硬边界：
-
-1. **路由与能力单一信源**：路由、标题、权限与顶栏入口唯一定义在 `src/app/route-table.ts`；页面只按 `can` / `isScoreBlind` 控制展示，不直接比较角色字符串；运行时 UI 禁止暴露「元任务」内部抽象术语。
-2. **接口类型单一推导**：页面只能经 `src/api/` 调接口（禁止 `any`）；请求参数复用 `packages/contracts` 的 Zod 推导类型，返回值通过 `UseCaseResult<typeof 用例函数>` 直接从 `packages/application` 推导（仅允许 `import type`）。
-3. **拆包与复杂度边界**：非首屏页面经 `lazyPage` 按需加载并内置部署刷新兜底；源文件统一受 500 行上限守卫，复杂页面按「纯函数规则 / 数据读写 Hook / 展示组件」拆分。
-4. **竞态防护**：分页流与可筛选视图优先使用 `useDataView`，其余异步筛选查询使用 `useLatestQuery`（`AbortController` 只认最后一次响应）。
+3. **前端架构边界与类型单一信源**（布局、视觉令牌与交互详见 `DOC-09-UI-DESIGN`）：
+   - 路由、标题、权限与顶栏入口唯一定义在 `src/app/route-table.ts`；页面只按 `can` / `isScoreBlind` 控制展示，不直接比较角色字符串；运行时 UI 禁止暴露「元任务」内部抽象术语；
+   - 页面只能经 `src/api/` 调接口（禁止 `any`）；请求参数复用 `packages/contracts` 的 Zod 推导类型，返回值通过 `UseCaseResult<typeof 用例函数>` 直接从 `packages/application` 推导（仅允许 `import type`）；
+   - 非首屏页面经 `lazyPage` 按需加载并内置部署刷新兜底；源文件统一受 500 行上限守卫；分页流优先使用 `useDataView`，其余异步筛选查询使用 `useLatestQuery`。
 
 ---
 
