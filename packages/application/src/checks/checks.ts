@@ -13,6 +13,7 @@ import {
 import type { CheckRecord, OutcomeEntry } from '../../../domain/src/check/types.ts';
 import { DomainError } from '../../../domain/src/common/errors.ts';
 import { actorRoleOf, can } from '../../../domain/src/common/permissions.ts';
+import { isIncomeAuditTask } from '../../../domain/src/tasks/task-kind-spec.ts';
 import {
   normalizeConfirmationNote,
   validConfirmation,
@@ -59,10 +60,7 @@ export async function listChecks(
 
     for (const t of tasks) {
       if (!isSupportedCheckTask(t)) continue;
-      const effectiveKind =
-        t.taskKind === 'AFFAIR' && t.templateCode === 'INCOME_AUDIT'
-          ? 'INCOME_AUDIT'
-          : (t.checkKind ?? 'OUTCOME');
+      const effectiveKind = isIncomeAuditTask(t) ? 'INCOME_AUDIT' : (t.checkKind ?? 'OUTCOME');
       if (input.checkKind && effectiveKind !== input.checkKind) continue;
       const rounds = await ctx.repos.checks.listRoundsByTask(t.id);
       const items = taskItems.filter((ti) => ti.taskId === t.id && !ti.removedAt);
@@ -211,10 +209,7 @@ export async function getCheckDetail(ctx: UseCaseContext, input: { taskId: strin
   return {
     task: {
       ...task,
-      effectiveKind:
-        task.taskKind === 'AFFAIR' && task.templateCode === 'INCOME_AUDIT'
-          ? 'INCOME_AUDIT'
-          : (task.checkKind ?? 'OUTCOME'),
+      effectiveKind: isIncomeAuditTask(task) ? 'INCOME_AUDIT' : (task.checkKind ?? 'OUTCOME'),
     },
     projectSet,
     canManage: can(ctx.actor, 'PROJECT_MANAGE'),

@@ -14,6 +14,7 @@ import {
   type NotifyAt,
   type NotifyRole,
 } from './meta-task-templates.ts';
+import { requiresStageParent, taskKindSpec } from './task-kind-spec.ts';
 import {
   isFixedTemplate,
   sortTemplateTree,
@@ -154,7 +155,7 @@ function copyOne(
   newId: () => string,
 ): { task: NewTask; metaTasks: MetaTask[]; materialList: MaterialList | null } {
   const id = newId();
-  const isReview = t.taskKind === 'REVIEW';
+  const spec = taskKindSpec(t.taskKind);
   const task: NewTask = {
     id,
     projectSetId,
@@ -165,12 +166,12 @@ function copyOne(
     checkKind: t.checkKind,
     sortOrder: t.sortOrder,
     isRequired: t.isRequired,
-    confirmOptions: t.taskKind === 'AFFAIR' ? [...t.confirmOptions] : [],
+    confirmOptions: spec.supportsConfirmOptions ? [...t.confirmOptions] : [],
     config: t.config ? { ...t.config } : {},
     exitTaskIds: [],
     predecessorIds: [],
-    reviewModelId: isReview ? t.defaultReviewModelId : null,
-    rubricId: isReview ? t.defaultRubricId : null,
+    reviewModelId: spec.supportsRubric ? t.defaultReviewModelId : null,
+    rubricId: spec.supportsRubric ? t.defaultRubricId : null,
   };
   const metaByCode = new Map(catalog.metaTemplates.map((m) => [m.code, m]));
   const metaTasks: MetaTask[] = [];
@@ -303,9 +304,7 @@ export function planAddedTask(
     parent = inSet.find((x) => x.templateCode === t.parentCode);
     if (!parent) invalid('本项目集中找不到这个模板的上级任务，请选择上级任务');
   }
-  const needsStage =
-    t.taskKind === 'REVIEW' || (t.taskKind === 'CHECK' && t.checkKind !== 'MONTHLY');
-  if (needsStage) {
+  if (requiresStageParent(t.taskKind, t.checkKind)) {
     const chain = [parent.id, ...ancestorIds(inSet, parent.id)];
     if (!chain.some((id) => inSet.find((x) => x.id === id)?.taskKind === 'STAGE')) {
       invalid(`「${t.name}」必须放在某个环节之下`);
@@ -364,7 +363,7 @@ export function normalizeTaskEdit(task: Task, input: TaskEdit, all: readonly Tas
     const ids = [...new Set(input.predecessorIds.map((x) => String(x)))];
     if (ids.length > 10) invalid('前置任务最多 10 项');
     if (task.startedAt) invalid('任务已经开始，前置任务不能再改');
-    if (ids.length > 0 && (task.taskKind === 'MANAGEMENT' || task.taskKind === 'STAGE')) {
+    if (ids.length > 0 && taskKindSpec(task.taskKind).isContainer) {
       invalid('研发管理与环节没有前置任务');
     }
     const inSet = all.filter((x) => x.projectSetId === task.projectSetId);
@@ -374,7 +373,7 @@ export function normalizeTaskEdit(task: Task, input: TaskEdit, all: readonly Tas
       const p = inSet.find((x) => x.id === id);
       if (!p) invalid('前置任务不在本项目集中');
       if (id === task.id) invalid('前置任务不能是自己');
-      if (p.taskKind === 'MANAGEMENT' || p.taskKind === 'STAGE') {
+      if (taskKindSpec(p.taskKind).isContainer) {
         invalid('研发管理与环节不能作为前置任务');
       }
       if (below.has(id) || above.has(id)) {
@@ -395,7 +394,7 @@ export function normalizeTaskEdit(task: Task, input: TaskEdit, all: readonly Tas
     patch.predecessorIds = ids;
   }
   if (input.reviewModelId !== undefined || input.rubricId !== undefined) {
-    if (task.taskKind !== 'REVIEW') invalid('只有评审任务有评审模型与评分模型');
+    if (!taskKindSpec(task.taskKind).supportsRubric) invalid('只有评审任务有评审模型与评分模型');
     const opt = (v: unknown) => (v === null || v === '' ? null : String(v));
     if (input.reviewModelId !== undefined) patch.reviewModelId = opt(input.reviewModelId);
     if (input.rubricId !== undefined) patch.rubricId = opt(input.rubricId);

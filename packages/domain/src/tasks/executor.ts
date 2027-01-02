@@ -1,6 +1,7 @@
 import { DomainError } from '../common/errors.ts';
+import type { MetaTaskProgress } from './progress.ts';
 import type { TaskKind } from './task-templates.ts';
-import type { NewTask, Task } from './tasks.ts';
+import type { MetaTask, NewTask, Task } from './tasks.ts';
 
 /** 可挂载到任务调度引擎的执行器种类（MANAGEMENT / STAGE 是容器节点，无执行器） */
 export type TaskExecutorKind = Extract<TaskKind, 'REVIEW' | 'CHECK' | 'AFFAIR'>;
@@ -22,6 +23,13 @@ export interface TaskDiscardedEffect {
 export interface ProjectHaltedEffect {
   closed?: number;
   voided?: number;
+}
+
+export interface DeriveProgressContext<Facts = unknown> {
+  task: Task;
+  metaTasks: readonly MetaTask[];
+  activeProjectIds: readonly string[];
+  facts: Facts;
 }
 
 /**
@@ -59,6 +67,8 @@ export interface TaskExecutor<Tx, Ctx = unknown> {
     projectId: string,
     reason: string,
   ): Promise<ProjectHaltedEffect | void>;
+  /** 派生该执行器负责的任务元任务进度（如评审任务中由系统/专家自动推出的进度） */
+  deriveProgress?(input: DeriveProgressContext): MetaTaskProgress[];
 }
 
 export interface TaskExecutorRegistry<Tx, Ctx = unknown> {

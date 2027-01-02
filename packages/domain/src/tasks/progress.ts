@@ -1,4 +1,5 @@
 import { DomainError } from '../common/errors.ts';
+import { taskKindSpec } from './task-kind-spec.ts';
 import type { MetaTask, Task } from './tasks.ts';
 
 /**
@@ -84,8 +85,7 @@ export interface TaskBoard {
   doable(): Array<{ metaTask: MetaTask; task: Task; projectId: string | null }>;
 }
 
-export const isContainerTask = (t: Pick<Task, 'taskKind'>) =>
-  t.taskKind === 'MANAGEMENT' || t.taskKind === 'STAGE';
+export const isContainerTask = (t: Pick<Task, 'taskKind'>) => taskKindSpec(t.taskKind).isContainer;
 
 /** 元任务按项目办（项目人员、专家）还是在任务上办一次（业务管理员、系统） */
 export const isPerProjectMetaTask = (m: Pick<MetaTask, 'actor'>) =>

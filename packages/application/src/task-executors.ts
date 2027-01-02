@@ -6,7 +6,12 @@ import {
   type TaskExecutor,
   type TaskUpdatePatch,
 } from '../../domain/src/tasks/executor.ts';
-import type { NewTask, Task } from '../../domain/src/tasks/tasks.ts';
+import type { MetaTaskProgress, TaskItem } from '../../domain/src/tasks/progress.ts';
+import {
+  deriveReviewProgress,
+  type ReviewTaskFacts,
+} from '../../domain/src/tasks/review-progress.ts';
+import type { MetaTask, NewTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { UseCaseContext } from './context.ts';
 import {
   addProjectsToTaskReview,
@@ -63,6 +68,13 @@ const reviewExecutor: TaskExecutor<RepositoryBundle, UseCaseContext> = {
     addProjectsToTaskReview(tx, task, projectIds, actorId),
   onProjectRemoved: (tx, task, projectId) => removeProjectFromTaskReview(tx, task, projectId),
   onProjectHalted: (tx, ctx, projectId, reason) => closeOpenReviewItems(tx, ctx, projectId, reason),
+  deriveProgress: ({ task, metaTasks, activeProjectIds, facts }) =>
+    deriveReviewProgress({
+      task,
+      metaTasks,
+      facts: facts as ReviewTaskFacts | undefined,
+      activeProjectIds,
+    }),
 };
 
 const checkExecutor: TaskExecutor<RepositoryBundle, UseCaseContext> = {
@@ -158,4 +170,30 @@ export async function dispatchProjectHalted(
     }
   }
   return { closed, voided };
+}
+
+/** 派发执行器的派生进度钩子（如评审任务由评审事实自动推出的元任务完成记录） */
+export function dispatchDeriveProgress(input: {
+  tasks: readonly Task[];
+  metaTasks: readonly MetaTask[];
+  taskItems: readonly Pick<TaskItem, 'taskId' | 'projectId' | 'removedAt'>[];
+  factsByTask: ReadonlyMap<string, unknown>;
+}): MetaTaskProgress[] {
+  const out: MetaTaskProgress[] = [];
+  for (const task of input.tasks) {
+    const derive = taskExecutors.get(task.taskKind)?.deriveProgress;
+    if (!derive) continue;
+    const activeProjectIds = input.taskItems
+      .filter((r) => r.taskId === task.id && !r.removedAt)
+      .map((r) => r.projectId);
+    out.push(
+      ...derive({
+        task,
+        metaTasks: input.metaTasks,
+        activeProjectIds,
+        facts: input.factsByTask.get(task.id),
+      }),
+    );
+  }
+  return out;
 }

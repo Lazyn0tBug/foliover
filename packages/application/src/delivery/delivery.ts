@@ -11,6 +11,7 @@ import {
   assertListReadyForRegistration,
   normalizeListEntry,
 } from '../../../domain/src/capability/rules.ts';
+import { isOutcomeCollectionTask } from '../../../domain/src/tasks/task-kind-spec.ts';
 import type {
   Achievement,
   AchievementType,
@@ -119,9 +120,7 @@ export async function confirmOutcomeCollection(
 
   const confirmation = await ctx.repos.runInTx(async (tx) => {
     const collectionTask = project.projectSetId
-      ? (await tx.tasks.listTasks(project.projectSetId)).find(
-          (t) => t.taskKind === 'AFFAIR' && t.templateCode === 'OUTCOME_COLLECTION',
-        )
+      ? (await tx.tasks.listTasks(project.projectSetId)).find(isOutcomeCollectionTask)
       : undefined;
     const row: Confirmation = {
       id: crypto.randomUUID(),

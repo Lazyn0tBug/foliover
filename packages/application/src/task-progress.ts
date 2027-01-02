@@ -21,12 +21,15 @@ import {
   tasksToJoin,
   type TaskBoardInput,
 } from '../../domain/src/tasks/progress.ts';
-import { deriveReviewProgress } from '../../domain/src/tasks/review-progress.ts';
 import type { MetaTask, Task } from '../../domain/src/tasks/tasks.ts';
 import type { ReqBody, UseCaseContext } from './context.ts';
 import { afterUndoMaterialRole, checkMaterialRoleBeforeComplete } from './material-lists.ts';
 import { notify } from './task-notify.ts';
-import { dispatchProjectJoined, dispatchProjectRemoved } from './task-executors.ts';
+import {
+  dispatchDeriveProgress,
+  dispatchProjectJoined,
+  dispatchProjectRemoved,
+} from './task-executors.ts';
 import { loadReviewFacts } from './task-reviews.ts';
 
 /**
@@ -59,18 +62,12 @@ export async function loadBoardInput(
   ]);
   const projects = projectItems.map((p) => p.project);
   const factsByTask = new Map(reviewFacts.map((f) => [f.taskId, f]));
-  const derived = tasks
-    .filter((t) => t.taskKind === 'REVIEW')
-    .flatMap((task) =>
-      deriveReviewProgress({
-        task,
-        metaTasks,
-        facts: factsByTask.get(task.id),
-        activeProjectIds: taskItems
-          .filter((r) => r.taskId === task.id && !r.removedAt)
-          .map((r) => r.projectId),
-      }),
-    );
+  const derived = dispatchDeriveProgress({
+    tasks,
+    metaTasks,
+    taskItems,
+    factsByTask,
+  });
   return {
     tasks,
     metaTasks,

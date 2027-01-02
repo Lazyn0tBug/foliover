@@ -7,6 +7,7 @@ import {
   type MetaTaskTemplate,
   type PresetMetaTask,
 } from './meta-task-templates.ts';
+import { requiresStageParent, taskKindSpec } from './task-kind-spec.ts';
 
 /**
  * 任务模板：一种任务的预设，按上下级组成研发管理的任务层次（DOC-02 §4.2）。
@@ -99,7 +100,7 @@ function invalid(message: string): never {
 
 /** 是否为随迁移写入、结构固定的模板：研发管理与五个环节 */
 export function isFixedTemplate(t: Pick<TaskTemplate, 'taskKind'>): boolean {
-  return t.taskKind === 'MANAGEMENT' || t.taskKind === 'STAGE';
+  return taskKindSpec(t.taskKind).isContainer;
 }
 
 /** 模板所在的环节：自身或最近的上级环节；研发管理与月报检查等不在环节内的为空。 */
@@ -222,9 +223,10 @@ export function normalizeTaskTemplate(
     }
   }
 
+  const spec = taskKindSpec(taskKind);
   const rawCheck = take('checkKind');
   let checkKind: CheckKind | null = null;
-  if (taskKind === 'CHECK') {
+  if (spec.supportsCheckKind) {
     if (typeof rawCheck !== 'string' || !(CHECK_KINDS as readonly string[]).includes(rawCheck)) {
       invalid('检查任务必须选择检查种类');
     }
@@ -232,19 +234,18 @@ export function normalizeTaskTemplate(
   }
 
   const inStage = parentCode !== null && stageOfTemplate(byCode, parentCode) !== null;
-  const needsStage = taskKind === 'REVIEW' || (taskKind === 'CHECK' && checkKind !== 'MONTHLY');
-  if (needsStage && !inStage) {
+  if (requiresStageParent(taskKind, checkKind) && !inStage) {
     invalid(`${TASK_KIND_LABELS[taskKind]}任务必须放在某个环节之下`);
   }
 
-  const confirmOptions =
-    taskKind === 'AFFAIR' ? textList(take('confirmOptions'), '登记项', 10, 20) : [];
+  const confirmOptions = spec.supportsConfirmOptions
+    ? textList(take('confirmOptions'), '登记项', 10, 20)
+    : [];
   const config = normalizeTaskConfig(take('config'));
 
-  const exitCodes =
-    taskKind === 'STAGE'
-      ? textList(take('exitCodes'), '结束点', 20, 32).map((c) => c.toUpperCase())
-      : [];
+  const exitCodes = spec.supportsExitTasks
+    ? textList(take('exitCodes'), '结束点', 20, 32).map((c) => c.toUpperCase())
+    : [];
   for (const exit of exitCodes) {
     const t = byCode.get(exit);
     if (!t || t.parentCode !== code || !t.isActive) {
@@ -252,21 +253,26 @@ export function normalizeTaskTemplate(
     }
   }
 
-  const isReview = taskKind === 'REVIEW';
-  const defaultReviewModelId = isReview ? optionalId(take('defaultReviewModelId')) : null;
-  const defaultRubricId = isReview ? optionalId(take('defaultRubricId')) : null;
+  const defaultReviewModelId = spec.supportsRubric
+    ? optionalId(take('defaultReviewModelId'))
+    : null;
+  const defaultRubricId = spec.supportsRubric ? optionalId(take('defaultRubricId')) : null;
   // 研发管理与环节是任务层次的结构，不要求材料
-  const defaultMaterialSetCode = isFixedTemplate({ taskKind })
+  const defaultMaterialSetCode = spec.isContainer
     ? null
     : (optionalId(take('defaultMaterialSetCode'))?.toUpperCase() ?? null);
 
   const rawActive = take('isActive');
   const isActive = rawActive === undefined ? true : rawActive === true;
-  if (!isActive && isFixedTemplate({ taskKind })) invalid('研发管理与五个环节不能停用');
+  if (!isActive && spec.isContainer) invalid('研发管理与五个环节不能停用');
   if (current && (!isActive || parentCode !== current.parentCode)) {
     // 结束点要一直是本环节下启用的任务：停用或移走之前先从结束点中去掉
     const oldStage = current.parentCode ? byCode.get(current.parentCode) : undefined;
-    if (oldStage?.taskKind === 'STAGE' && oldStage.exitCodes.includes(code)) {
+    if (
+      oldStage &&
+      taskKindSpec(oldStage.taskKind).supportsExitTasks &&
+      oldStage.exitCodes.includes(code)
+    ) {
       invalid(`「${name}」是「${oldStage.name}」的结束点，请先从结束点中去掉再停用或移动`);
     }
   }
@@ -285,7 +291,7 @@ export function normalizeTaskTemplate(
   // 评审默认沿用通用流程；沿用时不另设预设元任务
   const rawCommon = take('usesCommonFlow');
   const usesCommonFlow =
-    taskKind === 'REVIEW' && (rawCommon === undefined ? !current : rawCommon === true);
+    spec.supportsCommonFlow && (rawCommon === undefined ? !current : rawCommon === true);
   if (usesCommonFlow && Array.isArray(input.presetMetaTasks) && input.presetMetaTasks.length > 0) {
     invalid('沿用评审通用流程时不另设预设元任务');
   }

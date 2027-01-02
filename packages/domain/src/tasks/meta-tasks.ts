@@ -16,6 +16,7 @@ import {
 } from './meta-task-templates.ts';
 import type { MetaTaskProgress } from './progress.ts';
 import { isContainerTask } from './progress.ts';
+import { taskKindSpec } from './task-kind-spec.ts';
 import type { MetaTask, NotifyMemberScope, Task } from './tasks.ts';
 
 /**
@@ -70,8 +71,7 @@ function invalid(message: string): never {
 }
 
 /** 评审与检查的元任务分准备、实施、确认三段，其他任务不分段 */
-const needsPhase = (task: Pick<Task, 'taskKind'>) =>
-  task.taskKind === 'REVIEW' || task.taskKind === 'CHECK';
+const needsPhase = (task: Pick<Task, 'taskKind'>) => taskKindSpec(task.taskKind).phasedMetaTasks;
 
 /** 以 base 为底，覆盖提交了的项，按整体校验，返回完整的字段。 */
 function normalize(task: Task, input: MetaTaskInput, base: MetaTask): MetaTask {

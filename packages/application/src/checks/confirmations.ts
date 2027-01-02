@@ -12,6 +12,7 @@ import {
   type Confirmation,
   type ConfirmationKind,
 } from '../../../domain/src/tasks/confirmations.ts';
+import { isIncomeAuditTask } from '../../../domain/src/tasks/task-kind-spec.ts';
 import type { Task } from '../../../domain/src/tasks/tasks.ts';
 import type { UseCaseContext } from '../context.ts';
 import { loadProjectMaterials } from '../review-confirmations.ts';
@@ -24,11 +25,11 @@ function assertProjectManage(ctx: UseCaseContext, action: string) {
 }
 
 export function isSupportedCheckTask(t: Task): boolean {
-  return t.taskKind === 'CHECK' || (t.taskKind === 'AFFAIR' && t.templateCode === 'INCOME_AUDIT');
+  return t.taskKind === 'CHECK' || isIncomeAuditTask(t);
 }
 
 export function confirmationKindForTask(t: Task): ConfirmationKind {
-  if (t.taskKind === 'AFFAIR' && t.templateCode === 'INCOME_AUDIT') {
+  if (isIncomeAuditTask(t)) {
     return 'INCOME_AUDIT_CONFIRMATION';
   }
   if (t.checkKind === 'MONTHLY') return 'MONTHLY_CHECK_CONFIRMATION';

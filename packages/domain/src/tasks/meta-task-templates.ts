@@ -1,5 +1,6 @@
 import { DomainError } from '../common/errors.ts';
 import { textList } from '../common/text-list.ts';
+import { taskKindSpec } from './task-kind-spec.ts';
 import type { TaskKind } from './task-templates.ts';
 
 /**
@@ -344,7 +345,7 @@ export function normalizePresetMetaTasks(
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) invalid('预设元任务必须为列表');
   if (raw.length === 0) return [];
-  if (taskKind === 'MANAGEMENT' || taskKind === 'STAGE') {
+  if (taskKindSpec(taskKind).isContainer) {
     invalid('研发管理与环节不直接带元任务，请放在环节下的任务里');
   }
   if (raw.length > 30) invalid('预设元任务最多 30 项');
