@@ -201,3 +201,12 @@
 | **C2：`packages/data-io/spreadsheet` 底座与探针** | 已完成 | • 迁移 `guard` 与 `cell-text`，落地结构探针 `profileWorkbook`、策略裁决 `decideEngine`、声明式列定义 `TabularColumnDef`、`ImportPreview` 与同源模板生成器 `buildTabularTemplate`。            | 探针三级分流与模板回环测试通过。                                       |
 | **C3：DuckDB 运行时与混合导入流水线**             | 已完成 | • 接入原生 `@duckdb/node-api`（`read_xlsx` / `COPY ... FORMAT xlsx`），实现 `DUCKDB` 与 `AI 表头映射 + DuckDB 全表清洗` 混合流水线；迁移人员批量导入至声明式列定义。                          | DuckDB 实测与人员导入接口测试通过。                                    |
 | **C4：复杂语义表统一路由、文档同步与全量验收**    | 已完成 | • 新增 `extractWorkbookGrid` 与 `routeSemanticWorkbookImport`（Tier 1 元数据直读 + Tier 3 AI 语义抽取强制复核），接入线下打分表预览路由并同步 `DOC-04`/`08`/`10`。                            | 全量 `check:consistency`、`lint`、`test`、`test:e2e` 与 `build` 全绿。 |
+
+### 阶段 A：业务进展审计看板与日志翻译引擎（设计已同步 `DOC-05` / `DOC-06` / `DOC-09`）
+
+| 步骤                               | 状态   | 内容                                                                                                                                                                                      | 验收标准                                                                                     |
+| :--------------------------------- | :----- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| **A0：契约与多粒度视图设计同步**   | 已完成 | • 在 `DOC-05` 定义 `GET /audit/feed` 语义流契约；在 `DOC-06` 明确 `business_audit_log` 归属列与历史回填方案；在 `DOC-09` 补充集中看板 + 项目集/项目履历嵌入方案。                         | `check:consistency`、`format:check` 全绿。                                                   |
+| **A1：审计归属上下文与历史回填**   | 待开始 | • SQLite + PostgreSQL 迁移为 `business_audit_log` 增加 `project_set_id`、`project_id` 及复合索引，一次性回填历史/种子数据并重建不可篡改触发器；更新结构快照与 `writeAudit` 自动归属写入。 | 双栈迁移、结构快照、历史回填与不可篡改触发器单测通过。                                       |
+| **A2：Filter 管道、翻译引擎与API** | 待开始 | • 实现声明式日志翻译引擎（`tier` / `visibility` / 业务摘要 / 直达链接 / 批量查名 / 兜底翻译）与服务端权限脱敏 Filter；落地 `GET /audit/feed` 并注册进 `CapabilityRegistry`。              | 业务管理员 vs 项目人员 vs 系统管理员三视角隔离、未确认评审屏蔽、专家匿名与分页集成测试通过。 |
+| **A3：审计看板与上下文履历呈现**   | 待开始 | • 在看板增加「业务进展日志」多粒度视图（全局 / 项目集 / 单项目 + 事件级别筛选）；在项目集页与项目档案页嵌入同源「近期动态 / 进展履历」。                                                  | 前端单测、`build`、全量 `check:consistency` 与 `lint` 全绿。                                 |
