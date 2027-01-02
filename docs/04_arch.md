@@ -318,6 +318,17 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
 - 本版不提供面向其他应用的 AI 访问出口。
 - 以后可以把准备与确认中的事务性元任务交给 agent 执行；评审打分与结果确认仍由人完成。
 
+### 5.3 本体对齐的事务事实存储与多视角投影（阶段 E）
+
+研发过程的核心是本体驱动的事务流（发布 → 执行 → 通知 → 审计），而不是事后拼凑的碎片日志：
+
+- **统一本体事实（`WorkflowFact`）**：领域用例完成一次事务时，直接产出结构化本体事实，携带标准本体动作名（`ontologyAction`，与 `packages/ontology` 对齐）、本体对象坐标（`objectType`、`objectId`、`projectSetId`、`projectId`、`taskId`）以及显式分区的事实载荷（`fact: { public, sensitive? }`）。
+- **存储与通知同源**：
+  - `business_audit_log` 直接按本体坐标与 `{ public, sensitive }` 结构不可篡改落盘，彻底淘汰历史别名（如 `PROJECT_SET_TASK` / `REVIEW_EXECUTION`）与 SQLite/PG 双栈 17 表反查代码；
+  - `sys_notification` 通过 `event_id` 挂靠触发它的同一条事务事实，自身仅维护个人收件箱状态（接收人、已读/未读、分类），消除通知与审计两套文案和路由维护。
+- **极薄的统一投影与确定性脱敏**：
+  - 统一策略守卫按观看者角色确定性裁剪 `sensitive` 分区（无需正则猜字段名），并按「主语 + 本体动作 + 客体 + 结论」轻量渲染，同一份事实同时驱动项目集动态、单项目履历、个人通知收件箱、治理看板与未来 AI/MCP 查询。
+
 ## 修订记录
 
 本文正文写目标架构，与现有实现不同处写明「现状」，不标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-08-IMPL-PLAN` 与 git 记录。
