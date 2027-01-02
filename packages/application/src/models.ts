@@ -7,7 +7,7 @@ import {
 } from '../../domain/src/common/model-endpoint.ts';
 import { toPublicModelDto } from './admin-shared.ts';
 import type { UseCaseContext, ReqBody } from './context.ts';
-import { actorRoleOf } from '../../domain/src/common/permissions.ts';
+import { emitGovernanceFact } from './workflow-fact.ts';
 
 export async function listModels(ctx: UseCaseContext) {
   const { repos } = ctx;
@@ -16,7 +16,7 @@ export async function listModels(ctx: UseCaseContext) {
 }
 
 export async function createModel(ctx: UseCaseContext, input: { body: ReqBody<'createModel'> }) {
-  const { repos, services, actor, traceId, clientIp } = ctx;
+  const { repos, services, actor } = ctx;
   const { displayName, baseUrl, apiKey, modelName, defaultParams, timeoutMs } = input.body;
   if (!displayName || !baseUrl || !apiKey || !modelName) {
     throw new DomainError('VALIDATION_ERROR', '显示名称、接口地址、API Key 与模型标识均不能为空');
@@ -37,15 +37,11 @@ export async function createModel(ctx: UseCaseContext, input: { body: ReqBody<'c
       timeoutMs: Number(timeoutMs ?? 60000),
       createdBy: actor.id,
     });
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitGovernanceFact(tx, ctx, {
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: id,
-      diffSnapshot: { displayName, baseUrl, modelName, apiKeyMask: mask },
-      clientIp: clientIp,
+      detail: { displayName, baseUrl, modelName, apiKeyMask: mask },
     });
   });
 
@@ -57,7 +53,7 @@ export async function updateModel(
   ctx: UseCaseContext,
   input: { modelId: string; body: ReqBody<'updateModel'> },
 ) {
-  const { repos, services, actor, traceId, clientIp } = ctx;
+  const { repos, services, actor } = ctx;
   const modelId = String(input.modelId);
   const existing = await repos.models.findModelById(modelId);
   if (!existing) {
@@ -101,14 +97,11 @@ export async function updateModel(
       updatedBy: actor.id,
       resetCallHealth,
     });
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitGovernanceFact(tx, ctx, {
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: modelId,
-      diffSnapshot: {
+      detail: {
         displayName: displayName ?? existing.displayName,
         isActive: isActive ?? existing.isActive,
         baseUrl: nextUrl,
@@ -116,7 +109,6 @@ export async function updateModel(
         apiKeyChanged: Boolean(newKey),
         apiKeyMask: nextMask,
       },
-      clientIp: clientIp,
     });
   });
 
@@ -166,7 +158,7 @@ export async function testModel(
 }
 
 export async function deleteModel(ctx: UseCaseContext, input: { modelId: string }) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const modelId = String(input.modelId);
   const existing = await repos.models.findModelById(modelId);
   if (!existing) {
@@ -179,19 +171,15 @@ export async function deleteModel(ctx: UseCaseContext, input: { modelId: string 
       rest.map((m) => m.id),
       actor.id,
     );
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitGovernanceFact(tx, ctx, {
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: modelId,
-      diffSnapshot: {
+      detail: {
         deleted: true,
         displayName: existing.displayName,
         modelName: existing.modelName,
       },
-      clientIp: clientIp,
     });
   });
   return { id: modelId, deleted: true };
@@ -201,7 +189,7 @@ export async function reorderModels(
   ctx: UseCaseContext,
   input: { body: ReqBody<'reorderModels'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const { orderedIds } = input.body;
   const existing = await repos.models.listModels();
   const known = new Set(existing.map((m) => m.id));
@@ -210,15 +198,11 @@ export async function reorderModels(
   }
   await repos.runInTx(async (tx) => {
     await tx.models.reorderModels(orderedIds, actor.id);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitGovernanceFact(tx, ctx, {
       action: 'MODEL_CONFIG_CHANGED',
       targetType: 'AI_MODEL_CONFIG',
       targetId: orderedIds[0]!,
-      diffSnapshot: { orderedIds },
-      clientIp: clientIp,
+      detail: { orderedIds },
     });
   });
   const rows = await repos.models.listModels();

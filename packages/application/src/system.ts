@@ -3,11 +3,12 @@ import { DomainError } from '../../domain/src/common/errors.ts';
 import { maskScoresRecursively } from './admin-shared.ts';
 import { performBackup } from './maintenance.ts';
 import type { UseCaseContext, ReqBody, QueryInput } from './context.ts';
-import { actorRoleOf, can, isScoreBlind } from '../../domain/src/common/permissions.ts';
+import { can, isScoreBlind } from '../../domain/src/common/permissions.ts';
 import { startLongJob } from './long-jobs.ts';
+import { emitGovernanceFact } from './workflow-fact.ts';
 
 export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody<'upsertDict'> }) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos } = ctx;
   const { dictType, dictCode, dictLabel, sortOrder, extra, isActive } = input.body;
   if (!dictType || !dictCode || !dictLabel) {
     throw new DomainError('VALIDATION_ERROR', '字典类型、编码与名称不能为空');
@@ -23,15 +24,11 @@ export async function upsertDictItem(ctx: UseCaseContext, input: { body: ReqBody
       extra: (extra ?? {}) as Record<string, unknown>,
       isActive: isActive !== false,
     });
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitGovernanceFact(tx, ctx, {
       action: 'DICT_CHANGED',
       targetType: 'SYS_DICT',
       targetId: `${dictType}:${dictCode}`,
-      diffSnapshot: { dictLabel, isActive: isActive !== false },
-      clientIp: clientIp,
+      detail: { dictLabel, isActive: isActive !== false },
     });
   });
   return { saved: true };
@@ -47,7 +44,7 @@ export async function setConfig(
   ctx: UseCaseContext,
   input: { configKey: string; body: ReqBody<'setConfig'> },
 ) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos, actor } = ctx;
   const configKey = String(input.configKey);
   const { value } = input.body;
   if (value === undefined) {
@@ -57,15 +54,11 @@ export async function setConfig(
 
   await repos.runInTx(async (tx) => {
     await tx.systemConfig.upsertConfig(configKey, value, actor.id);
-    await tx.audit.recordAuditLog({
-      traceId,
-      actorId: actor.id,
-      actorRole: actorRoleOf(actor),
+    await emitGovernanceFact(tx, ctx, {
       action: 'CONFIG_CHANGED',
       targetType: 'SYS_CONFIG',
       targetId: configKey,
-      diffSnapshot: { before: prev, after: value },
-      clientIp: clientIp,
+      detail: { before: prev, after: value },
     });
   });
 
@@ -160,18 +153,14 @@ export async function getSystemHealth(ctx: UseCaseContext) {
  * 页面经 startBackupJob 以长任务发起；这里是任务里实际执行的部分。
  */
 export async function triggerBackup(ctx: UseCaseContext) {
-  const { repos, actor, traceId, clientIp } = ctx;
+  const { repos } = ctx;
   const result = await performBackup(ctx);
 
-  await repos.audit.recordAuditLog({
-    traceId,
-    actorId: actor.id,
-    actorRole: actorRoleOf(actor),
+  await emitGovernanceFact(repos, ctx, {
     action: 'BACKUP_RUN',
     targetType: 'SYS_BACKUP',
     targetId: result.backupFile,
-    diffSnapshot: { source: 'MANUAL_TRIGGER', createdAt: result.createdAt },
-    clientIp: clientIp,
+    detail: { source: 'MANUAL_TRIGGER', createdAt: result.createdAt },
   });
 
   return { backupFile: result.backupFile, createdAt: result.createdAt };
