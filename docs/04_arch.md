@@ -230,7 +230,7 @@ flowchart TB
    | `LEADER`         | 全局 / 项目集 / 单项目   | 不返回 `rawDetail`（`undefined`），仅看业务摘要             | 匿名「评审专家」 | 需已确认才可见（fail-closed）      |
    | `PROJECT_MEMBER` | SQL 下推仅限本人参与项目 | 不返回 `rawDetail`（`undefined`），屏蔽所有治理类事件       | 匿名「评审专家」 | 需已确认才可见（fail-closed）      |
    - **复合角色匿名化**：操作人同时具备多个角色（如 `EXPERT+MEMBER`）时，按 `actorRole.split('+')` 判定，只要含 `EXPERT` 且不含 `BIZ_ADMIN`，对非业务管理员一律匿名化；
-   - **诚实的风险边界**：当前 `public` / `sensitive` 分区的正确归口仍依赖写入方纪律（确定性脱敏保证“按分区裁剪”，不自动纠正“分错区”），需通过核心敏感键的编译期禁用约束与 `SYS_ADMIN` 盲视集成测试共同守卫；其余演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
+   - **诚实的风险边界**：当前 `public` / `sensitive` 分区的正确归口仍依赖写入方纪律（确定性脱敏保证“按分区裁剪”，不自动纠正“分错区”）；除由 `ForbiddenPublicFactKey` 编译期禁键与 `SYS_ADMIN` Fail-Closed 集成测试守卫外，**显式约定：新增敏感业务事实字段时，须同步补充 `ForbiddenPublicFactKey` 枚举与 `audit-policy` 脱敏单测**；其余演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
 
 ```mermaid
 flowchart LR

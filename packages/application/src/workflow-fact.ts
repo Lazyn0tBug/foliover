@@ -81,7 +81,11 @@ export type WorkflowFactScope =
       };
     };
 
-/** 禁止误放入公开分区的评审分数与判定敏感键（编译期防呆） */
+/**
+ * 禁止误放入公开分区的评审分数与判定敏感键（编译期防呆）。
+ * 约定（DOC-04 §3.4）：新增任何敏感业务事实字段时，须同步补充此枚举，并在
+ * `packages/domain/tests/audit-policy.test.ts` 中覆盖对应的脱敏回归测试。
+ */
 export type ForbiddenPublicFactKey =
   | 'score'
   | 'scores'
