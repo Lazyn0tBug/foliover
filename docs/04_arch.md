@@ -81,36 +81,89 @@
 4. **纯内网零多余中间件基线（统一 Bun 运行时）**：
    - 保留零外部依赖运行模式（Bun 1.4+ + SQLite WAL + Hono + Vite/React 19；开发期 Vite `WEB_PORT`（默认 3000）+ API `API_PORT`（默认 3001），生产 `bun run start` 单进程），同时架构无缝扩展至 Bun + Hono + PostgreSQL 17 生产拓扑。
 
-### 1.2 四层逻辑架构图
+### 1.2 架构全景：纵向四层边界与本体驱动的五大引擎联动
+
+系统在**依赖方向**上坚守四层单向倒置，在**运行机制**上则以**「本体对齐存储」为轴心**，打破传统“CRUD 建表 + 外挂日志/通知/权限补丁”的割裂形态，形成五大引擎的端到端联动：
+
+1. **核心设计思路转变**：
+   - **本体即存储契约**：不仅展示层按本体组织，持久化层也直接按本体对象边界（5 域解耦表、受控 JSON 扩展列）与本体事务坐标（`ontology_action`、`object_type`、`project_set_id / project_id / task_id` + `{ public, sensitive }` 显式分区）落盘，彻底淘汰事后多表反查胶水；
+   - **一件事，多视角呈现**：事务的发布、执行、通知与进展审计是同一份本体事实在不同维度的投影——`sys_notification` 经 `event_id` 挂靠触发它的事务事实，前端全局动态、项目集履历、单项目档案与个人收件箱共享同一信源；
+   - **确定性裁剪替代正则猜测**：因为写入时已将事实显式分区为 `public` 与 `sensitive`，权限与脱敏引擎在读侧按观看者角色做确定性裁剪，零猜字段风险；
+   - **服务端减负、前端算力前移**：外部数据经 `packages/data-io` 三级路由清洗入库，服务端 `data-access` 以批量装载与游标流消除 N+1 与无用 `COUNT(*)`，脱敏后的安全数据交由前端 `data-engine` 缓存并在本地内存完成 0-SQL 筛选与搜索。
+
+#### 图 1：以「本体存储」为轴心的五大引擎联动
+
+```mermaid
+flowchart TB
+  subgraph Storage["1. 本体对齐存储层（单一事实底座）"]
+    S1["业务实体存储：5 域解耦表 + 受控 JSON 扩展列"]
+    S2["本体事务事实：WorkflowFact（本体动作/对象/三维坐标 + public/sensitive 分区）"]
+    S3["技术配置留痕：GovernanceFact（与业务本体显式隔离）"]
+  end
+
+  subgraph Write["2. 写入与通知引擎（同源驱动）"]
+    W1["emitWorkflowFact（编译期强类型坐标）"] --> S2
+    W1 -->|"同事务 event_id 挂靠"| W2["DomainEventBus → sys_notification（个人收件箱态）"]
+    W3["emitGovernanceFact"] --> S3
+  end
+
+  subgraph Policy["3. 权限与脱敏引擎（确定性裁决）"]
+    P1["闸门权限：permissions.ts（角色并集 / 兼任冲突 / 成绩盲视）"]
+    P2["确定性投影脱敏：audit-policy.ts（按角色裁剪 sensitive / 专家匿名 / 未确认门控）"]
+  end
+
+  subgraph DataEngine["4. 统一数据引擎（导入 · 装载 · 缓存 · 前端计算）"]
+    D1["数据交换 packages/data-io：探针 + 元数据 / DuckDB / AI 三级路由"]
+    D2["服务端 data-access：EntityLoader 批量装载 + CursorFeedLoader 游标流"]
+    D3["前端 data-engine：DataCache 分级缓存/写后失效 + DataPipeline 0-SQL 筛选"]
+  end
+
+  subgraph UI["5. 多视角语义交互层"]
+    U1["无侧栏沉浸式空间：全景矩阵 / 项目档案 / 决策中心 / Ctrl+K"]
+    U2["同一本体事实多粒度投影：全局动态 · 项目集动态 · 单项目履历 · 个人通知"]
+  end
+
+  D1 --> Write
+  S1 & S2 --> D2 --> Policy --> D3 --> UI
+  W2 --> UI
+```
+
+#### 图 2：四层依赖倒置静态边界
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│ 1. 边界接入层 (Interface Layer)                                                   │
-│    • React 19 无侧栏沉浸式前端（56px 顶栏胶囊 + CommandPalette + data-engine 缓存）│
-│    • Hono REST 网关（Cookie + Memory Bearer + Origin CSRF + 角色/能力守卫）        │
-├────────────────────────────────────────┬─────────────────────────────────────────┤
-│                                        ▼ 调用按域划分的用例与窄端口                 │
-│ 2. 用例编排与事件层 (Application & Harness)                                        │
-│    • 事务边界（runInTx）、data-access（EntityLoader / CursorFeedLoader）、长任务    │
-│    • 双轨事实发射（emitWorkflowFact / emitGovernanceFact）+ DomainEventBus 派发     │
-│    • 按 5 应用域隔离用例与窄仓储端口；packages/agent-harness 只读编译与看板分析     │
-├────────────────────────────────────────┬─────────────────────────────────────────┤
-│                                        ▼ 执行纯领域逻辑 (Pure Domain Logic)        │
-│ 3. 核心业务层 (Domain & Core — 零外部依赖，5 应用域解耦)                           │
-│    ├── ① 底座     : people/ · research/ (ProjectTermination) · materials/         │
-│    ├── ② 调度引擎 : tasks/ (TaskExecutor · TaskItemConclusion · Barrier)          │
-│    │                 └── 挂载执行器: review/ (+ rubric-core) · check/ · AFFAIR    │
-│    ├── ③ 能力库   : capability/ (单向只读感知来源项目状态)                         │
-│    ├── ④ 通知服务 : notifications/ (订阅 DomainEventBus 派发通知与待办聚合)        │
-│    └── ⑤ 公共内核 : common/ (permissions · audit-policy · audit-translator)       │
-├────────────────────────────────────────▲─────────────────────────────────────────┤
-│                                        │ 实现窄仓储与网关端口 (Adapters)           │
-│ 4. 基础设施与公共数据交换层 (Infrastructure · Persistence · packages/data-io)      │
-│    • SqliteRepository / PgRepository（行锁、部分唯一索引约束轮次、Append-Only审计） │
-│    • packages/data-io（JSON 安全原语 + DuckDB/ExcelJS/AI 三级表格路由）            │
-│    • Argon2id / AES-256-GCM / OpenAI 兼容端点 / 内容寻址 BlobStorage               │
-└──────────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 1. 边界接入层 (Interface)                                                     │
+│  • 无侧栏沉浸式前端（AppShell / CommandPalette）                              │
+│  • 前端数据引擎（src/lib/data-engine：DataCache · DataPipeline · useDataView） │
+│  • Hono REST 网关（Cookie/Bearer · CSRF · Zod · 能力守卫）                    │
+├──────────────────────────────────────┬────────────────────────────────────────┤
+│                                      ▼ 调用按域划分的用例与窄端口              │
+│ 2. 用例编排与数据访问层 (Application & Harness)                               │
+│  • 服务端数据访问（packages/application/data-access：EntityLoader · CursorFeed）│
+│  • 双轨事实发射（emitWorkflowFact / emitGovernanceFact）+ DomainEventBus      │
+│  • 5 应用域窄端口用例 · LongJob · agent-harness（只读编译与看板分析）          │
+├──────────────────────────────────────┬────────────────────────────────────────┤
+│                                      ▼ 执行纯领域逻辑（零外部依赖）            │
+│ 3. 核心领域层 (Domain & Core)                                                 │
+│  • 5 业务域：底座(people/research/materials) · 调度(tasks+执行器) · 能力 · 通知│
+│  • 策略与投影内核：permissions · audit-policy（确定性脱敏）· audit-translator │
+├──────────────────────────────────────▲────────────────────────────────────────┤
+│                                      │ 实现窄仓储与网关端口（Adapters）        │
+│ 4. 基础设施与公共数据交换层 (Infrastructure · Persistence · packages/data-io) │
+│  • 数据交换引擎（packages/data-io：json 原语 · spreadsheet 探针/DuckDB/AI）   │
+│  • SQLite / PostgreSQL 双栈仓储 · BlobStorage · Argon2id / AES-256-GCM        │
+└───────────────────────────────────────────────────────────────────────────────┘
 ```
+
+### 1.3 三域分层约束原则（构造即正确）
+
+为使系统从写入第一行代码起就**避免产生非法状态、漏坐标或碎片字段**，而不是靠事后脚本补救，所有约束严格按三个域分层归口：
+
+| 约束域              | 管辖范围                                                                       | 核心约束手段                                                                                                                                        |
+| :------------------ | :----------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **业务域**          | 研发实体、状态流转、角色兼任冲突、评审/检查/交付规则、业务事实本体坐标         | **本体逻辑 + 编译期强类型 + 领域不变量**：在事务入口直接拒绝非法状态；`emitWorkflowFact` 按 `objectType` 判别联合类型编译期强制坐标，IDE 当场拦截。 |
+| **技术 / 配置域**   | 认证安全、脱敏、请求与文件边界、日志、UTC 时间、系统运维配置（账号/模型/模板） | **技术规则与运行时契约**：Zod 边界校验、DB 防篡改触发器、`audit-policy.ts` 确定性裁剪；全局配置变更走 `emitGovernanceFact`，与业务本体显式解耦。    |
+| **Repo 域（门禁）** | 跨包依赖方向、代码格式、500 行上限、本体清单双向核对                           | **极薄底线兜底**：`pre-commit` 与 `check:consistency` 只守类型系统管不到的静态结构；凡能用类型或运行时契约解决的，不堆入 Repo 域正则脚本。          |
 
 ---
 
@@ -220,6 +273,35 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
   - 输出固定为概况、问题或风险、建议关注；确定性校验要求每条注明本范围内的项目或评审编号，不合格时让模型修正（最多 2 次），仍不合格则本次不保存。
   - 成功的分析写入 `dashboard_analysis`（范围、生成时底层数据的指纹、输入摘要、输出、模型、追溯记录）；查询时重算指纹，与保存时不同即提示数据已变动。分析只作附加内容，不改变规则统计与评审判定。
 
+### 2.7 本体事实存储、同源通知与确定性脱敏引擎
+
+研发过程的发布、执行、通知与审计本质上是**同一件业务事实在不同视角下的呈现**，不再维护割裂的日志、通知与正则脱敏补丁：
+
+1. **双轨强类型发射（`packages/application/src/workflow-fact.ts`）**：
+   - **业务域 `emitWorkflowFact`**：通过 TypeScript 判别联合类型按本体对象层级强制约束坐标——项目级对象（`Project` / `ProjectTermination` / `ReviewRound` / `ReviewItem` / `Score` / `Material` / `CheckRecord`）编译期必填 `projectId`，项目集/任务级对象（`ProjectSet` / `Task` / `MetaTask` / `Review` / `CheckRound`）必填 `projectSetId`，资产库级对象（`Capability` / `Achievement`）支持可选来源项目坐标；载荷显式拆分为 `{ public, sensitive? }`。
+   - **技术/配置域 `emitGovernanceFact`**：专用于账号、AI 模型、系统参数、模板目录与备份维护等无项目归属的全局配置变更（本体动作、对象与坐标恒为 `null`），不污染业务本体。
+2. **零 SQL 坐标落盘与同源通知挂靠**：
+   - 仓储层（`extractAuditCoordinates`）直接按写入方提供的显式三维坐标落盘 `business_audit_log`（含 `ontology_action`、`object_type`、`project_set_id`、`project_id`、`task_id`、`fact_json`），彻底淘汰 SQLite / PostgreSQL 双栈 17 表反查 SQL；
+   - `emitWorkflowFact` 写入事实拿到自增 `eventId` 后，在同一事务内经 `publishDomainEvent` 派发 `sys_notification` 并写入 `event_id` 外键挂靠，通知表仅维护个人收件箱态（接收人、已读/未读、分类），自动去重并按策略排除操作人。
+3. **确定性脱敏与多粒度投影（`audit-policy.ts` + `audit-translator.ts`）**：
+   - `audit-policy.ts` 按观看者角色对 `{ public, sensitive }` 做确定性投影：`BIZ_ADMIN` 见完整分区；`SYS_ADMIN` 对评审与检查类事件确定性丢弃 `sensitive`（不再靠正则猜字段）；`LEADER` 与 `PROJECT_MEMBER` 不暴露原始 `rawDetail`；复合角色（如 `EXPERT+MEMBER`）对非 `BIZ_ADMIN` 统一匿名化为「评审专家」；`AFTER_CONFIRMATION` 事件在评审未确认前 fail-closed 屏蔽。
+   - 同一份本体事实经极薄投影器同时驱动全局决策看板动态、项目集近期动态、单项目进展履历与个人通知收件箱。演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
+
+### 2.8 统一数据引擎（导入 · 装载 · 缓存 · 前端计算）
+
+为消除外部表格解析、服务端 N+1 查询与前端重复状态样板，数据处理被抽象为贯通三层的独立数据引擎（详细契约与 TTL 规则见 `DOC-10-COMMON-CAPABILITIES` §2–§4、§5.5）：
+
+1. **数据交换入口（`packages/data-io/`，零业务依赖）**：
+   - `json/` 统一收口安全解析、PG `jsonb` 读取、Zod 扩展列校验/补丁合并、确定性序列化与脱敏；
+   - `spreadsheet/` 以「`xlsx-guard` 安全检查 → `profiler` 结构探针 → 三级路由引擎（Tier 1 自描述元数据 / Tier 2 `@duckdb/node-api` + AI 表头映射 / Tier 3 AI 语义抽取强制人工预览）→ 统一 `ImportPreview<T>` 契约」处理全部 Excel 导入导出，前端 React 永不直接解析 Excel。
+2. **服务端数据访问层（`packages/application/src/data-access/`）**：
+   - `EntityLoader` 在单次请求生命周期内按需收集 ID、去重并走单次批量 `IN (...)` 缓存至请求内 `Map`（覆盖项目、项目集、评审、已确认执行轮次等），彻底消除全表拉取与 N+1；
+   - `CursorFeedLoader` 封装无 `COUNT(*)`（`skipCount`）的游标分批读取、权限/脱敏过滤与精准 `nextCursor` 推进，配合 `(project_set_id, id DESC)` / `(project_id, id DESC)` 索引支持无限增长业务流。
+3. **前端数据引擎（`src/lib/data-engine/`）**：
+   - `DataCache` 提供同 URL 并发请求去重（in-flight dedup）、epoch 防陈旧回写、静态目录/动态视图分级 TTL、挂钩 `src/api/http.ts` 的写后按前缀自动失效，以及 401/登出全量清空；
+   - `DataPipeline`（纯函数）对服务端已裁决脱敏后的安全数据在前端内存完成多维筛选、搜索、排序与分页，实现筛选切换 **0 次 SQL、0ms 响应**；`useDataView` 将缓存、竞态取消（`AbortController`）、游标 `loadMore` 与本地管道合而为一。
+4. **安全红线**：权限范围过滤、未确认评审屏蔽、专家匿名化与系统管理员成绩盲视 **100% 留在服务端**；前端数据引擎只处理服务端裁决脱敏后的安全结果。
+
 ## 3. 安全基线与工程内建支撑
 
 1. **认证与 CSRF 防护**：Argon2id（64MB / 3 次迭代）密码哈希，由 Bun 内置的 `Bun.password` 计算，只认 `$argon2id$` 哈希（不依赖 npm `argon2`，不兼容旧 scrypt，2026-12-18）；批量导入人员时同一次导入里相同的初始口令只算一次哈希（在事务外），导入的账号都须首次登录改口令，改后各自生成新哈希；`POST /api/v1/auth/login` 按来源 IP 限流（每分钟 30 次，超限返回 `429 RATE_LIMITED`，在密码哈希之前拦截）；连续 5 次错密锁定 15 分钟（失败次数原子累加，并发错密不漏计；锁定提示按剩余分钟显示；不存在的账号同样做一次哈希比对，且账号不存在与密码错误返回统一提示「账号或密码错误」，避免以响应时间或提示语探测账号）；`HttpOnly; SameSite=Lax` Cookie（HTTP 与 HTTPS 一致）+ 内存 Bearer 降级通道（登录响应回传 `sessionToken`，仅存内存，供 iframe 等 Cookie 受限场景）；靠 Cookie 鉴权的状态变更请求必须带同源 `Origin` 或 `Referer`，两者都缺即 `403`，带 Bearer 的请求不受此限；禁用/重置密码即时吊销全部会话，本人改密码吊销本会话以外的全部会话。
@@ -283,16 +365,11 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
    - **测试在两种数据库上都跑**：两种数据库的仓储各自手写，只在 SQLite 上测会漏掉只在 PostgreSQL 上出现的问题。API 与端到端测试统一用 `packages/infrastructure/tests/support/test-repos.ts` 的 `createTestRepositoryContext(dbPath)` 建仓储：默认 SQLite；`TEST_DB_DRIVER=postgres` 时在 `TEST_PG_URL`（有建库权限的连接）上为每个测试文件临时建库、自动迁移并写种子数据，`repos.maintenance.close()` 时删库。`bun run test:pg` 即按此跑 `apps/`、`tests/e2e/` 与 `pg-jsonb.test.ts`，持续集成的 PostgreSQL 17 任务也跑这一步。测试里与库有关的预期（如备份文件扩展名）从 `repos.maintenance` 取，不写死。本机没有 PostgreSQL 17 时用 `bun run test:pg:docker`：`docker/compose.test.yml` 起与生产同一镜像的 PostgreSQL 17（数据放内存），测试容器用 `docker/Dockerfile` 的 `deps` 阶段（自带 Bun、依赖与 pg_dump 17），源码从本机挂进去跑 `bun run test:pg`，结束或中断都会收掉容器；只要数据库时用 `bun run db:test-pg:up`，本机连 `127.0.0.1:55432`。
    - **仓储按领域分文件**：`repositories/sqlite/` 与 `repositories/pg/` 下文件名一一对应，每个文件导出一个 `createXxxRepositories(db 或 q)`，返回一组仓储（如 `reviews.ts` 返回评审与任务两个仓储，它们共用任务关联项目的读取）。入口 `sqlite-repositories.ts` / `pg-repositories.ts` 只管连接锁与事务、组装和维护端口；行到领域对象的转换只写一份（`repositories/row-mappers.ts` 的 `createRowMappers`），两种数据库的差别（时间列、JSON 列）由各自目录 `row-mappers.ts` 里的 `RowCodec` 提供，新增字段只改共用的那份。新增仓储方法时两个目录的同名文件一起改。端口也按聚合分文件：`packages/domain/src/ports/` 下一个聚合一个文件（如 `users.ts`、`system-config.ts`、`models.ts`、`executions.ts`），`repository-context.ts` 只组装 `RepositoryBundle` 与 `RepositoryContext`；`maintenance.ts`（连通延迟、备份、关闭连接）是运维端口，不进事务。不设「管理」这类按页面归类的杂项仓储；仓储方法不写成可选，两种数据库都必须实现，用例里不留“没实现就跳过”的分支。
    - 按外键取多行的列要有普通索引：`review_execution(activity_id, sequence_no, depth, created_at)` 与 `review(rubric_id)` 由迁移 `0012_query_indexes.sql`（SQLite 在基线 `0001_baseline.sql` 里）补上；部分唯一索引只覆盖满足条件的行，按外键取全部行时用不上。
-9. **前端按页面加载与大组件拆分**：
-   - **应用外壳与路由表**（`src/app/`）：`App.tsx` 只管启动、登录、强制改密码与 401/登出缓存清空，登录后交给无侧栏极简 `AppShell.tsx`（56px 毛玻璃顶栏、左右统一胶囊组、`⚙ 配置` 收纳、领导只读模式、语义面包屑横跳与 `Ctrl+K` `CommandPalette` 全局快速定位）。网址、页面标题、谁能进、顶栏入口都在 `route-table.ts` 一处定义（纯数据与纯函数，配单测），网址对应的页面组件在 `pages.tsx`；没有匹配或没有权限进的网址显示工作台，标题也随之显示「工作台」。登录者经 `session.tsx` 的 `SessionProvider` 提供，页面用 `useCurrentUser()` 取，不再由 App 层层传 `currentUser`；页面按能力判断能不能显示某个入口或按钮：`can(user, 能力)`、`isScoreBlind(user)`（经 `permissions.ts` 从 `packages/domain/src/common/permissions.ts` 转出，与服务端用同一份能力表），再加 `canOpenRubrics`；路由表的 `allow` 与顶栏入口也按能力给出，单测检查两者一致。页面不判断「是哪个角色」，也不比较 `platformRole` 字符串：除 `permissions.ts` 与系统管理里编辑用户角色的 `admin/console/UserModals.tsx` 外，前端不写 `'SYS_ADMIN'` / `'BIZ_ADMIN'`，读 `platformRole` 只为经 `PLATFORM_ROLE_LABELS[…]` 显示角色简称（一致性检查第 25 条）。这些只决定界面显示哪些入口与按钮，真正的权限仍由服务端校验。新增页面：在 `route-table.ts` 加一项（需要顶栏入口时在 `navItemsFor` 加一项），在 `pages.tsx` 加对应渲染。
-   - **路由级按需加载**：登录、改密码与工作台（登录后首页）随入口加载，其余页面在 `src/app/pages.tsx` 用 `lazyPage(() => import(...), '导出名')`（`src/lib/lazy-page.ts`）声明，进入时才下载，主内容区在按路由重建的错误边界内包一层 `Suspense`。`lucide-react` 图标合成一个 `icons` 文件（`vite.config.ts` 的 `codeSplitting`），免得拆出十几个几百字节的小文件。
-   - **重新部署后的旧页面**：带哈希的旧文件在新部署后不存在（§3 第 6 条的缓存规则），已打开的页面再进入没加载过的页面会取不到文件。`lazyPage` 与 `vite:preloadError` 认出这类失败后整页刷新一次拿新版本；60 秒内刷新过仍失败（断网或文件确实缺失）就不再刷新，由页面错误边界显示「页面代码加载失败」并回报。
-   - **大组件的拆法**：一个页面组件超过约 500 行、同时管状态、业务规则和大段界面时，按三部分拆：规则写成纯函数（输入当前数据、返回新数据，不改入参，配单测），有副作用的流程（如 AI 对话的发起与轮询）放进自定义 Hook，界面拆成只收数据与回调的展示组件；原组件只管状态、保存与组装。评分模型工作台即按此拆在 `src/features/rubrics/workshop/`（`rubric-draft.ts` 为结构编辑规则）。按同一拆法拆过的还有：评审执行结果页（`src/features/executions/result/`）、活动分支页（`executions/branch/`）、项目详情页（`projects/detail/`）、评审里的评分模型面板（`reviews/rubric-panel/`，读取、保存与修订号冲突时的重新载入在 `useReviewRubric.ts`）、评分模型页的单个评分模型（`rubrics/model/`，权限与删除限制规则在 `rubric-model.ts`）、分派台（`tasks/dispatch/`，预案草稿规则在 `dispatch-draft.ts`）。页面入口文件保留原名原位置，路由表不变；子目录内为 `xxx.ts`（规则）、`useXxx.ts`（数据读写）、展示组件，单测放在子目录的 `tests/`。数据读写的 Hook 只管请求、忙碌与提示，弹窗开关、表单输入等界面状态留在页面组件里。评审面板与评分模型页共用的基线编辑部件放在 `src/features/rubrics/baseline/`：`BaselineWorkbench.tsx`（摘要、公式错误、打开工作台、逐项确认）、`ExcelImportModal.tsx` 与 `useResumedExcelImport.ts`（导入与断线后续接）、`ConfirmBaselineModal.tsx`，共同规则在 `baseline.ts`；两处只在 AI 对话的长任务目标、导入接口与提示文字上不同，由调用方传入。前后端源文件均受 500 行检查（一致性检查第 26 条），仅演示种子数据等明确登记项例外。
-   - **一个文件一个页面入口，弹窗与标签页各自成文件**：`lazyPage` 按模块拆包，两个页面放在一个文件里，进其中一个也会下载另一个，所以每个页面入口单独一个文件（如 `admin/AdminConsoleView.tsx` 与 `experts/ExpertsPoolView.tsx`、`reviews/ReviewsView.tsx` 与 `reviews/ReviewDetailView.tsx`）。页面里的弹窗、标签页已是独立函数的，放到同目录或页面子目录的独立文件（如 `admin/console/` 下各标签页、`executions/ActivityModals.tsx`），几个页面共用的小组件与接口类型放共用文件（如 `reviews/ReviewFormParts.tsx`、`reviews/review-types.ts`）。这类搬动只移文件、补导入导出，不改逻辑，与上一条的拆法分开提交。
-   - **页面按业务概念分目录**（`src/features/`，与后端领域划分一致）：`projects/`（项目列表与详情、项目集、项目集任务树）、`executions/`（评审轮次时间线、评审准备编辑与客观数据录入、专家打分台、进度监控与结果页）、`reviews/`（评审列表与详情、评分模型面板）、`checks/`（检查任务）、`delivery/`（交付与能力成果库）、`tasks/`（任务派发台）、`experts/`（专家库）、`rubrics/`（评分模型工作台）、`dashboard/`（沉浸式主页与决策支持看板）、`admin/`（系统管理与审计）、`auth/`（登录与改密码）。一个页面用到的弹窗放在页面所在目录；别的目录要用时跨目录导入，不为此复制一份。
-   - **页面经 `src/api/` 调接口，类型从用例推出**：`src/api/` 按业务分模块（`account`、`admin`、`projects`、`executions`、`reviews`、`rubrics`、`tasks`、`checks`、`delivery`、`materials`、`views`、`catalog`、`dashboard`、`inbox`、`experts`），每个接口一个函数，页面只调这些函数，不直接写网址、不直接调 `apiFetch` / `apiUpload` / `apiDownload` 或浏览器的 `fetch`（一致性检查第 23 条；例外两处：下载按钮 `DownloadButton.tsx` 收下载路径后自己调 `apiDownload`，前端错误回报 `error-report.ts` 直接用 `fetch`，免得回报失败又回报自己）。`src/api/` 里不写 `any`，拿不准的形状用 `unknown` 再收窄（第 24 条）。请求体用 `Body<'请求名'>`（`packages/contracts/src/requests.ts` 的 `Req` 里同名 zod 结构的输入类型，与服务端校验同一份；各请求体按接口分区写在 `requests/` 下，`Req` 把各分区合并，`tests/requests.test.ts` 检查分区之间没有重名、每个分区都并进了 `Req`），查询参数用 `QueryParams<'请求名'>`；返回值类型不手写，用 `UseCaseResult<typeof 用例函数>` 从 `packages/application` 对应用例的返回值推出，服务端改了返回内容，前端编译即报出所有用到的地方。前端对 `packages/application` 只许 `import type`，且只在 `src/api/` 里引用，打包时不会带进服务端代码（一致性检查第 22 条）。下载按钮收 `src/api/` 给出的下载路径（如 `executionExportPath`）；长任务的发起接口返回 `{ job }`，结果经 `src/api/jobs.ts` 的 `waitForJob<结果类型>` 取得，结果类型同样从用例推出。页面需要的局部形状从这些类型取（`Pick`、`Omit`、`['字段']`），不另抄一份接口。
-   - **弹窗、提示条与确认框用共用组件**（`src/components/`）：弹窗一律用 `Modal`（标题、关闭按钮、可滚动内容区与可选底部按钮栏；按 Esc 关闭，叠着几个时只关最上面一个；点遮罩不关闭，免得误点丢掉填了一半的表单；正在提交时传 `closeDisabled`；打开时焦点移进弹窗、Tab 在弹窗内循环、关闭后焦点回到原处；叠放与焦点循环的规则在 `dialog-stack.ts`，配单测）。出错、成功、说明、提醒四种提示条用 `Notice`，操作结果用 `Feedback` 类型存、`FeedbackNotice` 显示。需要用户确认的操作用 `useConfirm()` 给出的 `confirm` / `confirmWithReason`（需要填原因的，如废弃评审），不用 `window.confirm` / `window.prompt`；危险操作的确认框焦点默认在「取消」上。应用内跳转时的「未保存修改」询问必须同步返回，仍用浏览器自带的确认框（`src/lib/unsaved.ts`）。表格里的行内错误、列表区的「加载失败」占位不属于提示条，不在此列。
-   - **有筛选或搜索的列表只认最后一次请求**：筛选连续切换时多个请求同时在路上，先发的晚到会把旧结果盖到新筛选上。这类列表用 `src/lib/latest-query.ts` 的 `useLatestQuery(load, deps, { initial, errorText })`：每次加载取消上一次（`AbortController` 的 `signal` 经 `src/api/` 函数的选项传给浏览器），只有最后一次的结果、错误与「加载中」结束会写回页面，页面卸载时取消进行中的请求；被取消的请求不算出错。返回的 `error` 已按 `errorMessage` 转好，列表处显示。字典等只需取一次的数据不放进列表加载里。详情页按路由整页重建，不在此列。
+9. **前端架构边界与契约（页面交互与视觉规范详见 `DOC-09-UI-DESIGN`）**：
+   - **应用外壳、路由表与能力守卫**（`src/app/`）：`App.tsx` 负责启动、登录、强制改密码与 401/登出缓存清空，登录后进入无侧栏 `AppShell.tsx`（56px 顶栏胶囊、`⚙ 配置` 收纳、`CommandPalette`）。路由、标题、权限与顶栏入口唯一定义在 `route-table.ts`；登录态经 `SessionProvider` 提供，页面统一按 `can(user, 能力)` / `isScoreBlind(user)` 控制展示，不直接比较角色字符串（一致性检查第 25 条），运行时 UI 禁用「元任务」抽象术语（第 25b 条）。
+   - **按需拆包与大组件治理**：非首屏页面在 `src/app/pages.tsx` 通过 `lazyPage` 按需加载并内置部署刷新兜底（`vite:preloadError`）；前后端源文件统一受 500 行上限守卫（第 26 条），复杂页面按「纯函数规则 / 数据读写 Hook / 展示组件」拆分。
+   - **前端接口类型单一信源（`src/api/`）**：页面只能通过 `src/api/` 调接口（第 23 条），禁止 `any`（第 24 条）；请求体与查询参数复用 `packages/contracts` 的 Zod 推导类型，返回值通过 `UseCaseResult<typeof 用例函数>` 直接从 `packages/application` 推导（仅允许 `import type`，第 22 条）。
+   - **数据消费与竞态防护**：分页流与可本地筛选视图优先使用 `src/lib/data-engine/` 的 `useDataView`（内置缓存、写后失效、`DataPipeline` 与 `AbortController`）；其余带筛选/搜索的异步查询使用 `useLatestQuery` 保证只认最后一次响应。共用弹窗、提示条与二次确认统一使用 `src/components/` 的 `Modal`、`Notice` 与 `useConfirm()`。
 
 ---
 
@@ -322,27 +399,11 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
 - 本版不提供面向其他应用的 AI 访问出口。
 - 以后可以把准备与确认中的事务性元任务交给 agent 执行；评审打分与结果确认仍由人完成。
 
-### 5.3 本体对齐的事务事实存储与多视角投影（阶段 E）
-
-研发过程的核心是本体驱动的事务流（发布 → 执行 → 通知 → 审计），而不是事后拼凑的碎片日志：
-
-- **统一本体事实（`WorkflowFact`）**：领域用例完成一次事务时，直接产出结构化本体事实，携带标准本体动作名（`ontologyAction`，与 `packages/ontology` 对齐）、本体对象坐标（`objectType`、`objectId`、`projectSetId`、`projectId`、`taskId`）以及显式分区的事实载荷（`fact: { public, sensitive? }`）。
-- **存储与通知同源**：
-  - `business_audit_log` 直接按本体坐标与 `{ public, sensitive }` 结构不可篡改落盘，彻底淘汰历史别名（如 `PROJECT_SET_TASK` / `REVIEW_EXECUTION`）与 SQLite/PG 双栈 17 表反查代码；
-  - `sys_notification` 通过 `event_id` 挂靠触发它的同一条事务事实，自身仅维护个人收件箱状态（接收人、已读/未读、分类），消除通知与审计两套文案和路由维护。
-- **极薄的统一投影与确定性脱敏**：
-  - 统一策略守卫（`packages/domain/src/common/audit-policy.ts`）按观看者角色确定性裁剪 `sensitive` 分区（无需正则猜字段名），并按「主语 + 本体动作 + 客体 + 结论」轻量渲染，同一份事实同时驱动项目集动态、单项目履历、个人通知收件箱、治理看板与未来 AI/MCP 查询。
-- **三域分层约束原则（构造即正确）**：
-  - **业务域** → 本体逻辑与编译期类型约束：`emitWorkflowFact` 按 `objectType` 判别联合类型强制提供对应层级的坐标（项目级对象必填 `projectId`，项目集/任务级对象必填 `projectSetId`），领域不变量在事务入口直接拒绝非法状态；
-  - **技术/配置域** → 技术规则与运行时契约：账号、模型、系统参数、模板目录等全局配置变更走独立的 `emitGovernanceFact`（与业务本体显式解耦），配合 Zod 边界、DB 防篡改触发器与 `audit-policy.ts` 守卫；
-  - **Repo 域（`pre-commit` / `check:consistency`）** → 仅守跨包依赖、格式与文件卫生底线，凡能用类型系统或运行时契约解决的问题，不堆入 Repo 域脚本。
-- **实施边界（现状）**：双栈存储结构、零 SQL 坐标提取（`extractAuditCoordinates`）、`emitWorkflowFact` / `emitGovernanceFact` 双轨发射器及 14 个核心业务用例已落地；其余配置与长尾用例按需增量迁入，具体演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
-
 ## 修订记录
 
 本文正文写目标架构，与现有实现不同处写明「现状」，不标注版本。以下是原文头部的版本说明，保留作为设计演进的索引（其中说的「标注」指旧版正文里的版本字样）；逐次改动见 `DOC-08-IMPL-PLAN` 与 git 记录。
 
-- **2027-01-02（数据引擎与本体事实存储）**：新增 §5.3 本体对齐的事务事实存储（`WorkflowFact`、`{ public, sensitive }` 显式分区、`sys_notification.event_id` 挂靠、零 SQL 坐标提取与确定性脱敏内核）；配套服务端 `data-access` 与前端 `data-engine` 规范及演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.5–§5.6。
+- **2027-01-02（本体存储驱动的五大引擎架构重整）**：重构 §1.2 为「以本体存储为轴心的五大引擎联动图 + 四层依赖倒置边界图」，明确设计思路转变；新增 §1.3 三域分层约束原则、§2.7 本体事实存储/同源通知/确定性脱敏引擎、§2.8 统一数据引擎（`data-io` → `data-access` → `data-engine`）；瘦身 §3 第 9 条前端细节（与 `DOC-09-UI-DESIGN` 去重），合并原 §5.3。
 
 - **2026-12-31（五域解耦架构设计）**：§1.1 与 §1.2 确立五个解耦应用域（① 项目与组织底座、② 研发过程任务调度引擎 + `REVIEW`/`CHECK`/`AFFAIR` 挂载执行器、③ 能力与成果资产库、④ 事件驱动通知与待办中心、⑤ 只读看板与 AI 决策分析），引入 `TaskExecutor` 契约、窄仓储端口与 `DomainEventBus`；§2.1 更新不可撤销的 `ProjectTermination`、成果归集即交付及月报检查覆盖全部已立项且进行中的项目；§2.3/§2.4 明确评审确认归属 `ReviewRound` 自身及 `review_item` 取代旧 `activity` 的目标方案，统一「评审准备 / 准备中」术语；§5.1 同步月报范围、Barrier 与交付解耦。
 - **2026-12-29（评审会）**：新增 §2.4a 评审会与日程：开评须先排日程，日程与评审会的状态由那一次推出，通知与须重发，研发中止取消等开评的日程；§2.5 正式评审会的专家改为评审前挑选、各场共用。
