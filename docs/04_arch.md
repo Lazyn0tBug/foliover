@@ -144,16 +144,36 @@ flowchart LR
 
 下表列出第一部分确立的设计思路、设计原则与系统要求分别由哪项关键机制落地：
 
-| 对应的设计思路 / 原则 / 要求                    | 落地的系统机制                                                                              |
-| :---------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| 编译期 AI 与执行期确定性分离 + 推出值不落派生列 | **§3.1 确定性评分计算内核**（无 `eval` 公式引擎、十进制舍入、乐观并发基线）                 |
-| 五应用域解耦 + 事务一致性要求                   | **§3.2 并发一致性、锁顺序与任务执行器**（分支链表部分唯一索引、固定锁顺序、`TaskExecutor`） |
-| 以本体与业务事实为中心 + 三域分层约束           | **§3.3 业务事实存储、同源通知与确定性脱敏**（双轨发射、零 SQL 坐标、`event_id` 挂靠）       |
-| 服务端裁决安全、前端轻量计算 + 性能与缓存要求   | **§3.4 数据交换、批量装载与前端缓存**（`data-io`、`data-access`、`data-engine` 边界）       |
-| 安全与盲评 + 不可篡改要求                       | **§3.5 安全、盲评与内容寻址基线**（认证/CSRF/代理头、双层权限、`BlobStorage`）              |
-| 双栈同构 + 工程可维护要求                       | **§3.6 长任务、双栈持久化与前端类型边界**（`long_job`、UTC/PG `jsonb`、`src/api/` 推导）    |
+| 对应的设计思路 / 原则 / 要求                    | 落地的系统机制                                                                                  |
+| :---------------------------------------------- | :---------------------------------------------------------------------------------------------- |
+| 以本体为中心 + 双栈同构 + 不可篡改要求          | **§3.1 本体对齐的数据存储设计**（三类存储分层、去多态化、正式列 + 受控 JSON、文件与结构分离）   |
+| 编译期 AI 与执行期确定性分离 + 推出值不落派生列 | **§3.2 确定性评分计算内核**（无 `eval` 公式引擎、十进制舍入、乐观并发基线）                     |
+| 五应用域解耦 + 事务一致性要求                   | **§3.3 并发一致性、锁顺序与任务执行器**（分支链表部分唯一索引、固定锁顺序、`TaskExecutor`）     |
+| 以本体与业务事实为中心 + 三域分层约束           | **§3.4 业务事实存储、统一通知与确定性脱敏**（双轨发射、同事务事件通知、四角色脱敏裁决矩阵）     |
+| 服务端裁决安全、前端轻量计算 + 性能与缓存要求   | **§3.5 数据交换、批量装载与前端缓存**（`data-io`、`data-access`、`data-engine` 及缓存克制边界） |
+| 安全与盲评 + 不可篡改要求                       | **§3.6 安全、盲评与 IO 边界**（认证/CSRF/代理头、双层权限、内容寻址与请求体上限）               |
+| 纯内网低运维 + 工程可维护要求                   | **§3.7 长任务、可观测性与前端类型边界**（`long_job`、事件日志与追踪号、`src/api/` 单一推导）    |
 
-### 3.1 确定性评分计算内核（`packages/rubric-core`）
+### 3.1 本体对齐的数据存储设计
+
+持久化层不采用“万能多态表 + 事后拼装”的做法，而是直接按本体对象边界与数据生命周期设计存储模型（具体 DDL 与迁移见 `DOC-06-DB`）：
+
+1. **三类数据生命周期与存储边界**：
+   - **模板表（复制即独立）**：任务模板、元任务模板、评审模型、评分模型初始基线、材料集；创建项目集或选用时整份复制为实例快照，此后修改模板绝不反向影响已有项目集。
+   - **共享目录表（按 ID 引用、全局生效）**：人员与账号、专家组、材料名录、能力与成果目录；跨项目集直接引用，修改后立即对全局可见。
+   - **项目集事务表（按 5 域物理隔离）**：项目集、项目、任务树、评审轮次、检查轮次与记录、任务项结论、项目终止登记；外键边界严格对齐应用域，禁止跨项目集耦合。
+2. **「正式列 + 受控 JSON 扩展列 + 只追加事实表」混合范式与取舍**：
+   - **为什么不把所有属性塞进 JSON，也不全做成 EAV 键值对**：凡用于过滤、排序、聚合统计或唯一约束的字段（如 `project_set_id`、`project_id`、`final_score`、`outcome`、`lifecycle_status`）必须做成**正式列并建索引**；**严禁在 SQL 中查 JSON 内部**（不用 `->>` / `json_extract` / GIN），避免 SQLite 与 PostgreSQL 出现两套方言。
+   - **受控 JSON 扩展列（Schema-on-Write）**：`task_template.config_json`、`task.config_json`、`task_item_conclusion.detail_json`、`capability.metadata_json`、`achievement.metadata_json` 等低频扩展结构，写入前必须经 Zod Schema 校验与受控补丁合并，读取整份反序列化。
+   - **大快照列与列表摘要物理分离**：评审执行的评分模型快照、SOP 与材料快照单份可达数十 KB，列表与看板查询一律走不含快照列的摘要查询，仅在详情页按单节点读取。
+3. **去多态化设计（为什么拆散 `confirmation` 与 `activity` 万能表）**：
+   - 早期通用 `confirmation` 与 `activity` 表通过 `(target_type, target_id)` 多态关联，导致数据库外键失效、单表承担 10 种业务语义、查询充斥分支判断；
+   - 重构后拆为领域自持列与专用表：评审确认归属 `review_execution` 自身、月报轮次确认归属 `check_round` 自身、任务项结论独立存于 `task_item_conclusion`、不可撤销终止独立存于 `project_termination`、`review_item` 取代旧 `activity` 与 `review_activity_spec`，让外键约束与部分唯一索引重新在数据库层生效。
+4. **结构化数据与二进制文件分离 + 双栈同构**：
+   - 关系库只存文件元数据与逻辑路径（`storageUri` 统一 `/` 分隔），二进制文件经 `BlobStorage` 按 SHA-256 内容寻址去重存于本地文件系统 `STORAGE_ROOT`，避免大 BLOB 拖垮备份与 WAL；
+   - SQLite（`bun:sqlite` WAL）与 PostgreSQL 17（`postgres.js`）共享同一套仓储端口、领域行映射器（`row-mappers.ts`）与补丁构造器（`UpdateBuilder`），仅在 `RowCodec` 层封装方言差异（ISO 8601 UTC 时间转换、`jsonb` 单次编码读写），由列结构快照（`structure-snapshot.json`）与双库测试套件守卫同构。
+
+### 3.2 确定性评分计算内核（`packages/rubric-core`）
 
 评分模型的业务含义与规则见 `DOC-02-ONTOLOGY-DESIGN` §9.1–§9.2；技术内核只关心结构校验、公式求值与确定性汇总，不感知评审规则、轮次与环节：
 
@@ -162,7 +182,7 @@ flowchart LR
 - **计分方式注册表**：按 `method`（`EXPERT_SCORE` / `EXPERT_PASS` / `EXPERT_COMMENT` / `OBJECTIVE`）分派校验、表单描述与汇总算法；客观数据在准备期录完并按当前快照计算存盘，开评冻结后出分直接读取、不重算。
 - **基线乐观并发**：评分模型基线通过修订号 `revision` 做乐观锁（冲突回 `409 VERSION_CONFLICT`），不设人工编辑锁；确认绑定 `confirmedRevision`，开评时冻结评审基线并写入当次 `scoreCap`。
 
-### 3.2 并发一致性、锁顺序与任务执行器
+### 3.3 并发一致性、锁顺序与任务执行器
 
 评审轮次、日程与任务调度的业务语义见 `DOC-02-ONTOLOGY-DESIGN` §3.2–§3.3 与 §9.3；并发一致性由以下机制保证：
 
@@ -187,17 +207,30 @@ flowchart TB
   Halt -->|"移除未开始 task_item"| Sched
 ```
 
-### 3.3 业务事实存储、同源通知与确定性脱敏
+### 3.4 业务事实存储、统一通知与确定性脱敏
+
+研发过程的发布、执行、通知与审计是同一件业务事实在不同视角下的呈现，设计上围绕**「双轨强类型事实 → 同事务同源通知 → 确定性角色裁剪」**收口：
 
 1. **双轨发射边界（`packages/application/src/workflow-fact.ts`）**：
    - **业务域 `emitWorkflowFact`**：通过 TypeScript 判别联合类型按本体对象层级编译期强制坐标——项目级对象（`Project` / `ProjectTermination` / `ReviewRound` / `ReviewItem` / `Score` / `Material` / `CheckRecord`）必填 `projectId`，项目集/任务级对象（`ProjectSet` / `Task` / `MetaTask` / `Review` / `CheckRound`）必填 `projectSetId`，资产库级对象支持可选来源项目坐标；载荷显式分为 `{ public, sensitive? }`；
-   - **技术/配置域 `emitGovernanceFact`**：专用于账号、AI 模型、系统参数、模板目录与备份维护等无项目归属的全局配置变更（本体动作、对象与坐标恒为 `null`）。
-2. **零 SQL 坐标落盘与同源通知**：
-   - 仓储写入（`extractAuditCoordinates`）直接按写入方提供的显式坐标落盘 `business_audit_log`，淘汰 SQLite/PG 双栈 17 表反查胶水；
-   - `emitWorkflowFact` 在同一事务内先写入事实获得自增 `eventId`，再经 `publishDomainEvent` 派发 `sys_notification` 并挂靠同一 `event_id`；通知表仅维护个人收件箱状态（接收人、已读/未读、分类）。
-3. **确定性脱敏与已知边界（`audit-policy.ts` + `audit-translator.ts`）**：
-   - 读侧按观看者角色做确定性投影：`BIZ_ADMIN` 见完整分区；`SYS_ADMIN` 对评审与检查类事件确定性丢弃 `sensitive`；`LEADER` 与 `PROJECT_MEMBER` 不暴露原始 `rawDetail`；复合角色（如 `EXPERT+MEMBER`）对非 `BIZ_ADMIN` 匿名化为「评审专家」；`AFTER_CONFIRMATION` 事件在评审未确认前 fail-closed 屏蔽；
-   - **诚实的风险边界**：当前 `public` / `sensitive` 分区的正确归口仍依赖写入方纪律（确定性脱敏保证“按分区裁剪”，不自动纠正“分错区”），需通过核心敏感字段的编译期防呆与 `SYS_ADMIN` 盲视集成测试共同守卫；其余演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
+   - **技术/配置域 `emitGovernanceFact`**：专用于账号、AI 模型、系统参数、模板目录与备份维护等无项目归属的全局配置变更（本体动作、对象与坐标恒为 `null`），不污染业务本体；
+   - **零 SQL 坐标落盘**：仓储写入（`extractAuditCoordinates`）直接按写入方提供的显式坐标落盘 `business_audit_log`，淘汰 SQLite/PG 双栈 17 表反查胶水。
+2. **统一通知机制与架构取舍（`DomainEventBus` + `sys_notification`）**：
+   - **为什么采用同事务同步派发而非外部 MQ**：本系统面向纯内网单机/中小规模团队（单次事务通知接收人通常在个位数至数十人），在 `runInTx` 内经 `DomainEventBus` 同步写入 `sys_notification` 可保证**业务状态、审计事实与站内通知强一致（同生共死、不丢不重）**，避免引入外部消息队列与 Outbox 补偿的运维复杂度；
+   - **同源事实挂靠（`event_id`）**：`emitWorkflowFact` 先写入 `business_audit_log` 拿到自增 `eventId`，再同事务透传给 `publishDomainEvent` 写入 `sys_notification.event_id`；通知表自身只维护个人收件箱状态（接收人、分类 `category`、跳转路由 `targetUrl`、已读态），不重复拷贝大段业务快照；
+   - **接收人解析与防骚扰规则**：按业务范围解析接收人（项目负责人、项目全员、分派专家、活跃业务管理员），统一执行去空、去重，并默认排除当前操作人本人（仅在特定强提醒场景显式 `includeActor: true`）；
+   - **通知与待办（Inbox）的职责分离**：站内通知只记录「已发生的事件推送（只读已读/未读）」，我的待办（待打分、待出分、待确认、待办步骤）则由当前业务状态实时聚合推出，绝不把待办完成态硬塞进通知表。
+3. **确定性脱敏裁决矩阵（`audit-policy.ts` + `audit-translator.ts`）**：
+   读侧按四种观看者视角执行统一裁决，彻底替代散落的正则猜字段：
+
+   | 观看者视角       | 范围隔离                 | `rawDetail` 事实投影                                        | 专家身份         | 未确认评审（`AFTER_CONFIRMATION`） |
+   | :--------------- | :----------------------- | :---------------------------------------------------------- | :--------------- | :--------------------------------- |
+   | `BIZ_ADMIN`      | 全局 / 项目集 / 单项目   | 完整合并 `{ ...public, ...sensitive }`                      | 真实姓名         | 可见                               |
+   | `SYS_ADMIN`      | 全局 / 项目集 / 单项目   | 评审与检查类事件**确定性丢弃 `sensitive`**，仅保留 `public` | 匿名「评审专家」 | 可见（不含分值与结论）             |
+   | `LEADER`         | 全局 / 项目集 / 单项目   | 不返回 `rawDetail`（`undefined`），仅看业务摘要             | 匿名「评审专家」 | 需已确认才可见（fail-closed）      |
+   | `PROJECT_MEMBER` | SQL 下推仅限本人参与项目 | 不返回 `rawDetail`（`undefined`），屏蔽所有治理类事件       | 匿名「评审专家」 | 需已确认才可见（fail-closed）      |
+   - **复合角色匿名化**：操作人同时具备多个角色（如 `EXPERT+MEMBER`）时，按 `actorRole.split('+')` 判定，只要含 `EXPERT` 且不含 `BIZ_ADMIN`，对非业务管理员一律匿名化；
+   - **诚实的风险边界**：当前 `public` / `sensitive` 分区的正确归口仍依赖写入方纪律（确定性脱敏保证“按分区裁剪”，不自动纠正“分错区”），需通过核心敏感键的编译期禁用约束与 `SYS_ADMIN` 盲视集成测试共同守卫；其余演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
 
 ```mermaid
 flowchart LR
@@ -212,7 +245,7 @@ flowchart LR
   Proj -->|"MEMBER / LEADER"| R3["无 rawDetail + 专家匿名 + 确认门控"]
 ```
 
-### 3.4 数据交换、批量装载与前端缓存
+### 3.5 数据交换、批量装载与前端缓存
 
 详细组件 API、TTL 与演进边界见 `DOC-10-COMMON-CAPABILITIES` §2–§4、§5.5–§5.6；系统级职责与取舍如下：
 
@@ -238,7 +271,7 @@ flowchart LR
   Tx -.->|"写后按前缀失效"| Cache
 ```
 
-### 3.5 安全、盲评与内容寻址基线
+### 3.6 安全、盲评与 IO 边界
 
 1. **认证、CSRF 与代理头**：
    - Argon2id（`Bun.password`）密码哈希；登录按来源 IP 限流（30 次/分钟）、连续 5 次错密锁定 15 分钟且统一错误提示；`HttpOnly; SameSite=Lax` Cookie 搭配内存 Bearer 降级通道，Cookie 写请求强制校验同源 `Origin` / `Referer`；禁用或改密即时吊销会话；
@@ -250,14 +283,13 @@ flowchart LR
    - 项目资料与附件经统一 `BlobStorage` 按 SHA-256 去重存于 `STORAGE_ROOT`，存盘前校验扩展名、大小与魔数，支持孤儿文件扫描清理；
    - 非上传请求体上限 5 MB，上传上限由 `MAX_REQUEST_BODY_MB`（默认 60 MB）与 `upload.maxSizeMb`（默认 50 MB）联合约束；生产静态资源流式输出并对带哈希资源设长缓存。
 
-### 3.6 长任务、双栈持久化与前端类型边界
+### 3.7 长任务、可观测性与前端类型边界
 
 1. **异步长任务（`long_job`）**：
    - 评分模型 AI 调整、大表/AI Excel 导入、看板 AI 分析与手动备份统一走 `startLongJob`：同步前置检查后落库立即返回，后台脱离请求执行并每 20 秒刷新心跳，超时 90 秒判为中断（多实例安全），同对象同类型由部分唯一索引互斥（`409 JOB_IN_PROGRESS`），页面刷新可经 `GET /jobs/latest` 续接，已结束任务保留 7 天。
-2. **可观测性、跨平台与双栈持久化**：
+2. **可观测性与跨平台约定**：
    - 全链路 `X-Trace-Id` 贯穿事件式 `pino` 日志（敏感字段自动 `[REDACTED]`、反复告警按键限流）与前端错误边界回报（`POST /api/v1/client-errors`）；
-   - 路径一律用 `pathe` 与 `isInside` / `resolveInside` 防穿越；所有接口时间统一 ISO 8601 UTC（SQLite 读出经 `sqliteTimeToIso` 补齐，前端统一经 `parseServerTime` 转本地时区）；
-   - SQLite 与 PostgreSQL 仓储目录文件一一对应，共享 `row-mappers.ts` 与 `UpdateBuilder`；JSON 列整份存取，PostgreSQL `jsonb` 读用 `readJsonbColumn`、写用 `q.json`（只编码一次），由双库测试与结构快照守卫一致性。
+   - 路径一律用 `pathe` 与 `isInside` / `resolveInside` 防穿越；所有接口时间统一 ISO 8601 UTC（SQLite 读出经 `sqliteTimeToIso` 补齐，前端统一经 `parseServerTime` 转本地时区）。
 3. **前端架构边界与类型单一信源**（布局、视觉令牌与交互详见 `DOC-09-UI-DESIGN`）：
    - 路由、标题、权限与顶栏入口唯一定义在 `src/app/route-table.ts`；页面只按 `can` / `isScoreBlind` 控制展示，不直接比较角色字符串；运行时 UI 禁止暴露「元任务」内部抽象术语；
    - 页面只能经 `src/api/` 调接口（禁止 `any`）；请求参数复用 `packages/contracts` 的 Zod 推导类型，返回值通过 `UseCaseResult<typeof 用例函数>` 直接从 `packages/application` 推导（仅允许 `import type`）；
