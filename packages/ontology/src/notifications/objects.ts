@@ -2,7 +2,7 @@
  * 通知的对象、关系与推出值（DOC-02 §4.7、§7.1）。属性与本体设计的属性表一一对应，由一致性检查第 29 条核对。
  */
 import type { LogicDef, ObjectDef, RelationDef } from '../kernel.ts';
-import { oneOf, p, ref, str, time } from '../define.ts';
+import { int, oneOf, p, ref, str, time } from '../define.ts';
 
 export const Notification: ObjectDef = {
   name: 'Notification',
@@ -16,6 +16,7 @@ export const Notification: ObjectDef = {
     recipientAccountId: p('收件账号', ref('Account'), true, 'SYSTEM'),
     kind: p('种类', oneOf('ARRANGEMENT', 'MATERIAL_LIST', 'TASK', 'RESULT'), true, 'SYSTEM'),
     sourceRef: p('来源对象', str, true, 'SYSTEM'),
+    eventId: p('事务事实', int, false, 'SYSTEM', '挂靠触发本通知的同源事务事实'),
     createdAt: p('发出时间', time, true, 'SYSTEM'),
     readAt: p('已读时间', time, false, 'SYSTEM'),
   },
