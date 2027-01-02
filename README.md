@@ -58,6 +58,7 @@ bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，
 | **DOC-09** | [`docs/09_ui_design.md`](docs/09_ui_design.md)                     | 界面设计：无侧栏沉浸式顶栏、OKLCH 令牌、核心页面蓝图与业务语言规范                     |
 | **DOC-10** | [`docs/10_common_capabilities.md`](docs/10_common_capabilities.md) | 公共能力规范：`data-io`（JSON + 表格三级路由）、`data-access`/`data-engine` 与演进边界 |
 | **DOC-11** | [`docs/11_ontology_automation.md`](docs/11_ontology_automation.md) | 本体演进规范：受控部分一致性、AI 提案、影响面分析与可审计演进闭环                      |
+| **DOC-12** | [`docs/12_fde_delivery_guide.md`](docs/12_fde_delivery_guide.md)   | FDE 现场交付手册：生产部署与反代、L0/L1/L2 客户定制决策树、排障与备份升级              |
 
 ---
 

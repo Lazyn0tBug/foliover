@@ -23,7 +23,7 @@
 | 界面布局、交互口径、业务术语       | `docs/09_ui_design.md`                                                         |
 | 本体演进机制与一致性门禁           | `docs/11_ontology_automation.md`                                               |
 | 里程碑完成、规划调整、遗留项       | `docs/08_impl_plan.md`、`todo.md`                                              |
-| 仓库定位、文档地图、启动与部署运维 | `README.md`、`tutorial.md`                                                     |
+| 仓库定位、文档地图、启动与部署运维 | `README.md`、`tutorial.md`、`docs/12_fde_delivery_guide.md`                    |
 
 ## 3. 术语分层红线
 
