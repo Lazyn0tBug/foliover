@@ -127,19 +127,22 @@ export async function submitMySubmission(
           }
         : undefined;
 
-    await emitWorkflowFact(tx, ctx, {
-      ontologyAction: 'submitScore',
-      objectType: 'Score',
-      objectId: subId,
-      action: resubmitted ? 'SUBMISSION_RESUBMITTED' : 'SUBMISSION_SUBMITTED',
-      targetType: 'REVIEW_SUBMISSION',
-      coordinates: {
-        projectSetId: project?.projectSetId ?? null,
-        projectId: project?.id ?? activity?.projectId ?? null,
-      },
-      publicFact: { executionId: execId, allSubmitted },
-      notify,
-    });
+    const projectId = project?.id ?? activity?.projectId;
+    if (projectId) {
+      await emitWorkflowFact(tx, ctx, {
+        ontologyAction: 'submitScore',
+        objectType: 'Score',
+        objectId: subId,
+        action: resubmitted ? 'SUBMISSION_RESUBMITTED' : 'SUBMISSION_SUBMITTED',
+        targetType: 'REVIEW_SUBMISSION',
+        coordinates: {
+          projectSetId: project?.projectSetId ?? null,
+          projectId,
+        },
+        publicFact: { executionId: execId, allSubmitted },
+        notify,
+      });
+    }
 
     return (await tx.executions.findExecutionSubmission(execId, actor.id))!;
   });

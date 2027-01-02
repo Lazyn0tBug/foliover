@@ -328,7 +328,11 @@ function reviewItemStatus(rule: ReviewRule, rounds: RoundFact[]): ReviewItemStat
   - `sys_notification` 通过 `event_id` 挂靠触发它的同一条事务事实，自身仅维护个人收件箱状态（接收人、已读/未读、分类），消除通知与审计两套文案和路由维护。
 - **极薄的统一投影与确定性脱敏**：
   - 统一策略守卫（`packages/domain/src/common/audit-policy.ts`）按观看者角色确定性裁剪 `sensitive` 分区（无需正则猜字段名），并按「主语 + 本体动作 + 客体 + 结论」轻量渲染，同一份事实同时驱动项目集动态、单项目履历、个人通知收件箱、治理看板与未来 AI/MCP 查询。
-- **实施边界（现状）**：双栈存储结构、零 SQL 坐标提取（`extractAuditCoordinates`）、`emitWorkflowFact` 发射器与核心项目/确认/终止/资料用例已落地；其余主流程写入按需增量迁入（不强求一次性重写纯治理类写入），具体演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
+- **三域分层约束原则（构造即正确）**：
+  - **业务域** → 本体逻辑与编译期类型约束：`emitWorkflowFact` 按 `objectType` 判别联合类型强制提供对应层级的坐标（项目级对象必填 `projectId`，项目集/任务级对象必填 `projectSetId`），领域不变量在事务入口直接拒绝非法状态；
+  - **技术/配置域** → 技术规则与运行时契约：账号、模型、系统参数、模板目录等全局配置变更走独立的 `emitGovernanceFact`（与业务本体显式解耦），配合 Zod 边界、DB 防篡改触发器与 `audit-policy.ts` 守卫；
+  - **Repo 域（`pre-commit` / `check:consistency`）** → 仅守跨包依赖、格式与文件卫生底线，凡能用类型系统或运行时契约解决的问题，不堆入 Repo 域脚本。
+- **实施边界（现状）**：双栈存储结构、零 SQL 坐标提取（`extractAuditCoordinates`）、`emitWorkflowFact` / `emitGovernanceFact` 双轨发射器及 14 个核心业务用例已落地；其余配置与长尾用例按需增量迁入，具体演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
 
 ## 修订记录
 

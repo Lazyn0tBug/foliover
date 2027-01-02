@@ -9,11 +9,13 @@ import type { UseCaseContext } from './context.ts';
 import { publishDomainEvent } from './domain-events.ts';
 
 /**
- * 统一本体事务事实发射器（DOC-04 §5.3、DOC-06 §3）：
- * 单次事务完成时调用一次 `emitWorkflowFact`，在当前数据库事务内原子完成：
- * 1. 按标准本体坐标（ontologyAction / objectType / projectSetId / projectId / taskId）与
- *    显式分区事实（{ public, sensitive? }）写入不可篡改审计表；
- * 2. 若声明了通知投递策略，经 `publishDomainEvent` 挂靠同一 `eventId` 投递站内通知。
+ * 统一事件事实发射器（DOC-04 §5.3、DOC-10 §5.6）：
+ * 按「业务域 vs 技术/配置域」严格分轨，用 TypeScript 类型系统在编译期直接约束，不靠事后脚本补救：
+ * 1. `emitWorkflowFact`（业务域）：按本体对象判别联合类型强制提供对应层级的坐标（如项目级对象必填
+ *    `projectId`，任务/评审级必填 `projectSetId`），单事务原子写审计事实并经 `publishDomainEvent`
+ *    挂靠同源 `eventId` 投递站内通知；
+ * 2. `emitGovernanceFact`（技术/配置域）：用于账号、AI 模型、系统参数、模板目录、备份维护等全局配置变更，
+ *    与业务本体显式解耦（坐标恒为 null）。
  */
 export interface WorkflowFactNotification {
   eventType?: DomainEventType;
@@ -27,23 +29,67 @@ export interface WorkflowFactNotification {
   includeActor?: boolean;
 }
 
-export interface WorkflowFactInput {
+/** 项目级本体对象：编译期强制要求提供 `coordinates.projectId` */
+export type ProjectScopedObjectType =
+  | 'Project'
+  | 'ProjectTermination'
+  | 'ReviewRound'
+  | 'ReviewItem'
+  | 'Score'
+  | 'Material'
+  | 'CheckRecord';
+
+/** 项目集/任务级本体对象：编译期强制要求提供 `coordinates.projectSetId` */
+export type ProjectSetScopedObjectType =
+  | 'ProjectSet'
+  | 'Task'
+  | 'MetaTask'
+  | 'Review'
+  | 'CheckRound';
+
+/** 资产库级本体对象：可挂靠来源项目，也可独立登记 */
+export type AssetScopedObjectType = 'Capability' | 'Achievement';
+
+export type WorkflowFactObjectType =
+  | ProjectScopedObjectType
+  | ProjectSetScopedObjectType
+  | AssetScopedObjectType;
+
+export type WorkflowFactScope =
+  | {
+      objectType: ProjectScopedObjectType;
+      coordinates: {
+        projectId: string;
+        projectSetId?: string | null;
+        taskId?: string | null;
+      };
+    }
+  | {
+      objectType: ProjectSetScopedObjectType;
+      coordinates: {
+        projectSetId: string | null;
+        projectId?: string | null;
+        taskId?: string | null;
+      };
+    }
+  | {
+      objectType: AssetScopedObjectType;
+      coordinates: {
+        projectSetId?: string | null;
+        projectId?: string | null;
+        taskId?: string | null;
+      };
+    };
+
+export type WorkflowFactInput = WorkflowFactScope & {
   /** 标准本体动作名（对齐 packages/ontology，如 confirmReview / createProject） */
   ontologyAction: string;
-  /** 标准本体对象名（对齐 packages/ontology，如 Project / ReviewRound / Material） */
-  objectType: string;
   /** 主体对象 ID */
   objectId: string;
   /** 业务审计动作码 */
   action: string;
   /** 兼容展示的目标类型（默认等于 objectType） */
   targetType?: string;
-  /** 本体上下文坐标（直接由事务传入，免除事后反查） */
-  coordinates?: {
-    projectSetId?: string | null;
-    projectId?: string | null;
-    taskId?: string | null;
-  };
   reason?: string | null;
   /** 公开事实字段（对所有有权限观看者安全） */
   publicFact?: Record<string, unknown>;
@@ -53,7 +99,7 @@ export interface WorkflowFactInput {
   diffSnapshot?: Record<string, unknown>;
   /** 可选：同源站内通知投递（经 DomainEventBus 派发） */
   notify?: WorkflowFactNotification;
-}
+};
 
 export async function emitWorkflowFact(
   tx: Pick<RepositoryBundle, 'audit'> & NotificationPorts,
@@ -78,9 +124,9 @@ export async function emitWorkflowFact(
     targetId: input.objectId,
     ontologyAction: input.ontologyAction,
     objectType: input.objectType,
-    projectSetId: input.coordinates?.projectSetId ?? null,
-    projectId: input.coordinates?.projectId ?? null,
-    taskId: input.coordinates?.taskId ?? null,
+    projectSetId: input.coordinates.projectSetId ?? null,
+    projectId: input.coordinates.projectId ?? null,
+    taskId: input.coordinates.taskId ?? null,
     reason: input.reason ?? null,
     diffSnapshot: mergedSnapshot,
     fact,
@@ -104,4 +150,41 @@ export async function emitWorkflowFact(
   }
 
   return eventId;
+}
+
+/**
+ * 技术/平台配置域留痕输入（无项目归属的全局配置、账号、模型、模板与运维操作）。
+ */
+export interface GovernanceFactInput {
+  targetType: string;
+  targetId: string;
+  action: string;
+  reason?: string | null;
+  /** 公开配置变更摘要（严禁包含口令、密钥、Token） */
+  detail?: Record<string, unknown>;
+}
+
+export async function emitGovernanceFact(
+  tx: Pick<RepositoryBundle, 'audit'>,
+  ctx: Pick<UseCaseContext, 'traceId' | 'actor' | 'clientIp'>,
+  input: GovernanceFactInput,
+): Promise<number> {
+  const detail = input.detail ?? {};
+  return tx.audit.recordAuditLog({
+    traceId: ctx.traceId,
+    actorId: ctx.actor.id,
+    actorRole: actorRoleOf(ctx.actor),
+    action: input.action,
+    targetType: input.targetType,
+    targetId: input.targetId,
+    ontologyAction: null,
+    objectType: null,
+    projectSetId: null,
+    projectId: null,
+    taskId: null,
+    reason: input.reason ?? null,
+    diffSnapshot: detail,
+    fact: { public: detail },
+    clientIp: ctx.clientIp,
+  });
 }
