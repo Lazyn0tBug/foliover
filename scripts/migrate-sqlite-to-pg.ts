@@ -143,8 +143,8 @@ async function main(): Promise<void> {
 
       for (const r of allRows('business_audit_log')) {
         await tx`
-          INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, client_ip, created_at)
-          VALUES (${r.id}, ${r.trace_id}, ${r.actor_id}, ${r.actor_role}, ${r.action}, ${r.target_type}, ${r.target_id}, ${r.reason}, ${tx.json(parseJsonSafe(r.diff_snapshot, {}) as any)}, ${r.client_ip}, ${sqliteTextToPgTimestamp(r.created_at)})
+          INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, project_set_id, project_id, reason, diff_snapshot, client_ip, created_at)
+          VALUES (${r.id}, ${r.trace_id}, ${r.actor_id}, ${r.actor_role}, ${r.action}, ${r.target_type}, ${r.target_id}, ${r.project_set_id ?? null}, ${r.project_id ?? null}, ${r.reason}, ${tx.json(parseJsonSafe(r.diff_snapshot, {}) as any)}, ${r.client_ip}, ${sqliteTextToPgTimestamp(r.created_at)})
         `;
       }
 

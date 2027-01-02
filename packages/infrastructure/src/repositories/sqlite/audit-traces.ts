@@ -31,6 +31,26 @@ export function createAuditTraceRepositories(db: DbClient): {
         conditions.push(`a.target_id = ?`);
         args.push(filter.targetId);
       }
+      if (filter.projectSetId) {
+        conditions.push(`a.project_set_id = ?`);
+        args.push(filter.projectSetId);
+      }
+      if (filter.projectId) {
+        conditions.push(`a.project_id = ?`);
+        args.push(filter.projectId);
+      }
+      if (filter.projectIds !== undefined) {
+        if (filter.projectIds.length === 0) {
+          return { items: [], total: 0 };
+        }
+        const placeholders = filter.projectIds.map(() => '?').join(', ');
+        conditions.push(`a.project_id IN (${placeholders})`);
+        args.push(...filter.projectIds);
+      }
+      if (filter.beforeId !== undefined) {
+        conditions.push(`a.id < ?`);
+        args.push(filter.beforeId);
+      }
       const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const total = (
         db.prepare(`SELECT COUNT(*) AS c FROM business_audit_log a ${whereSql}`).get(...args) as {
@@ -59,6 +79,8 @@ export function createAuditTraceRepositories(db: DbClient): {
           action: r.action,
           targetType: r.target_type,
           targetId: r.target_id,
+          projectSetId: r.project_set_id ?? null,
+          projectId: r.project_id ?? null,
           reason: r.reason ?? null,
           diffSnapshot: parseJsonColumn<Record<string, unknown>>(
             'diff_snapshot',

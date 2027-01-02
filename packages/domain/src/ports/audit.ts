@@ -7,6 +7,8 @@ export interface AuditEntryInput {
   action: string;
   targetType: string;
   targetId: string;
+  projectSetId?: string | null;
+  projectId?: string | null;
   reason?: string | null;
   diffSnapshot?: Record<string, unknown>;
   clientIp?: string | null;
@@ -21,6 +23,8 @@ export interface AuditLogItemRecord {
   action: string;
   targetType: string;
   targetId: string;
+  projectSetId?: string | null;
+  projectId?: string | null;
   reason?: string | null;
   diffSnapshot: Record<string, unknown>;
   clientIp?: string | null;
@@ -34,6 +38,10 @@ export interface AuditRepository {
     action?: string;
     targetType?: string;
     targetId?: string;
+    projectSetId?: string;
+    projectId?: string;
+    projectIds?: readonly string[];
+    beforeId?: number;
     page: number;
     pageSize: number;
   }): Promise<{ items: AuditLogItemRecord[]; total: number }>;

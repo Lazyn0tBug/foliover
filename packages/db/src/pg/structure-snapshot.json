@@ -74,6 +74,8 @@
     "created_at": "NOT NULL",
     "diff_snapshot": "NOT NULL",
     "id": "NOT NULL",
+    "project_id": "NULL",
+    "project_set_id": "NULL",
     "reason": "NULL",
     "target_id": "NOT NULL",
     "target_type": "NOT NULL",

@@ -154,8 +154,8 @@ async function main(): Promise<void> {
       }
 
       const insAudit = sqliteDb.prepare(
-        `INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, reason, diff_snapshot, client_ip, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO business_audit_log (id, trace_id, actor_id, actor_role, action, target_type, target_id, project_set_id, project_id, reason, diff_snapshot, client_ip, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of rowsOf('business_audit_log')) {
         insAudit.run(
@@ -166,6 +166,8 @@ async function main(): Promise<void> {
           r.action,
           r.target_type,
           r.target_id,
+          r.project_set_id ?? null,
+          r.project_id ?? null,
           r.reason ?? null,
           jsonValueToSqliteText(r.diff_snapshot, '{}'),
           r.client_ip ?? null,
