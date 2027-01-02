@@ -57,6 +57,32 @@ foliover 面向纯内网科研项目管理，核心不是一套通用的 CRUD �
 | **性能与缓存** | 列表与详情查询次数为常数级（无 N+1、列表不读大 JSON 快照）；前端缓存仅用于低频目录与允许短延迟的动态流，强状态流转页默认不进 TTL 缓存。 |
 | **工程可维护** | 前后端接口类型从契约与用例单一推导；业务代码统一受单文件 500 行上限守卫；离线内网可用，无外网 CDN 依赖。                                |
 
+### 1.4 系统级核心业务主流程
+
+下图承接 `DOC-01-BUSINESS-MODEL` 展示系统的端到端业务流转（纯业务与系统领域视角，具体技术实现流程见第二部分 §3）：
+
+```mermaid
+flowchart LR
+  subgraph Main["研发管理主线（按项目集与五个环节推进）"]
+    PS["建立项目集与项目"] --> Tree["生成任务树与材料要求"]
+    Tree --> Work{"环节内业务推进"}
+    Work -->|"评审"| Rev["准备 · 专家打分 · 出分 · 评审确认"]
+    Work -->|"检查"| Chk["月报 · 初验测试 · 成果检查 · 确认"]
+    Work -->|"线下事务"| Aff["办理步骤 · 结论登记"]
+    Rev & Chk & Aff --> Gate{"环节结束点汇合"}
+    Gate -->|"全部通过"| Next["进入下一环节 / 成果归集交付"]
+    Gate -.->|"异常终止"| Halt["不可撤销终止（退回 / 撤回 / 研发中止）"]
+  end
+
+  subgraph Cross["并行沉淀与多视角观测"]
+    Asset["能力与成果库（任意阶段独立登记与版本血缘）"]
+    Obs["待办 · 站内通知 · 按角色隔离的进展动态与决策看板"]
+  end
+
+  Work -.->|"可选沉淀"| Asset
+  Rev & Chk & Aff & Next & Halt -.->|"同一业务事实多视角呈现"| Obs
+```
+
 ---
 
 ## 第二部分：架构设计与关键机制
@@ -112,71 +138,6 @@ foliover 面向纯内网科研项目管理，核心不是一套通用的 CRUD �
 
 `packages/ontology` 作为独立宣告包描述本体三层与 `implementedBy` 映射，不执行业务逻辑，与领域层同样禁止引用框架与数据库驱动。
 
-### 2.2 核心运行流程（数据 · 任务 · 通知与脱敏）
-
-#### 1. 数据导入、读取与缓存流程
-
-```mermaid
-flowchart LR
-  subgraph Ingest["写入与外部表格导入"]
-    Xlsx["上传 .xlsx / 业务表单"] --> Guard["xlsx-guard 安全检查"]
-    Guard --> Profiler["profiler 结构探针"]
-    Profiler -->|"含 _foliover_meta"| T1["Tier 1: 元数据精确读回"]
-    Profiler -->|"规整二维表"| T2["Tier 2: DuckDB 清洗（异名表头由 AI 映射）"]
-    Profiler -->|"复杂合并/批注"| T3["Tier 3: AI 语义抽取"]
-    T1 & T2 & T3 --> Preview["ImportPreview 人工核对"]
-    Preview --> WriteTx["用例层 runInTx 落库"]
-  end
-
-  subgraph Query["读取、脱敏与前端缓存"]
-    WriteTx --> DB[("SQLite / PostgreSQL")]
-    DB --> DA["服务端 data-access：EntityLoader 批量装载 / CursorFeedLoader 游标流"]
-    DA --> Pol["服务端权限与脱敏裁决"]
-    Pol --> Cache["前端 DataCache：去重 · 分级 TTL · 写后按前缀失效"]
-    Cache --> Pipe["前端 DataPipeline：本地 0-SQL 筛选与搜索"]
-    Pipe --> Page["页面渲染"]
-  end
-
-  WriteTx -.->|"写操作成功：触发对应前缀缓存失效"| Cache
-```
-
-#### 2. 任务调度与执行器协作流程
-
-```mermaid
-flowchart TB
-  Start["创建项目集 / 变更任务树"] --> Sched["任务调度引擎 (tasks/)"]
-  Sched -->|"生命周期钩子 onTaskCreated / onProjectJoined"| Exec{"TaskExecutor 按任务种类分派"}
-  Exec -->|"REVIEW"| Rev["评审执行器：评审项 · 轮次链 · 评审会 · 确认"]
-  Exec -->|"CHECK"| Chk["检查执行器：月报轮次 · 初验测试 · 成果检查"]
-  Exec -->|"AFFAIR"| Aff["事务执行器：元任务办理 · 任务项结论登记"]
-
-  Rev & Chk & Aff -->|"向上回传结论事实与进度"| Sched
-  Sched --> Barrier["环节结束点 Barrier 校验"]
-  Barrier -->|"全部结束点完成"| Next["领域纯函数推出下一环节 / 交付"]
-
-  Halt["登记不可撤销终止 (ProjectTermination)"] -->|"onProjectHalted 统一钩子"| Exec
-  Halt -->|"移出未开始任务"| Sched
-```
-
-#### 3. 业务事实、同源通知与确定性脱敏流程
-
-```mermaid
-flowchart LR
-  UC["业务用例 runInTx"] -->|"业务域（编译期强制本体坐标）"| WF["emitWorkflowFact"]
-  Cfg["系统运维用例"] -->|"技术配置域（坐标恒为空）"| GF["emitGovernanceFact"]
-
-  WF -->|"1. 写入不可篡改事实，返回 eventId"| Log[("business_audit_log（本体坐标 + public/sensitive）")]
-  GF --> Log
-  WF -->|"2. 同事务透传 eventId"| Bus["DomainEventBus"]
-  Bus --> Notif[("sys_notification（个人收件箱态）")]
-
-  Log --> Proj["audit-policy + audit-translator"]
-  Proj -->|"BIZ_ADMIN: public + sensitive"| V1["全局/项目集/项目动态（完整明细）"]
-  Proj -->|"SYS_ADMIN: 仅 public（丢弃 sensitive）"| V2["治理视角（成绩与检查结论盲视）"]
-  Proj -->|"MEMBER/LEADER: 无 rawDetail + 专家匿名 + 确认门控"| V3["项目履历（确认后可见评审结论）"]
-  Notif --> Inbox["个人通知收件箱"]
-```
-
 ---
 
 ## 3. 关键系统机制（与第一部分原则/要求对照）
@@ -214,6 +175,18 @@ flowchart LR
    - 调度引擎 `tasks/` 通过统一生命周期钩子（`onTaskCreated`、`onProjectJoined`、`onProjectRemoved`、`onProjectHalted`、`onTaskDiscarded`）与进度推导钩子（`deriveProgress`）驱动 `REVIEW` / `CHECK` / `AFFAIR` 执行器；
    - 项目终止登记（`project_termination`，全部不可撤销）写入时经 `onProjectHalted` 同事务作废准备中轮次、关闭未终结评审项、取消待开评日程并移出未开始任务。
 
+```mermaid
+flowchart TB
+  Sched["tasks/ 调度引擎"] -->|"onTaskCreated / onProjectJoined"| Exec{"TaskExecutor 分派"}
+  Exec -->|"REVIEW"| Rev["review/ 执行器（review_item · review_execution）"]
+  Exec -->|"CHECK"| Chk["check/ 执行器（check_round · check_record）"]
+  Exec -->|"AFFAIR"| Aff["affair 执行器（task_item_conclusion）"]
+  Rev & Chk & Aff -->|"deriveProgress / 结论事实"| Sched
+  Sched -->|"exitTaskIds Barrier"| Stage["explainProjectStage 推出当前环节"]
+  Halt["project_termination 写入"] -->|"onProjectHalted"| Exec
+  Halt -->|"移除未开始 task_item"| Sched
+```
+
 ### 3.3 业务事实存储、同源通知与确定性脱敏
 
 1. **双轨发射边界（`packages/application/src/workflow-fact.ts`）**：
@@ -225,6 +198,19 @@ flowchart LR
 3. **确定性脱敏与已知边界（`audit-policy.ts` + `audit-translator.ts`）**：
    - 读侧按观看者角色做确定性投影：`BIZ_ADMIN` 见完整分区；`SYS_ADMIN` 对评审与检查类事件确定性丢弃 `sensitive`；`LEADER` 与 `PROJECT_MEMBER` 不暴露原始 `rawDetail`；复合角色（如 `EXPERT+MEMBER`）对非 `BIZ_ADMIN` 匿名化为「评审专家」；`AFTER_CONFIRMATION` 事件在评审未确认前 fail-closed 屏蔽；
    - **诚实的风险边界**：当前 `public` / `sensitive` 分区的正确归口仍依赖写入方纪律（确定性脱敏保证“按分区裁剪”，不自动纠正“分错区”），需通过核心敏感字段的编译期防呆与 `SYS_ADMIN` 盲视集成测试共同守卫；其余演进边界见 `DOC-10-COMMON-CAPABILITIES` §5.6。
+
+```mermaid
+flowchart LR
+  UC["业务用例 runInTx"] -->|"编译期强制坐标"| WF["emitWorkflowFact"]
+  Cfg["运维配置用例"] -->|"坐标恒为 null"| GF["emitGovernanceFact"]
+  WF -->|"返回自增 eventId"| Log[("business_audit_log（fact_json）")]
+  GF --> Log
+  WF -->|"同事务透传 eventId"| Bus["DomainEventBus"] --> Notif[("sys_notification")]
+  Log --> Proj["audit-policy + audit-translator"]
+  Proj -->|"BIZ_ADMIN"| R1["public + sensitive"]
+  Proj -->|"SYS_ADMIN"| R2["仅 public（丢弃 sensitive）"]
+  Proj -->|"MEMBER / LEADER"| R3["无 rawDetail + 专家匿名 + 确认门控"]
+```
 
 ### 3.4 数据交换、批量装载与前端缓存
 
@@ -239,6 +225,18 @@ flowchart LR
 3. **前端轻量缓存与本地筛选（`src/lib/data-engine/`）**：
    - `DataCache` 提供同 URL 并发去重（in-flight dedup）、`epoch` 防陈旧回写、分级 TTL、写后按前缀自动失效与 401/登出全量清空；`DataPipeline` 在本地内存完成已脱敏安全数据的多维筛选与搜索（0 次 SQL）；`useDataView` 整合缓存、`AbortController` 竞态取消与游标分页；
    - **缓存克制原则**：浏览器内存缓存与服务端实时推出状态存在天然张力，因此仅缓存低频静态目录与允许短延迟的动态流/摘要（配手动刷新），评审打分、结果确认、任务树等强状态流转页面默认不进 TTL 缓存；写后失效与 `epoch` 防陈旧回写须由单元测试硬验收。
+
+```mermaid
+flowchart LR
+  Xlsx[".xlsx 输入"] --> Guard["xlsx-guard"] --> Prof["profiler 探针"]
+  Prof -->|"Tier 1"| M1["元数据直读"]
+  Prof -->|"Tier 2"| M2["DuckDB（异名由 AI 映射表头）"]
+  Prof -->|"Tier 3"| M3["AI 语义抽取"]
+  M1 & M2 & M3 --> Prev["ImportPreview 确认"] --> Tx["runInTx 落库"] --> DB[("SQLite / PG")]
+  DB --> DA["EntityLoader / CursorFeedLoader"] --> Pol["服务端权限与脱敏"]
+  Pol --> Cache["DataCache（去重 · TTL · epoch）"] --> Pipe["DataPipeline（0-SQL 筛选）"]
+  Tx -.->|"写后按前缀失效"| Cache
+```
 
 ### 3.5 安全、盲评与内容寻址基线
 
