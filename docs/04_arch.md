@@ -6,11 +6,11 @@
 >
 > **下游承接**：接口契约 `DOC-05-API` $\cdot$ 数据持久化 `DOC-06-DB` $\cdot$ 智能体与规则编译 `DOC-07-AI-HARNESS` $\cdot$ 界面设计 `DOC-09-UI-DESIGN` $\cdot$ 公共能力 `DOC-10-COMMON-CAPABILITIES` $\cdot$ 实施排期 `DOC-08-IMPL-PLAN`
 >
-> **文档定位**：分为**上篇「系统设计」**（阐述设计思路、设计原则与系统要求）与**下篇「架构设计与关键机制」**（阐述分层与模块边界、数据与事实流向、部署拓扑以及一致性、确定性计算、安全脱敏与数据访问机制）。业务规则以 `DOC-01` / `DOC-02` 为准，SQL DDL 见 `DOC-06`，HTTP 细节见 `DOC-05`，界面交互见 `DOC-09`。
+> **文档定位**：分为**第一部分「系统设计」**（阐述设计思路、设计原则与系统要求）与**第二部分「架构设计与关键机制」**（阐述架构边界、核心运行流程、部署拓扑以及一致性、确定性计算、安全脱敏与数据访问机制）。业务规则以 `DOC-01` / `DOC-02` 为准，SQL DDL 见 `DOC-06`，HTTP 细节见 `DOC-05`，界面交互见 `DOC-09`。
 
 ---
 
-## 上篇：系统设计
+## 第一部分：系统设计
 
 ### 1.1 设计思路
 
@@ -31,10 +31,10 @@ foliover 面向纯内网科研项目管理，核心不是一套通用的 CRUD �
 ### 1.2 设计原则
 
 1. **四层单向依赖倒置**：
-   - 严格遵循 `Interface (apps/api, src/)` $\rightarrow$ `Application (packages/application, packages/agent-harness)` $\rightarrow$ `Domain (packages/domain, packages/rubric-core)` $\leftarrow$ `Infrastructure (packages/infrastructure, packages/db)`；
-   - `packages/domain`、`packages/rubric-core`、`packages/ontology` 与 `packages/data-io` 均保持零框架与零数据库驱动反向依赖。
+   - 依赖方向严格单向收敛：接口层 $\rightarrow$ 应用编排层 $\rightarrow$ 领域核心层 $\leftarrow$ 基础设施层；
+   - 领域核心、评分计算内核、本体宣告与公共数据交换层均保持零 Web 框架与零数据库驱动反向依赖（具体包与目录映射见 §2.1）。
 2. **五个应用域解耦与窄端口**：
-   - 在纵向四层之外，按业务内聚横向切分为 5 个应用域（项目与组织底座、研发过程任务调度引擎、能力与成果资产库、通知与待办中心、只读看板与 AI 分析），仓储接口按域拆分为窄端口（`ScopedUseCaseContext`），防止用例越界耦合。
+   - 在纵向四层之外，按业务内聚横向切分为 5 个应用域（项目与组织底座、研发过程任务调度引擎、能力与成果资产库、通知与待办中心、只读看板与 AI 分析），仓储接口按域拆分为窄端口，防止用例越界耦合。
 3. **推出值不落派生列**：
    - 项目的当前环节与结局、任务/任务项状态、评审项状态、材料齐缺与能力可用性均由领域纯函数按事实记录实时推出，不手工修改、不另存易漂移的冗余状态列。
 4. **三域分层约束（构造即正确）**：
@@ -59,7 +59,7 @@ foliover 面向纯内网科研项目管理，核心不是一套通用的 CRUD �
 
 ---
 
-## 下篇：架构设计与关键机制
+## 第二部分：架构设计与关键机制
 
 ### 2.1 四层依赖边界与五应用域划分
 
@@ -112,23 +112,69 @@ foliover 面向纯内网科研项目管理，核心不是一套通用的 CRUD �
 
 `packages/ontology` 作为独立宣告包描述本体三层与 `implementedBy` 映射，不执行业务逻辑，与领域层同样禁止引用框架与数据库驱动。
 
-### 2.2 业务事实与数据流向
+### 2.2 核心运行流程（数据 · 任务 · 通知与脱敏）
+
+#### 1. 数据导入、读取与缓存流程
 
 ```mermaid
 flowchart LR
-  Ext["外部表格 / 资料文件"] --> DataIO["packages/data-io<br/>探针 · DuckDB / 元数据 / AI"]
-  DataIO -->|"ImportPreview 人工核对"| App["用例层 runInTx<br/>领域不变量校验"]
+  subgraph Ingest["写入与外部表格导入"]
+    Xlsx["上传 .xlsx / 业务表单"] --> Guard["xlsx-guard 安全检查"]
+    Guard --> Profiler["profiler 结构探针"]
+    Profiler -->|"含 _foliover_meta"| T1["Tier 1: 元数据精确读回"]
+    Profiler -->|"规整二维表"| T2["Tier 2: DuckDB 清洗（异名表头由 AI 映射）"]
+    Profiler -->|"复杂合并/批注"| T3["Tier 3: AI 语义抽取"]
+    T1 & T2 & T3 --> Preview["ImportPreview 人工核对"]
+    Preview --> WriteTx["用例层 runInTx 落库"]
+  end
 
-  App --> Entity["实体表（5 域解耦）"]
-  App -->|"emitWorkflowFact<br/>（业务域强类型坐标）"| Audit["business_audit_log<br/>（本体坐标 + public/sensitive）"]
-  App -.->|"emitGovernanceFact<br/>（技术配置域）"| Audit
-  Audit -->|"同事务 event_id 挂靠"| Notif["DomainEventBus → sys_notification"]
+  subgraph Query["读取、脱敏与前端缓存"]
+    WriteTx --> DB[("SQLite / PostgreSQL")]
+    DB --> DA["服务端 data-access：EntityLoader 批量装载 / CursorFeedLoader 游标流"]
+    DA --> Pol["服务端权限与脱敏裁决"]
+    Pol --> Cache["前端 DataCache：去重 · 分级 TTL · 写后按前缀失效"]
+    Cache --> Pipe["前端 DataPipeline：本地 0-SQL 筛选与搜索"]
+    Pipe --> Page["页面渲染"]
+  end
 
-  Entity & Audit --> DA["服务端 data-access<br/>EntityLoader · CursorFeedLoader"]
-  DA --> Policy["权限与确定性脱敏<br/>permissions · audit-policy"]
-  Policy --> DE["前端 data-engine<br/>DataCache · DataPipeline"]
-  DE --> Views["多视角界面<br/>全景矩阵 · 项目档案 · 决策看板 · 动态流"]
-  Notif --> Views
+  WriteTx -.->|"写操作成功：触发对应前缀缓存失效"| Cache
+```
+
+#### 2. 任务调度与执行器协作流程
+
+```mermaid
+flowchart TB
+  Start["创建项目集 / 变更任务树"] --> Sched["任务调度引擎 (tasks/)"]
+  Sched -->|"生命周期钩子 onTaskCreated / onProjectJoined"| Exec{"TaskExecutor 按任务种类分派"}
+  Exec -->|"REVIEW"| Rev["评审执行器：评审项 · 轮次链 · 评审会 · 确认"]
+  Exec -->|"CHECK"| Chk["检查执行器：月报轮次 · 初验测试 · 成果检查"]
+  Exec -->|"AFFAIR"| Aff["事务执行器：元任务办理 · 任务项结论登记"]
+
+  Rev & Chk & Aff -->|"向上回传结论事实与进度"| Sched
+  Sched --> Barrier["环节结束点 Barrier 校验"]
+  Barrier -->|"全部结束点完成"| Next["领域纯函数推出下一环节 / 交付"]
+
+  Halt["登记不可撤销终止 (ProjectTermination)"] -->|"onProjectHalted 统一钩子"| Exec
+  Halt -->|"移出未开始任务"| Sched
+```
+
+#### 3. 业务事实、同源通知与确定性脱敏流程
+
+```mermaid
+flowchart LR
+  UC["业务用例 runInTx"] -->|"业务域（编译期强制本体坐标）"| WF["emitWorkflowFact"]
+  Cfg["系统运维用例"] -->|"技术配置域（坐标恒为空）"| GF["emitGovernanceFact"]
+
+  WF -->|"1. 写入不可篡改事实，返回 eventId"| Log[("business_audit_log（本体坐标 + public/sensitive）")]
+  GF --> Log
+  WF -->|"2. 同事务透传 eventId"| Bus["DomainEventBus"]
+  Bus --> Notif[("sys_notification（个人收件箱态）")]
+
+  Log --> Proj["audit-policy + audit-translator"]
+  Proj -->|"BIZ_ADMIN: public + sensitive"| V1["全局/项目集/项目动态（完整明细）"]
+  Proj -->|"SYS_ADMIN: 仅 public（丢弃 sensitive）"| V2["治理视角（成绩与检查结论盲视）"]
+  Proj -->|"MEMBER/LEADER: 无 rawDetail + 专家匿名 + 确认门控"| V3["项目履历（确认后可见评审结论）"]
+  Notif --> Inbox["个人通知收件箱"]
 ```
 
 ### 2.3 部署与运行拓扑
