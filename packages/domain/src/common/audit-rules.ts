@@ -66,6 +66,15 @@ function outcomeLabel(raw: string | null): string {
   return raw ?? '';
 }
 
+function simpleRule(
+  tier: AuditEventTier,
+  category: AuditEventCategory,
+  visibility: AuditEventVisibility,
+  label: string,
+): AuditRuleDescriptor {
+  return { tier, category, visibility, label };
+}
+
 /** 声明式审计动作翻译规则表（覆盖主要业务动作；未登记动作走兜底规则） */
 export const AUDIT_TRANSLATOR_RULES: Readonly<Record<string, AuditRuleDescriptor>> = {
   // ---- 项目集与项目 ----
@@ -162,36 +171,11 @@ export const AUDIT_TRANSLATOR_RULES: Readonly<Record<string, AuditRuleDescriptor
     label: '增加任务',
     format: (e) => ({ headline: `新增任务「${snapStr(e.diffSnapshot, 'name') ?? e.targetId}」` }),
   },
-  PROJECT_SET_TASK_UPDATED: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'BIZ_ADMIN_ONLY',
-    label: '修改任务',
-  },
-  PROJECT_SET_TASK_DISCARDED: {
-    tier: 'MILESTONE',
-    category: 'TASK',
-    visibility: 'BIZ_ADMIN_ONLY',
-    label: '废弃任务',
-  },
-  META_TASK_ADDED: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'BIZ_ADMIN_ONLY',
-    label: '增加办理步骤',
-  },
-  META_TASK_UPDATED: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'BIZ_ADMIN_ONLY',
-    label: '修改办理步骤',
-  },
-  META_TASK_DELETED: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'BIZ_ADMIN_ONLY',
-    label: '删除办理步骤',
-  },
+  PROJECT_SET_TASK_UPDATED: simpleRule('OPERATION', 'TASK', 'BIZ_ADMIN_ONLY', '修改任务'),
+  PROJECT_SET_TASK_DISCARDED: simpleRule('MILESTONE', 'TASK', 'BIZ_ADMIN_ONLY', '废弃任务'),
+  META_TASK_ADDED: simpleRule('OPERATION', 'TASK', 'BIZ_ADMIN_ONLY', '增加办理步骤'),
+  META_TASK_UPDATED: simpleRule('OPERATION', 'TASK', 'BIZ_ADMIN_ONLY', '修改办理步骤'),
+  META_TASK_DELETED: simpleRule('OPERATION', 'TASK', 'BIZ_ADMIN_ONLY', '删除办理步骤'),
   META_TASK_COMPLETED: {
     tier: 'OPERATION',
     category: 'TASK',
@@ -218,30 +202,10 @@ export const AUDIT_TRANSLATOR_RULES: Readonly<Record<string, AuditRuleDescriptor
     label: '标记项目任务完成',
     format: (e, l) => ({ headline: `项目「${projectNameOf(e, l) ?? e.targetId}」完成任务项` }),
   },
-  TASK_ITEM_UNDONE: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'PARTICIPANTS',
-    label: '撤回项目任务完成',
-  },
-  TASK_ITEM_REMOVED: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'PARTICIPANTS',
-    label: '将项目移出任务',
-  },
-  TASK_ITEM_RESTORED: {
-    tier: 'OPERATION',
-    category: 'TASK',
-    visibility: 'PARTICIPANTS',
-    label: '将项目放回任务',
-  },
-  MATERIAL_LIST_PUBLISHED: {
-    tier: 'MILESTONE',
-    category: 'MATERIAL',
-    visibility: 'PARTICIPANTS',
-    label: '发布材料清单',
-  },
+  TASK_ITEM_UNDONE: simpleRule('OPERATION', 'TASK', 'PARTICIPANTS', '撤回项目任务完成'),
+  TASK_ITEM_REMOVED: simpleRule('OPERATION', 'TASK', 'PARTICIPANTS', '将项目移出任务'),
+  TASK_ITEM_RESTORED: simpleRule('OPERATION', 'TASK', 'PARTICIPANTS', '将项目放回任务'),
+  MATERIAL_LIST_PUBLISHED: simpleRule('MILESTONE', 'MATERIAL', 'PARTICIPANTS', '发布材料清单'),
   MATERIAL_PROVIDED: {
     tier: 'OPERATION',
     category: 'MATERIAL',
@@ -379,24 +343,9 @@ export const AUDIT_TRANSLATOR_RULES: Readonly<Record<string, AuditRuleDescriptor
   },
 
   // ---- 检查与交付 ----
-  CHECK_ROUND_OPENED: {
-    tier: 'MILESTONE',
-    category: 'CHECK',
-    visibility: 'PARTICIPANTS',
-    label: '开启检查轮次',
-  },
-  CHECK_RECORD_SAVED: {
-    tier: 'OPERATION',
-    category: 'CHECK',
-    visibility: 'PARTICIPANTS',
-    label: '录入检查结果',
-  },
-  CHECK_CONFIRMED: {
-    tier: 'MILESTONE',
-    category: 'CHECK',
-    visibility: 'PARTICIPANTS',
-    label: '确认检查结果',
-  },
+  CHECK_ROUND_OPENED: simpleRule('MILESTONE', 'CHECK', 'PARTICIPANTS', '开启检查轮次'),
+  CHECK_RECORD_SAVED: simpleRule('OPERATION', 'CHECK', 'PARTICIPANTS', '录入检查结果'),
+  CHECK_CONFIRMED: simpleRule('MILESTONE', 'CHECK', 'PARTICIPANTS', '确认检查结果'),
   OUTCOME_COLLECTION_CONFIRMED: {
     tier: 'MILESTONE',
     category: 'DELIVERY',
@@ -406,16 +355,88 @@ export const AUDIT_TRANSLATOR_RULES: Readonly<Record<string, AuditRuleDescriptor
       headline: `项目「${projectNameOf(e, l) ?? e.targetId}」成果归集已确认并完成交付`,
     }),
   },
-  CAPABILITY_REGISTERED: {
-    tier: 'MILESTONE',
-    category: 'DELIVERY',
-    visibility: 'PARTICIPANTS',
-    label: '登记能力入库',
-  },
-  ACHIEVEMENT_CREATED: {
-    tier: 'MILESTONE',
-    category: 'DELIVERY',
-    visibility: 'PARTICIPANTS',
-    label: '登记项目成果',
-  },
+  CAPABILITY_REGISTERED: simpleRule('MILESTONE', 'DELIVERY', 'PARTICIPANTS', '登记能力入库'),
+  ACHIEVEMENT_CREATED: simpleRule('MILESTONE', 'DELIVERY', 'PARTICIPANTS', '登记项目成果'),
+
+  // ---- 评审会日程、分派与筹备 ----
+  REVIEW_SESSION_CREATED: simpleRule('MILESTONE', 'REVIEW', 'PARTICIPANTS', '登记评审会场次'),
+  REVIEW_SESSION_UPDATED: simpleRule('OPERATION', 'REVIEW', 'PARTICIPANTS', '调整评审会安排'),
+  REVIEW_SESSION_SCHEDULED: simpleRule('OPERATION', 'REVIEW', 'PARTICIPANTS', '排入评审会日程'),
+  REVIEW_SESSION_ITEM_REPLANNED: simpleRule(
+    'OPERATION',
+    'REVIEW',
+    'PARTICIPANTS',
+    '调整项目评审日程',
+  ),
+  REVIEW_SESSION_ITEM_CANCELLED: simpleRule(
+    'OPERATION',
+    'REVIEW',
+    'PARTICIPANTS',
+    '取消项目评审日程',
+  ),
+  REVIEW_SESSION_NOTICE_SENT: simpleRule('MILESTONE', 'REVIEW', 'PARTICIPANTS', '发出评审会通知'),
+  REVIEW_SESSION_NOTICE_RESENT: simpleRule('OPERATION', 'REVIEW', 'PARTICIPANTS', '重发评审会通知'),
+  REVIEW_PROJECTS_SET: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '调整评审包含的项目'),
+  PROJECTS_MOVED_TO_SET: simpleRule(
+    'OPERATION',
+    'PROJECT',
+    'BIZ_ADMIN_ONLY',
+    '批量移动项目到项目集',
+  ),
+  EXECUTION_CREATED: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '新建筹备中评审轮次'),
+  EXECUTION_UPDATED: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '更新筹备中评审配置'),
+  TASK_DISPATCHED: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '确认评审专家分派'),
+  TASK_UPDATED: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '修改评审专家分派'),
+  TASK_CANCELLED: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '取消评审专家分派'),
+  TASK_PROJECTS_SET: simpleRule('OPERATION', 'REVIEW', 'BIZ_ADMIN_ONLY', '调整专家评审范围'),
+
+  // ---- 治理、模板与人员配置 ----
+  TASK_TEMPLATE_CREATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '新增任务模板'),
+  TASK_TEMPLATE_UPDATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '修改任务模板'),
+  META_TASK_TEMPLATE_CREATED: simpleRule(
+    'GOVERNANCE',
+    'GOVERNANCE',
+    'BIZ_ADMIN_ONLY',
+    '新增办理步骤模板',
+  ),
+  META_TASK_TEMPLATE_UPDATED: simpleRule(
+    'GOVERNANCE',
+    'GOVERNANCE',
+    'BIZ_ADMIN_ONLY',
+    '修改办理步骤模板',
+  ),
+  COMMON_FLOW_UPDATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '修改评审通用流程'),
+  REVIEW_MODEL_CREATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '新增评审模型'),
+  REVIEW_MODEL_UPDATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '修改评审模型'),
+  RUBRIC_CREATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '创建评分模型草稿'),
+  RUBRIC_UPDATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '保存评分模型草稿'),
+  RUBRIC_PUBLISHED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '发布评分模型正式版'),
+  RUBRIC_EXCEL_COMPILED: simpleRule(
+    'GOVERNANCE',
+    'GOVERNANCE',
+    'BIZ_ADMIN_ONLY',
+    'Excel AI 编译评分模型',
+  ),
+  REVIEW_RUBRIC_UPDATED: simpleRule(
+    'GOVERNANCE',
+    'GOVERNANCE',
+    'BIZ_ADMIN_ONLY',
+    '修改评审的评分模型',
+  ),
+  REVIEW_RUBRIC_IMPORTED: simpleRule(
+    'GOVERNANCE',
+    'GOVERNANCE',
+    'BIZ_ADMIN_ONLY',
+    '评审导入评分模型',
+  ),
+  USER_CREATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '新增人员'),
+  USER_UPDATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '更新人员信息与角色'),
+  USER_DISABLED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '停用账号'),
+  USER_ENABLED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '启用账号'),
+  USER_PWD_RESET: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '重置口令'),
+  BIZ_ADMIN_GRANTED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '授权业务管理员'),
+  BIZ_ADMIN_REVOKED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '取消业务管理员'),
+  ADMIN_ACCOUNT_CREATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '新增管理账号'),
+  ADMIN_ACCOUNT_UPDATED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '修改管理账号'),
+  CONFIG_CHANGED: simpleRule('GOVERNANCE', 'GOVERNANCE', 'BIZ_ADMIN_ONLY', '更新系统参数'),
 };

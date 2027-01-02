@@ -179,5 +179,38 @@ describe('业务进展审计日志翻译引擎与权限过滤管道', () => {
     const all = filterAndTranslateAuditLogs(logs, 'BIZ_ADMIN', baseLookup);
     expect(all[1]?.headline).toContain('系统设计书');
     expect(all[2]?.headline).toContain('LEGACY_CUSTOM_ACTION');
+
+    // 评审会通知对项目人员可见，检查结论对 SYS_ADMIN 脱敏，治理动作翻译为中文
+    const sessionAndCheck: AuditLogItemRecord[] = [
+      entry({
+        id: 31,
+        action: 'REVIEW_SESSION_NOTICE_SENT',
+        targetType: 'REVIEW_SESSION',
+        targetId: 's1',
+      }),
+      entry({
+        id: 32,
+        action: 'CHECK_CONFIRMED',
+        targetType: 'CHECK_ROUND',
+        targetId: 'cr1',
+        reason: '全部通过',
+        diffSnapshot: { result: 'PASSED' },
+      }),
+      entry({
+        id: 33,
+        action: 'CONFIG_CHANGED',
+        targetType: 'SYS_CONFIG',
+        targetId: 'k1',
+        projectId: null,
+      }),
+    ];
+    const memberView = filterAndTranslateAuditLogs(sessionAndCheck, 'PROJECT_MEMBER', baseLookup);
+    expect(memberView.map((x) => x.id)).toEqual([31, 32]);
+    expect(memberView[0]?.headline).toContain('发出评审会通知');
+
+    const sysView = filterAndTranslateAuditLogs(sessionAndCheck, 'SYS_ADMIN', baseLookup);
+    expect(sysView.find((x) => x.id === 32)?.summary).toBeNull();
+    expect(sysView.find((x) => x.id === 32)?.rawDetail).toBeUndefined();
+    expect(sysView.find((x) => x.id === 33)?.headline).toBe('更新系统参数');
   });
 });

@@ -151,14 +151,16 @@ export function filterAndTranslateAuditLogs(
     const formatted = rule.format?.(entry, lookup, viewer);
     const pName = projectNameOf(entry, lookup);
     const headline = formatted?.headline ?? `${pName ? `项目「${pName}」` : ''}${rule.label}`;
-    const isReviewSensitive =
+    const isScoreBlindSensitive =
       rule.category === 'REVIEW' ||
+      rule.category === 'CHECK' ||
       entry.targetType.startsWith('REVIEW_') ||
+      entry.targetType.startsWith('CHECK_') ||
       entry.action.startsWith('ROUND_') ||
       entry.action.startsWith('EXECUTION_') ||
       entry.action.startsWith('SUBMISSION_');
     const summary =
-      viewer === 'SYS_ADMIN' && isReviewSensitive
+      viewer === 'SYS_ADMIN' && isScoreBlindSensitive
         ? null
         : formatted?.summary !== undefined
           ? formatted.summary
@@ -168,7 +170,7 @@ export function filterAndTranslateAuditLogs(
     if (viewer === 'BIZ_ADMIN') {
       rawDetail = entry.diffSnapshot;
     } else if (viewer === 'SYS_ADMIN') {
-      if (isReviewSensitive) {
+      if (isScoreBlindSensitive) {
         rawDetail = options?.redactScoreDetail
           ? options.redactScoreDetail(entry.diffSnapshot)
           : undefined;

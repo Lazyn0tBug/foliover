@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, History, RefreshCw } from 'lucide-react';
 import {
   getBusinessAuditFeed,
@@ -75,33 +75,60 @@ export function BusinessAuditFeedPanel({
   const [error, setError] = useState<string | null>(null);
   const [openDetailId, setOpenDetailId] = useState<number | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
+
   const loadPage = useCallback(
     async (cursor?: number) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const reqSeq = ++seqRef.current;
+
       setLoading(true);
       setError(null);
+      if (cursor === undefined) {
+        setItems([]);
+        setNextCursor(null);
+        setOpenDetailId(null);
+      }
+
       try {
-        const res: BusinessAuditFeedResult = await getBusinessAuditFeed({
-          scope,
-          projectSetId,
-          projectId,
-          tier: tier || undefined,
-          cursor,
-          pageSize,
-        });
-        setItems((prev) => (cursor ? mergeAuditEvents(prev, res.items) : res.items));
+        const res: BusinessAuditFeedResult = await getBusinessAuditFeed(
+          {
+            scope,
+            projectSetId,
+            projectId,
+            tier: tier || undefined,
+            cursor,
+            pageSize,
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted || reqSeq !== seqRef.current) return;
+        setItems((prev) => (cursor !== undefined ? mergeAuditEvents(prev, res.items) : res.items));
         setNextCursor(res.nextCursor);
       } catch (err) {
+        if (controller.signal.aborted || reqSeq !== seqRef.current) return;
         setError(errorMessage(err, '加载业务进展日志失败'));
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted && reqSeq === seqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [scope, projectSetId, projectId, tier, pageSize],
   );
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded) {
+      abortRef.current?.abort();
+      return;
+    }
     void loadPage();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [expanded, loadPage]);
 
   const tierTabs: Array<{ value: AuditTierFilter; label: string }> = [
@@ -116,6 +143,7 @@ export function BusinessAuditFeedPanel({
       <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
           className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 hover:text-slate-950"
         >
@@ -140,6 +168,7 @@ export function BusinessAuditFeedPanel({
                 <button
                   key={t.value || 'ALL'}
                   type="button"
+                  aria-pressed={tier === t.value}
                   onClick={() => setTier(t.value)}
                   className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
                     tier === t.value
@@ -170,7 +199,9 @@ export function BusinessAuditFeedPanel({
 
           {!loading && items.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              暂无符合条件的业务进展记录
+              {nextCursor !== null
+                ? '当前批次暂无符合条件的记录，可继续加载更早动态'
+                : '暂无符合条件的业务进展记录'}
             </div>
           ) : (
             <ol className="divide-y divide-slate-100">
@@ -207,6 +238,7 @@ export function BusinessAuditFeedPanel({
                           {item.rawDetail !== undefined && (
                             <button
                               type="button"
+                              aria-expanded={showDetail}
                               onClick={() => setOpenDetailId(showDetail ? null : item.id)}
                               className="text-slate-500 hover:text-slate-800 hover:underline"
                             >
