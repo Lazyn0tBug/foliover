@@ -15,6 +15,7 @@ import {
   progressText,
 } from './DecisionGroupTable.tsx';
 import { errorMessage } from '../../lib/errors.ts';
+import { BusinessAuditFeedPanel } from '../../components/BusinessAuditFeedPanel.tsx';
 import { FilterBar } from '../../components/ui/filter-bar.tsx';
 import { Notice } from '../../components/Notice.tsx';
 import { StatusBadge } from '../../components/StatusBadge.tsx';
@@ -400,6 +401,12 @@ export function ResultsDashboardView({ onNavigate }: { onNavigate: (route: strin
           </div>
         </section>
       )}
+      <BusinessAuditFeedPanel
+        scope={projectSetId ? 'project_set' : 'global'}
+        projectSetId={projectSetId || undefined}
+        title={projectSetId ? '本项目集业务进展日志' : '全局业务进展日志'}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }

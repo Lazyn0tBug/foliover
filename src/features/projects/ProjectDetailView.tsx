@@ -16,6 +16,7 @@ import { VISIBILITY_LABELS } from '../../lib/labels.ts';
 import { EditProjectModal, MembersModal } from './ProjectModals.tsx';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can, isScoreBlind } from '../../app/permissions.ts';
+import { BusinessAuditFeedPanel } from '../../components/BusinessAuditFeedPanel.tsx';
 import { Notice } from '../../components/Notice.tsx';
 import { StatusBadge, type StatusTone } from '../../components/StatusBadge.tsx';
 import {
@@ -360,6 +361,13 @@ export function ProjectDetailView({ projectId, onBack, onNavigate }: ProjectDeta
           </div>
         </section>
       )}
+
+      <BusinessAuditFeedPanel
+        scope="project"
+        projectId={projectId}
+        title="项目进展履历"
+        onNavigate={onNavigate}
+      />
 
       {showMembersModal && (
         <MembersModal

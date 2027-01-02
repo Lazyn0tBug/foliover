@@ -23,6 +23,7 @@ import {
 import { errorMessage } from '../../lib/errors.ts';
 import { useCurrentUser } from '../../app/session.tsx';
 import { can } from '../../app/permissions.ts';
+import { BusinessAuditFeedPanel } from '../../components/BusinessAuditFeedPanel.tsx';
 import { FeedbackNotice, type Feedback } from '../../components/Notice.tsx';
 import { SideDrawer } from '../../components/SideDrawer.tsx';
 import { AddTaskModal, DiscardTaskModal, EditTaskModal } from './TaskModals.tsx';
@@ -475,6 +476,12 @@ export function ProjectSetTasksView({
           }}
         />
       )}
+      <BusinessAuditFeedPanel
+        scope="project_set"
+        projectSetId={projectSetId}
+        title="项目集近期动态"
+        onNavigate={onNavigate}
+      />
       {discarding && (
         <DiscardTaskModal
           projectSetId={projectSetId}
