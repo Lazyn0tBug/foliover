@@ -1,8 +1,6 @@
 # foliover
 
-> **定位**：聚焦企业研发评审核心闭环的轻量化原型分支——以 **项目（工作单元）— 五个环节（流程脉络）— 活动（细节封装）** 为极简骨架，跑通 **Excel AI 编译生成异构评分模型 $\rightarrow$ 生成评分表 $\rightarrow$ 分配专家 $\rightarrow$ 独立打分与评审意见 $\rightarrow$ 确定性汇总、再评与分支链表撤回追溯**。
->
-> **材料策略**：材料上传与预览不阻塞评审发起；统一采用带 `isOnline` 属性的 `MaterialRef` 材料说明模型，为后续无缝映射线上附件与文档预览保留完整扩展能力。
+> **定位**：面向纯内网环境的科创项目全流程研发质量管理平台——以**项目集（批次）— 五个环节（立项、日常管理、初验、终验、交付）— 任务树与办理步骤**组织研发全过程，统一承载**评审、检查、线下事务、资料托管、能力与成果库、待办通知与多粒度进展观测**。
 
 ---
 
@@ -10,44 +8,56 @@
 
 ```bash
 bun install
-bun run setup  # 由 .env.example 生成 .env，并生成 APP_MASTER_KEY
+bun run setup  # 由 .env.example 生成 .env，并生成 APP_MASTER_KEY，同时启用 .githooks
 bun run dev    # 浏览器打开 http://localhost:3000（默认 WEB_PORT=3000，可用环境变量覆盖）
 ```
 
-第一次启动自动建库并写入演示数据。用 `pmo` / `Foliover@2026` 登录即可体验业务管理员的全部功能；预置账号、演示数据和完整的评审走查见 [`tutorial.md`](tutorial.md)。
+首次启动自动建库并写入演示数据（默认 SQLite，零外部依赖）。使用 `pmo` / `Foliover@2026` 登录即可体验业务管理员功能；预置账号、环境配置、远端 PostgreSQL 连接与演示走查见 [`tutorial.md`](tutorial.md)。
 
 ---
 
-## 2. 核心设计亮点
+## 2. 核心设计特点
 
-1. **三元极简骨架 + 插件化活动（`DOC-04-ARCH`）**：
-   - `Project` 为顶级工作单元，立项、日常管理、初验、终验、交付五个环节固定，`Activity` 挂在环节上承载具体业务细节（本原型聚焦 `REVIEW` 评审活动，预留 `MONTHLY_AUDIT` 等研发管理活动插槽）；项目所处的环节与结局由评审结果推出，不手工设置。
-2. **通用评分模型（3.0）+ 确定性汇总判定**：
-   - 评估项分 **主观**（专家填报）与 **客观**（业务管理员录入应完成、已完成个数）两种来源，种类分 **计分 / 通过 / 意见**，另可标 **加分项**；客观项用 Excel 式公式（如 `IFS`）把个数换算成得分或通过判定。
-   - 异构 Excel 经 `exceljs` 预处理后由 `RUBRIC_COPILOT` 编译成评分模型（没有可用模型时退回启发式解析），人工调整、确认后才能开评；打分、录入与汇总全部按确认后的规则确定性计算，不由模型临时算分。
-3. **分支链表执行记录（仅追加、不覆盖）**：
-   - 单次评审节点严格分离 **活动完成态（`COMPLETED`）**、**结果（`PASSED` / `FAILED`，能否再评按评审规则推出）** 与 **作废标记（`isRevoked`）**；支持仅末端节点的作废与再评新建，历史记录永久不可覆盖。
-   - 评审会只登记线下已安排好的，一个评审可以有多场，再评另记一场；项目排进评审会才能开评，日程对照计划与实际。
-   - 每一次出分后由业务管理员按确认依据（签字材料或评分结果）确认，项目人员在确认后才看到结论与意见；研发中止由业务管理员在项目上登记，可以撤销。确认登记只增不改，更正时新增一条。
+1. **以本体与业务事实为中心（`DOC-02` / `DOC-04`）**：
+   - 五个应用域解耦（项目与组织底座、研发过程任务调度引擎与挂载执行器、能力与成果资产库、通知与待办中心、只读看板与 AI 分析）；
+   - 项目的当前环节与结局、任务状态、材料齐缺与能力可用性均由领域纯函数按事实记录实时推出，不手工修改；立项退回、立项撤回与研发中止一经登记均不可撤销；
+   - 业务动作事实携带本体坐标与公开/敏感显式分区，同源挂靠站内通知并按角色确定性脱敏。
+2. **编译期 AI 与执行期确定性计算分离（`DOC-04` / `DOC-07` / `DOC-10`）**：
+   - 外部 Excel 表格经 `packages/data-io` 安全检查与结构探针自动分流（元数据精确读回 / DuckDB + AI 表头映射 / AI 语义抽取强制人工预览）；
+   - 评分模型支持主观/客观 × 计分/通过/意见与加分项，客观项通过无 `eval` 的 Excel 式公式引擎确定性计算；开评后基线与评审规则冻结，打分与汇总 100% 确定性执行。
+3. **分支链表评审轮次与双层隔离**：
+   - 评审轮次归属评审项（`review_item`），以只追加分支链表存储，支持末端作废与再评追溯；每次出分后须经评审确认，项目人员在确认后才见结论与意见；
+   - 全程盲评隔离与系统管理员成绩盲视由统一权限定义与确定性脱敏策略守卫。
+4. **纯内网低运维与双栈同构**：
+   - 统一 Bun 运行时，支持单机 SQLite WAL 开箱运行与 PostgreSQL 17 生产部署，无外网 CDN 依赖。
 
 ---
 
-## 3. 设计规范文档地图（`docs/`）
+## 3. 文档导航
 
-| 文档编号   | 文件                                                       | 职责与核心内容                                                                                 |
-| :--------- | :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| **DOC-01** | [`docs/01_business_model.md`](docs/01_business_model.md)   | 业务模型：概述、业务板块、概念、业务流程与附录总表                                             |
-| **DOC-02** | [`docs/02_ontology_design.md`](docs/02_ontology_design.md) | 本体设计：对象的作用范围、对象与属性、关系、状态、逻辑、动作、评分模型与评审执行、权限与模块   |
-| **DOC-03** | [`docs/03_prd.md`](docs/03_prd.md)                         | 业务需求：按领域列出新版需求与实现状态、角色权限、非功能需求与界面范围                         |
-| **DOC-04** | [`docs/04_arch.md`](docs/04_arch.md)                       | 系统架构：领域模块与任务种类边界、环节与结局推出、评分模型内核、评审轮次与评审项状态、评审分派 |
-| **DOC-05** | [`docs/05_api.md`](docs/05_api.md)                         | 接口契约：`/api/v1` REST 规范与长任务、异构 DTO 与分支链表动作契约                             |
-| **DOC-06** | [`docs/06_db.md`](docs/06_db.md)                           | 数据持久化：表结构、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与关键事务边界                  |
-| **DOC-07** | [`docs/07_ai_harness.md`](docs/07_ai_harness.md)           | 智能编译与 Harness：模型优先顺序与失败处理、Excel 编译、对话调整工具、看板 AI 分析             |
-| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)             | 实施规划：各阶段已完成的记录与后续实施步骤（历史进度见 [`todo.md`](todo.md)）                  |
-| **DOC-09** | [`docs/09_ui_design.md`](docs/09_ui_design.md)             | UI 设计方案：OKLCH 颜色体系、现代 CSS 与组件设计令牌                                           |
-| **DOC-10** | [`docs/10_ui_redesign.md`](docs/10_ui_redesign.md)         | UI 整体设计方案：布局骨架、风格基调与页面层次                                                  |
+### 仓库协作与运行手册
 
-可点击的 H5 原型放在 [`prototype/`](prototype/README.md)，是设计讨论的快照，不参与构建与检查；与本体设计的差异写在它的说明里。
+| 文档                                             | 职责与受众                                                    |
+| :----------------------------------------------- | :------------------------------------------------------------ |
+| [`AGENTS.md`](AGENTS.md)                         | 仓库协作规范、三段式同步协议、改动—文档同步矩阵与术语分层红线 |
+| [`tutorial.md`](tutorial.md)                     | 本机启动、`.env` 配置、远端 PostgreSQL 连接、预置账号与走查   |
+| [`migration-rollback.md`](migration-rollback.md) | SQLite 与 PostgreSQL 双栈互迁及回退操作手册                   |
+
+### 设计规范文档（`docs/`）
+
+| 文档编号   | 文件                                                               | 职责与核心内容                                                                         |
+| :--------- | :----------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| **DOC-01** | [`docs/01_business_model.md`](docs/01_business_model.md)           | 业务模型：建设目标、业务板块、核心概念、角色可见范围、业务流程与附录总表               |
+| **DOC-02** | [`docs/02_ontology_design.md`](docs/02_ontology_design.md)         | 本体设计：语义层（对象/属性/关系/状态）、动作层（逻辑/动作）、权限与对齐               |
+| **DOC-03** | [`docs/03_prd.md`](docs/03_prd.md)                                 | 业务需求：分领域功能需求与实现状态、非功能需求与界面入口范围                           |
+| **DOC-04** | [`docs/04_arch.md`](docs/04_arch.md)                               | 系统设计与架构：设计思路/原则/要求、四层五域边界、核心流程图与关键系统机制             |
+| **DOC-05** | [`docs/05_api.md`](docs/05_api.md)                                 | 接口契约：`/api/v1` REST 规范、聚合读模型、进展语义流与长任务契约                      |
+| **DOC-06** | [`docs/06_db.md`](docs/06_db.md)                                   | 数据持久化：表结构、SQLite 与 PostgreSQL 双栈迁移、部分唯一索引与事务边界              |
+| **DOC-07** | [`docs/07_ai_harness.md`](docs/07_ai_harness.md)                   | 智能编译与 Harness：模型路由与失败感知、Excel 编译、对话微调与看板 AI 分析             |
+| **DOC-08** | [`docs/08_impl_plan.md`](docs/08_impl_plan.md)                     | 实施规划：各阶段已完成记录与演进路线（历史进度见 [`todo.md`](todo.md)）                |
+| **DOC-09** | [`docs/09_ui_design.md`](docs/09_ui_design.md)                     | 界面设计：无侧栏沉浸式顶栏、OKLCH 令牌、核心页面蓝图与业务语言规范                     |
+| **DOC-10** | [`docs/10_common_capabilities.md`](docs/10_common_capabilities.md) | 公共能力规范：`data-io`（JSON + 表格三级路由）、`data-access`/`data-engine` 与演进边界 |
+| **DOC-11** | [`docs/11_ontology_automation.md`](docs/11_ontology_automation.md) | 本体演进规范：受控部分一致性、AI 提案、影响面分析与可审计演进闭环                      |
 
 ---
 
@@ -73,7 +83,7 @@ bun run dev
 # 或生产构建后单进程启动（Bun 同时托管 dist/ 与 /api/v1，端口 3000）：
 bun run build && bun run start
 
-# 4. PostgreSQL 17 / 独立 API & Worker 运行支持命令（目标部署拓扑）
+# 4. PostgreSQL 17 / 独立 API & Worker 运行支持命令
 bun run db:migrate
 bun run db:seed
 bun run db:migrate:sqlite-to-pg -- --auto-migrate
@@ -87,7 +97,5 @@ bun run worker:bun
 # 只起 PostgreSQL 17 容器、应用在别的机器上连（用法见 tutorial.md「连接远端 PostgreSQL」）
 docker compose -f docker/compose.pg.yml up -d --wait
 ```
-
-- 预置账号与完整的使用走查见 [`tutorial.md`](tutorial.md)，双栈迁移回退手册见 [`migration-rollback.md`](migration-rollback.md)。
 
 > AI生成
