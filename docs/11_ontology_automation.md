@@ -1,7 +1,7 @@
 # foliover 本体驱动的自动化构建与可审计演进设计规范
 
 > **文档编号**：DOC-11-ONTOLOGY-AUTOMATION
-> **状态**：待评审
+> **状态**：已采纳（分阶段实施：优先落地状态同步、`implementedBy` 校验与受控差异清单门禁，再按需扩展生成线与 AI 提案）
 > **上游依据**：`DOC-01-BUSINESS-MODEL`、`DOC-02-ONTOLOGY-DESIGN`、`DOC-04-ARCH`、`DOC-07-AI-HARNESS`、`DOC-10-COMMON-CAPABILITIES`
 > **范围**：以 `packages/ontology` 为语义中心，建立「**AI 辅助提案 + 自动冲突与影响面分析 + 人工审慎采纳 + 确定性契约生成 + 分级一致性守卫**」的半自动化演进体系。
 
