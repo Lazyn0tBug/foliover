@@ -1,6 +1,6 @@
 # foliover — 双栈数据库迁移与回退手册
 
-> **文档定位**：本手册说明 `foliover` 在 **SQLite (WAL)** 与 **PostgreSQL 17** 两种持久化后端之间的切换、全量迁移、应急回退与容器化运行规范。运行时架构统一为 **Bun 1.4+ + Hono + React 19**，双端共用 28 张核心表与异步仓储端口（`DB_DRIVER=sqlite | postgres`）。
+> **文档定位**：本手册说明 `foliover` 在 **SQLite (WAL)** 与 **PostgreSQL 17** 两种持久化后端之间的切换、全量迁移、应急回退与容器化运行规范。运行时架构统一为 **Bun 1.4+ + Hono + React 19**，双端共用同一套业务表（由 `packages/db/src/sqlite/tables.ts` 按外键拓扑动态维护）与异步仓储端口（`DB_DRIVER=sqlite | postgres`）。完整生产部署与运维排障见 [`docs/12_fde_delivery_guide.md`](docs/12_fde_delivery_guide.md)。
 
 ---
 
@@ -10,7 +10,7 @@
 | :----------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
 | **数据库引擎**     | Bun 内置 `bun:sqlite`（WAL 模式，`PRAGMA foreign_keys = ON`）                      | PostgreSQL 17（`postgres.js` 驱动、`JSONB`、`TIMESTAMPTZ`、`FOR UPDATE` 行锁）                     |
 | **表结构与迁移**   | `packages/db/src/sqlite/migrations/*.sql`（启动自动按 `PRAGMA user_version` 升级） | `packages/db/src/pg/migrations/*.sql`（由 `bun run db:migrate` 执行并记入 `_foliover_migrations`） |
-| **结构一致性守卫** | `packages/db/tests/column-parity.test.ts` 核对 28 张表与快照一致                   | `bun run db:structure:check` 核对真实 PG 库与 `structure-snapshot.json` 一致                       |
+| **结构一致性守卫** | `packages/db/tests/column-parity.test.ts` 核对全部表与快照一致                     | `bun run db:structure:check` 核对真实 PG 库与 `structure-snapshot.json` 一致                       |
 | **备份实现**       | `VACUUM INTO ?` 生成 `.sqlite` 备份                                                | `pg_dump -Fc`（口令经 `PGPASSWORD` 传递）生成 `.dump` 备份                                         |
 | **进程拓扑**       | `bun run dev`（前端 3000 + API 3001）或 `bun run start` 单进程                     | 独立 `bun run api:bun` + `bun run worker:bun`，或 `docker-compose.yml` 容器编排                    |
 
@@ -18,7 +18,7 @@
 
 1. **口令零重置**：两端均由 `Bun.password` 生成标准 PHC `$argon2id$`（64MB / 3 次迭代）哈希，迁移或回退后用户无需重设口令。
 2. **密钥与文件零重加密**：`ai_model_config.api_key_encrypted`（AES-256-GCM，依赖 `APP_MASTER_KEY`）与 `STORAGE_ROOT` 目录下的文件独立于数据库引擎，只要保持同一把 `APP_MASTER_KEY` 与文件卷即可无缝切换。
-3. **动态表拓扑清单**：双向搬移脚本均从 `packages/db/src/sqlite/tables.ts` 按外键拓扑顺序读取全部 28 张表（被引用的表在前），不再手写表名清单，并在复制结束后逐表核对行数。
+3. **动态表拓扑清单**：双向搬移脚本均从 `packages/db/src/sqlite/tables.ts` 按外键拓扑顺序读取全部业务表（被引用的表在前），不再手写表名清单，并在复制结束后逐表核对行数。
 
 ---
 
@@ -42,7 +42,7 @@
 bun run db:migrate:sqlite-to-pg -- --auto-migrate
 ```
 
-- 脚本会先校验源 SQLite 完整性，再按外键顺序将全部 28 张表导入 PostgreSQL 17，校准自增序列，并在导入完成后逐表核对源/目标行数。
+- 脚本会先校验源 SQLite 完整性，再按外键顺序将全部业务表导入 PostgreSQL 17，校准自增序列，并在导入完成后逐表核对源/目标行数。
 - 若此前已手工执行过 `bun run db:migrate`，可省略 `-- --auto-migrate`。不要在迁移后再执行 `bun run db:seed`。
 
 3. **启动应用并验收**：
@@ -66,7 +66,7 @@ bun run build && bun run start
 bun run db:export:pg-to-sqlite -- --target ./data/foliover_rollback.sqlite
 ```
 
-- 脚本会先在新 SQLite 文件上执行全部编号迁移，再按外键拓扑顺序将 28 张表从 PostgreSQL 17 导出，自动完成 `JSONB` / `BOOLEAN` / `TIMESTAMPTZ` 逆向转换、同步自增序列，并执行 `PRAGMA integrity_check`、`PRAGMA foreign_key_check` 与逐表行数核对。
+- 脚本会先在新 SQLite 文件上执行全部编号迁移，再按外键拓扑顺序将全部业务表从 PostgreSQL 17 导出，自动完成 `JSONB` / `BOOLEAN` / `TIMESTAMPTZ` 逆向转换、同步自增序列，并执行 `PRAGMA integrity_check`、`PRAGMA foreign_key_check` 与逐表行数核对。
 
 3. **切换配置并恢复服务**：
    - 将 `.env` 中 `DB_DRIVER` 改为 `sqlite`，`DB_PATH` 指向 `./data/foliover_rollback.sqlite`（保持 `APP_MASTER_KEY` 与 `STORAGE_ROOT` 不变）。

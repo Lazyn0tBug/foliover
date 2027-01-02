@@ -71,9 +71,14 @@
 
 ### 验证与同步
 
-- [ ] **PostgreSQL 17 实跑验证**：在有 Docker / PG 17 的环境执行 `bun run test:pg:docker`，验证 `0041`–`0043` 迁移、4 项 PG `jsonb` 用例及全量接口/E2E
-- [ ] **`packages/ontology` 状态与 `implementedBy` 核对翻绿**：逐项核对 `research/`、`tasks/`、`review/`、`materials/`、`people/`、`notifications/` 中仍标为 `PARTIAL` / `PLANNED` 的对象、逻辑与动作，与当前实现对齐
+- [ ] **PostgreSQL 17 实跑验证**：在有 Docker / PG 17 的环境执行 `bun run test:pg:docker`，验证 `0041`–`0046` 迁移、4 项 PG `jsonb` 用例及全量接口/E2E
+- [x] **`packages/ontology` 状态、`implementedBy` 与受控差异清单门禁（M2）**：已落地 `drift-ledger.ts` 与一致性检查第 29 条四方双向核对
 - [ ] **远端分支推送**：确认后将本地 `only-review` 分支推送至远端
+
+### 代码质量与安全加固（独立评审建议）
+
+- [ ] **`emitWorkflowFact` 的 `publicFact` 编译期敏感键防呆**：在类型层禁止把 `finalScore` / `totalScore` / `score` / `outcome` / `overallScore` 等敏感键误写入 `publicFact`，并补 `SYS_ADMIN` 盲视集成测试
+- [ ] **前端 `data-engine` 写后失效与 `epoch` 防陈旧回写硬单测**：覆盖核心写操作关联前缀失效路径与并发 in-flight 请求遇 `epoch` 递增不回写旧数据
 
 ### 公共能力与底座接入（按需推进）
 
@@ -90,4 +95,4 @@
 - [~] **事务性元任务交给 Agent 执行**：评审打分与结果确认仍由人完成
 - [~] **资料在线预览与水印**（以及 AI 辅助预审页码定位）
 - [~] **以 Skill 或 MCP 对外提供只读数据与报告生成**
-- [~] **本体驱动的自动化构建**：从本体设计到类型、契约、仓储/接口骨架与 UI 的自动生成与双向校验（待专题讨论）
+- [~] **本体驱动的自动化代码生成线（`DOC-11` 阶段 O）**：`DOC-11` 规范与 M2 漂移台账门禁已落地；`ontology:gen` 字典/契约确定性生成与 AI 提案工具按需推进
