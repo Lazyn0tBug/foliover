@@ -195,4 +195,15 @@ export function checkFrontend(failures: string[]): void {
         }
       });
   }
+
+  // 25b. 运行态界面术语边界（DOC-09 P7、AGENTS.md §3）：src/ 非注释代码中不得向业务人员暴露内部术语「元任务」，
+  //      统一转译为「办理步骤 / 办理步骤模板」。
+  for (const { relative, text } of frontendSources()) {
+    const noComments = maskSource(text, false);
+    for (const m of noComments.matchAll(/元任务/g)) {
+      failures.push(
+        `${relative}:${lineAt(noComments, m.index)} exposes internal term "元任务" in runtime UI; use "办理步骤" (DOC-09 P7)`,
+      );
+    }
+  }
 }

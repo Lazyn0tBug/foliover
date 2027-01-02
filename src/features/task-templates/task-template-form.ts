@@ -281,6 +281,6 @@ export function templateSummary(
     );
   }
   if (t.usesCommonFlow) parts.push('沿用评审通用流程');
-  else if (t.presetMetaTasks.length > 0) parts.push(`预设元任务 ${t.presetMetaTasks.length} 项`);
+  else if (t.presetMetaTasks.length > 0) parts.push(`预设办理步骤 ${t.presetMetaTasks.length} 项`);
   return parts.join('；');
 }

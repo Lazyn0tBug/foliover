@@ -48,7 +48,7 @@ export function CommonFlowEditModal({
       {error && <Notice>{error}</Notice>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <p className="text-xs text-slate-500">
-          沿用通用流程的评审随之改变；已经建立的任务保存的是建立时复制下来的元任务，不受影响。
+          沿用通用流程的评审随之改变；已经建立的任务保存的是建立时复制下来的办理步骤，不受影响。
         </p>
         <PresetMetaTasksEditor presets={draft} phased metaTasks={metaTasks} onChange={setDraft} />
         <div className="flex justify-end gap-2 pt-2">

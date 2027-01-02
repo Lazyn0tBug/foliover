@@ -146,7 +146,7 @@ export function AddTaskModal({
           />
         </div>
         <p className="text-xs text-slate-500">
-          连同模板的预设元任务与默认材料集一起复制；之后修改模板不影响这个任务。
+          连同模板的预设办理步骤与默认材料集一起复制；之后修改模板不影响这个任务。
         </p>
         <Footer saving={saving} onClose={onClose} label="增加" />
       </form>
@@ -358,7 +358,7 @@ export function DiscardTaskModal({
       <form onSubmit={handleSubmit} className="space-y-3">
         <p className="text-sm text-slate-700">
           废弃后，这个任务{childCount > 0 ? `及其下的 ${childCount} 个任务` : ''}
-          连同元任务与材料清单一并删除，只留审计记录，不能恢复。
+          连同办理步骤与材料清单一并删除，只留审计记录，不能恢复。
         </p>
         <div>
           <label className={LABEL}>原因</label>
