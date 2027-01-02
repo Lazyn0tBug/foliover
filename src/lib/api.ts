@@ -27,7 +27,7 @@ export class ApiError extends Error {
 }
 
 /** 每次请求在前端生成的追踪号，经 X-Trace-Id 发给服务端；服务端沿用它写日志。
- * 内网通过 HTTP + IP 访问时浏览器不暴露 crypto.randomUUID，故退回 getRandomValues / Math.random 生成 UUID v4。
+ * 内网通过 HTTP + IP 访问时浏览器不暴露 crypto.randomUUID，故退回 getRandomValues / Math.random 生成随机 UUID。
  */
 export function newTraceId(): string {
   const c = globalThis.crypto;
