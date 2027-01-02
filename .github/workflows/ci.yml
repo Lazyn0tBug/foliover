@@ -19,6 +19,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  APP_MASTER_KEY: >-
+    0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
 jobs:
   verify:
     name: Consistency, Typecheck, Build & Tests
@@ -26,29 +30,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.5'
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Cache DuckDB extensions
-        uses: actions/cache@v4
-        with:
-          path: ~/.duckdb
-          key: duckdb-excel-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-
-      - name: Preinstall DuckDB excel extension
-        run: >-
-          bun -e "import { DuckDBInstance } from '@duckdb/node-api';
-          const i = await DuckDBInstance.create(':memory:');
-          const c = await i.connect();
-          await c.run('INSTALL excel; LOAD excel;');
-          c.closeSync(); i.closeSync();"
+      - name: Setup Bun and dependencies
+        uses: ./.github/actions/setup-env
 
       - name: Run consistency gate
         run: bun run check:consistency
@@ -58,6 +43,9 @@ jobs:
 
       - name: Run TypeScript typecheck and oxlint
         run: bun run lint
+
+      - name: Setup DuckDB excel extension
+        uses: ./.github/actions/setup-duckdb
 
       - name: Build frontend bundle
         run: bun run build
@@ -88,35 +76,17 @@ jobs:
           --health-retries=5
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.5'
+      - name: Setup Bun and dependencies
+        uses: ./.github/actions/setup-env
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Cache DuckDB extensions
-        uses: actions/cache@v4
-        with:
-          path: ~/.duckdb
-          key: duckdb-excel-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-
-      - name: Preinstall DuckDB excel extension
-        run: >-
-          bun -e "import { DuckDBInstance } from '@duckdb/node-api';
-          const i = await DuckDBInstance.create(':memory:');
-          const c = await i.connect();
-          await c.run('INSTALL excel; LOAD excel;');
-          c.closeSync(); i.closeSync();"
+      - name: Setup DuckDB excel extension
+        uses: ./.github/actions/setup-duckdb
 
       - name: Run PostgreSQL 17 migrations and seed
         env:
           DB_DRIVER: postgres
-          APP_MASTER_KEY: >-
-            0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: |
           PG_HOST="127.0.0.1:5432/foliover_core"
           PG_AUTH="foliover_app:foliover_ci_password"
@@ -128,18 +98,20 @@ jobs:
           bun run db:seed
 
       # 备份测试会调用 pg_dump，主版本必须与服务器（17）一致；runner 自带的客户端版本不一定是 17
-      - name: Install PostgreSQL 17 client
+      - name: Ensure PostgreSQL 17 client
         run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y postgresql-client-17
+          if [ -x /usr/lib/postgresql/17/bin/pg_dump ]; then
+            echo "postgresql-client-17 already installed"
+          else
+            sudo apt-get update
+            sudo apt-get install -y postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y postgresql-client-17
+          fi
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
       # 同一套 API 与端到端测试改在 PostgreSQL 上跑；每个测试文件在服务上临时建库、用完即删
       - name: Run API and E2E tests on PostgreSQL 17
         env:
-          APP_MASTER_KEY: >-
-            0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           TEST_PG_URL: postgres://foliover_app:foliover_ci_password@127.0.0.1:5432/foliover_core
         run: bun run test:pg

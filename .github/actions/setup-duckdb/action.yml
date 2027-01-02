@@ -1,0 +1,28 @@
+name: Setup DuckDB excel extension
+description: Cache DuckDB extensions keyed by @duckdb/node-api version and install excel on cache miss.
+
+runs:
+  using: composite
+  steps:
+    - name: Read @duckdb/node-api version
+      id: duckdb-ver
+      shell: bash
+      run: >-
+        echo "version=$(bun -e "import pkg from './node_modules/@duckdb/node-api/package.json'; console.log(pkg.version);")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache DuckDB extensions
+      id: duckdb-cache
+      uses: actions/cache@v5
+      with:
+        path: ~/.duckdb
+        key: duckdb-excel-${{ runner.os }}-${{ steps.duckdb-ver.outputs.version }}
+
+    - name: Preinstall DuckDB excel extension
+      if: steps.duckdb-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: >-
+        bun -e "import { DuckDBInstance } from '@duckdb/node-api';
+        const i = await DuckDBInstance.create(':memory:');
+        const c = await i.connect();
+        await c.run('INSTALL excel; LOAD excel;');
+        c.closeSync(); i.closeSync();"
